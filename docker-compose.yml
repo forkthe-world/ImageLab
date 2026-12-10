@@ -1,0 +1,40 @@
+services:
+  imagelab:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: imagelab
+    restart: unless-stopped
+    environment:
+      IMAGELAB_DOMAIN: ${IMAGELAB_DOMAIN:-localhost}
+      ACME_EMAIL: ${ACME_EMAIL:-contact@imagelab.local}
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - imagelab_caddy_data:/data
+      - imagelab_caddy_config:/config
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:8080/healthz']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: 'json-file'
+      options:
+        max-size: '10m'
+        max-file: '3'
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+
+volumes:
+  imagelab_caddy_data:
+  imagelab_caddy_config:
+

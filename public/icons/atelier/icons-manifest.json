@@ -1,0 +1,666 @@
+{
+  "model": "google/gemini-nano-banana-3",
+  "icons": {
+    "select": {
+      "subject": "sharp diagonal cursor arrow overlapping a subtle dashed selection corner frame",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/select.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/select@32.png"
+        }
+      ]
+    },
+    "hand": {
+      "subject": "clean open palm panning hand silhouette",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/hand.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/hand@32.png"
+        }
+      ]
+    },
+    "zoom": {
+      "subject": "studio magnifying glass lens with copper handle",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/zoom.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/zoom@32.png"
+        }
+      ]
+    },
+    "mask-brush": {
+      "subject": "angled artist paintbrush with burnished copper tip and frosted glass handle",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/mask-brush.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/mask-brush@32.png"
+        }
+      ]
+    },
+    "mask-eraser": {
+      "subject": "angled beveled studio block eraser with burnished copper band",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/mask-eraser.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/mask-eraser@32.png"
+        }
+      ]
+    },
+    "doodle": {
+      "subject": "sleek diagonal drawing pen nib sketching a curved copper arc",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/doodle.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/doodle@32.png"
+        }
+      ]
+    },
+    "cutout": {
+      "subject": "open studio scissors with copper and frosted glass blades",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/cutout.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/cutout@32.png"
+        }
+      ]
+    },
+    "text": {
+      "subject": "crisp serif capital letter T with burnished copper top corners",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/text.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/text@32.png"
+        }
+      ]
+    },
+    "eyedropper": {
+      "subject": "diagonal glass pipette dropper with a single copper droplet at the tip",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/eyedropper.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/eyedropper@32.png"
+        }
+      ]
+    },
+    "light": {
+      "subject": "frosted 3D sphere lit by a small radiant copper studio light orb with three rays",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/light.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/light@32.png"
+        }
+      ]
+    },
+    "wipe": {
+      "subject": "before-and-after rectangular frame divided vertically by a glowing copper slider bar",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/wipe.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/wipe@32.png"
+        }
+      ]
+    },
+    "compose": {
+      "subject": "three stacked translucent overlapping diamond planes",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/compose.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/compose@32.png"
+        }
+      ]
+    },
+    "generate": {
+      "subject": "crisp four-pointed radiant AI star sparkle in frosted copper and ivory glass",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/generate.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/generate@32.png"
+        }
+      ]
+    },
+    "relight": {
+      "subject": "frosted glass sphere with four warm copper directional light wedges radiating outward",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/relight.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/relight@32.png"
+        }
+      ]
+    },
+    "inspect": {
+      "subject": "studio inspection frame with frosted glass left half and three horizontal diagnostic bars",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/inspect.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/inspect@32.png"
+        }
+      ]
+    },
+    "ai-explode": {
+      "subject": "three separated floating translucent glass layers exploding upward with clean gaps",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/ai-explode.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/ai-explode@32.png"
+        }
+      ]
+    },
+    "ai-perception": {
+      "subject": "3D faceted normal sphere orb with warm copper and frosted ivory facets",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/ai-perception.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/ai-perception@32.png"
+        }
+      ]
+    },
+    "ai-upscale": {
+      "subject": "expanding nested square frame with diagonal copper up-right arrow",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/ai-upscale.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/ai-upscale@32.png"
+        }
+      ]
+    },
+    "create": {
+      "subject": "clean vertical document sheet with folded copper top-right corner and small plus mark",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/create.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/create@32.png"
+        }
+      ]
+    },
+    "ai-edit": {
+      "subject": "magic retouch wand tilted diagonally emitting two small frosted copper sparkles",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/ai-edit.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/ai-edit@32.png"
+        }
+      ]
+    },
+    "import": {
+      "subject": "sleek downward copper arrow entering a shallow translucent glass tray",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/import.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/import@32.png"
+        }
+      ]
+    },
+    "mask": {
+      "subject": "rounded translucent frosted glass rectangle with a clean circular copper cutout hole in the center",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/mask.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/mask@32.png"
+        }
+      ]
+    },
+    "paint": {
+      "subject": "sleek angled calligraphy fountain brush pen with a burnished copper ink drop at the tip",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/paint.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/paint@32.png"
+        }
+      ]
+    },
+    "shape": {
+      "subject": "overlapping translucent frosted glass square and burnished copper circle geometric primitives",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/shape.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/shape@32.png"
+        }
+      ]
+    },
+    "pattern": {
+      "subject": "four interlocking repeating translucent glass diamond tiles in a 2x2 mosaic",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/pattern.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/pattern@32.png"
+        }
+      ]
+    },
+    "symmetry": {
+      "subject": "vertical burnished copper mirror axis line with two symmetrical frosted glass butterfly wings",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/symmetry.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/symmetry@32.png"
+        }
+      ]
+    },
+    "folder-plus": {
+      "subject": "translucent frosted glass studio folder with a crisp burnished copper plus badge on the lower right corner",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/folder-plus.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/folder-plus@32.png"
+        }
+      ]
+    },
+    "image-plus": {
+      "subject": "translucent frosted glass photo frame with minimalist alabaster mountain silhouette and a small burnished copper plus badge on the top right",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/image-plus.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/image-plus@32.png"
+        }
+      ]
+    },
+    "filter-image": {
+      "subject": "clean translucent frosted glass picture frame with a warm copper sun dot and frosted alabaster mountain silhouette",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/filter-image.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/filter-image@32.png"
+        }
+      ]
+    },
+    "theme-sun": {
+      "subject": "radiant frosted alabaster glass studio sun sphere with eight crisp short burnished copper beveled rays",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/theme-sun.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/theme-sun@32.png"
+        }
+      ]
+    },
+    "theme-moon": {
+      "subject": "sleek frosted ivory glass crescent moon with a subtle burnished copper inner rim bevel",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/theme-moon.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/theme-moon@32.png"
+        }
+      ]
+    },
+    "export": {
+      "subject": "bright frosted alabaster glass tray with a crisp upward-right export arrow in satin frosted ivory glass and subtle smoked espresso edge bevel",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/export.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/export@32.png"
+        }
+      ]
+    },
+    "help": {
+      "subject": "translucent frosted glass circular ring framing a crisp burnished copper question mark",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/help.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/help@32.png"
+        }
+      ]
+    },
+    "settings": {
+      "subject": "precision studio camera aperture gear wheel crafted from frosted alabaster glass with a burnished copper inner ring",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/settings.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/settings@32.png"
+        }
+      ]
+    },
+    "panel-left": {
+      "subject": "translucent rectangular frosted glass window frame with a solid burnished copper left sidebar panel",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/panel-left.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/panel-left@32.png"
+        }
+      ]
+    },
+    "panel-right": {
+      "subject": "translucent rectangular frosted glass window frame with a solid burnished copper right sidebar panel",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/panel-right.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/panel-right@32.png"
+        }
+      ]
+    },
+    "channel-albedo": {
+      "subject": "flat shadowless matte porcelain alabaster sphere overlaid with a crisp frosted glass and copper checkerboard corner",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/channel-albedo.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/channel-albedo@32.png"
+        }
+      ]
+    },
+    "channel-depth": {
+      "subject": "three stepped translucent frosted glass depth planes receding in depth from bright ivory front to dark smoked espresso back",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/channel-depth.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/channel-depth@32.png"
+        }
+      ]
+    },
+    "channel-seg": {
+      "subject": "rounded square divided into four cleanly separated frosted glass mosaic region tiles in burnished copper, warm ivory, ochre, and smoked espresso",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/channel-seg.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/channel-seg@32.png"
+        }
+      ]
+    },
+    "preset-studio": {
+      "subject": "glossy translucent glass studio sphere lit with a soft warm ivory key light on the upper left and crisp warm burnished copper rim light on the right",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/preset-studio.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/preset-studio@32.png"
+        }
+      ]
+    },
+    "preset-golden": {
+      "subject": "satin frosted glass sphere bathed in rich golden-hour burnished copper and warm amber sunset light",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/preset-golden.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/preset-golden@32.png"
+        }
+      ]
+    },
+    "preset-cyber": {
+      "subject": "dark smoked obsidian glass sphere lit by a crisp emerald-teal rim light on the left and warm burnished copper key light on the right",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/preset-cyber.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/preset-cyber@32.png"
+        }
+      ]
+    },
+    "preset-noir": {
+      "subject": "dramatic high-contrast monochrome smoked obsidian glass sphere with a razor-sharp frosted alabaster crescent highlight on one edge",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/preset-noir.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/preset-noir@32.png"
+        }
+      ]
+    },
+    "preset-flat": {
+      "subject": "evenly diffused matte frosted alabaster glass sphere with uniform shadowless overcast illumination",
+      "theme": "universal",
+      "variant": "glyph",
+      "files": [
+        {
+          "size": 64,
+          "path": "public/icons/atelier/preset-flat.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/atelier/preset-flat@32.png"
+        }
+      ]
+    }
+  },
+  "updatedAt": "2026-12-09T22:50:18.993Z"
+}

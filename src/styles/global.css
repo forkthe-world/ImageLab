@@ -1,0 +1,671 @@
+@import 'tailwindcss';
+
+/* =========================================================================
+ * ImageLab Desktop Studio Tokens (--ds-*)
+ * Light (Default): Atelier Papier Écru — Warm Ecru Paper
+ * Dark: Atelier Darkroom Espresso — Deep Umber & Burnished Copper
+ * ZERO PURPLE INVARIANT
+ * ========================================================================= */
+
+:root {
+	color-scheme: light;
+
+	&:has(> head > meta[name='color-scheme'][content='dark']) {
+		color-scheme: dark;
+	}
+	&:has(> head > meta[name='color-scheme'][content='light dark']) {
+		color-scheme: light dark;
+	}
+
+	--ds-font-heading: 'DM Serif Display', Georgia, serif;
+	--ds-font-editorial: 'Libre Baskerville', Georgia, serif;
+	--ds-font-body: 'Raleway', 'Segoe UI', system-ui, -apple-system, sans-serif;
+	--ds-font-mono: 'Source Code Pro', ui-monospace, 'Cascadia Mono', monospace;
+
+	--ds-app-bar: light-dark(#ede7de, #17120f);
+	--ds-toolbar: light-dark(#f4efe8, #1b1511);
+	--ds-canvas-well: light-dark(#e5ded4, #130f0c);
+	--ds-surface: light-dark(#ffffff, #261d18);
+	--ds-panel: light-dark(#f9f6f1, #201815);
+	--ds-elevated: light-dark(#eee8df, #2f241d);
+	--ds-hover: light-dark(#e6dfd4, #382b22);
+
+	--ds-border-subtle: light-dark(#dad1c5, #342820);
+	--ds-border-strong: light-dark(#b0a394, #524034);
+
+	--ds-text-primary: light-dark(#221b16, #f0e7de);
+	--ds-text-secondary: light-dark(#5e5248, #a8988a);
+	--ds-text-muted: light-dark(#887b6f, #7c6d61);
+
+	--ds-accent: #c4681e;
+	--ds-accent-ink: light-dark(#9a4c11, #e58e45);
+	--ds-on-accent: #fffaf5;
+	--ds-accent-soft: light-dark(
+		color-mix(in srgb, #c4681e 12%, transparent),
+		color-mix(in srgb, #c4681e 20%, transparent)
+	);
+
+	--ds-ai-amber: var(--ds-accent);
+	--ds-ai-amber-soft: var(--ds-accent-soft);
+
+	--ds-emerald: var(--ds-accent);
+	--ds-danger: light-dark(#b42318, #e05a47);
+
+	--ds-radius-xs: 2px;
+	--ds-radius-sm: 4px;
+	--ds-radius-md: 6px;
+	--ds-radius-lg: 8px;
+
+	--ds-duration-fast: 140ms;
+	--ds-duration-normal: 220ms;
+	--ds-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+	--ds-icon-stroke: 1.65px;
+
+	--ds-shadow-xs: light-dark(0 1px 2px rgba(34, 27, 22, 0.06), 0 1px 2px rgba(10, 6, 4, 0.36));
+	--ds-shadow-sm: light-dark(
+		0 2px 6px -1px rgba(34, 27, 22, 0.1),
+		0 3px 10px -2px rgba(10, 6, 4, 0.46)
+	);
+	--ds-shadow-md: light-dark(
+		0 8px 18px -4px rgba(34, 27, 22, 0.14),
+		0 10px 24px -6px rgba(10, 6, 4, 0.56)
+	);
+
+	--ds-panel-shadow: light-dark(
+		0 2px 10px rgba(34, 27, 22, 0.12),
+		0 0 0 1px rgba(34, 27, 22, 0.07),
+		0 6px 20px rgba(10, 6, 4, 0.5),
+		0 0 0 1px rgba(240, 231, 222, 0.06)
+	);
+}
+
+@theme inline {
+	--color-appbar: var(--ds-app-bar);
+	--color-toolbar: var(--ds-toolbar);
+	--color-well: var(--ds-canvas-well);
+	--color-surface: var(--ds-surface);
+	--color-panel: var(--ds-panel);
+	--color-elevated: var(--ds-elevated);
+	--color-hover: var(--ds-hover);
+	--color-border-subtle: var(--ds-border-subtle);
+	--color-border-strong: var(--ds-border-strong);
+	--color-ink: var(--ds-text-primary);
+	--color-ink-muted: var(--ds-text-secondary);
+	--color-ink-faint: var(--ds-text-muted);
+	--color-accent: var(--ds-accent);
+	--color-accent-ink: var(--ds-accent-ink);
+	--color-on-accent: var(--ds-on-accent);
+	--color-accent-soft: var(--ds-accent-soft);
+	--color-amber: var(--ds-ai-amber);
+	--color-amber-soft: var(--ds-ai-amber-soft);
+	--color-emerald: var(--ds-emerald);
+	--color-danger: var(--ds-danger);
+
+	--font-heading: var(--ds-font-heading);
+	--font-editorial: var(--ds-font-editorial);
+	--font-body: var(--ds-font-body);
+	--font-mono: var(--ds-font-mono);
+}
+
+html,
+body {
+	margin: 0;
+	padding: 0;
+	height: 100dvh;
+	overflow: hidden;
+	overscroll-behavior: none;
+	background-color: var(--ds-canvas-well);
+	color: var(--ds-text-primary);
+	font-family: var(--ds-font-body);
+	font-size: 12px;
+	line-height: 1.4;
+	-webkit-font-smoothing: antialiased;
+}
+
+.font-mono-num {
+	font-family: var(--ds-font-mono);
+	font-variant-numeric: tabular-nums;
+}
+
+button,
+input,
+select,
+textarea {
+	font: inherit;
+	color: inherit;
+}
+
+:focus-visible {
+	outline: 2px solid var(--ds-accent);
+	outline-offset: 2px;
+}
+
+/* Native <dialog> top-layer rules (never set display on bare dialog) */
+dialog[open] {
+	margin: auto;
+	padding: 0;
+	border: 1px solid var(--ds-border-strong);
+	border-radius: 8px;
+	background: var(--ds-surface);
+	color: var(--ds-text-primary);
+	box-shadow: var(--ds-panel-shadow);
+	max-width: min(94vw, 640px);
+	max-height: 88dvh;
+	overflow: auto;
+}
+
+dialog:modal {
+	overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+	overflow: hidden;
+	overscroll-behavior: contain;
+	background: rgba(14, 10, 7, 0.62);
+	backdrop-filter: blur(3px);
+}
+
+/* Native [popover] menu styling + fallback positioning */
+[popover] {
+	margin: 0;
+	padding: 4px;
+	border: 1px solid var(--ds-border-strong);
+	border-radius: 6px;
+	background: var(--ds-surface);
+	color: var(--ds-text-primary);
+	box-shadow: var(--ds-panel-shadow);
+	inset: auto;
+	position-area: block-end span-inline-end;
+	position-try-fallbacks: flip-block, flip-inline;
+}
+
+@supports not (position-area: block-end) {
+	[popover] {
+		position: fixed;
+		inset: auto;
+	}
+}
+
+/* Accessible toolbar controls */
+[role='toolbar'] button:not(.ds-segmented-btn):not(.ds-chrome-toggle) {
+	min-inline-size: 26px;
+	min-block-size: 26px;
+	border: 1px solid transparent;
+	border-radius: var(--ds-radius-sm);
+}
+
+@media (pointer: coarse) {
+	[role='toolbar'] button:not(.ds-segmented-btn):not(.ds-chrome-toggle) {
+		min-inline-size: 40px;
+		min-block-size: 40px;
+	}
+}
+
+[role='toolbar'] button:not(.ds-segmented-btn):not(.ds-chrome-toggle)[aria-pressed='true'] {
+	background-color: var(--ds-accent-soft);
+	border-color: var(--ds-accent);
+	color: var(--ds-accent);
+}
+
+[role='toolbar'] button[aria-disabled='true'] {
+	opacity: 0.42;
+	cursor: not-allowed;
+}
+
+@media (hover: hover) {
+	[role='toolbar']
+		button:not(.ds-segmented-btn):not(.ds-chrome-toggle):not([aria-disabled='true']):hover {
+		background-color: var(--ds-hover);
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	[role='toolbar'] button,
+	.studio-transition {
+		transition:
+			background-color 140ms ease,
+			border-color 140ms ease,
+			color 140ms ease;
+	}
+}
+
+@media (forced-colors: active) {
+	[role='toolbar'] button[aria-pressed='true'] {
+		outline: 2px solid Highlight;
+		color: ButtonText;
+	}
+	[role='separator'] {
+		border-color: ButtonText;
+	}
+}
+
+.floating-panel {
+	background: var(--ds-panel);
+	border: 1px solid var(--ds-border-subtle);
+	border-radius: 6px;
+	box-shadow: var(--ds-panel-shadow);
+}
+
+.checker-bg {
+	background-image:
+		linear-gradient(45deg, rgba(128, 128, 128, 0.16) 25%, transparent 25%),
+		linear-gradient(-45deg, rgba(128, 128, 128, 0.16) 25%, transparent 25%),
+		linear-gradient(45deg, transparent 75%, rgba(128, 128, 128, 0.16) 75%),
+		linear-gradient(-45deg, transparent 75%, rgba(128, 128, 128, 0.16) 75%);
+	background-size: 10px 10px;
+	background-position:
+		0 0,
+		0 5px,
+		5px -5px,
+		-5px 0;
+}
+
+::-webkit-scrollbar {
+	width: 7px;
+	height: 7px;
+}
+
+::-webkit-scrollbar-track {
+	background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+	background: var(--ds-border-strong);
+	border-radius: 4px;
+}
+
+/* =========================================================================
+ * Universal Design System Primitives (adapted from design-system-studio)
+ * ========================================================================= */
+
+.lucide {
+	stroke-width: var(--ds-icon-stroke);
+}
+
+input[type='checkbox'] {
+	accent-color: var(--ds-accent);
+	cursor: pointer;
+}
+
+/* Studio-density range sliders */
+input[type='range'] {
+	--slider-track-size: 4px;
+	--slider-thumb-size: 12px;
+	--slider-track-color: color-mix(in srgb, var(--ds-text-secondary) 28%, var(--ds-elevated));
+	--slider-fill-color: var(--ds-accent);
+	-webkit-appearance: none;
+	appearance: none;
+	block-size: 18px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	cursor: pointer;
+}
+
+input[type='range']::-webkit-slider-runnable-track {
+	block-size: var(--slider-track-size);
+	border-radius: 999px;
+	background: var(--slider-track-color);
+}
+
+input[type='range']::-webkit-slider-thumb {
+	-webkit-appearance: none;
+	appearance: none;
+	inline-size: var(--slider-thumb-size);
+	block-size: var(--slider-thumb-size);
+	margin-block-start: calc((var(--slider-track-size) - var(--slider-thumb-size)) / 2);
+	border-radius: 999px;
+	border: 1.5px solid var(--ds-surface);
+	background: var(--slider-fill-color);
+	box-shadow: var(--ds-shadow-xs);
+	transition: transform var(--ds-duration-fast) var(--ds-ease-standard);
+}
+
+input[type='range']:hover::-webkit-slider-thumb {
+	transform: scale(1.14);
+}
+
+input[type='range']::-moz-range-track {
+	block-size: var(--slider-track-size);
+	border-radius: 999px;
+	background: var(--slider-track-color);
+}
+
+input[type='range']::-moz-range-progress {
+	block-size: var(--slider-track-size);
+	border-radius: 999px;
+	background: var(--slider-fill-color);
+}
+
+input[type='range']::-moz-range-thumb {
+	inline-size: var(--slider-thumb-size);
+	block-size: var(--slider-thumb-size);
+	border-radius: 999px;
+	border: 1.5px solid var(--ds-surface);
+	background: var(--slider-fill-color);
+	box-shadow: var(--ds-shadow-xs);
+}
+
+/* Unified native select + progressive base-select picker */
+select,
+.ds-select {
+	background-color: var(--ds-surface);
+	color: var(--ds-text-primary);
+	border: 1px solid var(--ds-border-subtle);
+	border-radius: var(--ds-radius-sm);
+	transition:
+		border-color var(--ds-duration-fast) var(--ds-ease-standard),
+		background-color var(--ds-duration-fast) var(--ds-ease-standard);
+}
+
+select:hover:not(:disabled),
+.ds-select:hover:not(:disabled) {
+	border-color: var(--ds-border-strong);
+}
+
+select:focus-visible,
+.ds-select:focus-visible {
+	outline: none;
+	border-color: var(--ds-accent);
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ds-accent) 24%, transparent);
+}
+
+@supports (appearance: base-select) {
+	select.ds-select,
+	select.ds-select::picker(select) {
+		appearance: base-select;
+	}
+
+	select.ds-select {
+		display: inline-flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 6px;
+	}
+
+	select.ds-select::picker-icon {
+		color: var(--ds-text-secondary);
+		font-size: 0.72em;
+		transition: transform var(--ds-duration-fast) var(--ds-ease-standard);
+	}
+
+	select.ds-select:open::picker-icon {
+		transform: rotate(180deg);
+	}
+
+	select.ds-select::picker(select) {
+		background-color: var(--ds-surface);
+		color: var(--ds-text-primary);
+		border: 1px solid var(--ds-border-strong);
+		border-radius: var(--ds-radius-md);
+		box-shadow: var(--ds-shadow-md);
+		padding: 4px;
+		margin-block-start: 4px;
+	}
+
+	select.ds-select option {
+		padding: 5px 8px;
+		border-radius: var(--ds-radius-xs);
+		cursor: pointer;
+	}
+
+	select.ds-select option:hover,
+	select.ds-select option:focus-visible {
+		background-color: var(--ds-hover);
+	}
+
+	select.ds-select option:checked {
+		background-color: var(--ds-accent-soft);
+		color: var(--ds-accent);
+		font-weight: 600;
+	}
+}
+
+/* Segmented Controls (Fusion 360 / Design System Studio style) */
+.ds-segmented {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	padding: 2px;
+	background-color: var(--ds-canvas-well);
+	border: 1px solid var(--ds-border-subtle);
+	border-radius: var(--ds-radius-sm);
+}
+
+.ds-segmented-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 5px;
+	height: 22px;
+	min-inline-size: 0;
+	min-block-size: 22px;
+	padding: 0 8px;
+	font-size: 11px;
+	font-weight: 500;
+	line-height: 1;
+	border: 1px solid transparent;
+	border-radius: var(--ds-radius-xs);
+	background: transparent;
+	color: var(--ds-text-secondary);
+	cursor: pointer;
+	white-space: nowrap;
+	transition:
+		background-color var(--ds-duration-fast) var(--ds-ease-standard),
+		color var(--ds-duration-fast) var(--ds-ease-standard),
+		border-color var(--ds-duration-fast) var(--ds-ease-standard);
+}
+
+.ds-segmented-btn:hover:not([aria-pressed='true']):not([aria-selected='true']) {
+	color: var(--ds-text-primary);
+	background-color: color-mix(in srgb, var(--ds-surface) 55%, transparent);
+}
+
+.ds-segmented-btn[aria-pressed='true'],
+.ds-segmented-btn[aria-selected='true'],
+.ds-segmented-btn.is-active {
+	background-color: var(--ds-surface);
+	color: var(--ds-text-primary);
+	border-color: var(--ds-border-subtle);
+	font-weight: 600;
+	box-shadow: var(--ds-shadow-xs);
+}
+
+/* Subtle Chrome Toggle (panel visibility, view toggles) */
+.ds-chrome-toggle {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 26px;
+	height: 26px;
+	min-inline-size: 26px;
+	min-block-size: 26px;
+	border: 1px solid transparent;
+	border-radius: var(--ds-radius-sm);
+	background: transparent;
+	color: var(--ds-text-muted);
+	cursor: pointer;
+	transition:
+		background-color var(--ds-duration-fast) var(--ds-ease-standard),
+		border-color var(--ds-duration-fast) var(--ds-ease-standard),
+		color var(--ds-duration-fast) var(--ds-ease-standard);
+}
+
+.ds-chrome-toggle:hover {
+	background-color: var(--ds-hover);
+	color: var(--ds-text-primary);
+}
+
+.ds-chrome-toggle[aria-pressed='true'] {
+	background-color: var(--ds-surface);
+	border-color: var(--ds-border-subtle);
+	color: var(--ds-text-primary);
+	box-shadow: var(--ds-shadow-xs);
+}
+
+/* Compact Icon Button (Design System Studio primitive) */
+.ds-icon-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 26px;
+	height: 26px;
+	padding: 0;
+	border-radius: var(--ds-radius-sm);
+	border: 1px solid var(--ds-border-subtle);
+	background-color: var(--ds-surface);
+	color: var(--ds-text-primary);
+	cursor: pointer;
+	transition:
+		background-color var(--ds-duration-fast) var(--ds-ease-standard),
+		border-color var(--ds-duration-fast) var(--ds-ease-standard),
+		color var(--ds-duration-fast) var(--ds-ease-standard);
+}
+
+.ds-icon-button:hover:not(:disabled) {
+	background-color: var(--ds-elevated);
+	border-color: var(--ds-border-strong);
+}
+
+/* Button Tokens */
+.ds-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	font-weight: 600;
+	border-radius: var(--ds-radius-sm);
+	border: 1px solid transparent;
+	cursor: pointer;
+	user-select: none;
+	white-space: nowrap;
+	transition:
+		background-color var(--ds-duration-fast) var(--ds-ease-standard),
+		border-color var(--ds-duration-fast) var(--ds-ease-standard),
+		color var(--ds-duration-fast) var(--ds-ease-standard);
+}
+
+.ds-btn-primary {
+	background-color: var(--ds-accent);
+	color: var(--ds-on-accent);
+	border-color: var(--ds-accent);
+}
+
+.ds-btn-primary:hover:not(:disabled) {
+	background-color: color-mix(in srgb, var(--ds-accent) 84%, var(--ds-text-primary));
+}
+
+.ds-btn-secondary {
+	background-color: var(--ds-surface);
+	color: var(--ds-text-primary);
+	border-color: var(--ds-border-subtle);
+}
+
+.ds-btn-secondary:hover:not(:disabled) {
+	background-color: var(--ds-elevated);
+	border-color: var(--ds-border-strong);
+}
+
+.ds-btn-ghost {
+	background-color: transparent;
+	color: var(--ds-text-secondary);
+}
+
+.ds-btn-ghost:hover:not(:disabled) {
+	background-color: var(--ds-hover);
+	color: var(--ds-text-primary);
+}
+
+.ds-btn-danger {
+	background-color: var(--ds-danger);
+	color: #ffffff;
+	border-color: var(--ds-danger);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.ds-btn:active:not(:disabled),
+	.ds-timeline-tile:active:not(:disabled) {
+		transform: scale(0.96);
+	}
+}
+
+/* Badges & Tooltips */
+.ds-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 7px;
+	font-size: 10px;
+	font-weight: 600;
+	border-radius: 9999px;
+	border: 1px solid var(--ds-border-subtle);
+	background-color: var(--ds-elevated);
+	color: var(--ds-text-secondary);
+	line-height: 1.25;
+}
+
+.ds-tooltip {
+	background-color: var(--ds-surface);
+	color: var(--ds-text-primary);
+	border: 1px solid var(--ds-border-strong);
+	border-radius: var(--ds-radius-sm);
+	box-shadow: var(--ds-shadow-md);
+	padding: 5px 8px;
+	font-size: 11px;
+	pointer-events: none;
+}
+
+/* Fusion 360 Parametric History Timeline Tiles */
+.ds-timeline-tile {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 26px;
+	height: 24px;
+	flex-shrink: 0;
+	border-radius: var(--ds-radius-xs);
+	border: 1px solid var(--ds-border-subtle);
+	background-color: var(--ds-surface);
+	color: var(--ds-text-secondary);
+	cursor: pointer;
+	transition:
+		background-color var(--ds-duration-fast) var(--ds-ease-standard),
+		border-color var(--ds-duration-fast) var(--ds-ease-standard),
+		color var(--ds-duration-fast) var(--ds-ease-standard),
+		opacity var(--ds-duration-fast) var(--ds-ease-standard);
+}
+
+.ds-timeline-tile:hover {
+	background-color: var(--ds-hover);
+	border-color: var(--ds-border-strong);
+	color: var(--ds-text-primary);
+}
+
+.ds-timeline-tile.is-current {
+	background-color: var(--ds-accent-soft);
+	border-color: var(--ds-accent);
+	color: var(--ds-accent);
+	box-shadow: var(--ds-shadow-xs);
+}
+
+.ds-timeline-tile.is-future {
+	opacity: 0.36;
+	filter: grayscale(0.8);
+}
+
+.ds-timeline-tile.is-future:hover {
+	opacity: 0.78;
+	filter: none;
+}
+
+.ds-rollback-pin {
+	width: 2px;
+	height: 22px;
+	flex-shrink: 0;
+	margin: 0 2px;
+	border-radius: 999px;
+	background: var(--ds-accent);
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ds-accent) 25%, transparent);
+}

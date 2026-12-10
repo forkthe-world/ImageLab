@@ -1,0 +1,46 @@
+{
+	"name": "imagelab",
+	"type": "module",
+	"version": "0.1.0",
+	"license": "MIT-0",
+	"private": true,
+	"scripts": {
+		"dev": "astro dev --host",
+		"build": "astro check && astro build",
+		"preview": "astro preview",
+		"check": "astro check",
+		"format": "prettier --write .",
+		"format:check": "prettier --check .",
+		"tauri:check": "cargo check --manifest-path src-tauri/Cargo.toml",
+		"tauri:dev": "npx --yes @tauri-apps/cli@2 dev",
+		"tauri:build": "npx --yes @tauri-apps/cli@2 build",
+		"test:unit": "npx esbuild src/lib/__tests__/core.test.ts --bundle --platform=node --format=esm --outfile=.test-dist/core.test.mjs && node --test .test-dist/core.test.mjs && node -e \"require('node:fs').rmSync('.test-dist',{recursive:true,force:true})\""
+	},
+	"dependencies": {
+		"@astrojs/react": "^7.1.9",
+		"@fontsource/dm-serif-display": "^5.2.8",
+		"@fontsource/libre-baskerville": "^5.2.8",
+		"@fontsource/raleway": "^5.2.8",
+		"@fontsource/source-code-pro": "^5.2.8",
+		"@tailwindcss/vite": "^4.3.5",
+		"astro": "^7.4.14",
+		"axios": "^1.22.0",
+		"fflate": "^0.8.2",
+		"lucide-react": "^1.77.0",
+		"react": "^19.1.0",
+		"react-dom": "^19.1.0",
+		"tailwindcss": "^4.3.5",
+		"zustand": "^5.1.0"
+	},
+	"devDependencies": {
+		"@astrojs/check": "^0.9.12",
+		"@types/node": "^22.15.0",
+		"@types/react": "^19.1.0",
+		"@types/react-dom": "^19.1.0",
+		"esbuild": "^0.28.0",
+		"prettier": "^3.5.3",
+		"prettier-plugin-astro": "^0.14.1",
+		"prettier-plugin-tailwindcss": "^0.6.11",
+		"typescript": "^5.8.2"
+	}
+}

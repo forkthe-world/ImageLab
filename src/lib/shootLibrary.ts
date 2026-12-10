@@ -1,0 +1,496 @@
+// Shoot Folder Library (Capture One-Style Session)
+// --------------------------------------------------
+// Description: Zero-copy folder scanning via File System Access API (with webkitdirectory fallback),
+// non-destructive .imagelab sidecar pairing, culling (1-5 stars, Pick/Reject), and Look Sync.
+
+import { stripFileExtension } from './documentFactory'
+import { detId } from './id'
+import type { ColorAdjustments, PostFilterSettings, RelightSettings, StudioDocument } from './types'
+
+export type ShootFlag = 'none' | 'pick' | 'reject'
+export type ShootRating = 0 | 1 | 2 | 3 | 4 | 5
+export type ShootFilterFlag = 'all' | 'pick' | 'unflagged' | 'reject'
+export type ShootSortBy = 'name' | 'date-desc' | 'date-asc' | 'rating'
+
+export interface ShootFilterCriteria {
+	query: string
+	flag: ShootFilterFlag
+	minRating: ShootRating
+	sortBy: ShootSortBy
+}
+
+export type ShootRelightLook = Pick<
+	RelightSettings,
+	| 'enabled'
+	| 'ambientIntensity'
+	| 'ambientColor'
+	| 'roughness'
+	| 'metallic'
+	| 'normalStrength'
+	| 'depthHeightScale'
+	| 'layerDepthSpread'
+	| 'castShadows'
+	| 'shadowStrength'
+	| 'shadowSoftness'
+	| 'toneMapper'
+	| 'clearcoat'
+	| 'clearcoatRoughness'
+	| 'subsurface'
+	| 'subsurfaceColor'
+	| 'microBump'
+	| 'selfShadowStrength'
+	| 'ssaoStrength'
+	| 'ssaoRadius'
+	| 'delightStrength'
+	| 'lights'
+>
+
+export interface ShootLookPreset {
+	name: string
+	adjustments: ColorAdjustments
+	postFx?: PostFilterSettings
+	relight: ShootRelightLook
+}
+
+export interface ShootFileHandleLike {
+	kind: 'file'
+	name: string
+	getFile: () => Promise<File>
+	createWritable?: () => Promise<{
+		write: (data: Uint8Array | Blob | string) => Promise<void>
+		close: () => Promise<void>
+	}>
+}
+
+export interface ShootDirectoryHandleLike {
+	kind: 'directory'
+	name: string
+	values: () => AsyncIterable<ShootFileHandleLike | ShootDirectoryHandleLike>
+	getFileHandle: (name: string, opts?: { create?: boolean }) => Promise<ShootFileHandleLike>
+	queryPermission?: (desc: { mode: 'read' | 'readwrite' }) => Promise<string>
+	requestPermission?: (desc: { mode: 'read' | 'readwrite' }) => Promise<string>
+}
+
+export interface ScannedShootEntry {
+	id: string
+	name: string
+	baseName: string
+	relativePath: string
+	lastModified: number
+	size: number
+	mime: string
+	hasSidecar: boolean
+	sidecarFileName: string
+	file?: File
+	fileHandle?: ShootFileHandleLike
+	sidecarHandle?: ShootFileHandleLike
+	sidecarFile?: File
+}
+
+export interface ShootItem extends ScannedShootEntry {
+	thumbUrl: string
+	rating: ShootRating
+	flag: ShootFlag
+}
+
+const IMAGE_EXT_RE = /\.(png|jpe?g|webp|avif|gif|bmp)$/i
+
+export function isSupportedShootImage(filename: string): boolean {
+	const name = filename.trim()
+	if (!name || name.startsWith('.')) return false
+	if (name.toLowerCase().endsWith('.imagelab')) return false
+	return IMAGE_EXT_RE.test(name)
+}
+
+export function getSidecarNameForPhoto(filename: string): string {
+	return `${stripFileExtension(filename)}.imagelab`
+}
+
+export function filterAndSortShootItems(
+	items: ShootItem[],
+	criteria: ShootFilterCriteria
+): ShootItem[] {
+	const q = criteria.query.trim().toLowerCase()
+	const filtered = items.filter((item) => {
+		if (q && !item.name.toLowerCase().includes(q)) return false
+		if (criteria.flag === 'pick' && item.flag !== 'pick') return false
+		if (criteria.flag === 'reject' && item.flag !== 'reject') return false
+		if (criteria.flag === 'unflagged' && item.flag !== 'none') return false
+		if (item.rating < criteria.minRating) return false
+		return true
+	})
+
+	return filtered.sort((a, b) => {
+		if (criteria.sortBy === 'date-desc') return b.lastModified - a.lastModified
+		if (criteria.sortBy === 'date-asc') return a.lastModified - b.lastModified
+		if (criteria.sortBy === 'rating') {
+			if (b.rating !== a.rating) return b.rating - a.rating
+		}
+		return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+	})
+}
+
+export function mergeScannedShootEntries(
+	existing: ShootItem[],
+	scanned: ScannedShootEntry[],
+	savedMeta: Record<string, { rating: ShootRating; flag: ShootFlag }> = {}
+): { items: ShootItem[]; addedIds: string[]; removedThumbUrls: string[] } {
+	const prevById = new Map(existing.map((it) => [it.id, it]))
+	const nextIds = new Set(scanned.map((s) => s.id))
+	const addedIds: string[] = []
+	const removedThumbUrls: string[] = []
+
+	for (const prev of existing) {
+		if (!nextIds.has(prev.id) && prev.thumbUrl) {
+			removedThumbUrls.push(prev.thumbUrl)
+		}
+	}
+
+	const items: ShootItem[] = scanned.map((entry) => {
+		const prev = prevById.get(entry.id)
+		if (prev) {
+			return {
+				...entry,
+				thumbUrl: prev.thumbUrl,
+				rating: prev.rating,
+				flag: prev.flag
+			}
+		}
+		addedIds.push(entry.id)
+		const meta = savedMeta[entry.id]
+		return {
+			...entry,
+			thumbUrl: '',
+			rating: meta?.rating ?? 0,
+			flag: meta?.flag ?? 'none'
+		}
+	})
+
+	return { items, addedIds, removedThumbUrls }
+}
+
+export function extractLookFromDocument(doc: StudioDocument): ShootLookPreset | null {
+	const selected = doc.layers.find((l) => l.id === doc.selectedLayerId && l.kind === 'raster')
+	const fallbackRaster =
+		selected ??
+		doc.layers.find((l) => l.visible && l.kind === 'raster') ??
+		doc.layers.find((l) => l.visible) ??
+		doc.layers[0]
+	if (!fallbackRaster && !doc.relight.enabled) return null
+
+	const r = doc.relight
+	return {
+		name: doc.name,
+		adjustments: structuredClone(
+			fallbackRaster?.adjustments ?? {
+				exposure: 0,
+				contrast: 0,
+				saturation: 0,
+				temperature: 0,
+				tint: 0,
+				vignette: 0,
+				highlights: 0,
+				shadows: 0,
+				whites: 0,
+				blacks: 0,
+				clarity: 0,
+				dehaze: 0,
+				shadowTint: [0, 0],
+				midtoneTint: [0, 0],
+				highlightTint: [0, 0]
+			}
+		),
+		postFx: doc.postFx ? structuredClone(doc.postFx) : undefined,
+		relight: {
+			enabled: r.enabled,
+			ambientIntensity: r.ambientIntensity,
+			ambientColor: r.ambientColor,
+			roughness: r.roughness,
+			metallic: r.metallic,
+			normalStrength: r.normalStrength,
+			depthHeightScale: r.depthHeightScale,
+			layerDepthSpread: r.layerDepthSpread,
+			castShadows: r.castShadows,
+			shadowStrength: r.shadowStrength,
+			shadowSoftness: r.shadowSoftness,
+			toneMapper: r.toneMapper,
+			clearcoat: r.clearcoat,
+			clearcoatRoughness: r.clearcoatRoughness,
+			subsurface: r.subsurface,
+			subsurfaceColor: r.subsurfaceColor,
+			microBump: r.microBump,
+			selfShadowStrength: r.selfShadowStrength,
+			ssaoStrength: r.ssaoStrength,
+			ssaoRadius: r.ssaoRadius,
+			delightStrength: r.delightStrength,
+			lights: structuredClone(r.lights)
+		}
+	}
+}
+
+export function applyLookToDocument(doc: StudioDocument, look: ShootLookPreset): StudioDocument {
+	const next = structuredClone(doc)
+	const selectedRaster = next.layers.find(
+		(l) => l.id === next.selectedLayerId && l.kind === 'raster'
+	)
+	const targetLayers = selectedRaster
+		? [selectedRaster]
+		: next.layers.filter((l) => l.kind === 'raster')
+
+	for (const layer of targetLayers) {
+		layer.adjustments = structuredClone(look.adjustments)
+	}
+
+	if (look.postFx) {
+		next.postFx = structuredClone(look.postFx)
+	} else {
+		delete next.postFx
+	}
+
+	next.relight = {
+		...next.relight,
+		...structuredClone(look.relight)
+	}
+
+	const trimmedHistory = next.history.slice(0, next.historyIndex + 1)
+	trimmedHistory.push({
+		id: detId('op', `shoot-look-${Date.now()}`),
+		label: 'Apply Shoot Look',
+		kind: 'relight',
+		timestamp: new Date().toISOString(),
+		snapshot: {
+			width: next.width,
+			height: next.height,
+			aspectRatio: next.aspectRatio,
+			backgroundColor: next.backgroundColor,
+			layers: structuredClone(next.layers),
+			selectedLayerId: next.selectedLayerId,
+			relight: structuredClone(next.relight),
+			depthFx: structuredClone(next.depthFx)
+		}
+	})
+	next.history = trimmedHistory
+	next.historyIndex = trimmedHistory.length - 1
+	next.modifiedAt = Date.now()
+	return next
+}
+
+interface DirectoryPickerWindow extends Window {
+	showDirectoryPicker?: (opts?: {
+		mode?: 'read' | 'readwrite'
+	}) => Promise<ShootDirectoryHandleLike>
+}
+
+export function isDirectoryPickerSupported(): boolean {
+	if (typeof window === 'undefined') return false
+	return typeof (window as DirectoryPickerWindow).showDirectoryPicker === 'function'
+}
+
+export async function pickShootDirectory(): Promise<{
+	handle: ShootDirectoryHandleLike
+	writable: boolean
+} | null> {
+	if (typeof window === 'undefined') return null
+	const w = window as DirectoryPickerWindow
+	if (typeof w.showDirectoryPicker !== 'function') return null
+
+	try {
+		const handle = await w.showDirectoryPicker({ mode: 'readwrite' })
+		return { handle, writable: true }
+	} catch (err) {
+		if ((err as { name?: string })?.name === 'AbortError') return null
+		try {
+			const handle = await w.showDirectoryPicker({ mode: 'read' })
+			return { handle, writable: false }
+		} catch {
+			return null
+		}
+	}
+}
+
+export async function scanDirectoryHandle(
+	dirHandle: ShootDirectoryHandleLike
+): Promise<ScannedShootEntry[]> {
+	const sidecars = new Map<string, ShootFileHandleLike>()
+	const photos: Array<{ handle: ShootFileHandleLike; file: File }> = []
+
+	for await (const entry of dirHandle.values()) {
+		if (entry.kind !== 'file') continue
+		if (entry.name.toLowerCase().endsWith('.imagelab')) {
+			sidecars.set(entry.name.toLowerCase(), entry)
+		} else if (isSupportedShootImage(entry.name)) {
+			const file = await entry.getFile()
+			photos.push({ handle: entry, file })
+		}
+	}
+
+	return photos.map(({ handle, file }) => {
+		const sidecarFileName = getSidecarNameForPhoto(file.name)
+		const sidecarHandle = sidecars.get(sidecarFileName.toLowerCase())
+		return {
+			id: file.name,
+			name: file.name,
+			baseName: stripFileExtension(file.name),
+			relativePath: file.name,
+			lastModified: file.lastModified,
+			size: file.size,
+			mime: file.type || 'image/jpeg',
+			hasSidecar: Boolean(sidecarHandle),
+			sidecarFileName,
+			file,
+			fileHandle: handle,
+			sidecarHandle
+		}
+	})
+}
+
+export function scanFileListForShoot(files: FileList): {
+	folderName: string
+	entries: ScannedShootEntry[]
+} {
+	const arr = Array.from(files)
+	const firstRel = arr[0]?.webkitRelativePath || ''
+	const folderName = firstRel.split('/')[0] || 'Shoot Folder'
+
+	const sidecars = new Map<string, File>()
+	const photos: File[] = []
+
+	for (const f of arr) {
+		const rel = f.webkitRelativePath || f.name
+		const depth = rel.split('/').length
+		// Keep top-level folder files (webkitRelativePath is "Folder/file.jpg" -> depth 2)
+		if (firstRel && depth > 2) continue
+		if (f.name.toLowerCase().endsWith('.imagelab')) {
+			sidecars.set(f.name.toLowerCase(), f)
+		} else if (isSupportedShootImage(f.name)) {
+			photos.push(f)
+		}
+	}
+
+	const entries: ScannedShootEntry[] = photos.map((file) => {
+		const sidecarFileName = getSidecarNameForPhoto(file.name)
+		const sidecarFile = sidecars.get(sidecarFileName.toLowerCase())
+		return {
+			id: file.name,
+			name: file.name,
+			baseName: stripFileExtension(file.name),
+			relativePath: file.webkitRelativePath || file.name,
+			lastModified: file.lastModified,
+			size: file.size,
+			mime: file.type || 'image/jpeg',
+			hasSidecar: Boolean(sidecarFile),
+			sidecarFileName,
+			file,
+			sidecarFile
+		}
+	})
+
+	return { folderName, entries }
+}
+
+export async function createThumbnailObjectUrl(file: File, maxEdge = 320): Promise<string> {
+	if (typeof document === 'undefined' || typeof URL === 'undefined') return ''
+	if (typeof createImageBitmap !== 'function') return URL.createObjectURL(file)
+	try {
+		const bmp = await createImageBitmap(file)
+		const scale = Math.min(1, maxEdge / Math.max(bmp.width, bmp.height, 1))
+		const w = Math.max(16, Math.round(bmp.width * scale))
+		const h = Math.max(16, Math.round(bmp.height * scale))
+		const canvas = document.createElement('canvas')
+		canvas.width = w
+		canvas.height = h
+		const ctx = canvas.getContext('2d')
+		if (!ctx) {
+			bmp.close()
+			return URL.createObjectURL(file)
+		}
+		ctx.drawImage(bmp, 0, 0, w, h)
+		bmp.close()
+		const blob = await new Promise<Blob | null>((resolve) =>
+			canvas.toBlob(resolve, 'image/jpeg', 0.82)
+		)
+		return blob ? URL.createObjectURL(blob) : URL.createObjectURL(file)
+	} catch {
+		return URL.createObjectURL(file)
+	}
+}
+
+export async function loadSidecarBytes(item: ShootItem): Promise<Uint8Array | null> {
+	try {
+		if (item.sidecarHandle) {
+			const f = await item.sidecarHandle.getFile()
+			return new Uint8Array(await f.arrayBuffer())
+		}
+		if (item.sidecarFile) {
+			return new Uint8Array(await item.sidecarFile.arrayBuffer())
+		}
+	} catch {
+		return null
+	}
+	return null
+}
+
+export async function saveSidecarToDirectory(
+	dirHandle: ShootDirectoryHandleLike,
+	photoName: string,
+	bytes: Uint8Array
+): Promise<{ ok: boolean; fileName: string; handle?: ShootFileHandleLike; error?: string }> {
+	const fileName = getSidecarNameForPhoto(photoName)
+	try {
+		if (typeof dirHandle.queryPermission === 'function') {
+			const perm = await dirHandle.queryPermission({ mode: 'readwrite' })
+			if (perm !== 'granted' && typeof dirHandle.requestPermission === 'function') {
+				const requested = await dirHandle.requestPermission({ mode: 'readwrite' })
+				if (requested !== 'granted') {
+					return { ok: false, fileName, error: 'Folder write permission denied' }
+				}
+			}
+		}
+		const fileHandle = await dirHandle.getFileHandle(fileName, { create: true })
+		if (typeof fileHandle.createWritable !== 'function') {
+			return { ok: false, fileName, error: 'Writable stream unsupported' }
+		}
+		const writable = await fileHandle.createWritable()
+		const copy = new Uint8Array(bytes.byteLength)
+		copy.set(bytes)
+		await writable.write(copy)
+		await writable.close()
+		return { ok: true, fileName, handle: fileHandle }
+	} catch (err) {
+		return {
+			ok: false,
+			fileName,
+			error: err instanceof Error ? err.message : 'Failed to save sidecar'
+		}
+	}
+}
+
+const META_PREFIX = 'imagelab.shoot.meta.v1:'
+
+export function loadSessionMetaMap(
+	folderName: string
+): Record<string, { rating: ShootRating; flag: ShootFlag }> {
+	if (typeof window === 'undefined') return {}
+	try {
+		const raw = window.localStorage.getItem(`${META_PREFIX}${folderName}`)
+		if (!raw) return {}
+		return JSON.parse(raw) as Record<string, { rating: ShootRating; flag: ShootFlag }>
+	} catch {
+		return {}
+	}
+}
+
+export function saveSessionMetaMap(folderName: string, items: ShootItem[]): void {
+	if (typeof window === 'undefined') return
+	try {
+		const map: Record<string, { rating: ShootRating; flag: ShootFlag }> = {}
+		for (const item of items) {
+			if (item.rating > 0 || item.flag !== 'none') {
+				map[item.id] = { rating: item.rating, flag: item.flag }
+			}
+		}
+		window.localStorage.setItem(`${META_PREFIX}${folderName}`, JSON.stringify(map))
+	} catch {
+		// Ignore localStorage quota/privacy errors
+	}
+}

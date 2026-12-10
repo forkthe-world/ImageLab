@@ -1,0 +1,10 @@
+node_modules
+dist
+.astro
+.test-dist
+.git
+src-tauri
+.env
+.env.*
+*.imagelab
+

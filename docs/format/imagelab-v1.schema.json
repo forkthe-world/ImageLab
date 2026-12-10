@@ -1,0 +1,246 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://imagelab.local/schemas/imagelab-v1.schema.json",
+	"title": "ImageLab Project v1",
+	"type": "object",
+	"required": [
+		"id",
+		"name",
+		"formatVersion",
+		"width",
+		"height",
+		"aspectRatio",
+		"layers",
+		"relight",
+		"depthFx"
+	],
+	"properties": {
+		"id": { "type": "string", "minLength": 1 },
+		"name": { "type": "string", "minLength": 1 },
+		"formatVersion": { "type": "integer", "const": 1 },
+		"schemaRevision": { "type": "string" },
+		"width": { "type": "integer", "minimum": 64, "maximum": 16384 },
+		"height": { "type": "integer", "minimum": 64, "maximum": 16384 },
+		"aspectRatio": {
+			"type": "string",
+			"enum": [
+				"1:1",
+				"1:4",
+				"1:8",
+				"2:3",
+				"3:2",
+				"3:4",
+				"4:1",
+				"4:3",
+				"4:5",
+				"5:4",
+				"8:1",
+				"9:16",
+				"16:9",
+				"21:9"
+			]
+		},
+		"backgroundColor": { "type": "string" },
+		"selectedLayerId": { "type": ["string", "null"] },
+		"layers": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"required": [
+					"id",
+					"name",
+					"kind",
+					"visible",
+					"locked",
+					"opacity",
+					"blendMode",
+					"x",
+					"y",
+					"width",
+					"height",
+					"scaleX",
+					"scaleY",
+					"rotation",
+					"zDepth"
+				],
+				"properties": {
+					"id": { "type": "string" },
+					"name": { "type": "string" },
+					"kind": { "type": "string", "enum": ["raster", "text", "svg"] },
+					"visible": { "type": "boolean" },
+					"locked": { "type": "boolean" },
+					"opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+					"blendMode": {
+						"type": "string",
+						"enum": [
+							"normal",
+							"multiply",
+							"screen",
+							"overlay",
+							"darken",
+							"lighten",
+							"color-dodge",
+							"color-burn",
+							"hard-light",
+							"soft-light",
+							"difference",
+							"exclusion"
+						]
+					},
+					"x": { "type": "number" },
+					"y": { "type": "number" },
+					"width": { "type": "number", "minimum": 1 },
+					"height": { "type": "number", "minimum": 1 },
+					"scaleX": { "type": "number" },
+					"scaleY": { "type": "number" },
+					"rotation": { "type": "number" },
+					"zDepth": { "type": "number", "minimum": 0, "maximum": 1 },
+					"srcRef": { "type": "string" },
+					"maskRef": { "type": "string" },
+					"maskMode": { "type": "string", "enum": ["opacity", "ai-edit"] },
+					"maskInverted": { "type": "boolean" },
+					"maskFeather": { "type": "number", "minimum": 0 },
+					"clippedToBelow": { "type": "boolean" },
+					"alphaLock": { "type": "boolean" },
+					"colorTag": {
+						"type": "string",
+						"enum": ["none", "copper", "amber", "sage", "slate", "crimson"]
+					},
+					"groupId": { "type": "string" },
+					"svgMarkup": { "type": "string" },
+					"perceptionRefs": {
+						"type": "object",
+						"properties": {
+							"normalRef": { "type": "string" },
+							"normalTransform": { "$ref": "#/$defs/uvTransform" },
+							"depthRef": { "type": "string" },
+							"depthTransform": { "$ref": "#/$defs/uvTransform" },
+							"segmentationRef": { "type": "string" },
+							"segmentationTransform": { "$ref": "#/$defs/uvTransform" },
+							"albedoRef": { "type": "string" },
+							"roughnessRef": { "type": "string" },
+							"metallicRef": { "type": "string" },
+							"aoRef": { "type": "string" },
+							"emissiveRef": { "type": "string" }
+						}
+					},
+					"relight": {
+						"type": "object",
+						"properties": {
+							"enabled": { "type": "boolean" },
+							"castShadow": { "type": "boolean" },
+							"intensity": { "type": "number", "minimum": 0, "maximum": 2 },
+							"roughness": { "type": "number", "minimum": 0.04, "maximum": 1 },
+							"metallic": { "type": "number", "minimum": 0, "maximum": 1 },
+							"clearcoat": { "type": "number", "minimum": 0, "maximum": 1 },
+							"subsurface": { "type": "number", "minimum": 0, "maximum": 1 }
+						}
+					},
+					"extensions": { "type": "object", "additionalProperties": true }
+				}
+			}
+		},
+		"extensions": { "type": "object", "additionalProperties": true },
+		"groups": { "type": "array" },
+		"postFx": { "type": "object", "additionalProperties": true },
+		"guides": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"required": ["id", "axis", "pos"],
+				"properties": {
+					"id": { "type": "string" },
+					"axis": { "type": "string", "enum": ["x", "y"] },
+					"pos": { "type": "number" }
+				}
+			}
+		},
+		"relight": {
+			"type": "object",
+			"required": [
+				"enabled",
+				"ambientIntensity",
+				"ambientColor",
+				"roughness",
+				"normalStrength",
+				"lights"
+			],
+			"properties": {
+				"enabled": { "type": "boolean" },
+				"ambientIntensity": { "type": "number" },
+				"ambientColor": { "type": "string" },
+				"roughness": { "type": "number" },
+				"metallic": { "type": "number", "minimum": 0, "maximum": 1 },
+				"normalStrength": { "type": "number" },
+				"bumpFromDepth": { "type": "boolean" },
+				"flipNormalX": { "type": "boolean" },
+				"flipNormalY": { "type": "boolean" },
+				"depthHeightScale": { "type": "number" },
+				"layerDepthSpread": { "type": "number" },
+				"castShadows": { "type": "boolean" },
+				"shadowStrength": { "type": "number" },
+				"shadowSoftness": { "type": "number" },
+				"toneMapper": {
+					"type": "string",
+					"enum": ["aces", "agx", "pbr-neutral", "reinhard", "linear"]
+				},
+				"clearcoat": { "type": "number", "minimum": 0, "maximum": 1 },
+				"clearcoatRoughness": { "type": "number", "minimum": 0.04, "maximum": 1 },
+				"subsurface": { "type": "number", "minimum": 0, "maximum": 1 },
+				"subsurfaceColor": { "type": "string" },
+				"microBump": { "type": "number", "minimum": 0, "maximum": 1 },
+				"selfShadowStrength": { "type": "number", "minimum": 0, "maximum": 1 },
+				"ssaoStrength": { "type": "number", "minimum": 0, "maximum": 1 },
+				"ssaoRadius": { "type": "number", "minimum": 1, "maximum": 32 },
+				"lights": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"affectedLayerIds": { "type": "array", "items": { "type": "string" } }
+						}
+					}
+				}
+			}
+		},
+		"depthFx": {
+			"type": "object",
+			"required": [
+				"dofEnabled",
+				"focusDepth",
+				"aperture",
+				"maxBlurPx",
+				"fogEnabled",
+				"fogColor",
+				"fogDensity",
+				"fogStart",
+				"parallaxEnabled",
+				"parallaxStrength"
+			],
+			"properties": {
+				"dofEnabled": { "type": "boolean" },
+				"focusDepth": { "type": "number" },
+				"aperture": { "type": "number" },
+				"maxBlurPx": { "type": "number" },
+				"fogEnabled": { "type": "boolean" },
+				"fogColor": { "type": "string" },
+				"fogDensity": { "type": "number" },
+				"fogStart": { "type": "number" },
+				"parallaxEnabled": { "type": "boolean" },
+				"parallaxStrength": { "type": "number" }
+			}
+		}
+	},
+	"$defs": {
+		"uvTransform": {
+			"type": "object",
+			"required": ["offsetX", "offsetY", "scaleX", "scaleY"],
+			"properties": {
+				"offsetX": { "type": "number" },
+				"offsetY": { "type": "number" },
+				"scaleX": { "type": "number", "exclusiveMinimum": 0 },
+				"scaleY": { "type": "number", "exclusiveMinimum": 0 }
+			}
+		}
+	}
+}

@@ -1,0 +1,53 @@
+---
+// BaseLayout
+// ----------
+// Description: Root Astro shell with FOUC-free color-scheme initialization and local Fontsource fonts.
+// Properties:
+// - title: Document title.
+
+// Styles
+import '../styles/global.css'
+// Fonts
+import '@fontsource/dm-serif-display/400.css'
+import '@fontsource/dm-serif-display/400-italic.css'
+import '@fontsource/libre-baskerville/400.css'
+import '@fontsource/libre-baskerville/700.css'
+import '@fontsource/raleway/400.css'
+import '@fontsource/raleway/500.css'
+import '@fontsource/raleway/600.css'
+import '@fontsource/source-code-pro/400.css'
+import '@fontsource/source-code-pro/500.css'
+
+type Props = {
+	title?: string
+}
+
+const { title = 'ImageLab — Nano Banana 3 Studio' } = Astro.props
+---
+
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<meta name="color-scheme" content="light" />
+		<meta name="theme-color" content="#130f0c" media="(prefers-color-scheme: dark)" />
+		<meta name="theme-color" content="#f4efe8" media="(prefers-color-scheme: light)" />
+		<link rel="manifest" href="/manifest.webmanifest" />
+		<script is:inline>
+			try {
+				var s = localStorage.getItem('imagelab-color-scheme')
+				if (s === 'dark') {
+					document.querySelector('meta[name="color-scheme"]').content = 'dark'
+				} else if (s === 'system') {
+					document.querySelector('meta[name="color-scheme"]').content = 'light dark'
+				}
+			} catch (e) {}
+		</script>
+		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+		<title>{title}</title>
+	</head>
+	<body>
+		<slot />
+	</body>
+</html>

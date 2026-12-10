@@ -1,0 +1,16 @@
+---
+// Index Page
+// ----------
+// Description: Full-window desktop studio entry point mounting <StudioRoot client:only="react" />.
+
+// Components
+import BaseLayout from '../layouts/BaseLayout.astro'
+import StudioRoot from '../components/studio/StudioRoot'
+---
+
+<BaseLayout title="ImageLab — Nano Banana 3 Studio">
+	<div class="h-dvh w-screen overflow-hidden">
+		<StudioRoot client:only="react" />
+	</div>
+</BaseLayout>
+

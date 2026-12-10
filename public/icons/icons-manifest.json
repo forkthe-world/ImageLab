@@ -1,0 +1,33 @@
+{
+  "model": "google/gemini-nano-banana-3",
+  "icons": {
+    "logo-app": {
+      "subject": "interlocking translucent frosted glass monogram letters I and L matching the exact reference: vertical translucent burnished copper bar on the left overlapped by a warm frosted ivory glass L shape on the right with a smooth curved inner bottom-right corner",
+      "theme": "dark",
+      "variant": "tile",
+      "files": [
+        {
+          "size": 512,
+          "path": "public/icons/logo-app.png"
+        },
+        {
+          "size": 256,
+          "path": "public/icons/logo-app@256.png"
+        },
+        {
+          "size": 128,
+          "path": "public/icons/logo-app@128.png"
+        },
+        {
+          "size": 64,
+          "path": "public/icons/logo-app@64.png"
+        },
+        {
+          "size": 32,
+          "path": "public/icons/logo-app@32.png"
+        }
+      ]
+    }
+  },
+  "updatedAt": "2026-12-09T20:57:30.847Z"
+}

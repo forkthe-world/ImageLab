@@ -1,0 +1,323 @@
+// Viewport Geometry & Draft Helpers
+// ---------------------------------
+// Description: Pure artboard/layer coordinate math, transform handles, cursor mapping,
+// and imperative drag-draft composition helpers shared by Viewport and its overlay renderer.
+
+import type { Layer, Light3D, StudioDocument } from '../../../lib/types'
+
+export const RULER_PX = 22
+
+export type HandleKind = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'rot'
+
+export interface HandlePt {
+	kind: HandleKind
+	ax: number
+	ay: number
+}
+
+export interface ViewportCam {
+	panX: number
+	panY: number
+	zoom: number
+}
+
+export interface ViewportDraft {
+	layerPatch: Record<string, Partial<Layer>>
+	lightPatch: Record<string, Partial<Light3D>>
+	wipeX: number | null
+	parallaxX: number | null
+	parallaxY: number | null
+	liveMaskOverride: { layerId: string; canvas: HTMLCanvasElement } | null
+	liveRasterOverride: { layerId: string; canvas: HTMLCanvasElement } | null
+	draftShape: { x0: number; y0: number; x1: number; y1: number } | null
+	hoverLayer: Layer | null
+	hoverHandle: HandleKind | null
+	hoverLightId: string | null
+	hoverWipe: boolean
+	hoverGuideAxis: 'x' | 'y' | null
+	draftGuide: { guideId: string | null; axis: 'x' | 'y'; pos: number } | null
+	snapX: number | null
+	snapY: number | null
+	hudText: string | null
+	loupeHex: string | null
+	marquee: { x0: number; y0: number; x1: number; y1: number } | null
+	compareUnlit: boolean
+}
+
+export type ViewportDragState =
+	| null
+	| { kind: 'pan'; startX: number; startY: number; origPanX: number; origPanY: number }
+	| {
+			kind: 'layer'
+			primaryId: string
+			startX: number
+			startY: number
+			moved: boolean
+			collapseOnClickId: string | null
+			items: Array<{ id: string; origX: number; origY: number }>
+	  }
+	| {
+			kind: 'marquee'
+			startAx: number
+			startAy: number
+			additive: boolean
+			baseIds: string[]
+	  }
+	| {
+			kind: 'resize'
+			layerId: string
+			handle: Exclude<HandleKind, 'rot'>
+			startAx: number
+			startAy: number
+			origLayer: Layer
+	  }
+	| {
+			kind: 'rotate'
+			layerId: string
+			cx: number
+			cy: number
+			startAngle: number
+			origRot: number
+	  }
+	| { kind: 'light'; lightId: string; zMode: boolean; startSy: number; origZ: number }
+	| { kind: 'wipe' }
+	| { kind: 'guide'; guideId: string | null; axis: 'x' | 'y'; pos: number }
+	| { kind: 'paint'; mode: 'mask' | 'erase' | 'doodle' | 'color'; layerId: string }
+	| { kind: 'shape'; startAx: number; startAy: number }
+
+export function createInitialViewportDraft(): ViewportDraft {
+	return {
+		layerPatch: {},
+		lightPatch: {},
+		wipeX: null,
+		parallaxX: null,
+		parallaxY: null,
+		liveMaskOverride: null,
+		liveRasterOverride: null,
+		draftShape: null,
+		hoverLayer: null,
+		hoverHandle: null,
+		hoverLightId: null,
+		hoverWipe: false,
+		hoverGuideAxis: null,
+		draftGuide: null,
+		snapX: null,
+		snapY: null,
+		hudText: null,
+		loupeHex: null,
+		marquee: null,
+		compareUnlit: false
+	}
+}
+
+export function getLayerGeometry(layer: Layer) {
+	const absSx = Math.max(0.01, Math.abs(layer.scaleX))
+	const absSy = Math.max(0.01, Math.abs(layer.scaleY))
+	const w = layer.width * absSx
+	const h = layer.height * absSy
+	const cx = layer.x + w * 0.5
+	const cy = layer.y + h * 0.5
+	const rad = (layer.rotation * Math.PI) / 180
+	return { w, h, cx, cy, rad, cos: Math.cos(rad), sin: Math.sin(rad) }
+}
+
+export function localToArt(layer: Layer, lx: number, ly: number): { ax: number; ay: number } {
+	const { cx, cy, cos, sin } = getLayerGeometry(layer)
+	return {
+		ax: cx + lx * cos - ly * sin,
+		ay: cy + lx * sin + ly * cos
+	}
+}
+
+export function artToLayerPx(layer: Layer, ax: number, ay: number): { lx: number; ly: number } {
+	const absSx = Math.max(0.01, Math.abs(layer.scaleX))
+	const absSy = Math.max(0.01, Math.abs(layer.scaleY))
+	const cx = layer.x + layer.width * absSx * 0.5
+	const cy = layer.y + layer.height * absSy * 0.5
+	const rad = (layer.rotation * Math.PI) / 180
+	const cos = Math.cos(rad)
+	const sin = Math.sin(rad)
+	const sx = (layer.scaleX < 0 ? -1 : 1) * absSx
+	const sy = (layer.scaleY < 0 ? -1 : 1) * absSy
+	const dx = ax - cx
+	const dy = ay - cy
+	return {
+		lx: (dx * cos + dy * sin) / sx + layer.width * 0.5,
+		ly: (-dx * sin + dy * cos) / sy + layer.height * 0.5
+	}
+}
+
+export function getLayerHandles(layer: Layer, zoom: number): HandlePt[] {
+	const { w, h } = getLayerGeometry(layer)
+	const hw = w * 0.5
+	const hh = h * 0.5
+	const rotDist = 26 / Math.max(0.1, zoom)
+	const pts: Array<[HandleKind, number, number]> = [
+		['nw', -hw, -hh],
+		['n', 0, -hh],
+		['ne', hw, -hh],
+		['e', hw, 0],
+		['se', hw, hh],
+		['s', 0, hh],
+		['sw', -hw, hh],
+		['w', -hw, 0],
+		['rot', 0, -hh - rotDist]
+	]
+	return pts.map(([kind, lx, ly]) => ({ kind, ...localToArt(layer, lx, ly) }))
+}
+
+export function cursorForHandle(kind: HandleKind, rotationDeg: number): string {
+	if (kind === 'rot') return 'grab'
+	const baseAngle: Record<Exclude<HandleKind, 'rot'>, number> = {
+		e: 0,
+		se: 45,
+		s: 90,
+		sw: 135,
+		w: 180,
+		nw: 225,
+		n: 270,
+		ne: 315
+	}
+	const ang = (((baseAngle[kind] + rotationDeg) % 180) + 180) % 180
+	if (ang < 22.5 || ang >= 157.5) return 'ew-resize'
+	if (ang < 67.5) return 'nwse-resize'
+	if (ang < 112.5) return 'ns-resize'
+	return 'nesw-resize'
+}
+
+export const MIN_VIEWPORT_ZOOM = 0.05
+export const MAX_VIEWPORT_ZOOM = 16
+
+export function clampViewportZoom(zoom: number): number {
+	if (!Number.isFinite(zoom)) return 1
+	return Math.min(MAX_VIEWPORT_ZOOM, Math.max(MIN_VIEWPORT_ZOOM, zoom))
+}
+
+export function computeWheelZoomFactor(deltaY: number, isPinch: boolean): number {
+	if (!Number.isFinite(deltaY) || deltaY === 0) return 1
+	const limit = isPinch ? 80 : 140
+	const clamped = Math.max(-limit, Math.min(limit, deltaY))
+	return Math.exp(-clamped * (isPinch ? 0.008 : 0.0014))
+}
+
+export function getWorkspaceBgHex(colorScheme: 'light' | 'dark' | 'system'): string {
+	if (typeof window === 'undefined') return '#e5ded4'
+	const sysDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+	const isDark = colorScheme === 'dark' || (colorScheme === 'system' && sysDark)
+	return isDark ? '#130f0c' : '#e5ded4'
+}
+
+export interface RulerStepSpec {
+	major: number
+	subdivisions: number
+}
+
+const RULER_STEP_LADDER: RulerStepSpec[] = [
+	{ major: 1, subdivisions: 1 },
+	{ major: 2, subdivisions: 2 },
+	{ major: 5, subdivisions: 5 },
+	{ major: 10, subdivisions: 5 },
+	{ major: 20, subdivisions: 4 },
+	{ major: 25, subdivisions: 5 },
+	{ major: 50, subdivisions: 5 },
+	{ major: 100, subdivisions: 5 },
+	{ major: 200, subdivisions: 4 },
+	{ major: 250, subdivisions: 5 },
+	{ major: 500, subdivisions: 5 },
+	{ major: 1000, subdivisions: 5 },
+	{ major: 2000, subdivisions: 4 },
+	{ major: 2500, subdivisions: 5 },
+	{ major: 5000, subdivisions: 5 },
+	{ major: 10000, subdivisions: 5 }
+]
+
+export function computeRulerStep(zoom: number, minMajorPx = 72): RulerStepSpec {
+	const safeZoom = Math.max(0.005, Number.isFinite(zoom) ? zoom : 1)
+	for (const entry of RULER_STEP_LADDER) {
+		if (entry.major * safeZoom >= minMajorPx) {
+			return entry
+		}
+	}
+	return RULER_STEP_LADDER[RULER_STEP_LADDER.length - 1]!
+}
+
+export interface RulerThemePalette {
+	bg: string
+	cornerBg: string
+	artSpanBg: string
+	border: string
+	majorTick: string
+	minorTick: string
+	label: string
+	outsideLabel: string
+	cursorTick: string
+}
+
+export function getRulerThemePalette(colorScheme: 'light' | 'dark' | 'system'): RulerThemePalette {
+	const sysDark =
+		typeof window !== 'undefined' &&
+		typeof window.matchMedia === 'function' &&
+		window.matchMedia('(prefers-color-scheme: dark)').matches
+	const isDark = colorScheme === 'dark' || (colorScheme === 'system' && sysDark)
+
+	if (isDark) {
+		return {
+			bg: '#191411',
+			cornerBg: '#15100d',
+			artSpanBg: 'rgba(196, 104, 30, 0.08)',
+			border: 'rgba(245, 235, 224, 0.12)',
+			majorTick: 'rgba(245, 235, 224, 0.44)',
+			minorTick: 'rgba(245, 235, 224, 0.18)',
+			label: '#b5a79a',
+			outsideLabel: 'rgba(181, 167, 154, 0.44)',
+			cursorTick: '#c4681e'
+		}
+	}
+
+	return {
+		bg: '#efe9e0',
+		cornerBg: '#e7dfd4',
+		artSpanBg: 'rgba(196, 104, 30, 0.09)',
+		border: 'rgba(44, 34, 27, 0.14)',
+		majorTick: 'rgba(44, 34, 27, 0.48)',
+		minorTick: 'rgba(44, 34, 27, 0.20)',
+		label: '#6b5b4e',
+		outsideLabel: 'rgba(107, 91, 78, 0.45)',
+		cursorTick: '#c4681e'
+	}
+}
+
+export function isLightsVisible(
+	st: { activeTool: string; workspaceMode: string; inspectorTab: string },
+	doc: StudioDocument
+): boolean {
+	return (
+		doc.relight.enabled &&
+		(st.activeTool === 'light' || st.workspaceMode === 'relight' || st.inspectorTab === 'relight')
+	)
+}
+
+export function buildEffectiveDoc(baseDoc: StudioDocument, d: ViewportDraft): StudioDocument {
+	const hasLayerPatches = Object.keys(d.layerPatch).length > 0
+	const hasLightPatches = Object.keys(d.lightPatch).length > 0
+	const hasParallax = d.parallaxX !== null && d.parallaxY !== null
+	if (!hasLayerPatches && !hasLightPatches && !hasParallax) return baseDoc
+
+	return {
+		...baseDoc,
+		layers: hasLayerPatches
+			? baseDoc.layers.map((l) => (d.layerPatch[l.id] ? { ...l, ...d.layerPatch[l.id] } : l))
+			: baseDoc.layers,
+		relight: hasLightPatches
+			? {
+					...baseDoc.relight,
+					lights: baseDoc.relight.lights.map((lt) =>
+						d.lightPatch[lt.id] ? { ...lt, ...d.lightPatch[lt.id] } : lt
+					)
+				}
+			: baseDoc.relight,
+		depthFx: hasParallax
+			? { ...baseDoc.depthFx, parallaxX: d.parallaxX!, parallaxY: d.parallaxY! }
+			: baseDoc.depthFx
+	}
+}

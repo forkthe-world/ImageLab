@@ -1,0 +1,23 @@
+{
+	"name": "ImageLab — Nano Banana 3 Studio",
+	"short_name": "ImageLab",
+	"description": "Local-first AI-native and WebGL2 PBR layered image studio powered by Nano Banana 3.",
+	"start_url": "/",
+	"display": "standalone",
+	"background_color": "#f4efe8",
+	"theme_color": "#f4efe8",
+	"icons": [
+		{
+			"src": "/icons/logo-app.png",
+			"sizes": "512x512",
+			"type": "image/png",
+			"purpose": "any maskable"
+		},
+		{
+			"src": "/favicon.svg",
+			"sizes": "any",
+			"type": "image/svg+xml",
+			"purpose": "any maskable"
+		}
+	]
+}
