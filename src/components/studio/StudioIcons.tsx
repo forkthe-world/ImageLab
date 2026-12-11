@@ -3,7 +3,14 @@
 // Description: Crisp, pixel-aligned vector icons for tools, workspace modes, lighting mood spheres,
 // inspection channels, and parametric history timeline tiles (Zero Purple Invariant).
 
-import type { HistoryOpKind, ToolId, ViewChannel, WorkspaceMode } from '../../lib/types'
+import { BoxSelect, CircleDashed, Crop, Lasso } from 'lucide-react'
+import type {
+	HistoryOpKind,
+	SelectionShape,
+	ToolId,
+	ViewChannel,
+	WorkspaceMode
+} from '../../lib/types'
 
 export type RelightPresetId = 'studio' | 'golden' | 'cyber' | 'noir' | 'flat'
 
@@ -42,7 +49,25 @@ export function AtelierIconImg({
 	)
 }
 
+export function MarqueeShapeIcon({
+	shape,
+	className = 'h-5 w-5'
+}: {
+	shape: SelectionShape
+	className?: string
+}) {
+	if (shape === 'ellipse') return <CircleDashed className={className} aria-hidden="true" />
+	if (shape === 'lasso') return <Lasso className={className} aria-hidden="true" />
+	return <BoxSelect className={className} aria-hidden="true" />
+}
+
 export function ToolIcon({ tool, className = 'h-5 w-5' }: { tool: ToolId; className?: string }) {
+	if (tool === 'marquee') {
+		return <BoxSelect className={className} aria-hidden="true" />
+	}
+	if (tool === 'crop') {
+		return <Crop className={className} aria-hidden="true" />
+	}
 	return <AtelierIconImg name={tool} className={className} />
 }
 

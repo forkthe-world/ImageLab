@@ -55,6 +55,8 @@ export type MaskMode = 'ai-edit' | 'opacity'
 
 export type ToolId =
 	| 'select'
+	| 'marquee'
+	| 'crop'
 	| 'hand'
 	| 'zoom'
 	| 'mask-brush'
@@ -67,6 +69,22 @@ export type ToolId =
 	| 'eyedropper'
 	| 'wipe'
 	| 'cutout'
+
+export interface SelectionPoint {
+	x: number
+	y: number
+}
+
+export type SelectionShape = 'rect' | 'ellipse' | 'lasso'
+
+export interface CanvasSelection {
+	shape: SelectionShape
+	x: number
+	y: number
+	width: number
+	height: number
+	points?: SelectionPoint[]
+}
 
 export type BrushPresetId = 'round' | 'calligraphy' | 'bristle' | 'spray' | 'charcoal'
 

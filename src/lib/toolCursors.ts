@@ -18,6 +18,8 @@ export interface ToolCursorSpec {
 
 export const TOOL_CURSOR_SPEC: Record<ToolId, ToolCursorSpec> = {
 	select: { icon: 'select', hxRatio: 0.41, hyRatio: 0.37, fallback: 'default', mode: 'css' },
+	marquee: { icon: 'shape', hxRatio: 0.5, hyRatio: 0.5, fallback: 'crosshair', mode: 'css' },
+	crop: { icon: 'shape', hxRatio: 0.5, hyRatio: 0.5, fallback: 'crosshair', mode: 'css' },
 	hand: { icon: 'hand', hxRatio: 0.5, hyRatio: 0.5, fallback: 'grab', mode: 'css' },
 	zoom: {
 		icon: 'zoom',

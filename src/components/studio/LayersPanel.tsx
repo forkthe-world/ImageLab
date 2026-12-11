@@ -1,62 +1,37 @@
 // Floating Layers Panel
 // ---------------------
-// Description: Left-docked layer stack with drag-and-drop reordering, Alt+Click solo,
-// quick AI Explode/Cutout, perception badges, context menu, blend modes, and undo-safe opacity.
+// Description: Resizable left-docked layer stack with top Blend/Opacity bar, collapsible search/filter,
+// eye-scrubbing, dedicated mask thumbnails, drag-and-drop reordering, group rename, and compact action dock.
 
-import {
-	ArrowDown,
-	ArrowUp,
-	ChevronDown,
-	ChevronRight,
-	Copy,
-	Eye,
-	EyeOff,
-	Folder,
-	GripVertical,
-	Layers,
-	Lock,
-	MoreHorizontal,
-	Sparkles,
-	Trash2,
-	Type,
-	Unlock
-} from 'lucide-react'
-import { useRef, useState } from 'react'
+import { ArrowDown, ArrowUp, Copy, Plus, Search, Sparkles, Trash2, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { dataUrlToBytes } from '../../lib/container'
 import { useT } from '../../lib/i18n'
 import { filterLayers, type LayerFilterCriteria } from '../../lib/layerFilter'
-import { inferActiveLayerModules } from '../../lib/layerModules'
 import { normalizeSelectedIds } from '../../lib/layerSelection'
 import { fileToDataUrl, measureImageDataUrl, saveBytesWithPicker } from '../../lib/localFiles'
-import type { BlendMode, Layer, LayerColorTag } from '../../lib/types'
+import type { BlendMode, Layer } from '../../lib/types'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
+import { LayerContextMenu } from './layers/LayerContextMenu'
+import { LayerGroupHeader } from './layers/LayerGroupHeader'
+import {
+	BLEND_MODES,
+	clampLayerPanelWidth,
+	LAYER_PANEL_DEFAULT_WIDTH,
+	LAYER_PANEL_WIDTH_KEY,
+	TAG_SWATCH_HEX
+} from './layers/layerPanelConstants'
+import { LayerRow } from './layers/LayerRow'
 import { AtelierIconImg } from './StudioIcons'
 import { StudioSlider } from './StudioSlider'
 import { getActiveCompositor } from './Viewport'
 
-const TAG_SWATCH_HEX: Record<LayerColorTag, string> = {
-	none: 'transparent',
-	copper: '#c4681e',
-	amber: '#d97706',
-	sage: '#3f7d58',
-	slate: '#5c6b7a',
-	crimson: '#b42318'
+const EMPTY_FILTER: LayerFilterCriteria = {
+	query: '',
+	kind: 'all',
+	mapsOnly: false,
+	colorTag: 'any'
 }
-
-const BLEND_MODES: BlendMode[] = [
-	'normal',
-	'multiply',
-	'screen',
-	'overlay',
-	'darken',
-	'lighten',
-	'color-dodge',
-	'color-burn',
-	'hard-light',
-	'soft-light',
-	'difference',
-	'exclusion'
-]
 
 export function LayersPanel() {
 	const t = useT()
@@ -75,6 +50,7 @@ export function LayersPanel() {
 	const centerLayers = useStudioStore((s) => s.centerLayers)
 	const moveLayersOrder = useStudioStore((s) => s.moveLayersOrder)
 	const reorderLayersToTarget = useStudioStore((s) => s.reorderLayersToTarget)
+	const addBlankPaintLayer = useStudioStore((s) => s.addBlankPaintLayer)
 	const addTextLayer = useStudioStore((s) => s.addTextLayer)
 	const addRasterLayer = useStudioStore((s) => s.addRasterLayer)
 	const updateLayer = useStudioStore((s) => s.updateLayer)
@@ -85,6 +61,9 @@ export function LayersPanel() {
 	const centerLayer = useStudioStore((s) => s.centerLayer)
 	const flattenVisibleLayers = useStudioStore((s) => s.flattenVisibleLayers)
 	const stampVisibleLayer = useStudioStore((s) => s.stampVisibleLayer)
+	const mergeLayerDown = useStudioStore((s) => s.mergeLayerDown)
+	const mergeSelectedLayers = useStudioStore((s) => s.mergeSelectedLayers)
+	const rasterizeLayer = useStudioStore((s) => s.rasterizeLayer)
 	const toggleLayerClip = useStudioStore((s) => s.toggleLayerClip)
 	const toggleLayerAlphaLock = useStudioStore((s) => s.toggleLayerAlphaLock)
 	const setLayerColorTag = useStudioStore((s) => s.setLayerColorTag)
@@ -93,6 +72,7 @@ export function LayersPanel() {
 	const updateGroup = useStudioStore((s) => s.updateGroup)
 	const toggleGroupCollapsed = useStudioStore((s) => s.toggleGroupCollapsed)
 	const clearLayerMask = useStudioStore((s) => s.clearLayerMask)
+	const invertLayerMask = useStudioStore((s) => s.invertLayerMask)
 	const moveLayerOrder = useStudioStore((s) => s.moveLayerOrder)
 	const reorderLayerByIndex = useStudioStore((s) => s.reorderLayerByIndex)
 	const commitHistory = useStudioStore((s) => s.commitHistory)
@@ -108,19 +88,38 @@ export function LayersPanel() {
 	const autoAlignLayerToReference = useStudioStore((s) => s.autoAlignLayerToReference)
 	const copyPerceptionMaps = useStudioStore((s) => s.copyPerceptionMaps)
 
+	const [panelWidth, setPanelWidth] = useState<number>(() => {
+		if (typeof window === 'undefined') return LAYER_PANEL_DEFAULT_WIDTH
+		const raw = Number(window.localStorage.getItem(LAYER_PANEL_WIDTH_KEY))
+		return Number.isFinite(raw) && raw > 0 ? clampLayerPanelWidth(raw) : LAYER_PANEL_DEFAULT_WIDTH
+	})
+	const [filterOpen, setFilterOpen] = useState(false)
 	const [renamingId, setRenamingId] = useState<string | null>(null)
 	const [renameText, setRenameText] = useState('')
 	const [dragDisplayIdx, setDragDisplayIdx] = useState<number | null>(null)
 	const [dragLayerId, setDragLayerId] = useState<string | null>(null)
 	const [dropTarget, setDropTarget] = useState<{ idx: number; pos: 'above' | 'below' } | null>(null)
 	const [ctxMenu, setCtxMenu] = useState<{ layerId: string; x: number; y: number } | null>(null)
-	const [filter, setFilter] = useState<LayerFilterCriteria>({
-		query: '',
-		kind: 'all',
-		mapsOnly: false,
-		colorTag: 'any'
-	})
+	const [filter, setFilter] = useState<LayerFilterCriteria>(EMPTY_FILTER)
+
+	const asideRef = useRef<HTMLElement>(null)
 	const importRef = useRef<HTMLInputElement>(null)
+	const eyeScrubRef = useRef<{ targetVisible: boolean; visited: Set<string> } | null>(null)
+
+	useEffect(() => {
+		const finishScrub = () => {
+			if (!eyeScrubRef.current) return
+			const didToggle = eyeScrubRef.current.visited.size > 0
+			eyeScrubRef.current = null
+			if (didToggle) commitHistory('Visibility', 'layer')
+		}
+		window.addEventListener('pointerup', finishScrub)
+		window.addEventListener('pointercancel', finishScrub)
+		return () => {
+			window.removeEventListener('pointerup', finishScrub)
+			window.removeEventListener('pointercancel', finishScrub)
+		}
+	}, [commitHistory])
 
 	if (!leftPanelOpen) return null
 
@@ -183,7 +182,6 @@ export function LayersPanel() {
 			return
 		}
 		const fromModelIdx = len - 1 - dragDisplayIdx
-		// Map insertion slot in reversed list back to model array index
 		const rawInsertDisplay = dropTarget.pos === 'above' ? targetDisplayIdx : targetDisplayIdx + 1
 		let toModelIdx = len - rawInsertDisplay
 		if (fromModelIdx < toModelIdx) toModelIdx -= 1
@@ -194,6 +192,38 @@ export function LayersPanel() {
 		setDragDisplayIdx(null)
 		setDragLayerId(null)
 		setDropTarget(null)
+	}
+
+	const startPanelResize = (e: React.PointerEvent<HTMLDivElement>) => {
+		e.preventDefault()
+		const startX = e.clientX
+		const startWidth = panelWidth
+		let latest = startWidth
+		const onMove = (ev: PointerEvent) => {
+			latest = clampLayerPanelWidth(startWidth + (ev.clientX - startX))
+			setPanelWidth(latest)
+		}
+		const onUp = () => {
+			window.removeEventListener('pointermove', onMove)
+			window.removeEventListener('pointerup', onUp)
+			try {
+				window.localStorage.setItem(LAYER_PANEL_WIDTH_KEY, String(latest))
+			} catch {
+				// Ignore storage errors
+			}
+		}
+		window.addEventListener('pointermove', onMove)
+		window.addEventListener('pointerup', onUp)
+	}
+
+	const batchPatchSelected = (
+		patch: Partial<Layer>,
+		recordHistory = false,
+		label = 'Edit Layers'
+	) => {
+		const patches: Record<string, Partial<Layer>> = {}
+		for (const id of selectedIds) patches[id] = patch
+		updateLayersBatch(patches, recordHistory, label)
 	}
 
 	const ctxLayer = ctxMenu ? activeDoc.layers.find((l) => l.id === ctxMenu.layerId) : null
@@ -255,26 +285,27 @@ export function LayersPanel() {
 		}
 		return null
 	})()
-	const batchPatchSelected = (
-		patch: Partial<Layer>,
-		recordHistory = false,
-		label = 'Edit Layers'
-	) => {
-		const patches: Record<string, Partial<Layer>> = {}
-		for (const id of selectedIds) patches[id] = patch
-		updateLayersBatch(patches, recordHistory, label)
+
+	const asideBox = asideRef.current?.getBoundingClientRect()
+	const groupCounts = new Map<string, number>()
+	for (const l of activeDoc.layers) {
+		if (l.groupId) groupCounts.set(l.groupId, (groupCounts.get(l.groupId) ?? 0) + 1)
 	}
 
 	return (
 		<aside
+			ref={asideRef}
 			aria-label={t('layersTitle')}
-			className="floating-panel relative flex w-60 shrink-0 flex-col overflow-hidden text-xs select-none"
+			style={{ width: panelWidth }}
+			className="floating-panel relative flex shrink-0 flex-col overflow-hidden text-xs select-none"
 		>
-			<div className="border-border-subtle flex items-center justify-between border-b px-2.5 py-2">
-				<div className="flex items-center gap-1.5">
+			{/* Compact Header */}
+			<div className="border-border-subtle flex items-center justify-between border-b px-2.5 py-1.5">
+				<div className="flex min-w-0 items-center gap-1.5">
 					<span className="text-[11px] font-semibold tracking-wide uppercase">
 						{t('layersTitle')}
 					</span>
+					<span className="text-ink-faint font-mono-num text-[10px]">{len}</span>
 					{selectedIds.length > 1 && (
 						<button
 							type="button"
@@ -286,33 +317,562 @@ export function LayersPanel() {
 						</button>
 					)}
 				</div>
-				<div className="flex items-center gap-1">
+				<button
+					type="button"
+					onClick={() => setFilterOpen((o) => !o)}
+					aria-expanded={filterOpen || isFiltered}
+					title="Search & filter layers"
+					className={`hover:bg-hover relative rounded p-1 ${
+						filterOpen || isFiltered ? 'bg-accent-soft text-accent' : 'text-ink-muted'
+					}`}
+				>
+					<Search className="h-3.5 w-3.5" aria-hidden="true" />
+					{isFiltered && (
+						<span className="bg-accent absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full" />
+					)}
+				</button>
+			</div>
+
+			{/* Collapsible Search & Filter Bar */}
+			{(filterOpen || isFiltered) && (
+				<div className="border-border-subtle space-y-1 border-b px-1.5 py-1.5">
+					<div className="flex items-center gap-1">
+						<input
+							type="search"
+							value={filter.query}
+							onChange={(e) => setFilter((f) => ({ ...f, query: e.target.value }))}
+							placeholder={t('layerSearchPlaceholder')}
+							aria-label={t('layerSearchPlaceholder')}
+							className="bg-well border-border-subtle min-w-0 flex-1 rounded border px-2 py-0.5 text-[11px]"
+						/>
+						{isFiltered && (
+							<button
+								type="button"
+								title="Clear filters"
+								onClick={() => setFilter(EMPTY_FILTER)}
+								className="hover:bg-hover text-ink-muted rounded p-1"
+							>
+								<X className="h-3 w-3" aria-hidden="true" />
+							</button>
+						)}
+					</div>
+					<div className="flex items-center justify-between gap-1 text-[10px]">
+						<div className="flex items-center gap-0.5">
+							<button
+								type="button"
+								aria-pressed={filter.kind === 'all'}
+								onClick={() => setFilter((f) => ({ ...f, kind: 'all' }))}
+								className={`rounded px-1.5 py-0.5 whitespace-nowrap ${
+									filter.kind === 'all'
+										? 'bg-accent-soft text-accent font-medium'
+										: 'text-ink-muted hover:bg-hover'
+								}`}
+							>
+								{t('filterAll')}
+							</button>
+							<button
+								type="button"
+								title="Image layers"
+								aria-label="Image layers"
+								aria-pressed={filter.kind === 'raster'}
+								onClick={() => setFilter((f) => ({ ...f, kind: 'raster' }))}
+								className={`flex items-center justify-center rounded px-1.5 py-0.5 whitespace-nowrap ${
+									filter.kind === 'raster'
+										? 'bg-accent-soft text-accent font-medium'
+										: 'text-ink-muted hover:bg-hover'
+								}`}
+							>
+								<AtelierIconImg name="filter-image" className="h-3.5 w-3.5" />
+							</button>
+							<button
+								type="button"
+								title="Text layers"
+								aria-label="Text layers"
+								aria-pressed={filter.kind === 'text'}
+								onClick={() => setFilter((f) => ({ ...f, kind: 'text' }))}
+								className={`flex items-center justify-center rounded px-1.5 py-0.5 whitespace-nowrap ${
+									filter.kind === 'text'
+										? 'bg-accent-soft text-accent font-medium'
+										: 'text-ink-muted hover:bg-hover'
+								}`}
+							>
+								<AtelierIconImg name="text" className="h-3.5 w-3.5" />
+							</button>
+							<button
+								type="button"
+								title={t('filterMaps')}
+								aria-label={t('filterMaps')}
+								aria-pressed={filter.mapsOnly}
+								onClick={() => setFilter((f) => ({ ...f, mapsOnly: !f.mapsOnly }))}
+								className={`flex items-center justify-center rounded px-1.5 py-0.5 whitespace-nowrap ${
+									filter.mapsOnly
+										? 'bg-accent-soft text-accent font-medium'
+										: 'text-ink-muted hover:bg-hover'
+								}`}
+							>
+								<AtelierIconImg name="ai-perception" className="h-3.5 w-3.5" />
+							</button>
+						</div>
+						<div className="flex items-center gap-1">
+							{(['copper', 'amber', 'sage', 'slate', 'crimson'] as const).map((tag) => (
+								<button
+									key={tag}
+									type="button"
+									title={`Filter: ${tag}`}
+									aria-pressed={filter.colorTag === tag}
+									onClick={() =>
+										setFilter((f) => ({ ...f, colorTag: f.colorTag === tag ? 'any' : tag }))
+									}
+									style={{ backgroundColor: TAG_SWATCH_HEX[tag] }}
+									className={`h-2.5 w-2.5 rounded-full transition-transform ${
+										filter.colorTag === tag
+											? 'ring-ink scale-125 ring-1'
+											: 'opacity-70 hover:opacity-100'
+									}`}
+								/>
+							))}
+						</div>
+					</div>
+				</div>
+			)}
+
+			{/* Top Blend Mode & Opacity Bar */}
+			{selectedLayer && (
+				<div className="border-border-subtle bg-toolbar flex items-center gap-1.5 border-b px-2 py-1.5">
+					<select
+						aria-label={t('blendMode')}
+						value={selectedLayer.blendMode}
+						onChange={(e) => {
+							const blendMode = e.target.value as BlendMode
+							if (selectedIds.length > 1) batchPatchSelected({ blendMode }, true, 'Blend')
+							else updateLayer(selectedLayer.id, { blendMode }, true, 'Blend')
+						}}
+						className="bg-surface border-border-subtle w-24 shrink-0 rounded border px-1.5 py-0.5 text-[11px]"
+					>
+						{BLEND_MODES.map((m) => (
+							<option key={m} value={m}>
+								{m}
+							</option>
+						))}
+					</select>
+					<div className="min-w-0 flex-1">
+						<StudioSlider
+							label=""
+							value={selectedLayer.opacity}
+							defaultValue={1}
+							min={0}
+							max={1}
+							step={0.01}
+							displayScale={100}
+							decimals={0}
+							unit="%"
+							onChange={(opacity) => {
+								if (selectedIds.length > 1) batchPatchSelected({ opacity })
+								else updateLayer(selectedLayer.id, { opacity })
+							}}
+							onCommit={() => commitHistory('Layer Opacity', 'layer')}
+							readoutClassName="font-mono-num w-9 shrink-0 text-right"
+						/>
+					</div>
+				</div>
+			)}
+
+			{/* Layer Stack */}
+			<div className="flex-1 overflow-y-auto p-1.5">
+				{len === 0 ? (
+					<div className="text-ink-muted flex h-full flex-col items-center justify-center gap-2 p-4 text-center">
+						<p className="text-[11px]">No layers yet</p>
+						<div className="flex flex-wrap justify-center gap-1">
+							<button
+								type="button"
+								onClick={addBlankPaintLayer}
+								className="ds-btn ds-btn-secondary h-7 px-2 text-[11px]"
+							>
+								+ Paint
+							</button>
+							<button
+								type="button"
+								onClick={() => addTextLayer('IMAGELAB')}
+								className="ds-btn ds-btn-secondary h-7 px-2 text-[11px]"
+							>
+								+ Text
+							</button>
+							<button
+								type="button"
+								onClick={() => importRef.current?.click()}
+								className="ds-btn ds-btn-secondary h-7 px-2 text-[11px]"
+							>
+								Import
+							</button>
+						</div>
+					</div>
+				) : displayLayers.length === 0 && isFiltered ? (
+					<div className="text-ink-muted flex flex-col items-center justify-center gap-2 p-4 text-center">
+						<p className="text-[11px]">No matching layers</p>
+						<button
+							type="button"
+							onClick={() => setFilter(EMPTY_FILTER)}
+							className="ds-btn ds-btn-secondary h-6 px-2 text-[10px]"
+						>
+							Clear filters
+						</button>
+					</div>
+				) : (
+					(() => {
+						const renderedGroupHeaders = new Set<string>()
+						const groupById = new Map((activeDoc.groups ?? []).map((g) => [g.id, g]))
+						return displayLayers.map((layer, dIdx) => {
+							const grp = layer.groupId ? groupById.get(layer.groupId) : undefined
+							const isFirstOfGroup = Boolean(grp && !renderedGroupHeaders.has(grp.id))
+							if (grp) renderedGroupHeaders.add(grp.id)
+							const hiddenByCollapse = Boolean(grp?.collapsed && !isFiltered)
+
+							const isSel = layer.id === activeDoc.selectedLayerId
+							const isInSelection = selectedSet.has(layer.id)
+							const isDragging =
+								dragDisplayIdx === dIdx ||
+								Boolean(
+									dragLayerId &&
+									selectedIds.length > 1 &&
+									selectedSet.has(dragLayerId) &&
+									isInSelection
+								)
+
+							return (
+								<div key={layer.id} className="relative">
+									{isFirstOfGroup && grp && (
+										<LayerGroupHeader
+											group={grp}
+											childCount={groupCounts.get(grp.id) ?? 0}
+											onToggleCollapsed={() => toggleGroupCollapsed(grp.id)}
+											onToggleVisible={() => updateGroup(grp.id, { visible: !grp.visible })}
+											onToggleLocked={() => updateGroup(grp.id, { locked: !grp.locked })}
+											onRename={(name) => updateGroup(grp.id, { name })}
+											onUngroup={() => ungroupLayers(grp.id)}
+											ungroupLabel={t('ungroup')}
+										/>
+									)}
+									{!hiddenByCollapse && (
+										<LayerRow
+											layer={layer}
+											isSel={isSel}
+											isInSelection={isInSelection}
+											isDragging={isDragging}
+											isFiltered={isFiltered}
+											isRenaming={renamingId === layer.id}
+											renameText={renameText}
+											showTopLine={dropTarget?.idx === dIdx && dropTarget.pos === 'above'}
+											showBotLine={dropTarget?.idx === dIdx && dropTarget.pos === 'below'}
+											viewChannel={viewChannel}
+											inGroup={Boolean(grp)}
+											clipTitle={`${t('unclipLayer')} (Alt+Click)`}
+											alphaLockTitle={t('alphaLock')}
+											actionsTitle={t('layerActions')}
+											onRenameChange={setRenameText}
+											onStartRename={() => {
+												setRenamingId(layer.id)
+												setRenameText(layer.name)
+											}}
+											onCommitRename={() => {
+												updateLayer(layer.id, { name: renameText.trim() || layer.name })
+												setRenamingId(null)
+											}}
+											onCancelRename={() => setRenamingId(null)}
+											onSelectClick={(e) => {
+												setCtxMenu(null)
+												if (e.altKey) {
+													toggleLayerClip(layer.id)
+													return
+												}
+												if (e.shiftKey) selectLayerRange(layer.id)
+												else if (e.ctrlKey || e.metaKey) toggleLayerSelection(layer.id)
+												else selectLayer(layer.id)
+											}}
+											onContextMenu={(e) => {
+												e.preventDefault()
+												if (!selectedSet.has(layer.id)) selectLayer(layer.id)
+												const rect = asideRef.current?.getBoundingClientRect()
+												setCtxMenu({
+													layerId: layer.id,
+													x: e.clientX - (rect?.left ?? 0),
+													y: e.clientY - (rect?.top ?? 0)
+												})
+											}}
+											onKeyDown={(e) => {
+												if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+													e.preventDefault()
+													if (!selectedSet.has(layer.id)) selectLayer(layer.id)
+													const rowRect = e.currentTarget.getBoundingClientRect()
+													const rect = asideRef.current?.getBoundingClientRect()
+													setCtxMenu({
+														layerId: layer.id,
+														x: 32,
+														y: rowRect.bottom - (rect?.top ?? 0)
+													})
+												}
+											}}
+											onDragStart={(e) => {
+												setDragDisplayIdx(dIdx)
+												setDragLayerId(layer.id)
+												e.dataTransfer.effectAllowed = 'move'
+												e.dataTransfer.setData('application/x-imagelab-layer', layer.id)
+												e.dataTransfer.setData('text/plain', layer.id)
+											}}
+											onDragOver={(e) => {
+												if (dragDisplayIdx === null) return
+												e.preventDefault()
+												e.stopPropagation()
+												e.dataTransfer.dropEffect = 'move'
+												const rect = e.currentTarget.getBoundingClientRect()
+												const pos = e.clientY - rect.top < rect.height * 0.5 ? 'above' : 'below'
+												setDropTarget({ idx: dIdx, pos })
+											}}
+											onDrop={(e) => {
+												if (dragDisplayIdx === null) return
+												e.preventDefault()
+												e.stopPropagation()
+												handleDropOnRow(dIdx)
+											}}
+											onDragEnd={() => {
+												setDragDisplayIdx(null)
+												setDragLayerId(null)
+												setDropTarget(null)
+											}}
+											onToggleClip={() => toggleLayerClip(layer.id)}
+											onToggleAlphaLock={() => toggleLayerAlphaLock(layer.id)}
+											onToggleInspectChannel={(ch) => toggleInspectChannel(ch, layer.id)}
+											onInvertMask={() => invertLayerMask(layer.id)}
+											onOpenFxModule={(mod) => {
+												selectLayer(layer.id)
+												setRightPanelOpen(true)
+												setInspectorTab('layer')
+												setFocusedLayerModule(mod)
+												setActiveOpCard(mod)
+											}}
+											onEyePointerDown={(e) => {
+												e.stopPropagation()
+												if (e.altKey) {
+													soloLayer(layer.id)
+													return
+												}
+												if (selectedIds.length > 1 && isInSelection) {
+													batchPatchSelected({ visible: !layer.visible }, true, 'Visibility')
+													return
+												}
+												const targetVisible = !layer.visible
+												eyeScrubRef.current = { targetVisible, visited: new Set([layer.id]) }
+												updateLayer(layer.id, { visible: targetVisible }, false, 'Visibility')
+											}}
+											onEyePointerEnter={() => {
+												const scrub = eyeScrubRef.current
+												if (!scrub || scrub.visited.has(layer.id)) return
+												scrub.visited.add(layer.id)
+												if (layer.visible !== scrub.targetVisible) {
+													updateLayer(
+														layer.id,
+														{ visible: scrub.targetVisible },
+														false,
+														'Visibility'
+													)
+												}
+											}}
+											onToggleLock={() => {
+												if (selectedIds.length > 1 && isInSelection) {
+													batchPatchSelected({ locked: !layer.locked })
+												} else {
+													updateLayer(layer.id, { locked: !layer.locked })
+												}
+											}}
+											onOpenMenuFromButton={(e) => {
+												if (!selectedSet.has(layer.id)) selectLayer(layer.id)
+												const btnRect = e.currentTarget.getBoundingClientRect()
+												const rect = asideRef.current?.getBoundingClientRect()
+												setCtxMenu({
+													layerId: layer.id,
+													x: btnRect.left - (rect?.left ?? 0) - 160,
+													y: btnRect.bottom - (rect?.top ?? 0)
+												})
+											}}
+										/>
+									)}
+								</div>
+							)
+						})
+					})()
+				)}
+			</div>
+
+			{/* Layer Context Menu */}
+			{ctxMenu && ctxLayer && (
+				<LayerContextMenu
+					layer={ctxLayer}
+					x={ctxMenu.x}
+					y={ctxMenu.y}
+					containerWidth={asideBox?.width ?? panelWidth}
+					containerHeight={asideBox?.height ?? 560}
+					multiCount={multiCtx ? selectedIds.length : 1}
+					canMergeDown={activeDoc.layers.findIndex((l) => l.id === ctxLayer.id) > 0}
+					alignPairLabel={alignPair?.label ?? null}
+					copyMapsLabel={copyMapsAction?.label ?? null}
+					onClose={() => setCtxMenu(null)}
+					onRename={() => {
+						setRenamingId(ctxLayer.id)
+						setRenameText(ctxLayer.name)
+						setCtxMenu(null)
+					}}
+					onSolo={() => {
+						soloLayer(ctxLayer.id)
+						setCtxMenu(null)
+					}}
+					onDuplicate={() => {
+						if (multiCtx) duplicateLayers(selectedIds)
+						else duplicateLayer(ctxLayer.id)
+						setCtxMenu(null)
+					}}
+					onGroup={() => {
+						groupSelectedLayers()
+						setCtxMenu(null)
+					}}
+					onRasterize={() => {
+						void rasterizeLayer(ctxLayer.id, true)
+						setCtxMenu(null)
+					}}
+					onMerge={() => {
+						if (multiCtx && selectedIds.length > 1) void mergeSelectedLayers(selectedIds)
+						else void mergeLayerDown(ctxLayer.id)
+						setCtxMenu(null)
+					}}
+					onCenter={() => {
+						if (multiCtx) centerLayers(selectedIds)
+						else centerLayer(ctxLayer.id)
+						setCtxMenu(null)
+					}}
+					onFlipH={() => {
+						if (multiCtx) flipLayers(selectedIds, 'h')
+						else flipLayer(ctxLayer.id, 'h')
+						setCtxMenu(null)
+					}}
+					onFlipV={() => {
+						if (multiCtx) flipLayers(selectedIds, 'v')
+						else flipLayer(ctxLayer.id, 'v')
+						setCtxMenu(null)
+					}}
+					onAutoAlign={() => {
+						if (alignPair) void autoAlignLayerToReference(alignPair.layerId, alignPair.refLayerId)
+						setCtxMenu(null)
+					}}
+					onToggleClip={() => {
+						toggleLayerClip(ctxLayer.id)
+						setCtxMenu(null)
+					}}
+					onToggleAlphaLock={() => {
+						toggleLayerAlphaLock(ctxLayer.id)
+						setCtxMenu(null)
+					}}
+					onCopyMaps={() => {
+						if (copyMapsAction) copyPerceptionMaps(copyMapsAction.fromId, copyMapsAction.toIds)
+						setCtxMenu(null)
+					}}
+					onClearMask={() => {
+						clearLayerMask(ctxLayer.id)
+						setCtxMenu(null)
+					}}
+					onSetColorTag={(tag) => {
+						setLayerColorTag(ctxLayer.id, tag)
+						setCtxMenu(null)
+					}}
+					onStampVisible={() => {
+						const comp = getActiveCompositor()
+						if (comp) {
+							void comp.exportCanvasDataUrl(activeDoc, true).then((url) => stampVisibleLayer(url))
+						}
+						setCtxMenu(null)
+					}}
+					onFlattenVisible={() => {
+						const comp = getActiveCompositor()
+						if (comp) {
+							void comp
+								.exportCanvasDataUrl(activeDoc, false)
+								.then((url) => flattenVisibleLayers(url))
+						}
+						setCtxMenu(null)
+					}}
+					onCaptureRef={() => {
+						if (ctxLayer.srcDataUrl) {
+							addReference({
+								label: ctxLayer.name,
+								role: 'subject',
+								dataUrl: ctxLayer.srcDataUrl,
+								enabled: true
+							})
+							showToast('Captured layer as AI reference', 'success')
+						}
+						setCtxMenu(null)
+					}}
+					onQuickExport={() => {
+						if (ctxLayer.srcDataUrl) {
+							const parsed = dataUrlToBytes(ctxLayer.srcDataUrl)
+							const safeName =
+								ctxLayer.name.replace(/[^a-zA-Z0-9_-]+/g, '_').toLowerCase() || 'layer'
+							void saveBytesWithPicker(
+								`${safeName}.${parsed.ext}`,
+								parsed.bytes,
+								'Layer Export',
+								parsed.mime,
+								[`.${parsed.ext}`]
+							).then((saved) => {
+								if (saved) showToast(`Exported ${safeName}.${parsed.ext}`, 'success')
+							})
+						}
+						setCtxMenu(null)
+					}}
+					onDelete={() => {
+						if (multiCtx) deleteLayers(selectedIds)
+						else deleteLayer(ctxLayer.id)
+						setCtxMenu(null)
+					}}
+				/>
+			)}
+
+			{/* Compact Bottom Action Dock */}
+			<div className="border-border-subtle bg-toolbar flex items-center justify-between gap-1 border-t px-1.5 py-1">
+				<div className="flex items-center gap-0.5">
 					<button
 						type="button"
-						onClick={groupSelectedLayers}
-						disabled={selectedIds.length === 0}
-						className="hover:bg-hover rounded px-1 py-0.5 text-[11px] disabled:opacity-35"
-						title={`${t('groupSelected')} (Ctrl+G)`}
-						aria-label={t('groupSelected')}
+						onClick={addBlankPaintLayer}
+						title="New paint layer"
+						aria-label="New paint layer"
+						className="hover:bg-hover rounded p-1"
 					>
-						<AtelierIconImg name="folder-plus" className="h-4 w-4" />
+						<Plus className="h-3.5 w-3.5" aria-hidden="true" />
 					</button>
 					<button
 						type="button"
 						onClick={() => addTextLayer('IMAGELAB')}
-						className="hover:bg-hover flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px]"
 						title={t('addText')}
+						aria-label={t('addText')}
+						className="hover:bg-hover rounded p-1"
 					>
 						<AtelierIconImg name="text" className="h-3.5 w-3.5" />
-						<span>Text</span>
+					</button>
+					<button
+						type="button"
+						onClick={groupSelectedLayers}
+						disabled={selectedIds.length === 0}
+						title={`${t('groupSelected')} (Ctrl+G)`}
+						aria-label={t('groupSelected')}
+						className="hover:bg-hover rounded p-1 disabled:opacity-35"
+					>
+						<AtelierIconImg name="folder-plus" className="h-3.5 w-3.5" />
 					</button>
 					<button
 						type="button"
 						onClick={() => importRef.current?.click()}
-						className="hover:bg-hover flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px]"
 						title={t('importImage')}
+						aria-label={t('importImage')}
+						className="hover:bg-hover rounded p-1"
 					>
-						<AtelierIconImg name="image-plus" className="h-4 w-4" />
+						<AtelierIconImg name="image-plus" className="h-3.5 w-3.5" />
 					</button>
 					<input
 						ref={importRef}
@@ -325,892 +885,115 @@ export function LayersPanel() {
 							e.target.value = ''
 						}}
 					/>
+					<span className="bg-border-subtle mx-0.5 h-3.5 w-px" aria-hidden="true" />
+					<button
+						type="button"
+						onClick={() => runQuickAction('explode')}
+						title={t('explodeShort')}
+						aria-label={t('explodeShort')}
+						className="hover:bg-hover rounded p-1"
+					>
+						<AtelierIconImg name="ai-explode" className="h-3.5 w-3.5" />
+					</button>
+					<button
+						type="button"
+						onClick={() => runQuickAction('cutout')}
+						title={t('cutoutShort')}
+						aria-label={t('cutoutShort')}
+						className="hover:bg-hover rounded p-1"
+					>
+						<AtelierIconImg name="cutout" className="h-3.5 w-3.5" />
+					</button>
+					{selectedLayer?.kind === 'raster' && !selectedLayer.perception.normalDataUrl && (
+						<button
+							type="button"
+							title="Generate 3D Normals Map"
+							aria-label="Generate 3D Normals Map"
+							onClick={() => {
+								setInspectorTab('relight')
+								void executeAiAction({
+									action: 'normals',
+									prompt: '',
+									resolution: '1K',
+									aspectRatio: activeDoc.aspectRatio,
+									transparent: true,
+									effort: 'minimal',
+									webSearch: false,
+									continueConversation: false,
+									bytePreserveMask: false
+								})
+							}}
+							className="hover:bg-hover text-emerald rounded p-1"
+						>
+							<Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+						</button>
+					)}
 				</div>
-			</div>
 
-			{/* Quick NB3 actions */}
-			<div className="border-border-subtle grid grid-cols-2 gap-1.5 border-b p-1.5">
-				<button
-					type="button"
-					onClick={() => runQuickAction('explode')}
-					className="ds-btn ds-btn-secondary h-7 text-[11px]"
-				>
-					<AtelierIconImg name="ai-explode" className="h-4 w-4" />
-					<span>{t('explodeShort')}</span>
-				</button>
-				<button
-					type="button"
-					onClick={() => runQuickAction('cutout')}
-					className="ds-btn ds-btn-secondary h-7 text-[11px]"
-				>
-					<AtelierIconImg name="cutout" className="h-4 w-4" />
-					<span>{t('cutoutShort')}</span>
-				</button>
-			</div>
-
-			{/* Search & Filter Bar */}
-			<div className="border-border-subtle space-y-1 border-b px-1.5 py-1.5">
-				<input
-					type="search"
-					value={filter.query}
-					onChange={(e) => setFilter((f) => ({ ...f, query: e.target.value }))}
-					placeholder={t('layerSearchPlaceholder')}
-					aria-label={t('layerSearchPlaceholder')}
-					className="bg-well border-border-subtle w-full rounded border px-2 py-0.5 text-[11px]"
-				/>
-				<div className="flex items-center justify-between gap-1 text-[10px]">
+				{selectedLayer && (
 					<div className="flex items-center gap-0.5">
 						<button
 							type="button"
-							aria-pressed={filter.kind === 'all'}
-							onClick={() => setFilter((f) => ({ ...f, kind: 'all' }))}
-							className={`rounded px-1.5 py-0.5 whitespace-nowrap ${
-								filter.kind === 'all'
-									? 'bg-accent-soft text-accent font-medium'
-									: 'text-ink-muted hover:bg-hover'
-							}`}
+							aria-label="Move up"
+							title="Move up"
+							onClick={() =>
+								selectedIds.length > 1
+									? moveLayersOrder(selectedIds, 'up')
+									: moveLayerOrder(selectedLayer.id, 'up')
+							}
+							className="hover:bg-hover rounded p-1"
 						>
-							{t('filterAll')}
+							<ArrowUp className="h-3 w-3" aria-hidden="true" />
 						</button>
 						<button
 							type="button"
-							title="Image layers"
-							aria-label="Image layers"
-							aria-pressed={filter.kind === 'raster'}
-							onClick={() => setFilter((f) => ({ ...f, kind: 'raster' }))}
-							className={`flex items-center justify-center rounded px-1.5 py-0.5 whitespace-nowrap ${
-								filter.kind === 'raster'
-									? 'bg-accent-soft text-accent font-medium'
-									: 'text-ink-muted hover:bg-hover'
-							}`}
+							aria-label="Move down"
+							title="Move down"
+							onClick={() =>
+								selectedIds.length > 1
+									? moveLayersOrder(selectedIds, 'down')
+									: moveLayerOrder(selectedLayer.id, 'down')
+							}
+							className="hover:bg-hover rounded p-1"
 						>
-							<AtelierIconImg name="filter-image" className="h-3.5 w-3.5" />
+							<ArrowDown className="h-3 w-3" aria-hidden="true" />
 						</button>
 						<button
 							type="button"
-							title="Text layers"
-							aria-label="Text layers"
-							aria-pressed={filter.kind === 'text'}
-							onClick={() => setFilter((f) => ({ ...f, kind: 'text' }))}
-							className={`flex items-center justify-center rounded px-1.5 py-0.5 whitespace-nowrap ${
-								filter.kind === 'text'
-									? 'bg-accent-soft text-accent font-medium'
-									: 'text-ink-muted hover:bg-hover'
-							}`}
+							aria-label={t('duplicate')}
+							title={`${t('duplicate')} (Ctrl+J)`}
+							onClick={() =>
+								selectedIds.length > 1
+									? duplicateLayers(selectedIds)
+									: duplicateLayer(selectedLayer.id)
+							}
+							className="hover:bg-hover rounded p-1"
 						>
-							<AtelierIconImg name="text" className="h-3.5 w-3.5" />
+							<Copy className="h-3 w-3" aria-hidden="true" />
 						</button>
 						<button
 							type="button"
-							title={t('filterMaps')}
-							aria-label={t('filterMaps')}
-							aria-pressed={filter.mapsOnly}
-							onClick={() => setFilter((f) => ({ ...f, mapsOnly: !f.mapsOnly }))}
-							className={`flex items-center justify-center rounded px-1.5 py-0.5 whitespace-nowrap ${
-								filter.mapsOnly
-									? 'bg-accent-soft text-accent font-medium'
-									: 'text-ink-muted hover:bg-hover'
-							}`}
+							aria-label={t('delete')}
+							title={`${t('delete')} (Del)`}
+							onClick={() =>
+								selectedIds.length > 1 ? deleteLayers(selectedIds) : deleteLayer(selectedLayer.id)
+							}
+							className="hover:bg-hover text-danger rounded p-1"
 						>
-							<AtelierIconImg name="ai-perception" className="h-3.5 w-3.5" />
+							<Trash2 className="h-3 w-3" aria-hidden="true" />
 						</button>
 					</div>
-					<div className="flex items-center gap-1">
-						{(['copper', 'amber', 'sage', 'slate', 'crimson'] as const).map((tag) => (
-							<button
-								key={tag}
-								type="button"
-								title={`Filter: ${tag}`}
-								aria-pressed={filter.colorTag === tag}
-								onClick={() =>
-									setFilter((f) => ({ ...f, colorTag: f.colorTag === tag ? 'any' : tag }))
-								}
-								style={{ backgroundColor: TAG_SWATCH_HEX[tag] }}
-								className={`h-2.5 w-2.5 rounded-full transition-transform ${
-									filter.colorTag === tag
-										? 'ring-ink scale-125 ring-1'
-										: 'opacity-70 hover:opacity-100'
-								}`}
-							/>
-						))}
-					</div>
-				</div>
+				)}
 			</div>
 
-			{/* Drag-and-drop layer list */}
-			<div className="flex-1 overflow-y-auto p-1.5">
-				{(() => {
-					const renderedGroupHeaders = new Set<string>()
-					const groupById = new Map((activeDoc.groups ?? []).map((g) => [g.id, g]))
-					return displayLayers.map((layer, dIdx) => {
-						const grp = layer.groupId ? groupById.get(layer.groupId) : undefined
-						const isFirstOfGroup = Boolean(grp && !renderedGroupHeaders.has(grp.id))
-						if (grp) renderedGroupHeaders.add(grp.id)
-						const hiddenByCollapse = Boolean(grp?.collapsed && !isFiltered)
-
-						const isSel = layer.id === activeDoc.selectedLayerId
-						const isInSelection = selectedSet.has(layer.id)
-						const isDragging =
-							dragDisplayIdx === dIdx ||
-							Boolean(
-								dragLayerId &&
-								selectedIds.length > 1 &&
-								selectedSet.has(dragLayerId) &&
-								isInSelection
-							)
-						const showTopLine = dropTarget?.idx === dIdx && dropTarget.pos === 'above'
-						const showBotLine = dropTarget?.idx === dIdx && dropTarget.pos === 'below'
-
-						return (
-							<div key={layer.id} className="relative">
-								{isFirstOfGroup && grp && (
-									<div className="bg-elevated border-border-subtle mb-1 flex items-center gap-1 rounded border px-1.5 py-1 text-[11px]">
-										<button
-											type="button"
-											onClick={() => toggleGroupCollapsed(grp.id)}
-											aria-label={grp.collapsed ? 'Expand folder' : 'Collapse folder'}
-											className="hover:bg-hover rounded p-0.5"
-										>
-											{grp.collapsed ? (
-												<ChevronRight className="h-3 w-3" aria-hidden="true" />
-											) : (
-												<ChevronDown className="h-3 w-3" aria-hidden="true" />
-											)}
-										</button>
-										<Folder className="text-accent h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-										<span className="min-w-0 flex-1 truncate font-semibold">{grp.name}</span>
-										<button
-											type="button"
-											title="Toggle group visibility"
-											onClick={() => updateGroup(grp.id, { visible: !grp.visible })}
-											className="hover:bg-hover rounded p-0.5"
-										>
-											{grp.visible ? (
-												<Eye className="h-3 w-3 opacity-70" aria-hidden="true" />
-											) : (
-												<EyeOff className="h-3 w-3 opacity-35" aria-hidden="true" />
-											)}
-										</button>
-										<button
-											type="button"
-											title="Toggle group lock"
-											onClick={() => updateGroup(grp.id, { locked: !grp.locked })}
-											className="hover:bg-hover rounded p-0.5"
-										>
-											{grp.locked ? (
-												<Lock className="text-amber h-3 w-3" aria-hidden="true" />
-											) : (
-												<Unlock className="h-3 w-3 opacity-40" aria-hidden="true" />
-											)}
-										</button>
-										<button
-											type="button"
-											title={t('ungroup')}
-											onClick={() => ungroupLayers(grp.id)}
-											className="text-ink-muted hover:text-ink rounded px-1 text-[10px]"
-										>
-											×
-										</button>
-									</div>
-								)}
-								{!hiddenByCollapse && (
-									<>
-										{showTopLine && <div className="bg-accent mb-0.5 h-0.5 w-full rounded" />}
-										<div
-											className={grp ? 'border-border-subtle ml-2.5 border-l pl-1.5' : undefined}
-										>
-											<div
-												aria-selected={isInSelection}
-												tabIndex={0}
-												draggable={!isFiltered && renamingId !== layer.id}
-												style={
-													layer.colorTag && layer.colorTag !== 'none'
-														? { borderLeft: `3px solid ${TAG_SWATCH_HEX[layer.colorTag]}` }
-														: undefined
-												}
-												onDragStart={(e) => {
-													setDragDisplayIdx(dIdx)
-													setDragLayerId(layer.id)
-													e.dataTransfer.effectAllowed = 'move'
-													e.dataTransfer.setData('text/plain', layer.id)
-												}}
-												onDragOver={(e) => {
-													e.preventDefault()
-													const rect = e.currentTarget.getBoundingClientRect()
-													const pos = e.clientY - rect.top < rect.height * 0.5 ? 'above' : 'below'
-													setDropTarget({ idx: dIdx, pos })
-												}}
-												onDrop={(e) => {
-													e.preventDefault()
-													handleDropOnRow(dIdx)
-												}}
-												onDragEnd={() => {
-													setDragDisplayIdx(null)
-													setDragLayerId(null)
-													setDropTarget(null)
-												}}
-												onClick={(e) => {
-													setCtxMenu(null)
-													if (e.altKey) {
-														toggleLayerClip(layer.id)
-														return
-													}
-													if (e.shiftKey) selectLayerRange(layer.id)
-													else if (e.ctrlKey || e.metaKey) toggleLayerSelection(layer.id)
-													else selectLayer(layer.id)
-												}}
-												onContextMenu={(e) => {
-													e.preventDefault()
-													if (!selectedSet.has(layer.id)) selectLayer(layer.id)
-													const asideRect = e.currentTarget
-														.closest('aside')
-														?.getBoundingClientRect()
-													setCtxMenu({
-														layerId: layer.id,
-														x: Math.min(80, e.clientX - (asideRect?.left ?? 0)),
-														y: Math.max(40, e.clientY - (asideRect?.top ?? 0))
-													})
-												}}
-												onKeyDown={(e) => {
-													if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
-														e.preventDefault()
-														if (!selectedSet.has(layer.id)) selectLayer(layer.id)
-														const rowRect = e.currentTarget.getBoundingClientRect()
-														const asideRect = e.currentTarget
-															.closest('aside')
-															?.getBoundingClientRect()
-														setCtxMenu({
-															layerId: layer.id,
-															x: 56,
-															y: Math.max(40, rowRect.bottom - (asideRect?.top ?? 0))
-														})
-													}
-												}}
-												className={`mb-1 flex cursor-pointer items-center gap-1.5 rounded border py-1.5 pr-1.5 ${
-													layer.clippedToBelow ? 'pl-4' : 'pl-1.5'
-												} ${isDragging ? 'opacity-40' : ''} ${
-													isSel
-														? 'bg-accent-soft border-accent'
-														: isInSelection
-															? 'bg-accent-soft/60 border-accent/60'
-															: 'bg-surface border-border-subtle hover:bg-hover'
-												}`}
-											>
-												{layer.clippedToBelow && (
-													<button
-														type="button"
-														title={`${t('unclipLayer')} (Alt+Click)`}
-														onClick={(e) => {
-															e.stopPropagation()
-															toggleLayerClip(layer.id)
-														}}
-														className="text-accent shrink-0 font-mono text-[11px] font-bold"
-													>
-														↳
-													</button>
-												)}
-												<GripVertical
-													className="text-ink-faint h-3.5 w-3.5 shrink-0 cursor-grab active:cursor-grabbing"
-													aria-hidden="true"
-												/>
-
-												{/* Thumbnail */}
-												<div className="checker-bg border-border-subtle flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded border">
-													{layer.kind === 'text' ? (
-														<Type className="h-3.5 w-3.5" aria-hidden="true" />
-													) : layer.srcDataUrl ? (
-														<img
-															src={layer.srcDataUrl}
-															alt=""
-															className="h-full w-full object-contain"
-														/>
-													) : (
-														<Layers className="h-3.5 w-3.5 opacity-50" aria-hidden="true" />
-													)}
-												</div>
-
-												<div className="min-w-0 flex-1">
-													{renamingId === layer.id ? (
-														<input
-															type="text"
-															value={renameText}
-															autoFocus
-															onChange={(e) => setRenameText(e.target.value)}
-															onBlur={() => {
-																updateLayer(layer.id, { name: renameText.trim() || layer.name })
-																setRenamingId(null)
-															}}
-															onKeyDown={(e) => {
-																if (e.key === 'Enter') {
-																	updateLayer(layer.id, { name: renameText.trim() || layer.name })
-																	setRenamingId(null)
-																} else if (e.key === 'Escape') {
-																	setRenamingId(null)
-																}
-															}}
-															className="bg-well w-full rounded px-1 text-xs"
-														/>
-													) : (
-														<div
-															onDoubleClick={() => {
-																setRenamingId(layer.id)
-																setRenameText(layer.name)
-															}}
-															className="truncate font-medium"
-														>
-															{layer.name}
-														</div>
-													)}
-													<div className="mt-0.5 flex items-center gap-1 text-[10px]">
-														<span className="text-ink-faint">
-															{Math.round(layer.opacity * 100)}%
-														</span>
-														{layer.alphaLock && (
-															<button
-																type="button"
-																title={t('alphaLock')}
-																onClick={(e) => {
-																	e.stopPropagation()
-																	toggleLayerAlphaLock(layer.id)
-																}}
-																className="bg-accent-soft text-accent rounded px-1 font-mono font-semibold"
-															>
-																α
-															</button>
-														)}
-														{layer.perception.normalDataUrl && (
-															<button
-																type="button"
-																aria-pressed={isSel && viewChannel === 'normals'}
-																title="Inspect Normals (click to toggle)"
-																onClick={(e) => {
-																	e.stopPropagation()
-																	toggleInspectChannel('normals', layer.id)
-																}}
-																className={`rounded px-1 font-mono ${
-																	isSel && viewChannel === 'normals'
-																		? 'bg-accent text-on-accent font-semibold'
-																		: 'bg-elevated text-ink-muted hover:text-ink'
-																}`}
-															>
-																N
-															</button>
-														)}
-														{layer.perception.depthDataUrl && (
-															<button
-																type="button"
-																aria-pressed={isSel && viewChannel === 'depth'}
-																title="Inspect Depth (click to toggle)"
-																onClick={(e) => {
-																	e.stopPropagation()
-																	toggleInspectChannel('depth', layer.id)
-																}}
-																className={`rounded px-1 font-mono ${
-																	isSel && viewChannel === 'depth'
-																		? 'bg-accent text-on-accent font-semibold'
-																		: 'bg-elevated text-ink-muted hover:text-ink'
-																}`}
-															>
-																D
-															</button>
-														)}
-														{layer.perception.segmentationDataUrl && (
-															<button
-																type="button"
-																aria-pressed={isSel && viewChannel === 'segmentation'}
-																title="Inspect Segmentation (click to toggle)"
-																onClick={(e) => {
-																	e.stopPropagation()
-																	toggleInspectChannel('segmentation', layer.id)
-																}}
-																className={`rounded px-1 font-mono ${
-																	isSel && viewChannel === 'segmentation'
-																		? 'bg-accent text-on-accent font-semibold'
-																		: 'bg-elevated text-ink-muted hover:text-ink'
-																}`}
-															>
-																S
-															</button>
-														)}
-														{layer.maskDataUrl && (
-															<button
-																type="button"
-																aria-pressed={isSel && viewChannel === 'mask'}
-																title="Inspect Mask (click to toggle)"
-																onClick={(e) => {
-																	e.stopPropagation()
-																	toggleInspectChannel('mask', layer.id)
-																}}
-																className={`rounded px-1 font-mono ${
-																	isSel && viewChannel === 'mask'
-																		? 'bg-accent text-on-accent font-semibold'
-																		: 'bg-elevated text-ink-muted hover:text-ink'
-																}`}
-															>
-																M
-															</button>
-														)}
-														{(() => {
-															const fxMod = inferActiveLayerModules(layer).find(
-																(m) =>
-																	m === 'tone' ||
-																	m === 'darkroom' ||
-																	m === 'wheels' ||
-																	m === 'shape'
-															)
-															if (!fxMod) return null
-															return (
-																<button
-																	type="button"
-																	title="Inspect active layer modules (fx)"
-																	onClick={(e) => {
-																		e.stopPropagation()
-																		selectLayer(layer.id)
-																		setRightPanelOpen(true)
-																		setInspectorTab('layer')
-																		setFocusedLayerModule(fxMod)
-																		setActiveOpCard(fxMod)
-																	}}
-																	className="bg-accent-soft text-accent-ink rounded px-1 font-mono font-semibold hover:opacity-85"
-																>
-																	fx
-																</button>
-															)
-														})()}
-													</div>
-												</div>
-
-												<div
-													className="flex items-center gap-0.5"
-													onClick={(e) => e.stopPropagation()}
-												>
-													<button
-														type="button"
-														aria-label="Toggle visibility"
-														title="Visibility (Alt+Click to solo)"
-														onClick={(e) => {
-															if (e.altKey) soloLayer(layer.id)
-															else if (selectedIds.length > 1 && isInSelection) {
-																batchPatchSelected({ visible: !layer.visible }, true, 'Visibility')
-															} else {
-																updateLayer(
-																	layer.id,
-																	{ visible: !layer.visible },
-																	true,
-																	'Visibility'
-																)
-															}
-														}}
-														className="hover:bg-hover rounded p-1"
-													>
-														{layer.visible ? (
-															<Eye className="h-3 w-3" aria-hidden="true" />
-														) : (
-															<EyeOff className="h-3 w-3 opacity-45" aria-hidden="true" />
-														)}
-													</button>
-													<button
-														type="button"
-														aria-label="Toggle lock"
-														onClick={() => {
-															if (selectedIds.length > 1 && isInSelection) {
-																batchPatchSelected({ locked: !layer.locked })
-															} else {
-																updateLayer(layer.id, { locked: !layer.locked })
-															}
-														}}
-														className="hover:bg-hover rounded p-1"
-													>
-														{layer.locked ? (
-															<Lock className="text-amber h-3 w-3" aria-hidden="true" />
-														) : (
-															<Unlock className="h-3 w-3 opacity-40" aria-hidden="true" />
-														)}
-													</button>
-													<button
-														type="button"
-														aria-label={t('layerActions')}
-														title={t('layerActions')}
-														onClick={(e) => {
-															if (!selectedSet.has(layer.id)) selectLayer(layer.id)
-															const btnRect = e.currentTarget.getBoundingClientRect()
-															const asideRect = e.currentTarget
-																.closest('aside')
-																?.getBoundingClientRect()
-															setCtxMenu({
-																layerId: layer.id,
-																x: 56,
-																y: Math.max(40, btnRect.bottom - (asideRect?.top ?? 0))
-															})
-														}}
-														className="hover:bg-hover rounded p-1"
-													>
-														<MoreHorizontal className="h-3 w-3 opacity-65" aria-hidden="true" />
-													</button>
-												</div>
-											</div>
-											{showBotLine && <div className="bg-accent mb-1 h-0.5 w-full rounded" />}
-										</div>
-									</>
-								)}
-							</div>
-						)
-					})
-				})()}
-			</div>
-
-			{/* Layer Context Menu */}
-			{ctxMenu && ctxLayer && (
-				<div
-					style={{ left: ctxMenu.x, top: Math.min(ctxMenu.y, 240) }}
-					className="floating-panel absolute z-30 w-48 p-1 text-xs"
-					onMouseLeave={() => setCtxMenu(null)}
-				>
-					<button
-						type="button"
-						onClick={() => {
-							setRenamingId(ctxLayer.id)
-							setRenameText(ctxLayer.name)
-							setCtxMenu(null)
-						}}
-						className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-					>
-						Rename
-					</button>
-					<button
-						type="button"
-						onClick={() => {
-							soloLayer(ctxLayer.id)
-							setCtxMenu(null)
-						}}
-						className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-					>
-						{t('soloLayer')}
-					</button>
-					<button
-						type="button"
-						onClick={() => {
-							if (multiCtx) duplicateLayers(selectedIds)
-							else duplicateLayer(ctxLayer.id)
-							setCtxMenu(null)
-						}}
-						className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-					>
-						{multiCtx ? `${t('duplicate')} (${selectedIds.length})` : t('duplicate')}
-					</button>
-					<button
-						type="button"
-						onClick={() => {
-							if (multiCtx) centerLayers(selectedIds)
-							else centerLayer(ctxLayer.id)
-							setCtxMenu(null)
-						}}
-						className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-					>
-						{multiCtx ? `${t('centerLayer')} (${selectedIds.length})` : t('centerLayer')}
-					</button>
-					<button
-						type="button"
-						onClick={() => {
-							if (multiCtx) flipLayers(selectedIds, 'h')
-							else flipLayer(ctxLayer.id, 'h')
-							setCtxMenu(null)
-						}}
-						className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-					>
-						{t('flipH')}
-					</button>
-					<button
-						type="button"
-						onClick={() => {
-							if (multiCtx) flipLayers(selectedIds, 'v')
-							else flipLayer(ctxLayer.id, 'v')
-							setCtxMenu(null)
-						}}
-						className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-					>
-						{t('flipV')}
-					</button>
-					{alignPair && (
-						<button
-							type="button"
-							onClick={() => {
-								void autoAlignLayerToReference(alignPair.layerId, alignPair.refLayerId)
-								setCtxMenu(null)
-							}}
-							className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-						>
-							{alignPair.label}
-						</button>
-					)}
-					{copyMapsAction && (
-						<button
-							type="button"
-							onClick={() => {
-								copyPerceptionMaps(copyMapsAction.fromId, copyMapsAction.toIds)
-								setCtxMenu(null)
-							}}
-							className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-						>
-							{copyMapsAction.label}
-						</button>
-					)}
-					<button
-						type="button"
-						onClick={() => {
-							toggleLayerClip(ctxLayer.id)
-							setCtxMenu(null)
-						}}
-						className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-					>
-						{ctxLayer.clippedToBelow ? t('unclipLayer') : t('clipToBelow')}
-					</button>
-					<button
-						type="button"
-						onClick={() => {
-							toggleLayerAlphaLock(ctxLayer.id)
-							setCtxMenu(null)
-						}}
-						className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
-					>
-						<span>{t('alphaLock')}</span>
-						{ctxLayer.alphaLock && <span className="text-accent font-mono">α</span>}
-					</button>
-					<div className="flex items-center justify-between px-2 py-1">
-						<span className="text-ink-muted text-[10px]">{t('colorTag')}</span>
-						<div className="flex items-center gap-1">
-							{(['none', 'copper', 'amber', 'sage', 'slate', 'crimson'] as const).map((tag) => (
-								<button
-									key={tag}
-									type="button"
-									title={tag}
-									onClick={() => {
-										setLayerColorTag(ctxLayer.id, tag)
-										setCtxMenu(null)
-									}}
-									style={{
-										backgroundColor: tag === 'none' ? 'transparent' : TAG_SWATCH_HEX[tag]
-									}}
-									className={`h-3 w-3 rounded-full border ${
-										(ctxLayer.colorTag ?? 'none') === tag
-											? 'border-ink scale-110'
-											: 'border-border-strong'
-									}`}
-								/>
-							))}
-						</div>
-					</div>
-					<button
-						type="button"
-						onClick={() => {
-							const comp = getActiveCompositor()
-							if (comp) {
-								void comp.exportCanvasDataUrl(activeDoc, true).then((url) => stampVisibleLayer(url))
-							}
-							setCtxMenu(null)
-						}}
-						className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-					>
-						{t('stampVisible')}
-					</button>
-					<button
-						type="button"
-						onClick={() => {
-							const comp = getActiveCompositor()
-							if (comp) {
-								void comp
-									.exportCanvasDataUrl(activeDoc, false)
-									.then((url) => flattenVisibleLayers(url))
-							}
-							setCtxMenu(null)
-						}}
-						className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-					>
-						{t('flattenVisible')}
-					</button>
-					{ctxLayer.srcDataUrl && (
-						<button
-							type="button"
-							onClick={() => {
-								addReference({
-									label: ctxLayer.name,
-									role: 'subject',
-									dataUrl: ctxLayer.srcDataUrl!,
-									enabled: true
-								})
-								showToast('Captured layer as AI reference', 'success')
-								setCtxMenu(null)
-							}}
-							className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-						>
-							{t('captureRef')}
-						</button>
-					)}
-					{ctxLayer.srcDataUrl && (
-						<button
-							type="button"
-							onClick={() => {
-								const parsed = dataUrlToBytes(ctxLayer.srcDataUrl!)
-								const safeName =
-									ctxLayer.name.replace(/[^a-zA-Z0-9_-]+/g, '_').toLowerCase() || 'layer'
-								void saveBytesWithPicker(
-									`${safeName}.${parsed.ext}`,
-									parsed.bytes,
-									'Layer Export',
-									parsed.mime,
-									[`.${parsed.ext}`]
-								).then((saved) => {
-									if (saved) showToast(`Exported ${safeName}.${parsed.ext}`, 'success')
-								})
-								setCtxMenu(null)
-							}}
-							className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-						>
-							{t('quickExportLayer')}
-						</button>
-					)}
-					{ctxLayer.maskDataUrl && (
-						<button
-							type="button"
-							onClick={() => {
-								clearLayerMask(ctxLayer.id)
-								setCtxMenu(null)
-							}}
-							className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-						>
-							{t('clearMask')}
-						</button>
-					)}
-					<button
-						type="button"
-						onClick={() => {
-							if (multiCtx) deleteLayers(selectedIds)
-							else deleteLayer(ctxLayer.id)
-							setCtxMenu(null)
-						}}
-						className="hover:bg-hover text-danger block w-full rounded px-2 py-1 text-left"
-					>
-						{multiCtx ? `${t('delete')} (${selectedIds.length})` : t('delete')}
-					</button>
-				</div>
-			)}
-
-			{/* Selected layer footer */}
-			{selectedLayer && (
-				<div className="border-border-subtle bg-toolbar space-y-2 border-t p-2">
-					<div className="flex items-center gap-2">
-						<label className="text-ink-muted text-[11px]">{t('blendMode')}</label>
-						<select
-							value={selectedLayer.blendMode}
-							onChange={(e) => {
-								const blendMode = e.target.value as BlendMode
-								if (selectedIds.length > 1) batchPatchSelected({ blendMode }, true, 'Blend')
-								else updateLayer(selectedLayer.id, { blendMode }, true, 'Blend')
-							}}
-							className="bg-surface border-border-subtle flex-1 rounded border px-1.5 py-0.5 text-[11px]"
-						>
-							{BLEND_MODES.map((m) => (
-								<option key={m} value={m}>
-									{m}
-								</option>
-							))}
-						</select>
-					</div>
-
-					<StudioSlider
-						label={t('opacity')}
-						value={selectedLayer.opacity}
-						defaultValue={1}
-						min={0}
-						max={1}
-						step={0.01}
-						displayScale={100}
-						decimals={0}
-						unit="%"
-						onChange={(opacity) => {
-							if (selectedIds.length > 1) batchPatchSelected({ opacity })
-							else updateLayer(selectedLayer.id, { opacity })
-						}}
-						onCommit={() => commitHistory('Layer Opacity', 'layer')}
-						labelClassName="text-ink-muted shrink-0"
-						readoutClassName="font-mono-num w-9 shrink-0 text-right"
-					/>
-
-					<div className="flex items-center justify-between pt-0.5">
-						<div className="flex items-center gap-0.5">
-							<button
-								type="button"
-								aria-label="Move up"
-								onClick={() =>
-									selectedIds.length > 1
-										? moveLayersOrder(selectedIds, 'up')
-										: moveLayerOrder(selectedLayer.id, 'up')
-								}
-								className="hover:bg-hover rounded p-1"
-							>
-								<ArrowUp className="h-3 w-3" aria-hidden="true" />
-							</button>
-							<button
-								type="button"
-								aria-label="Move down"
-								onClick={() =>
-									selectedIds.length > 1
-										? moveLayersOrder(selectedIds, 'down')
-										: moveLayerOrder(selectedLayer.id, 'down')
-								}
-								className="hover:bg-hover rounded p-1"
-							>
-								<ArrowDown className="h-3 w-3" aria-hidden="true" />
-							</button>
-							<button
-								type="button"
-								aria-label={t('duplicate')}
-								onClick={() =>
-									selectedIds.length > 1
-										? duplicateLayers(selectedIds)
-										: duplicateLayer(selectedLayer.id)
-								}
-								className="hover:bg-hover rounded p-1"
-							>
-								<Copy className="h-3 w-3" aria-hidden="true" />
-							</button>
-							<button
-								type="button"
-								aria-label={t('delete')}
-								onClick={() =>
-									selectedIds.length > 1 ? deleteLayers(selectedIds) : deleteLayer(selectedLayer.id)
-								}
-								className="hover:bg-hover text-danger rounded p-1"
-							>
-								<Trash2 className="h-3 w-3" aria-hidden="true" />
-							</button>
-						</div>
-						{selectedLayer.kind === 'raster' && !selectedLayer.perception.normalDataUrl && (
-							<button
-								type="button"
-								onClick={() => {
-									setInspectorTab('relight')
-									void executeAiAction({
-										action: 'normals',
-										prompt: '',
-										resolution: '1K',
-										aspectRatio: activeDoc.aspectRatio,
-										transparent: true,
-										effort: 'minimal',
-										webSearch: false,
-										continueConversation: false,
-										bytePreserveMask: false
-									})
-								}}
-								className="bg-emerald/15 text-emerald flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium"
-							>
-								<Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
-								<span>3D Map</span>
-							</button>
-						)}
-					</div>
-				</div>
-			)}
+			{/* Right-edge Resize Handle */}
+			<div
+				role="separator"
+				aria-orientation="vertical"
+				aria-label="Resize layers panel"
+				onPointerDown={startPanelResize}
+				className="hover:bg-accent/40 absolute top-0 right-0 bottom-0 z-20 w-1 cursor-col-resize transition-colors"
+			/>
 		</aside>
 	)
 }

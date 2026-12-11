@@ -4,6 +4,7 @@
 // 3D light gizmos, split wipe divider, symmetry axes, live brush ring, eyedropper loupe,
 // drag HUD pill, and pixel rulers onto the viewport overlay canvas.
 
+import type { CropRect } from '../../../lib/canvasCrop'
 import { normalizeSelectedIds } from '../../../lib/layerSelection'
 import { getLoadedToolIconImage, TOOL_CURSOR_SPEC } from '../../../lib/toolCursors'
 import type {
@@ -39,6 +40,8 @@ export interface OverlayStoreSnapshot {
 	brushSize: number
 	brushColor: string
 	doodleColor: string
+	activeSelection: import('../../../lib/types').CanvasSelection | null
+	cropRect: CropRect | null
 }
 
 export interface DrawViewportOverlayParams {
@@ -291,7 +294,7 @@ export function drawViewportOverlay({
 		}
 	}
 
-	// Marquee selection rectangle
+	// Marquee selection rectangle (Select tool layer-box)
 	if (d.marquee) {
 		const mx0 = cam.panX + Math.min(d.marquee.x0, d.marquee.x1) * cam.zoom
 		const my0 = cam.panY + Math.min(d.marquee.y0, d.marquee.y1) * cam.zoom
@@ -307,8 +310,48 @@ export function drawViewportOverlay({
 		ctx.restore()
 	}
 
+	// Pixel Marquee Selection (Marching Ants)
+	const activeSel = d.draftSelection ?? st.activeSelection
+	if (activeSel && activeSel.width > 0 && activeSel.height > 0) {
+		const sx0 = cam.panX + activeSel.x * cam.zoom
+		const sy0 = cam.panY + activeSel.y * cam.zoom
+		const sw = activeSel.width * cam.zoom
+		const sh = activeSel.height * cam.zoom
+		const dashOffset = -((performance.now() / 60) % 10)
+		ctx.save()
+		ctx.lineWidth = 1
+		const traceSel = () => {
+			ctx.beginPath()
+			if (activeSel.shape === 'lasso' && activeSel.points && activeSel.points.length >= 2) {
+				const first = activeSel.points[0]!
+				ctx.moveTo(cam.panX + first.x * cam.zoom, cam.panY + first.y * cam.zoom)
+				for (let i = 1; i < activeSel.points.length; i++) {
+					const pt = activeSel.points[i]!
+					ctx.lineTo(cam.panX + pt.x * cam.zoom, cam.panY + pt.y * cam.zoom)
+				}
+				if (!d.draftSelection) ctx.closePath()
+			} else if (activeSel.shape === 'ellipse') {
+				ctx.ellipse(sx0 + sw * 0.5, sy0 + sh * 0.5, sw * 0.5, sh * 0.5, 0, 0, Math.PI * 2)
+				ctx.closePath()
+			} else {
+				ctx.rect(sx0, sy0, sw, sh)
+				ctx.closePath()
+			}
+		}
+		ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)'
+		ctx.setLineDash([])
+		traceSel()
+		ctx.stroke()
+		ctx.strokeStyle = '#ffffff'
+		ctx.setLineDash([5, 5])
+		ctx.lineDashOffset = dashOffset
+		traceSel()
+		ctx.stroke()
+		ctx.restore()
+	}
+
 	// 3D Light Gizmos
-	if (isLightsVisible(st, doc)) {
+	if (st.activeTool !== 'crop' && isLightsVisible(st, doc)) {
 		for (const light of doc.relight.lights) {
 			if (!light.enabled) continue
 			const gx = cam.panX + light.x * doc.width * cam.zoom
@@ -513,6 +556,139 @@ export function drawViewportOverlay({
 		ctx.fillStyle = '#eaecef'
 		ctx.font = '600 10px "Source Code Pro", monospace'
 		ctx.fillText(d.loupeHex.toUpperCase(), lx + 23, ly + 15.5)
+		ctx.restore()
+	}
+
+	// Interactive Crop Canvas Frame (warm darkroom scrim + thirds + copper brackets)
+	const activeCrop = st.activeTool === 'crop' ? (d.draftCrop ?? st.cropRect) : null
+	if (activeCrop && activeCrop.width > 0 && activeCrop.height > 0) {
+		const cx0 = cam.panX + activeCrop.x * cam.zoom
+		const cy0 = cam.panY + activeCrop.y * cam.zoom
+		const cw = activeCrop.width * cam.zoom
+		const ch = activeCrop.height * cam.zoom
+		const cx1 = cx0 + cw
+		const cy1 = cy0 + ch
+		const hot = d.hoverCropHandle
+
+		ctx.save()
+		ctx.beginPath()
+		ctx.rect(RULER_PX, RULER_PX, Math.max(0, w - RULER_PX), Math.max(0, h - RULER_PX))
+		ctx.clip()
+
+		// Exterior dim scrim with cutout
+		ctx.fillStyle = 'rgba(14, 10, 7, 0.58)'
+		ctx.beginPath()
+		ctx.rect(RULER_PX, RULER_PX, Math.max(0, w - RULER_PX), Math.max(0, h - RULER_PX))
+		ctx.rect(cx0, cy0, cw, ch)
+		ctx.fill('evenodd')
+
+		// Rule-of-thirds guides
+		if (cw >= 36 && ch >= 36) {
+			const traceThirds = () => {
+				ctx.beginPath()
+				ctx.moveTo(cx0 + cw / 3, cy0)
+				ctx.lineTo(cx0 + cw / 3, cy1)
+				ctx.moveTo(cx0 + (cw * 2) / 3, cy0)
+				ctx.lineTo(cx0 + (cw * 2) / 3, cy1)
+				ctx.moveTo(cx0, cy0 + ch / 3)
+				ctx.lineTo(cx1, cy0 + ch / 3)
+				ctx.moveTo(cx0, cy0 + (ch * 2) / 3)
+				ctx.lineTo(cx1, cy0 + (ch * 2) / 3)
+			}
+			ctx.strokeStyle = 'rgba(14, 10, 7, 0.28)'
+			ctx.lineWidth = 2
+			traceThirds()
+			ctx.stroke()
+			ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)'
+			ctx.lineWidth = 1
+			traceThirds()
+			ctx.stroke()
+		}
+
+		// Burnished Copper border frame
+		ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)'
+		ctx.lineWidth = 2.5
+		ctx.strokeRect(cx0, cy0, cw, ch)
+		ctx.strokeStyle = '#c4681e'
+		ctx.lineWidth = 1.5
+		ctx.strokeRect(cx0, cy0, cw, ch)
+
+		// Corner L-brackets
+		const leg = Math.max(4, Math.min(12, cw * 0.28, ch * 0.28))
+		const corners: Array<{
+			kind: 'nw' | 'ne' | 'se' | 'sw'
+			x: number
+			y: number
+			sx: number
+			sy: number
+		}> = [
+			{ kind: 'nw', x: cx0, y: cy0, sx: 1, sy: 1 },
+			{ kind: 'ne', x: cx1, y: cy0, sx: -1, sy: 1 },
+			{ kind: 'se', x: cx1, y: cy1, sx: -1, sy: -1 },
+			{ kind: 'sw', x: cx0, y: cy1, sx: 1, sy: -1 }
+		]
+		ctx.lineCap = 'square'
+		for (const c of corners) {
+			ctx.beginPath()
+			ctx.moveTo(c.x, c.y + c.sy * leg)
+			ctx.lineTo(c.x, c.y)
+			ctx.lineTo(c.x + c.sx * leg, c.y)
+			ctx.strokeStyle = '#ffffff'
+			ctx.lineWidth = 5
+			ctx.stroke()
+			ctx.strokeStyle = hot === c.kind ? '#e58e45' : '#c4681e'
+			ctx.lineWidth = 3
+			ctx.stroke()
+		}
+
+		// Centered edge grab bars
+		const edgeH = Math.max(0, Math.min(16, cw - leg * 2 - 8))
+		const edgeV = Math.max(0, Math.min(16, ch - leg * 2 - 8))
+		const midX = (cx0 + cx1) * 0.5
+		const midY = (cy0 + cy1) * 0.5
+		const drawEdgeBar = (active: boolean, x0: number, y0: number, x1: number, y1: number) => {
+			ctx.beginPath()
+			ctx.moveTo(x0, y0)
+			ctx.lineTo(x1, y1)
+			ctx.strokeStyle = '#ffffff'
+			ctx.lineWidth = 5
+			ctx.stroke()
+			ctx.strokeStyle = active ? '#e58e45' : '#c4681e'
+			ctx.lineWidth = 3
+			ctx.stroke()
+		}
+		if (edgeH >= 6) {
+			drawEdgeBar(hot === 'n', midX - edgeH * 0.5, cy0, midX + edgeH * 0.5, cy0)
+			drawEdgeBar(hot === 's', midX - edgeH * 0.5, cy1, midX + edgeH * 0.5, cy1)
+		}
+		if (edgeV >= 6) {
+			drawEdgeBar(hot === 'w', cx0, midY - edgeV * 0.5, cx0, midY + edgeV * 0.5)
+			drawEdgeBar(hot === 'e', cx1, midY - edgeV * 0.5, cx1, midY + edgeV * 0.5)
+		}
+
+		// Compact dimension readout pill (hidden while live drag HUD follows cursor)
+		if (!d.draftCrop) {
+			const label = `${Math.round(activeCrop.width)} × ${Math.round(activeCrop.height)} px`
+			ctx.font = '600 10px "Source Code Pro", monospace'
+			const pillW = ctx.measureText(label).width + 16
+			const pillH = 22
+			const pillX = Math.max(RULER_PX + 8, Math.min(w - pillW - 8, midX - pillW * 0.5))
+			const belowY = cy1 + 10
+			const pillY =
+				belowY + pillH <= h - 54
+					? belowY
+					: Math.max(RULER_PX + 8, Math.min(h - 54 - pillH, cy1 - pillH - 8))
+			ctx.fillStyle = 'rgba(20, 15, 12, 0.86)'
+			ctx.strokeStyle = 'rgba(196, 104, 30, 0.72)'
+			ctx.lineWidth = 1
+			ctx.beginPath()
+			ctx.roundRect(pillX, pillY, pillW, pillH, 4)
+			ctx.fill()
+			ctx.stroke()
+			ctx.fillStyle = '#f0e7de'
+			ctx.fillText(label, pillX + 8, pillY + 14.5)
+		}
+
 		ctx.restore()
 	}
 

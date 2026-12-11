@@ -48,7 +48,9 @@ import { SettingsDialog } from './SettingsDialog'
 import { ShootContactSheet, ShootFilmstripDrawer } from './ShootLibraryBar'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { StudioErrorBoundary } from './StudioErrorBoundary'
+import { ToolOptionsBar } from './ToolOptionsBar'
 import { ToolRail } from './ToolRail'
+import { cycleMarqueeShape } from './toolVariants'
 import { getActiveCompositor, stepActiveViewportZoom, Viewport } from './Viewport'
 
 function pickPersistedSlice(
@@ -396,9 +398,20 @@ function StudioShell() {
 				}
 				return
 			}
-			if (mod && e.key.toLowerCase() === 'e') {
+			if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'e') {
 				e.preventDefault()
 				setExportOpen(true)
+				return
+			}
+			if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'e' && !isEditingText) {
+				e.preventDefault()
+				const st = useStudioStore.getState()
+				const ids = getSelectedLayerIds(st)
+				if (ids.length > 1) {
+					void st.mergeSelectedLayers(ids)
+				} else if (ids.length === 1) {
+					void st.mergeLayerDown(ids[0]!)
+				}
 				return
 			}
 			if (mod && e.shiftKey && e.key.toLowerCase() === 'c' && !isEditingText) {
@@ -473,10 +486,26 @@ function StudioShell() {
 				}
 				return
 			}
+			if (mod && e.key.toLowerCase() === 'j') {
+				e.preventDefault()
+				const st = useStudioStore.getState()
+				if (st.activeSelection) {
+					void st.duplicateSelectionToLayer()
+				} else {
+					const ids = getSelectedLayerIds(st)
+					if (ids.length > 0) duplicateLayers(ids)
+				}
+				return
+			}
 			if (mod && e.key.toLowerCase() === 'd') {
 				e.preventDefault()
-				const ids = getSelectedLayerIds(useStudioStore.getState())
-				if (ids.length > 0) duplicateLayers(ids)
+				const st = useStudioStore.getState()
+				if (st.activeSelection) {
+					st.setActiveSelection(null)
+				} else {
+					const ids = getSelectedLayerIds(st)
+					if (ids.length > 0) duplicateLayers(ids)
+				}
 				return
 			}
 			if (mod && e.key === ']') {
@@ -566,6 +595,16 @@ function StudioShell() {
 				const openDialog = document.querySelector('dialog[open]')
 				if (!openDialog) {
 					const st = useStudioStore.getState()
+					if (st.activeTool === 'crop') {
+						e.preventDefault()
+						st.cancelActiveCrop()
+						return
+					}
+					if (st.activeSelection) {
+						e.preventDefault()
+						st.setActiveSelection(null)
+						return
+					}
 					if (st.viewChannel !== 'composite') {
 						e.preventDefault()
 						st.setViewChannel('composite')
@@ -578,6 +617,17 @@ function StudioShell() {
 					}
 				}
 			}
+			if (e.key === 'Enter' && !mod && !e.altKey) {
+				const openDialog = document.querySelector('dialog[open]')
+				if (!openDialog) {
+					const st = useStudioStore.getState()
+					if (st.activeTool === 'crop') {
+						e.preventDefault()
+						st.applyActiveCrop()
+						return
+					}
+				}
+			}
 
 			if (e.key === '?') {
 				e.preventDefault()
@@ -586,6 +636,12 @@ function StudioShell() {
 			}
 			if (e.key === 'Delete' || e.key === 'Backspace') {
 				const st = useStudioStore.getState()
+				if (st.activeSelection) {
+					e.preventDefault()
+					if (e.altKey) void st.fillSelectedRegion()
+					else void st.clearSelectedRegion()
+					return
+				}
 				const doc = getActiveDocument(st)
 				const ids = getSelectedLayerIds(st)
 				if (ids.length > 0) {
@@ -614,6 +670,16 @@ function StudioShell() {
 				commandInputRef.current?.focus()
 				return
 			}
+			if (e.key === '{' || (e.shiftKey && e.key === '[')) {
+				const h = Math.max(0.05, Number((useStudioStore.getState().brushHardness - 0.1).toFixed(2)))
+				setBrush({ hardness: h })
+				return
+			}
+			if (e.key === '}' || (e.shiftKey && e.key === ']')) {
+				const h = Math.min(1, Number((useStudioStore.getState().brushHardness + 0.1).toFixed(2)))
+				setBrush({ hardness: h })
+				return
+			}
 			if (e.key === '[') {
 				setBrush({ size: Math.max(4, useStudioStore.getState().brushSize - 8) })
 				return
@@ -622,9 +688,35 @@ function StudioShell() {
 				setBrush({ size: Math.min(180, useStudioStore.getState().brushSize + 8) })
 				return
 			}
+			if (!mod && !e.altKey && !e.shiftKey && /^[0-9]$/.test(e.key)) {
+				const st = useStudioStore.getState()
+				const ids = getSelectedLayerIds(st)
+				if (ids.length > 0) {
+					e.preventDefault()
+					const opacity = e.key === '0' ? 1 : Number(e.key) / 10
+					const patches: Record<string, { opacity: number }> = {}
+					for (const id of ids) patches[id] = { opacity }
+					st.updateLayersBatch(patches, true, 'Layer Opacity')
+				}
+				return
+			}
+			if (e.key.toLowerCase() === 'x' && !mod && !e.altKey) {
+				useStudioStore.getState().swapBrushColors()
+				return
+			}
+			if (e.key.toLowerCase() === 'm' && !mod && !e.altKey) {
+				const st = useStudioStore.getState()
+				if (e.shiftKey) {
+					st.setMarqueeShape(cycleMarqueeShape(st.marqueeShape))
+				}
+				setActiveTool('marquee')
+				return
+			}
 
 			const toolMap: Record<string, Parameters<typeof setActiveTool>[0]> = {
 				v: 'select',
+				m: 'marquee',
+				c: 'crop',
 				h: 'hand',
 				z: 'zoom',
 				p: 'paint',
@@ -639,7 +731,7 @@ function StudioShell() {
 				w: 'wipe'
 			}
 			const k = e.key.toLowerCase()
-			if (k in toolMap) {
+			if (!mod && !e.altKey && k in toolMap) {
 				setActiveTool(toolMap[k])
 			}
 		}
@@ -665,9 +757,17 @@ function StudioShell() {
 		}
 	}, [redo, requestFitView, setActiveTool, setBrush, setExportOpen, undo])
 
+	const isExternalFileDrag = (dt: DataTransfer | null): boolean => {
+		if (!dt) return false
+		const types = Array.from(dt.types)
+		if (types.includes('application/x-imagelab-layer')) return false
+		return types.includes('Files')
+	}
+
 	const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
-		e.preventDefault()
 		setDraggingFile(false)
+		if (!isExternalFileDrag(e.dataTransfer)) return
+		e.preventDefault()
 		const files = e.dataTransfer.files
 		if (!files || files.length === 0) return
 		for (const file of Array.from(files)) {
@@ -697,15 +797,20 @@ function StudioShell() {
 		<div
 			data-locale={settings.locale}
 			onDragOver={(e) => {
+				if (!isExternalFileDrag(e.dataTransfer)) return
 				e.preventDefault()
-				setDraggingFile(true)
+				if (!draggingFile) setDraggingFile(true)
 			}}
-			onDragLeave={() => setDraggingFile(false)}
+			onDragLeave={(e) => {
+				if (e.relatedTarget && e.currentTarget.contains(e.relatedTarget as Node)) return
+				setDraggingFile(false)
+			}}
 			onDrop={(e) => void handleDrop(e)}
 			className="bg-well text-ink relative flex h-dvh w-screen flex-col overflow-hidden"
 		>
 			<AppBar />
 			<ActionBar />
+			<ToolOptionsBar />
 
 			{/* Main Studio Stage */}
 			<main className="relative flex min-h-0 flex-1 overflow-hidden">

@@ -16,7 +16,9 @@ Classic image editors treat AI as a flat "generate & paste" modal. ImageLab trea
 5. **Local-First Ownership:** Pure static Astro + React 19 + WebGL2 app (zero Node.js runtime server), storing projects in open `.imagelab` ZIP containers with SHA-256 integrity checks and IndexedDB autosave.
 
 ### Stack Decision: Pure WebGL2 + TypeScript (No Rust/WASM)
+
 ImageLab uses **Astro 7 + React 19 + Tailwind CSS v4 + Zustand 5 + Raw WebGL2 GLSL ES 3.00 + TypeScript**:
+
 - GPU fragment shaders execute per-pixel Porter-Duff compositing, 12 blend modes, Cook-Torrance GGX PBR 3D relighting (clearcoat lobe, subsurface wrap/backlit scattering, albedo micro-bump, depth-heightfield raymarched self-shadows, per-light layer linking, layer-Z backlighting, and 2.5D projected soft cast shadows), `RGBA16F` half-float internal FBOs with IEC 61966-2-1 sRGB transfer, selectable tone mappers (`ACES`, `AgX`, `Khronos PBR Neutral`, `Reinhard`, `Linear`), unified composited world-depth 8-tap SSAO & 16-tap Vogel-disk DoF bokeh, and triangular output dithering natively on the GPU without CPU-to-WASM memory copies.
 - Pure `fflate` ZIP + Web Crypto SHA-256 run off the main thread in a dedicated Web Worker (`containerWorker.ts` with automatic fallback in Node unit tests), and typed-array mask compositing runs cleanly across browser, Tauri desktop WebView, and Node 24 tests.
 - Dual-target deployment: static client-first web app served by Caddy 2 (`dist/`) plus an optional native desktop wrapper via **Tauri v2** (`src-tauri/`) sharing the exact same `dist/` bundle through a single `src/lib/platform.ts` runtime adapter.
@@ -25,17 +27,17 @@ ImageLab uses **Astro 7 + React 19 + Tailwind CSS v4 + Zustand 5 + Raw WebGL2 GL
 
 ## 2. Nano Banana 3 Capability & Provider Matrix
 
-| Capability | OpenRouter (`google/gemini-nano-banana-3`) | Gemini Direct (`v1beta/interactions`) |
-| :--- | :--- | :--- |
-| Native 4-ch RGBA Alpha PNG | Yes (`image_config.background: 'transparent'`) | Yes (`response_format.background: 'transparent'`) |
-| Single-call 3–6 Layer Decomposition | Yes (returns multiple `message.images[]`) | Yes (returns multiple `model_output` blocks) |
-| Dense Perception (Normals / Depth / Seg) | Yes (prompt-driven lossless PNG) | Yes (prompt-driven lossless PNG) |
-| Resolution Tiers | `0.5K \| 1K \| 2K \| 4K \| 8K` | `0.5K..8K` + custom W×H (`512..5632` step 32) |
-| 14 Aspect Ratios + 14 Reference Images | Yes | Yes |
-| Thinking Effort & Thought Signatures | Yes (`reasoning.effort` + `reasoning_details`) | Yes (`thinking_level` + `previous_interaction_id`) |
-| Google Search Grounding | Yes (`plugins: [{ id: 'web' }]`, `+$0.014`) | Yes (native Google Search tool) |
-| Native `svg_layering` (`image/svg+xml`) | Ignored (client editable text fallback) | Yes (`response_format.task: 'svg_layering'`) |
-| Server-side Binary Hard Mask | No (enforced client-side via `maskComposite.ts`) | Yes (`image_metadata.reference_type: 'mask'`) |
+| Capability                               | OpenRouter (`google/gemini-nano-banana-3`)       | Gemini Direct (`v1beta/interactions`)              |
+| :--------------------------------------- | :----------------------------------------------- | :------------------------------------------------- |
+| Native 4-ch RGBA Alpha PNG               | Yes (`image_config.background: 'transparent'`)   | Yes (`response_format.background: 'transparent'`)  |
+| Single-call 3–6 Layer Decomposition      | Yes (returns multiple `message.images[]`)        | Yes (returns multiple `model_output` blocks)       |
+| Dense Perception (Normals / Depth / Seg) | Yes (prompt-driven lossless PNG)                 | Yes (prompt-driven lossless PNG)                   |
+| Resolution Tiers                         | `0.5K \| 1K \| 2K \| 4K \| 8K`                   | `0.5K..8K` + custom W×H (`512..5632` step 32)      |
+| 14 Aspect Ratios + 14 Reference Images   | Yes                                              | Yes                                                |
+| Thinking Effort & Thought Signatures     | Yes (`reasoning.effort` + `reasoning_details`)   | Yes (`thinking_level` + `previous_interaction_id`) |
+| Google Search Grounding                  | Yes (`plugins: [{ id: 'web' }]`, `+$0.014`)      | Yes (native Google Search tool)                    |
+| Native `svg_layering` (`image/svg+xml`)  | Ignored (client editable text fallback)          | Yes (`response_format.task: 'svg_layering'`)       |
+| Server-side Binary Hard Mask             | No (enforced client-side via `maskComposite.ts`) | Yes (`image_metadata.reference_type: 'mask'`)      |
 
 ---
 
@@ -67,3 +69,10 @@ ImageLab uses **Astro 7 + React 19 + Tailwind CSS v4 + Zustand 5 + Raw WebGL2 GL
 4. **Zero Hardcoded Secrets:** Repo scan for `sk-or-v1-` and `AIza` returns 0 matches.
 5. **Compile-Time i18n Parity:** `fr.ts` satisfies `Record<keyof typeof en, string>` under `astro check`.
 
+---
+
+## 6. Modular Repository Architecture
+
+- **State & Slices (`src/store/`):** `studioStore.ts` composes `slices/layerSlice.ts`, `slices/relightSlice.ts`, and `slices/aiSlice.ts` using shared `studioTypes.ts` and `studioHelpers.ts`, alongside `shootStore.ts` for live tethered/folder photography shoots.
+- **Studio UI (`src/components/studio/`):** `StudioRoot.tsx` mounts the shell (`AppBar`, `ActionBar`, `ToolRail`, `Viewport`, `LayersPanel`, `InspectorPanel`, `BottomBar`, dialogs), with `InspectorPanel.tsx` delegating to `inspector/AiStudioTab.tsx`, `inspector/LayerInspectorTab.tsx`, `inspector/RelightInspectorTab.tsx`, and `inspector/RefsBrandTab.tsx`.
+- **Rendering & AI Engines (`src/lib/`):** Imperative WebGL2 GLSL ES 3.00 compositor (`webgl/`), dual-provider Nano Banana 3 facade (`aiClient.ts`), `.imagelab` ZIP Worker (`container.ts` / `containerWorker.ts`), byte-preserving masks (`maskComposite.ts`), and Browser/Tauri runtime adapter (`platform.ts`).

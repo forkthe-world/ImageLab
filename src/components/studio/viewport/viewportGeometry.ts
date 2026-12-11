@@ -3,7 +3,8 @@
 // Description: Pure artboard/layer coordinate math, transform handles, cursor mapping,
 // and imperative drag-draft composition helpers shared by Viewport and its overlay renderer.
 
-import type { Layer, Light3D, StudioDocument } from '../../../lib/types'
+import type { CropHandleKind, CropRect } from '../../../lib/canvasCrop'
+import type { CanvasSelection, Layer, Light3D, StudioDocument } from '../../../lib/types'
 
 export const RULER_PX = 22
 
@@ -41,6 +42,9 @@ export interface ViewportDraft {
 	hudText: string | null
 	loupeHex: string | null
 	marquee: { x0: number; y0: number; x1: number; y1: number } | null
+	draftSelection: CanvasSelection | null
+	draftCrop: CropRect | null
+	hoverCropHandle: CropHandleKind | null
 	compareUnlit: boolean
 }
 
@@ -64,6 +68,12 @@ export type ViewportDragState =
 			baseIds: string[]
 	  }
 	| {
+			kind: 'pixel-marquee'
+			startAx: number
+			startAy: number
+			points?: Array<{ x: number; y: number }>
+	  }
+	| {
 			kind: 'resize'
 			layerId: string
 			handle: Exclude<HandleKind, 'rot'>
@@ -84,6 +94,14 @@ export type ViewportDragState =
 	| { kind: 'guide'; guideId: string | null; axis: 'x' | 'y'; pos: number }
 	| { kind: 'paint'; mode: 'mask' | 'erase' | 'doodle' | 'color'; layerId: string }
 	| { kind: 'shape'; startAx: number; startAy: number }
+	| {
+			kind: 'crop'
+			handle: CropHandleKind
+			startAx: number
+			startAy: number
+			origRect: CropRect
+			newDraw?: boolean
+	  }
 
 export function createInitialViewportDraft(): ViewportDraft {
 	return {
@@ -106,6 +124,9 @@ export function createInitialViewportDraft(): ViewportDraft {
 		hudText: null,
 		loupeHex: null,
 		marquee: null,
+		draftSelection: null,
+		draftCrop: null,
+		hoverCropHandle: null,
 		compareUnlit: false
 	}
 }
@@ -183,6 +204,48 @@ export function cursorForHandle(kind: HandleKind, rotationDeg: number): string {
 	if (ang < 67.5) return 'nwse-resize'
 	if (ang < 112.5) return 'ns-resize'
 	return 'nesw-resize'
+}
+
+export function hitTestCropHandle(
+	rect: CropRect,
+	sx: number,
+	sy: number,
+	cam: ViewportCam,
+	threshold = 10
+): CropHandleKind | null {
+	const left = cam.panX + rect.x * cam.zoom
+	const top = cam.panY + rect.y * cam.zoom
+	const right = left + rect.width * cam.zoom
+	const bottom = top + rect.height * cam.zoom
+	const cornerR = threshold + 2
+
+	const corners: Array<[CropHandleKind, number, number]> = [
+		['nw', left, top],
+		['ne', right, top],
+		['se', right, bottom],
+		['sw', left, bottom]
+	]
+	for (const [kind, cx, cy] of corners) {
+		if (Math.hypot(sx - cx, sy - cy) <= cornerR) return kind
+	}
+
+	if (sx >= left - threshold && sx <= right + threshold) {
+		if (Math.abs(sy - top) <= threshold) return 'n'
+		if (Math.abs(sy - bottom) <= threshold) return 's'
+	}
+	if (sy >= top - threshold && sy <= bottom + threshold) {
+		if (Math.abs(sx - left) <= threshold) return 'w'
+		if (Math.abs(sx - right) <= threshold) return 'e'
+	}
+
+	if (sx >= left && sx <= right && sy >= top && sy <= bottom) return 'move'
+	return null
+}
+
+export function cursorForCropHandle(handle: CropHandleKind | null): string {
+	if (!handle) return 'crosshair'
+	if (handle === 'move') return 'move'
+	return cursorForHandle(handle, 0)
 }
 
 export const MIN_VIEWPORT_ZOOM = 0.05

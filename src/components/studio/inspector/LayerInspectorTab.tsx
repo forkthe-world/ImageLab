@@ -354,8 +354,9 @@ export function LayerInspectorTab() {
 								type="color"
 								value={selectedLayer.shapeSpec.fillColor}
 								onChange={(e) =>
-									updateVectorShapeSpec(selectedLayer.id, { fillColor: e.target.value }, true)
+									updateVectorShapeSpec(selectedLayer.id, { fillColor: e.target.value }, false)
 								}
+								onBlur={() => commitHistory('Edit Shape', 'layer')}
 								className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent"
 							/>
 						</label>
@@ -365,8 +366,9 @@ export function LayerInspectorTab() {
 								type="color"
 								value={selectedLayer.shapeSpec.strokeColor}
 								onChange={(e) =>
-									updateVectorShapeSpec(selectedLayer.id, { strokeColor: e.target.value }, true)
+									updateVectorShapeSpec(selectedLayer.id, { strokeColor: e.target.value }, false)
 								}
+								onBlur={() => commitHistory('Edit Shape', 'layer')}
 								className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent"
 							/>
 						</label>
@@ -387,8 +389,9 @@ export function LayerInspectorTab() {
 									type="color"
 									value={selectedLayer.shapeSpec.fillColor2 ?? '#e58e45'}
 									onChange={(e) =>
-										updateVectorShapeSpec(selectedLayer.id, { fillColor2: e.target.value }, true)
+										updateVectorShapeSpec(selectedLayer.id, { fillColor2: e.target.value }, false)
 									}
+									onBlur={() => commitHistory('Edit Shape', 'layer')}
 									className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent"
 								/>
 							</label>

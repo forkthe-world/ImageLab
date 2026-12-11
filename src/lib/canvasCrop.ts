@@ -11,6 +11,117 @@ export interface CropRect {
 	height: number
 }
 
+export type CropAspectPreset = 'free' | '1:1' | '4:5' | '3:4' | '4:3' | '16:9' | '9:16'
+export type CropHandleKind = 'move' | 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
+
+export const CROP_ASPECT_PRESETS: ReadonlyArray<{ id: CropAspectPreset; label: string }> = [
+	{ id: 'free', label: 'Free' },
+	{ id: '1:1', label: '1:1 Square' },
+	{ id: '4:5', label: '4:5 Portrait' },
+	{ id: '3:4', label: '3:4' },
+	{ id: '4:3', label: '4:3' },
+	{ id: '16:9', label: '16:9 Wide' },
+	{ id: '9:16', label: '9:16 Story' }
+]
+
+export function parseCropAspect(preset: CropAspectPreset): number | null {
+	if (preset === 'free') return null
+	const [w, h] = preset.split(':').map(Number)
+	return w > 0 && h > 0 ? w / h : null
+}
+
+export function fitCropRectToAspect(
+	baseW: number,
+	baseH: number,
+	ratio: number,
+	originX = 0,
+	originY = 0
+): CropRect {
+	const safeW = Math.max(MIN_DIM, baseW)
+	const safeH = Math.max(MIN_DIM, baseH)
+	let w = safeW
+	let h = safeW / ratio
+	if (h > safeH) {
+		h = safeH
+		w = safeH * ratio
+	}
+	const rw = clampDim(w)
+	const rh = clampDim(h)
+	return {
+		x: Math.round(originX + (safeW - rw) * 0.5),
+		y: Math.round(originY + (safeH - rh) * 0.5),
+		width: rw,
+		height: rh
+	}
+}
+
+export function updateCropRectByHandle(
+	orig: CropRect,
+	handle: CropHandleKind,
+	dx: number,
+	dy: number,
+	lockedRatio: number | null = null
+): CropRect {
+	if (handle === 'move') {
+		return {
+			x: Math.round(orig.x + dx),
+			y: Math.round(orig.y + dy),
+			width: Math.round(orig.width),
+			height: Math.round(orig.height)
+		}
+	}
+	let left = orig.x
+	let right = orig.x + orig.width
+	let top = orig.y
+	let bottom = orig.y + orig.height
+
+	const hasW = handle.includes('w')
+	const hasE = handle.includes('e')
+	const hasN = handle.includes('n')
+	const hasS = handle.includes('s')
+
+	if (hasW) left = Math.min(right - MIN_DIM, orig.x + dx)
+	if (hasE) right = Math.max(left + MIN_DIM, orig.x + orig.width + dx)
+	if (hasN) top = Math.min(bottom - MIN_DIM, orig.y + dy)
+	if (hasS) bottom = Math.max(top + MIN_DIM, orig.y + orig.height + dy)
+
+	let w = clampDim(right - left)
+	let h = clampDim(bottom - top)
+
+	if (lockedRatio && lockedRatio > 0) {
+		if ((hasW || hasE) && !(hasN || hasS)) {
+			h = clampDim(w / lockedRatio)
+			const cy = orig.y + orig.height * 0.5
+			top = cy - h * 0.5
+		} else if ((hasN || hasS) && !(hasW || hasE)) {
+			w = clampDim(h * lockedRatio)
+			const cx = orig.x + orig.width * 0.5
+			left = cx - w * 0.5
+		} else {
+			const candidateH = w / lockedRatio
+			if (Math.abs(dx) >= Math.abs(dy)) {
+				h = clampDim(candidateH)
+				w = clampDim(h * lockedRatio)
+			} else {
+				w = clampDim(h * lockedRatio)
+				h = clampDim(w / lockedRatio)
+			}
+			if (hasW) left = right - w
+			if (hasN) top = bottom - h
+		}
+	} else {
+		if (hasW) left = right - w
+		if (hasN) top = bottom - h
+	}
+
+	return {
+		x: Math.round(left),
+		y: Math.round(top),
+		width: Math.round(w),
+		height: Math.round(h)
+	}
+}
+
 const MIN_DIM = 64
 const MAX_DIM = 16384
 
@@ -102,4 +213,3 @@ export function applyCanvasResize(
 		guides: nextGuides
 	}
 }
-

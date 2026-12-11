@@ -8,23 +8,48 @@ import test from 'node:test'
 import { strToU8, unzipSync, zipSync } from 'fflate'
 import { buildDerivedAiFilterLayer, insertAiFilterLayerAbove } from '../aiLayerStack'
 import { PALETTE_COMMANDS, buildDynamicLayerCommands, matchCommands } from '../commandPalette'
+import {
+	clampSelectionToCanvas,
+	isPointInSelection,
+	normalizeLassoSelection,
+	normalizeSelectionRect
+} from '../selectionOps'
+import { clampFlyoutTop, cycleMarqueeShape } from '../../components/studio/toolVariants'
+import {
+	buildRasterizedLayerRecord,
+	computeLayersUnionBounds,
+	stripSourceKindModules
+} from '../layerRasterize'
 import { computeScaledExportDims, formatByteSize } from '../exportUtils'
+import {
+	clampContextMenuPos,
+	clampLayerPanelWidth
+} from '../../components/studio/layers/layerPanelConstants'
 import { inferActiveLayerModules, resolveHistoryOpFeature } from '../layerModules'
 import {
 	artToLayerPx,
 	clampViewportZoom,
 	computeRulerStep,
 	computeWheelZoomFactor,
+	cursorForCropHandle,
 	cursorForHandle,
 	getLayerHandles,
 	getRulerThemePalette,
+	hitTestCropHandle,
 	localToArt
 } from '../../components/studio/viewport/viewportGeometry'
 import { computeSymmetryPoints, resolvePressureScale } from '../brushGeometry'
 import { computePatternTilePlacements } from '../patternMaker'
 import { buildVectorShapeSvg } from '../vectorShapes'
 import { buildAovPackZip } from '../aovExport'
-import { applyCanvasCrop, applyCanvasResize, computeVisibleLayersBounds } from '../canvasCrop'
+import {
+	applyCanvasCrop,
+	applyCanvasResize,
+	computeVisibleLayersBounds,
+	fitCropRectToAspect,
+	parseCropAspect,
+	updateCropRectByHandle
+} from '../canvasCrop'
 import { computeHistoryCoalesceKey, pushCoalescedHistory } from '../historyCoalesce'
 import { ContainerFormatError, validateAndNormalizeProjectV1 } from '../containerMigrations'
 import { loadProjectContainer, saveProjectContainer } from '../container'
@@ -1771,9 +1796,11 @@ test('prompts: deep NB3 albedo shadow-erasure and dual-input relight polish inst
 	assert.match(polishPrompt, /Re-illuminate this photograph physically/)
 })
 
-test('toolCursors: covers all 13 studio tools, clamps hotspots, formats CSS url(), and falls back safely in SSR', () => {
+test('toolCursors: covers all 15 studio tools, clamps hotspots, formats CSS url(), and falls back safely in SSR', () => {
 	const tools = [
 		'select',
+		'marquee',
+		'crop',
 		'hand',
 		'zoom',
 		'paint',
@@ -2101,4 +2128,223 @@ test('wave3d: exportUtils formats byte sizes & scales, and commandPalette matche
 	assert.equal(matchCommands('golden', PALETTE_COMMANDS, layerCmds)[0]?.id, 'preset:golden')
 	assert.equal(matchCommands('eyedropper', PALETTE_COMMANDS, layerCmds)[0]?.id, 'tool:eyedropper')
 	assert.equal(matchCommands('delight', PALETTE_COMMANDS, layerCmds)[0]?.id, 'ai-delight')
+})
+
+test('layersPanel: clampLayerPanelWidth and clampContextMenuPos stay within bounds', () => {
+	assert.equal(clampLayerPanelWidth(120), 220)
+	assert.equal(clampLayerPanelWidth(520), 360)
+	assert.equal(clampLayerPanelWidth(284.4), 284)
+	assert.equal(clampLayerPanelWidth(Number.NaN), 256)
+
+	assert.deepEqual(clampContextMenuPos(200, 500, 200, 360, 260, 600), { x: 54, y: 234 })
+	assert.deepEqual(clampContextMenuPos(-20, -10, 200, 360, 260, 600), { x: 6, y: 6 })
+	assert.deepEqual(clampContextMenuPos(40, 120, 200, 360, 260, 600), { x: 40, y: 120 })
+})
+
+test('selectionOps: normalizes rect/square/center selections, hit-tests ellipse, and clamps to canvas', () => {
+	assert.deepEqual(normalizeSelectionRect(100, 120, 40, 60), {
+		x: 40,
+		y: 60,
+		width: 60,
+		height: 60
+	})
+	assert.deepEqual(normalizeSelectionRect(10, 20, 50, 30, true, false), {
+		x: 10,
+		y: 20,
+		width: 40,
+		height: 40
+	})
+	assert.deepEqual(normalizeSelectionRect(100, 100, 120, 110, false, true), {
+		x: 80,
+		y: 90,
+		width: 40,
+		height: 20
+	})
+
+	const ell = { shape: 'ellipse' as const, x: 0, y: 0, width: 100, height: 100 }
+	assert.equal(isPointInSelection(ell, 50, 50), true)
+	assert.equal(isPointInSelection(ell, 2, 2), false)
+
+	assert.deepEqual(
+		clampSelectionToCanvas({ shape: 'rect', x: -20, y: 10, width: 80, height: 100 }, 100, 80),
+		{ shape: 'rect', x: 0, y: 10, width: 60, height: 70 }
+	)
+	assert.equal(
+		clampSelectionToCanvas({ shape: 'rect', x: 0, y: 0, width: 1, height: 10 }, 100, 100),
+		null
+	)
+
+	// Freehand lasso deduplication, bbox, ray-casting hit-test, and canvas clamping
+	assert.equal(
+		normalizeLassoSelection([
+			{ x: 0, y: 0 },
+			{ x: 10, y: 10 }
+		]),
+		null
+	)
+	const tri = normalizeLassoSelection([
+		{ x: 0, y: 0 },
+		{ x: 0.4, y: 0.3 },
+		{ x: 100, y: 0 },
+		{ x: 50, y: 100 }
+	])
+	assert.ok(tri && tri.shape === 'lasso' && tri.points?.length === 3)
+	assert.equal(isPointInSelection(tri, 50, 30), true)
+	assert.equal(isPointInSelection(tri, 5, 90), false)
+	const clampedTri = clampSelectionToCanvas(
+		{
+			shape: 'lasso',
+			x: -20,
+			y: 0,
+			width: 140,
+			height: 120,
+			points: [
+				{ x: -20, y: 0 },
+				{ x: 120, y: 0 },
+				{ x: 50, y: 120 }
+			]
+		},
+		100,
+		80
+	)
+	assert.deepEqual(
+		clampedTri && {
+			x: clampedTri.x,
+			y: clampedTri.y,
+			width: clampedTri.width,
+			height: clampedTri.height
+		},
+		{ x: 0, y: 0, width: 100, height: 80 }
+	)
+})
+
+test('toolVariants: cycles marquee shapes and clamps flyout top inside viewport', () => {
+	assert.equal(cycleMarqueeShape('rect'), 'ellipse')
+	assert.equal(cycleMarqueeShape('ellipse'), 'lasso')
+	assert.equal(cycleMarqueeShape('lasso'), 'rect')
+
+	assert.equal(clampFlyoutTop(60, 3, 800), 60)
+	assert.equal(clampFlyoutTop(-10, 3, 800), 8)
+	assert.equal(clampFlyoutTop(780, 5, 800), 640)
+})
+
+test('layerRasterize: preserves off-canvas rotated union bounds and exterior layer metadata', () => {
+	const union = computeLayersUnionBounds([
+		{ x: -40, y: 10, width: 100, height: 80, scaleX: 1, scaleY: 1, rotation: 0 },
+		{ x: 100, y: 100, width: 100, height: 40, scaleX: 1, scaleY: 1, rotation: 90 }
+	])
+	assert.deepEqual(union, { x: -40, y: 10, width: 210, height: 160 })
+
+	assert.deepEqual(stripSourceKindModules(['shape', 'tone', 'mask'], 'svg'), ['tone', 'mask'])
+	assert.deepEqual(stripSourceKindModules(['text'], 'text'), undefined)
+
+	const rasterized = buildRasterizedLayerRecord(
+		{
+			id: 'shp-1',
+			name: 'Card',
+			kind: 'svg',
+			visible: true,
+			locked: false,
+			opacity: 0.75,
+			blendMode: 'multiply',
+			x: -25,
+			y: 40,
+			width: 180,
+			height: 120,
+			scaleX: 1,
+			scaleY: 1,
+			rotation: 15,
+			zDepth: 0.4,
+			svgMarkup: '<svg></svg>',
+			shapeSpec: {
+				kind: 'rounded-rect',
+				width: 180,
+				height: 120,
+				fillColor: '#c4681e',
+				strokeColor: '#201815',
+				strokeWidth: 2
+			},
+			enabledModules: ['shape', 'tone'],
+			maskDataUrl: 'data:image/png;base64,MASK',
+			maskMode: 'opacity',
+			maskInverted: true,
+			maskFeather: 4,
+			colorTag: 'copper',
+			groupId: 'grp-1',
+			clippedToBelow: true,
+			alphaLock: true,
+			adjustments: { ...DEFAULT_ADJUSTMENTS, exposure: 0.4 },
+			perception: { normalDataUrl: 'data:image/png;base64,NORM' }
+		},
+		'data:image/png;base64,RASTER',
+		180,
+		120
+	)
+	assert.equal(rasterized.kind, 'raster')
+	assert.equal(rasterized.srcDataUrl, 'data:image/png;base64,RASTER')
+	assert.equal(rasterized.svgMarkup, undefined)
+	assert.equal(rasterized.shapeSpec, undefined)
+	assert.equal(rasterized.opacity, 0.75)
+	assert.equal(rasterized.blendMode, 'multiply')
+	assert.equal(rasterized.x, -25)
+	assert.equal(rasterized.rotation, 15)
+	assert.equal(rasterized.maskDataUrl, 'data:image/png;base64,MASK')
+	assert.equal(rasterized.maskInverted, true)
+	assert.equal(rasterized.colorTag, 'copper')
+	assert.equal(rasterized.groupId, 'grp-1')
+	assert.equal(rasterized.clippedToBelow, true)
+	assert.equal(rasterized.alphaLock, true)
+	assert.equal(rasterized.adjustments.exposure, 0.4)
+	assert.equal(rasterized.perception.normalDataUrl, 'data:image/png;base64,NORM')
+	assert.deepEqual(rasterized.enabledModules, ['tone'])
+})
+
+test('canvasCrop interactive: aspect presets, handle resizing, outward expansion, min clamp, and hit-testing', () => {
+	assert.equal(parseCropAspect('free'), null)
+	assert.equal(parseCropAspect('1:1'), 1)
+	assert.ok(Math.abs((parseCropAspect('16:9') ?? 0) - 16 / 9) < 1e-6)
+
+	assert.deepEqual(fitCropRectToAspect(1200, 800, 1), {
+		x: 200,
+		y: 0,
+		width: 800,
+		height: 800
+	})
+	assert.deepEqual(fitCropRectToAspect(800, 1200, 16 / 9), {
+		x: 0,
+		y: 375,
+		width: 800,
+		height: 450
+	})
+
+	const base = { x: 100, y: 100, width: 400, height: 300 }
+	assert.deepEqual(updateCropRectByHandle(base, 'move', -40, 25), {
+		x: 60,
+		y: 125,
+		width: 400,
+		height: 300
+	})
+	// Outward canvas expansion past origin
+	assert.deepEqual(updateCropRectByHandle(base, 'nw', -150, -120), {
+		x: -50,
+		y: -20,
+		width: 550,
+		height: 420
+	})
+	// Minimum 64px clamp when dragging opposite edges past each other
+	const clamped = updateCropRectByHandle(base, 'se', -390, -290)
+	assert.deepEqual(clamped, { x: 100, y: 100, width: 64, height: 64 })
+	// Locked 1:1 ratio anchor on SE corner
+	const locked = updateCropRectByHandle({ x: 0, y: 0, width: 400, height: 400 }, 'se', -120, -40, 1)
+	assert.deepEqual(locked, { x: 0, y: 0, width: 280, height: 280 })
+
+	const cam = { panX: 50, panY: 50, zoom: 1 }
+	assert.equal(hitTestCropHandle(base, 150, 150, cam), 'nw')
+	assert.equal(hitTestCropHandle(base, 550, 450, cam), 'se')
+	assert.equal(hitTestCropHandle(base, 300, 150, cam), 'n')
+	assert.equal(hitTestCropHandle(base, 300, 300, cam), 'move')
+	assert.equal(hitTestCropHandle(base, 60, 60, cam), null)
+	assert.equal(cursorForCropHandle(null), 'crosshair')
+	assert.equal(cursorForCropHandle('move'), 'move')
+	assert.equal(cursorForCropHandle('nw'), 'nwse-resize')
 })

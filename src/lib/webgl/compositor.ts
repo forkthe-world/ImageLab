@@ -112,7 +112,7 @@ function invertAffine3x3(layer: Layer, docW: number, docH: number): Float32Array
 	return new Float32Array([a00, a10, 0, a01, a11, 0, a02, a12, 1])
 }
 
-function renderTextToCanvas(
+export function renderTextToCanvas(
 	style: TextLayerStyle,
 	width: number,
 	height: number

@@ -96,6 +96,25 @@ export function FloatingOpCard({
 
 	const [offset, setOffset] = useState<{ dx: number; dy: number }>({ dx: 0, dy: 0 })
 	const dragOriginRef = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null)
+	const colorRafRef = useRef<number | null>(null)
+	const pendingColorFnRef = useRef<(() => void) | null>(null)
+
+	const scheduleColorUpdate = (fn: () => void) => {
+		pendingColorFnRef.current = fn
+		if (colorRafRef.current !== null) return
+		colorRafRef.current = window.requestAnimationFrame(() => {
+			colorRafRef.current = null
+			const run = pendingColorFnRef.current
+			pendingColorFnRef.current = null
+			run?.()
+		})
+	}
+
+	useEffect(() => {
+		return () => {
+			if (colorRafRef.current !== null) window.cancelAnimationFrame(colorRafRef.current)
+		}
+	}, [])
 
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
@@ -130,6 +149,7 @@ export function FloatingOpCard({
 		) {
 			setFocusedLayerModule(activeOpCard as LayerModuleId)
 		}
+		setActiveOpCard(null)
 	}
 
 	const clampX = Math.max(-(containerWidth - 280), Math.min(8, offset.dx))
@@ -156,6 +176,7 @@ export function FloatingOpCard({
 			{/* Draggable Header */}
 			<div
 				onPointerDown={(e) => {
+					if ((e.target as HTMLElement).closest('button, input, select, a')) return
 					e.currentTarget.setPointerCapture(e.pointerId)
 					dragOriginRef.current = {
 						sx: e.clientX,
@@ -174,16 +195,20 @@ export function FloatingOpCard({
 				onPointerUp={() => {
 					dragOriginRef.current = null
 				}}
+				onPointerCancel={() => {
+					dragOriginRef.current = null
+				}}
 				className="bg-toolbar border-border-subtle flex cursor-grab items-center justify-between border-b px-2.5 py-1.5 active:cursor-grabbing"
 			>
 				<div className="flex items-center gap-1.5">
 					<GripHorizontal className="text-ink-faint h-3.5 w-3.5" aria-hidden="true" />
 					<span className="text-ink font-semibold">{CARD_TITLES[activeOpCard]}</span>
 				</div>
-				<div className="flex items-center gap-1">
+				<div className="flex items-center gap-1" onPointerDown={(e) => e.stopPropagation()}>
 					<button
 						type="button"
 						title={t('openInPanel')}
+						aria-label={t('openInPanel')}
 						onClick={dockToPanel}
 						className="text-ink-muted hover:bg-hover hover:text-ink rounded p-0.5"
 					>
@@ -192,6 +217,7 @@ export function FloatingOpCard({
 					<button
 						type="button"
 						aria-label="Close parameter card"
+						title="Close (Esc)"
 						onClick={() => setActiveOpCard(null)}
 						className="text-ink-muted hover:bg-hover hover:text-ink rounded p-0.5"
 					>
@@ -293,7 +319,13 @@ export function FloatingOpCard({
 										<input
 											type="color"
 											value={curFill}
-											onChange={(e) => updateShape({ fillColor: e.target.value })}
+											onChange={(e) => {
+												const val = e.target.value
+												scheduleColorUpdate(() => updateShape({ fillColor: val }, false))
+											}}
+											onBlur={() => {
+												if (selectedLayer?.shapeSpec) commitHistory('Edit Shape', 'layer')
+											}}
 											className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent"
 										/>
 									</label>
@@ -302,7 +334,13 @@ export function FloatingOpCard({
 										<input
 											type="color"
 											value={curStroke}
-											onChange={(e) => updateShape({ strokeColor: e.target.value })}
+											onChange={(e) => {
+												const val = e.target.value
+												scheduleColorUpdate(() => updateShape({ strokeColor: val }, false))
+											}}
+											onBlur={() => {
+												if (selectedLayer?.shapeSpec) commitHistory('Edit Shape', 'layer')
+											}}
 											className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent"
 										/>
 									</label>
@@ -320,7 +358,13 @@ export function FloatingOpCard({
 										<input
 											type="color"
 											value={curFill2}
-											onChange={(e) => updateShape({ fillColor2: e.target.value })}
+											onChange={(e) => {
+												const val = e.target.value
+												scheduleColorUpdate(() => updateShape({ fillColor2: val }, false))
+											}}
+											onBlur={() => {
+												if (selectedLayer?.shapeSpec) commitHistory('Edit Shape', 'layer')
+											}}
 											className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent"
 										/>
 									)}
@@ -663,7 +707,11 @@ export function FloatingOpCard({
 							<input
 								type="color"
 								value={activeLight.color}
-								onChange={(e) => updateLight(activeLight.id, { color: e.target.value }, true)}
+								onChange={(e) => {
+									const val = e.target.value
+									scheduleColorUpdate(() => updateLight(activeLight.id, { color: val }, false))
+								}}
+								onBlur={() => commitHistory('Move 3D Light', 'relight')}
 								className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent"
 							/>
 						</div>

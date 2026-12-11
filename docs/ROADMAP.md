@@ -15,13 +15,26 @@
 
 ---
 
+## Urgent Priority Track — Daily Drivers
+
+> **Focus:** Essential muscle-memory tools required so ImageLab feels effortless for everyday photo, graphic, and illustration work.
+
+- [~] `P0` **Selections & Clipboard** — Marquee (`Rect` / `Ellipse`) and **Freehand Lasso** (`M` / `Shift+M`) with animated marching ants, `Fill` / `Clear` / `To Layer` (`Ctrl+J`) / `To Mask` / `Deselect` (`Ctrl+D` / `Esc`) implemented; Magic Wand remains.
+- [x] `P0` **ToolRail Right-Click Sub-Tools & Top Tool Options Bar** — Photoshop-style right-click / long-press flyouts with working alternatives on all 15 tool slots plus dedicated `ToolOptionsBar` beneath `ActionBar`.
+- [x] `P0` **Free Transform & Direct Crop** — Interactive corner/edge scale handles, rotation, `Shift` aspect-lock, `Alt` center-scaling, and direct on-canvas **Crop (`C`)** sidebar tool with rule-of-thirds overlay, outward expansion, ratio presets, trim, and `Enter` / `Esc` commit/cancel.
+- [x] `P0` **Brush, Eraser & Eyedropper Ergonomics** — `[`/`]` brush size, `Shift+[/]` hardness, `Alt+Click` quick-eyedropper while painting/shaping, `X` foreground/background swap, and live brush cursor preview.
+- [ ] `P0` **Smart Guides & Snapping** — Live snap indicators against canvas edges/centers, user guides, and neighboring layer bounds during drag/transform.
+- [x] `P0` **Full Keyboard, Space-Pan & Zoom Shortcuts** — Hold `Space` to pan from any tool, `Ctrl+0` fit, `Ctrl+1` 100%, `Ctrl+J` layer/selection duplicate, `Ctrl+D` deselect, `Delete` clear selection/layer, `1–9/0` layer opacity.
+
+---
+
 ## 1. Known Quick Fixes & Repo Debt
 
 - [x] `P0` **Double plus on Add Light button** — remove leading `+ ` from `addLight` in [en.ts](file:///c:/Users/eliea/2026_experiments/imagelab/src/lib/i18n/en.ts) / [fr.ts](file:///c:/Users/eliea/2026_experiments/imagelab/src/lib/i18n/fr.ts) since the Lucide `Plus` icon is already rendered.
 - [x] `P0` **Slider step rounding mismatch** — switch `Light Z` and `Depth Z` range inputs from `step={0.02}` to `step={0.01}` so default values (`0.55`, `0.35`) match their displayed labels.
 - [ ] `P0` **Verify floating toast visibility** — check why `role="status"` updated on copy-maps without showing a prominent visible toast inside the viewport frame.
 - [ ] `P0` **Re-verify live 3D light dragging** — manually test dragging lights in `Compose` (with right `Relight 3D` tab open), `Relight 3D` mode, `Shift+drag` down to `Z = 0.00`, and `Alt+wheel`.
-- [ ] `P0` **Layers panel Opacity footer layout** — widen/flex the footer slider in [LayersPanel.tsx](file:///c:/Users/eliea/2026_experiments/imagelab/src/components/studio/LayersPanel.tsx) so the `100%` readout is never clipped on the right edge.
+- [x] `P0` **Layers panel Opacity footer layout** — revamped into a resizable `LayersPanel` (`220–360 px`) with top Blend/Opacity bar, collapsible search/filter, eye-scrubbing, dedicated mask thumbnails, and compact bottom action dock.
 - [x] `P0` **Inspector panel micro-layout** — shorten the 4th tab label (`Refs` instead of truncating to `Refs & Bran...`), add numeric readouts next to shadow `Strength` and `Softness`, and tighten wrapping on `Layer Z spread`.
 - [x] `P0` **Bottom history strip overflow** — lock the history breadcrumb strip in [BottomBar.tsx](file:///c:/Users/eliea/2026_experiments/imagelab/src/components/studio/BottomBar.tsx) to horizontal scroll so it never wraps vertically above the `/` command bar.
 - [ ] `P0` **Complete i18n coverage** — replace remaining hardcoded English strings in toasts, buttons, tooltips, dialogs, and store errors with typed keys in `en.ts` and `fr.ts`.

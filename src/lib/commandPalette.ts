@@ -267,7 +267,7 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
 		id: 'export',
 		label: 'Export Image / .imagelab / SVG',
 		keywords: ['export', 'save', 'png', 'svg', 'zip'],
-		shortcut: 'Ctrl+E',
+		shortcut: 'Ctrl+Shift+E',
 		category: 'file'
 	},
 	{

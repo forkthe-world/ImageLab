@@ -20,6 +20,9 @@ import { HISTORY_OP_ACCENT, HistoryOpIcon } from './StudioIcons'
 
 const TOOL_HINTS: Record<ToolId, string> = {
 	select: 'Drag move · Corners resize (Shift aspect) · Top handle rotate · Double-click text',
+	marquee:
+		'Drag select (Shift+M Rect/Ellipse/Lasso · Shift square · Alt center) · Ctrl+J layer · Del clear',
+	crop: 'Drag corners/edges to crop or expand · Drag inside to pan frame · Enter apply · Esc cancel',
 	hand: 'Drag to pan canvas · Scroll to zoom',
 	zoom: 'Click zoom in · Alt+Click zoom out',
 	'mask-brush': 'Paint edit zone (Red Quick Mask) · [ / ] brush size',

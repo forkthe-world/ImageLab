@@ -7,12 +7,18 @@
 import { Loader2, Maximize2, Minus, Plus, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { resolvePressureScale } from '../../lib/brushGeometry'
+import { parseCropAspect, updateCropRectByHandle } from '../../lib/canvasCrop'
 import { loadProjectContainerAsync } from '../../lib/containerClient'
 import { useT } from '../../lib/i18n'
 import { normalizeSelectedIds } from '../../lib/layerSelection'
 import { fileToDataUrl, measureImageDataUrl } from '../../lib/localFiles'
 import { formatUsd } from '../../lib/pricing'
 import { isDirectoryPickerSupported } from '../../lib/shootLibrary'
+import {
+	clampSelectionToCanvas,
+	normalizeLassoSelection,
+	normalizeSelectionRect
+} from '../../lib/selectionOps'
 import { getToolCssCursor } from '../../lib/toolCursors'
 import type { Layer } from '../../lib/types'
 import { ImageLabCompositor, type InspectPixelSample } from '../../lib/webgl/compositor'
@@ -32,10 +38,12 @@ import {
 	clampViewportZoom,
 	computeWheelZoomFactor,
 	createInitialViewportDraft,
+	cursorForCropHandle,
 	cursorForHandle,
 	getLayerGeometry,
 	getLayerHandles,
 	getWorkspaceBgHex,
+	hitTestCropHandle,
 	isLightsVisible,
 	RULER_PX,
 	type ViewportDraft,
@@ -108,7 +116,12 @@ export function Viewport() {
 	const brushPreset = useStudioStore((s) => s.brushPreset)
 	const symmetryMode = useStudioStore((s) => s.symmetryMode)
 	const doodleColor = useStudioStore((s) => s.doodleColor)
+	const activeSelection = useStudioStore((s) => s.activeSelection)
+	const marqueeShape = useStudioStore((s) => s.marqueeShape)
+	const cropRect = useStudioStore((s) => s.cropRect)
+	const cropAspect = useStudioStore((s) => s.cropAspect)
 	const shapeKind = useStudioStore((s) => s.shapeKind)
+	const shapeDrawMode = useStudioStore((s) => s.shapeDrawMode)
 	const shapeFill = useStudioStore((s) => s.shapeFill)
 	const shapeFill2 = useStudioStore((s) => s.shapeFill2)
 	const shapeUseGradient = useStudioStore((s) => s.shapeUseGradient)
@@ -143,10 +156,17 @@ export function Viewport() {
 	const addTextLayerAt = useStudioStore((s) => s.addTextLayerAt)
 	const addBlankPaintLayer = useStudioStore((s) => s.addBlankPaintLayer)
 	const addVectorShapeLayer = useStudioStore((s) => s.addVectorShapeLayer)
+	const stampVectorShapeOnLayer = useStudioStore((s) => s.stampVectorShapeOnLayer)
+	const rasterizeLayer = useStudioStore((s) => s.rasterizeLayer)
 	const updateTextStyle = useStudioStore((s) => s.updateTextStyle)
 	const addGuide = useStudioStore((s) => s.addGuide)
 	const updateGuide = useStudioStore((s) => s.updateGuide)
 	const removeGuide = useStudioStore((s) => s.removeGuide)
+	const setActiveSelection = useStudioStore((s) => s.setActiveSelection)
+	const setCropRect = useStudioStore((s) => s.setCropRect)
+	const applyActiveCrop = useStudioStore((s) => s.applyActiveCrop)
+	const setBrush = useStudioStore((s) => s.setBrush)
+	const setShapeOptions = useStudioStore((s) => s.setShapeOptions)
 	const abortActiveJob = useStudioStore((s) => s.abortActiveJob)
 	const setInspectorTab = useStudioStore((s) => s.setInspectorTab)
 	const setNewDocOpen = useStudioStore((s) => s.setNewDocOpen)
@@ -255,6 +275,10 @@ export function Viewport() {
 			)
 			return
 		}
+		if (altHeldRef.current && (st.activeTool === 'paint' || st.activeTool === 'shape')) {
+			overlay.style.cursor = 'crosshair'
+			return
+		}
 		if (
 			st.activeTool === 'mask-brush' ||
 			st.activeTool === 'mask-eraser' ||
@@ -266,6 +290,7 @@ export function Viewport() {
 		}
 		if (
 			st.activeTool === 'eyedropper' ||
+			st.activeTool === 'marquee' ||
 			st.activeTool === 'shape' ||
 			st.activeTool === 'text' ||
 			st.activeTool === 'cutout' ||
@@ -273,6 +298,12 @@ export function Viewport() {
 			st.activeTool === 'wipe'
 		) {
 			overlay.style.cursor = getToolCssCursor(st.activeTool, 'default', updateCursorStyle)
+			return
+		}
+		if (st.activeTool === 'crop') {
+			overlay.style.cursor = cursorForCropHandle(
+				drag?.kind === 'crop' ? drag.handle : d.hoverCropHandle
+			)
 			return
 		}
 		if (st.activeTool === 'select') {
@@ -381,6 +412,7 @@ export function Viewport() {
 		wipeMode,
 		selectedLightId,
 		activeTool,
+		cropRect,
 		workspaceMode,
 		inspectorTab,
 		settings.colorScheme
@@ -389,6 +421,24 @@ export function Viewport() {
 	useEffect(() => {
 		if (viewChannel === 'composite') setInspectSample(null)
 	}, [viewChannel])
+
+	// Animate marching ants only while a pixel selection is active
+	useEffect(() => {
+		drawOverlay()
+		if (!activeSelection) return
+		let raf = 0
+		let lastTick = 0
+		const tick = (now: number) => {
+			if (now - lastTick >= 90) {
+				lastTick = now
+				drawOverlay()
+			}
+			raf = requestAnimationFrame(tick)
+		}
+		raf = requestAnimationFrame(tick)
+		return () => cancelAnimationFrame(raf)
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [activeSelection])
 
 	// Clear doodle engine on demand
 	useEffect(() => {
@@ -617,7 +667,80 @@ export function Viewport() {
 			return
 		}
 
+		if (activeTool === 'marquee') {
+			if (marqueeShape === 'lasso') {
+				const startPt = { x: ax, y: ay }
+				dragStateRef.current = {
+					kind: 'pixel-marquee',
+					startAx: ax,
+					startAy: ay,
+					points: [startPt]
+				}
+				draftRef.current.draftSelection = {
+					shape: 'lasso',
+					x: Math.round(ax),
+					y: Math.round(ay),
+					width: 1,
+					height: 1,
+					points: [startPt]
+				}
+			} else {
+				dragStateRef.current = { kind: 'pixel-marquee', startAx: ax, startAy: ay }
+				draftRef.current.draftSelection = {
+					shape: marqueeShape,
+					x: Math.round(ax),
+					y: Math.round(ay),
+					width: 0,
+					height: 0
+				}
+			}
+			drawOverlay()
+			return
+		}
+
+		if (activeTool === 'crop') {
+			const currentCrop = cropRect ?? {
+				x: 0,
+				y: 0,
+				width: activeDoc.width,
+				height: activeDoc.height
+			}
+			const hit = hitTestCropHandle(currentCrop, sx, sy, camRef.current)
+			if (hit) {
+				dragStateRef.current = {
+					kind: 'crop',
+					handle: hit,
+					startAx: ax,
+					startAy: ay,
+					origRect: { ...currentCrop }
+				}
+				draftRef.current.draftCrop = { ...currentCrop }
+			} else {
+				dragStateRef.current = {
+					kind: 'crop',
+					handle: 'se',
+					startAx: ax,
+					startAy: ay,
+					origRect: { ...currentCrop },
+					newDraw: true
+				}
+				draftRef.current.draftCrop = null
+			}
+			updateCursorStyle()
+			drawOverlay()
+			return
+		}
+
 		if (activeTool === 'shape') {
+			if (e.altKey) {
+				const hex = compositorRef.current?.samplePixelHex(sx, sy)
+				if (hex) {
+					setShapeOptions({ fill: hex })
+					setEyedropperHex(hex)
+					showToast(`Sampled ${hex}`, 'info')
+				}
+				return
+			}
 			dragStateRef.current = { kind: 'shape', startAx: ax, startAy: ay }
 			draftRef.current.draftShape = { x0: ax, y0: ay, x1: ax, y1: ay }
 			drawOverlay()
@@ -747,12 +870,27 @@ export function Viewport() {
 		}
 
 		if (activeTool === 'paint') {
-			let targetLayer = selLayer && selLayer.kind === 'raster' ? selLayer : null
+			if (e.altKey) {
+				const hex = compositorRef.current?.samplePixelHex(sx, sy)
+				if (hex) {
+					setBrush({ color: hex })
+					setEyedropperHex(hex)
+					showToast(`Sampled ${hex}`, 'info')
+				}
+				return
+			}
+			let targetLayer: Layer | null = selLayer ?? null
 			if (targetLayer?.locked) {
 				showToast(`"${targetLayer.name}" is locked`, 'info')
 				return
 			}
-			if (!targetLayer) {
+			if (targetLayer && targetLayer.kind !== 'raster') {
+				const origName = targetLayer.name
+				targetLayer = await rasterizeLayer(targetLayer.id, false)
+				if (targetLayer) {
+					showToast(`Rasterized "${origName}" · Ctrl+Z to undo`, 'info')
+				}
+			} else if (!targetLayer) {
 				const newId = addBlankPaintLayer()
 				targetLayer =
 					getActiveDocument(useStudioStore.getState()).layers.find((l) => l.id === newId) ?? null
@@ -957,6 +1095,7 @@ export function Viewport() {
 
 			d.hoverLightId = null
 			const isPaintingHover =
+				activeTool === 'crop' ||
 				activeTool === 'mask-brush' ||
 				activeTool === 'mask-eraser' ||
 				activeTool === 'paint' ||
@@ -987,6 +1126,11 @@ export function Viewport() {
 					}
 				}
 			}
+
+			d.hoverCropHandle =
+				activeTool === 'crop' && cropRect
+					? hitTestCropHandle(cropRect, sx, sy, camRef.current)
+					: null
 
 			d.hoverHandle = null
 			d.hoverLayer = null
@@ -1138,6 +1282,95 @@ export function Viewport() {
 
 		if (drag.kind === 'marquee') {
 			d.marquee = { x0: drag.startAx, y0: drag.startAy, x1: ax, y1: ay }
+			drawOverlay()
+			return
+		}
+
+		if (drag.kind === 'pixel-marquee') {
+			if (drag.points) {
+				const last = drag.points[drag.points.length - 1]
+				const minStep = 2 / Math.max(0.25, camRef.current.zoom)
+				if (!last || Math.hypot(ax - last.x, ay - last.y) >= minStep) {
+					drag.points.push({ x: ax, y: ay })
+				}
+				let minX = Infinity
+				let minY = Infinity
+				let maxX = -Infinity
+				let maxY = -Infinity
+				for (const pt of drag.points) {
+					if (pt.x < minX) minX = pt.x
+					if (pt.y < minY) minY = pt.y
+					if (pt.x > maxX) maxX = pt.x
+					if (pt.y > maxY) maxY = pt.y
+				}
+				d.draftSelection = {
+					shape: 'lasso',
+					x: Math.round(minX),
+					y: Math.round(minY),
+					width: Math.max(1, Math.round(maxX - minX)),
+					height: Math.max(1, Math.round(maxY - minY)),
+					points: drag.points
+				}
+				d.hudText = `Lasso · ${drag.points.length} pts`
+			} else {
+				const rect = normalizeSelectionRect(
+					drag.startAx,
+					drag.startAy,
+					ax,
+					ay,
+					e.shiftKey,
+					e.altKey
+				)
+				d.draftSelection = { shape: marqueeShape, ...rect }
+				d.hudText = `${rect.width} × ${rect.height} px`
+			}
+			drawOverlay()
+			return
+		}
+
+		if (drag.kind === 'crop') {
+			const dx = ax - drag.startAx
+			const dy = ay - drag.startAy
+			const presetRatio = parseCropAspect(cropAspect)
+			if (drag.newDraw) {
+				if (Math.hypot(dx, dy) < 8) {
+					d.draftCrop = null
+					d.hudText = null
+				} else {
+					const lockedRatio = presetRatio ?? (e.shiftKey ? 1 : null)
+					let spanW = Math.max(64, Math.min(16384, Math.abs(dx)))
+					let spanH = Math.max(64, Math.min(16384, Math.abs(dy)))
+					if (lockedRatio && lockedRatio > 0) {
+						if (Math.abs(dx) >= Math.abs(dy)) {
+							spanH = Math.max(64, Math.min(16384, spanW / lockedRatio))
+							spanW = Math.max(64, Math.min(16384, spanH * lockedRatio))
+						} else {
+							spanW = Math.max(64, Math.min(16384, spanH * lockedRatio))
+							spanH = Math.max(64, Math.min(16384, spanW / lockedRatio))
+						}
+					}
+					const x = dx < 0 ? drag.startAx - spanW : drag.startAx
+					const y = dy < 0 ? drag.startAy - spanH : drag.startAy
+					const next = {
+						x: Math.round(x),
+						y: Math.round(y),
+						width: Math.round(spanW),
+						height: Math.round(spanH)
+					}
+					d.draftCrop = next
+					d.hudText = `${next.width} × ${next.height} px`
+				}
+			} else {
+				const lockedRatio =
+					presetRatio ??
+					(e.shiftKey && drag.origRect.height > 0 ? drag.origRect.width / drag.origRect.height : null)
+				const next = updateCropRectByHandle(drag.origRect, drag.handle, dx, dy, lockedRatio)
+				d.draftCrop = next
+				d.hudText =
+					drag.handle === 'move'
+						? `X:${next.x} Y:${next.y} · ${next.width} × ${next.height} px`
+						: `${next.width} × ${next.height} px`
+			}
 			drawOverlay()
 			return
 		}
@@ -1331,6 +1564,25 @@ export function Viewport() {
 					setSelectedLayerIds(nextIds)
 				}
 			}
+		} else if (drag.kind === 'pixel-marquee') {
+			const draftSel = d.draftSelection
+			d.draftSelection = null
+			const normalized = drag.points ? normalizeLassoSelection(drag.points) : draftSel
+			const clamped = normalized
+				? clampSelectionToCanvas(normalized, activeDoc.width, activeDoc.height)
+				: null
+			setActiveSelection(clamped)
+		} else if (drag.kind === 'crop') {
+			const nextCrop = d.draftCrop
+			d.draftCrop = null
+			if (nextCrop) {
+				setCropRect({
+					x: Math.round(nextCrop.x),
+					y: Math.round(nextCrop.y),
+					width: Math.max(64, Math.min(16384, Math.round(nextCrop.width))),
+					height: Math.max(64, Math.min(16384, Math.round(nextCrop.height)))
+				})
+			}
 		} else if (drag.kind === 'resize' && d.layerPatch[drag.layerId]) {
 			const patch = d.layerPatch[drag.layerId]
 			delete d.layerPatch[drag.layerId]
@@ -1360,7 +1612,7 @@ export function Viewport() {
 				x = drag.startAx - w * 0.5
 				y = drag.startAy - h * 0.5
 			}
-			addVectorShapeLayer({
+			const shapePayload = {
 				kind: shapeKind,
 				width: Math.round(w),
 				height: Math.round(h),
@@ -1371,7 +1623,13 @@ export function Viewport() {
 				strokeWidth: shapeStrokeWidth,
 				x: Math.round(x),
 				y: Math.round(y)
-			})
+			}
+			const activeTarget = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId)
+			if (shapeDrawMode === 'pixels' && activeTarget && !activeTarget.locked) {
+				void stampVectorShapeOnLayer(activeTarget.id, shapePayload)
+			} else {
+				addVectorShapeLayer(shapePayload)
+			}
 		} else if (drag.kind === 'paint' && drag.mode === 'color' && paintEngineRef.current) {
 			paintEngineRef.current.endStroke()
 			d.liveRasterOverride = null
@@ -1400,6 +1658,17 @@ export function Viewport() {
 
 	const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
 		const { ax, ay } = screenToArt(e.clientX, e.clientY)
+		if (activeTool === 'crop' && cropRect) {
+			if (
+				ax >= cropRect.x &&
+				ax <= cropRect.x + cropRect.width &&
+				ay >= cropRect.y &&
+				ay <= cropRect.y + cropRect.height
+			) {
+				applyActiveCrop()
+			}
+			return
+		}
 		if (isLightsVisible(useStudioStore.getState(), activeDoc)) {
 			addLightAt(ax / activeDoc.width, ay / activeDoc.height)
 			showToast('Added 3D Light', 'info')
