@@ -6,21 +6,31 @@
 
 import { makeId } from './id'
 import { extractMarchingSquaresContours } from './selectionMask'
-import type { SelectionPoint, VectorAnchorNode, VectorPathSpec, VectorSubPath } from './types'
+import type {
+	SelectionPoint,
+	VectorAnchorNode,
+	VectorPathSpec,
+	VectorSubPath,
+	VectorTraceColorMode
+} from './types'
 import { BEZIER_CIRCLE_KAPPA, createCornerNode } from './vectorPath'
 
 export interface VectorTraceOptions {
+	/** Trace source mode: auto-detect, alpha cutout, B&W luminance, grayscale shades, or full color. */
+	colorMode?: VectorTraceColorMode
 	/** Alpha/luminance cutoff 0..255 (default 128). */
 	threshold?: number
 	/** Invert luminance polarity when tracing opaque images. */
 	invertThreshold?: boolean
+	/** Exclude near-white background pixels/regions (classic Illustrator Ignore White). */
+	ignoreWhite?: boolean
 	/** Curve smoothness 0..1 (higher = fewer anchors, looser fit; default 0.45). */
 	smoothness?: number
 	/** Turn angle threshold in degrees below which a vertex stays a sharp corner (default 115). */
 	cornerAngleDeg?: number
 	/** Minimum ring area in source pixels^2 to keep (speckle filter; default 16). */
 	minAreaPx?: number
-	/** Number of K-Means colors for multicolor trace (2..16; default 6). */
+	/** Number of K-Means colors/shades for multicolor or grayscale trace (2..16; default 6). */
 	colorCount?: number
 }
 
@@ -149,6 +159,84 @@ function chordLengthParams(pts: ReadonlyArray<Vec2>): number[] {
 	return u
 }
 
+function evalCubicDeriv(c: CubicSeg, t: number): Vec2 {
+	const u = 1 - t
+	return {
+		x:
+			3 * u * u * (c.p1.x - c.p0.x) + 6 * u * t * (c.p2.x - c.p1.x) + 3 * t * t * (c.p3.x - c.p2.x),
+		y: 3 * u * u * (c.p1.y - c.p0.y) + 6 * u * t * (c.p2.y - c.p1.y) + 3 * t * t * (c.p3.y - c.p2.y)
+	}
+}
+
+function evalCubicSecondDeriv(c: CubicSeg, t: number): Vec2 {
+	const u = 1 - t
+	return {
+		x: 6 * u * (c.p2.x - 2 * c.p1.x + c.p0.x) + 6 * t * (c.p3.x - 2 * c.p2.x + c.p1.x),
+		y: 6 * u * (c.p2.y - 2 * c.p1.y + c.p0.y) + 6 * t * (c.p3.y - 2 * c.p2.y + c.p1.y)
+	}
+}
+
+/** Single Newton-Raphson reparameterization pass (Schneider 1990). */
+function reparameterizeCubic(
+	pts: ReadonlyArray<Vec2>,
+	u: ReadonlyArray<number>,
+	c: CubicSeg
+): number[] {
+	const next = new Array<number>(u.length)
+	next[0] = 0
+	next[u.length - 1] = 1
+	for (let i = 1; i < u.length - 1; i++) {
+		const ui = u[i]!
+		const q = evalCubic(c, ui)
+		const q1 = evalCubicDeriv(c, ui)
+		const q2 = evalCubicSecondDeriv(c, ui)
+		const diff = sub(q, pts[i]!)
+		const num = dot(diff, q1)
+		const den = dot(q1, q1) + dot(diff, q2)
+		const step = Math.abs(den) > 1e-8 ? num / den : 0
+		next[i] = Math.max(0, Math.min(1, ui - step))
+	}
+	return next
+}
+
+/** Estimates a smooth unit tangent at an endpoint over a local arc-length window. */
+function estimateEndTangent(pts: ReadonlyArray<Vec2>, fromStart: boolean): Vec2 {
+	const n = pts.length
+	if (n < 2) return { x: 1, y: 0 }
+	const anchor = fromStart ? pts[0]! : pts[n - 1]!
+	let accX = 0
+	let accY = 0
+	let arc = 0
+	const maxSteps = Math.min(n - 1, 8)
+	for (let s = 1; s <= maxSteps; s++) {
+		const prev = fromStart ? pts[s - 1]! : pts[n - s]!
+		const cur = fromStart ? pts[s]! : pts[n - 1 - s]!
+		arc += dist(prev, cur)
+		const d = sub(cur, anchor)
+		const len = Math.hypot(d.x, d.y)
+		if (len > 1e-5) {
+			const w = 1 / s
+			accX += (d.x / len) * w
+			accY += (d.y / len) * w
+		}
+		if (arc >= 10 && s >= 2) break
+	}
+	return Math.hypot(accX, accY) > 1e-6
+		? normalize({ x: accX, y: accY })
+		: normalize(sub(fromStart ? pts[1]! : pts[n - 2]!, anchor))
+}
+
+/** Estimates a centered unit tangent at an interior split index (pointing backward toward start). */
+function estimateCenterTangent(pts: ReadonlyArray<Vec2>, splitIdx: number): Vec2 {
+	const n = pts.length
+	const span = Math.min(3, splitIdx, n - 1 - splitIdx)
+	const before = pts[Math.max(0, splitIdx - span)]!
+	const after = pts[Math.min(n - 1, splitIdx + span)]!
+	const v = sub(before, after)
+	if (Math.hypot(v.x, v.y) > 1e-6) return normalize(v)
+	return normalize(sub(pts[splitIdx - 1]!, pts[splitIdx]!))
+}
+
 /** Philip Schneider least-squares single cubic Bézier fit given endpoint unit tangents. */
 function generateSchneiderCubic(
 	pts: ReadonlyArray<Vec2>,
@@ -190,13 +278,17 @@ function generateSchneiderCubic(
 	let alphaR = Math.abs(detC0C1) > 1e-8 ? detC0X / detC0C1 : 0
 
 	const segLen = dist(p0, p3)
-	const eps = 1e-4 * segLen
+	const eps = 1e-5 * segLen
 	if (alphaL < eps || alphaR < eps || !Number.isFinite(alphaL) || !Number.isFinite(alphaR)) {
-		alphaL = segLen / 3
-		alphaR = segLen / 3
+		// Safe non-bloating fallback: project onto chord so handles never balloon outward
+		const chord = normalize(sub(p3, p0))
+		const alignL = Math.max(0, dot(tHat1, chord))
+		const alignR = Math.max(0, dot(tHat2, scale(chord, -1)))
+		alphaL = (segLen / 3) * alignL * alignL
+		alphaR = (segLen / 3) * alignR * alignR
 	} else {
-		// Clamp runaway tangent spikes on noisy pixel edges
-		const maxAlpha = segLen * 0.9
+		// Clamp runaway tangent spikes so handles stay tightly bounded by chord length
+		const maxAlpha = segLen * 0.65
 		alphaL = Math.min(alphaL, maxAlpha)
 		alphaR = Math.min(alphaR, maxAlpha)
 	}
@@ -209,28 +301,11 @@ function generateSchneiderCubic(
 	}
 }
 
-function fitCubicChain(
+function computeMaxCubicError(
 	pts: ReadonlyArray<Vec2>,
-	tHat1: Vec2,
-	tHat2: Vec2,
-	maxError: number,
-	depth = 0
-): CubicSeg[] {
-	if (pts.length === 2) {
-		const d = dist(pts[0]!, pts[1]!) / 3
-		return [
-			{
-				p0: pts[0]!,
-				p1: add(pts[0]!, scale(tHat1, d)),
-				p2: add(pts[1]!, scale(tHat2, d)),
-				p3: pts[1]!
-			}
-		]
-	}
-
-	const u = chordLengthParams(pts)
-	const cubic = generateSchneiderCubic(pts, u, tHat1, tHat2)
-
+	u: ReadonlyArray<number>,
+	cubic: CubicSeg
+): { maxDist: number; splitIdx: number } {
 	let maxDist = 0
 	let splitIdx = Math.floor(pts.length / 2)
 	for (let i = 1; i < pts.length - 1; i++) {
@@ -240,12 +315,49 @@ function fitCubicChain(
 			splitIdx = i
 		}
 	}
+	return { maxDist, splitIdx }
+}
 
-	if (maxDist <= maxError || depth >= 10 || pts.length <= 3) {
+function fitCubicChain(
+	pts: ReadonlyArray<Vec2>,
+	tHat1: Vec2,
+	tHat2: Vec2,
+	maxError: number,
+	depth = 0
+): CubicSeg[] {
+	if (pts.length <= 2) {
+		return [{ p0: pts[0]!, p1: pts[0]!, p2: pts[pts.length - 1]!, p3: pts[pts.length - 1]! }]
+	}
+
+	let u = chordLengthParams(pts)
+	let cubic = generateSchneiderCubic(pts, u, tHat1, tHat2)
+	let { maxDist, splitIdx } = computeMaxCubicError(pts, u, cubic)
+
+	if (maxDist <= maxError) return [cubic]
+
+	// Refine parameterization via Newton-Raphson when close to tolerance (Schneider 1990)
+	if (maxDist < maxError * 5) {
+		for (let iter = 0; iter < 3; iter++) {
+			const uNext = reparameterizeCubic(pts, u, cubic)
+			const cNext = generateSchneiderCubic(pts, uNext, tHat1, tHat2)
+			const nextErr = computeMaxCubicError(pts, uNext, cNext)
+			if (nextErr.maxDist < maxDist) {
+				u = uNext
+				cubic = cNext
+				maxDist = nextErr.maxDist
+				splitIdx = nextErr.splitIdx
+				if (maxDist <= maxError) return [cubic]
+			} else {
+				break
+			}
+		}
+	}
+
+	if (depth >= 12 || pts.length <= 3) {
 		return [cubic]
 	}
 
-	const leftTan = normalize(sub(pts[splitIdx - 1]!, pts[splitIdx + 1]!))
+	const leftTan = estimateCenterTangent(pts, splitIdx)
 	const rightTan = scale(leftTan, -1)
 	return [
 		...fitCubicChain(pts.slice(0, splitIdx + 1), tHat1, leftTan, maxError, depth + 1),
@@ -253,33 +365,48 @@ function fitCubicChain(
 	]
 }
 
-/** Lightly de-staircases grid contours while locking sharp vertices in place. */
+/** Volume-preserving Taubin (lambda / mu) smoothing that removes pixel staircases without bloating or shrinking. */
 function smoothClosedRingPreserveCorners(
 	ring: ReadonlyArray<Vec2>,
 	cosCornerThresh: number,
 	passes: number
 ): Vec2[] {
 	let cur = ring.map((p) => ({ x: p.x, y: p.y }))
-	for (let pass = 0; pass < passes; pass++) {
-		const n = cur.length
-		if (n < 4) break
+	const n = cur.length
+	if (n < 4) return cur
+
+	// Detect corners over a 2-step stride so 1px marching-squares stairsteps aren't misread as corners
+	const isCorner = new Uint8Array(n)
+	const stride = Math.min(3, Math.max(1, Math.floor(n / 16)))
+	for (let i = 0; i < n; i++) {
+		const prev = cur[(i - stride + n) % n]!
+		const pt = cur[i]!
+		const nxt = cur[(i + stride) % n]!
+		const v1 = normalize(sub(pt, prev))
+		const v2 = normalize(sub(nxt, pt))
+		if (dot(v1, v2) < cosCornerThresh) isCorner[i] = 1
+	}
+
+	const stepTaubin = (pts: Vec2[], factor: number): Vec2[] => {
 		const next: Vec2[] = new Array(n)
 		for (let i = 0; i < n; i++) {
-			const prev = cur[(i - 1 + n) % n]!
-			const pt = cur[i]!
-			const nxt = cur[(i + 1) % n]!
-			const v1 = normalize(sub(pt, prev))
-			const v2 = normalize(sub(nxt, pt))
-			if (dot(v1, v2) < cosCornerThresh) {
-				next[i] = pt
-			} else {
-				next[i] = {
-					x: prev.x * 0.25 + pt.x * 0.5 + nxt.x * 0.25,
-					y: prev.y * 0.25 + pt.y * 0.5 + nxt.y * 0.25
-				}
+			if (isCorner[i]) {
+				next[i] = pts[i]!
+				continue
 			}
+			const prev = pts[(i - 1 + n) % n]!
+			const pt = pts[i]!
+			const nxt = pts[(i + 1) % n]!
+			const lapX = (prev.x + nxt.x) * 0.5 - pt.x
+			const lapY = (prev.y + nxt.y) * 0.5 - pt.y
+			next[i] = { x: pt.x + factor * lapX, y: pt.y + factor * lapY }
 		}
-		cur = next
+		return next
+	}
+
+	for (let pass = 0; pass < passes; pass++) {
+		cur = stepTaubin(cur, 0.45)
+		cur = stepTaubin(cur, -0.47)
 	}
 	return cur
 }
@@ -305,62 +432,94 @@ export function fitContourRingToSubPath(
 	}
 	if (ring.length < 3) return null
 
-	// Smooth staircase pixels before RDP + Bezier fit
-	const smoothPasses = Math.round(1 + smoothness * 3)
+	// Volume-preserving Taubin smoothing before corner detection + dense Schneider Bezier fit
+	const smoothPasses = Math.max(1, Math.round(1 + smoothness * 2))
 	ring = smoothClosedRingPreserveCorners(ring, cosCorner, smoothPasses)
 
-	// Detect sharp corners in the closed ring
+	// Detect sharp corners over a local chord stride (non-maximum suppressed so adjacent pixels don't double-fire)
 	const n = ring.length
-	const cornerIndices: number[] = []
+	const stride = Math.min(3, Math.max(1, Math.floor(n / 18)))
+	const turnDots = new Float64Array(n)
 	for (let i = 0; i < n; i++) {
-		const prev = ring[(i - 1 + n) % n]!
+		const prev = ring[(i - stride + n) % n]!
 		const pt = ring[i]!
-		const nxt = ring[(i + 1) % n]!
+		const nxt = ring[(i + stride) % n]!
 		const v1 = normalize(sub(pt, prev))
 		const v2 = normalize(sub(nxt, pt))
-		if (dot(v1, v2) < cosCorner) {
-			cornerIndices.push(i)
+		turnDots[i] = dot(v1, v2)
+	}
+	const cornerIndices: number[] = []
+	for (let i = 0; i < n; i++) {
+		const d = turnDots[i]!
+		if (d >= cosCorner) continue
+		// Keep sharpest vertex in local +-stride neighborhood
+		let sharpest = true
+		for (let k = -stride; k <= stride; k++) {
+			if (k === 0) continue
+			const nb = turnDots[(i + k + n) % n]!
+			if (nb < d || (nb === d && k < 0)) {
+				sharpest = false
+				break
+			}
 		}
+		if (sharpest) cornerIndices.push(i)
 	}
 
-	const rdpEps = 0.35 + smoothness * 1.35
-	const fitErr = 0.75 + smoothness * 2.8
+	// Fit directly against dense contour points (no destructive pre-RDP!) so cubics never bulge past real edges
+	const fitErr = 0.45 + smoothness * smoothness * 2.8 + smoothness * 0.8
 	const cubics: Array<{ seg: CubicSeg; startCorner: boolean }> = []
 
 	if (cornerIndices.length === 0) {
-		// Smooth closed loop without sharp corners: split into 2 halves so closed Bezier fits cleanly
+		// Smooth closed loop without sharp corners: split at two opposite vertices with continuous tangents
 		const half = Math.floor(n / 2)
-		const runA = simplifyPolylineRdp([...ring.slice(0, half + 1)], rdpEps)
-		const runB = simplifyPolylineRdp([...ring.slice(half), ring[0]!], rdpEps)
-		for (const run of [runA, runB]) {
-			if (run.length < 2) continue
-			const t1 = normalize(sub(run[1]!, run[0]!))
-			const t2 = normalize(sub(run[run.length - 2]!, run[run.length - 1]!))
-			const fitted = fitCubicChain(run, t1, t2, fitErr)
-			fitted.forEach((seg) => cubics.push({ seg, startCorner: false }))
-		}
+		const runA = ring.slice(0, half + 1)
+		const runB = [...ring.slice(half), ring[0]!]
+		const tan0Fwd = normalize(sub(ring[Math.min(stride, n - 1)]!, ring[(n - stride) % n]!))
+		const tanHalfFwd = normalize(sub(ring[(half + stride) % n]!, ring[(half - stride + n) % n]!))
+		const fittedA = fitCubicChain(runA, tan0Fwd, scale(tanHalfFwd, -1), fitErr)
+		fittedA.forEach((seg) => cubics.push({ seg, startCorner: false }))
+		const fittedB = fitCubicChain(runB, tanHalfFwd, scale(tan0Fwd, -1), fitErr)
+		fittedB.forEach((seg) => cubics.push({ seg, startCorner: false }))
 	} else {
 		for (let c = 0; c < cornerIndices.length; c++) {
 			const startIdx = cornerIndices[c]!
 			const endIdx = cornerIndices[(c + 1) % cornerIndices.length]!
-			const runRaw: Vec2[] = []
+			const run: Vec2[] = []
 			let idx = startIdx
 			while (true) {
-				runRaw.push(ring[idx]!)
-				if (idx === endIdx && runRaw.length > 1) break
+				run.push(ring[idx]!)
+				if (idx === endIdx && run.length > 1) break
 				idx = (idx + 1) % n
-				if (runRaw.length > n + 1) break
+				if (run.length > n + 1) break
 			}
-			const run = simplifyPolylineRdp(runRaw, rdpEps)
 			if (run.length < 2) continue
-			if (run.length === 2) {
+			// Check if span is effectively a straight line within fitErr
+			const pStart = run[0]!
+			const pEnd = run[run.length - 1]!
+			const spanDx = pEnd.x - pStart.x
+			const spanDy = pEnd.y - pStart.y
+			const spanLenSq = spanDx * spanDx + spanDy * spanDy
+			let maxLineDev = 0
+			for (let k = 1; k < run.length - 1; k++) {
+				const pk = run[k]!
+				const t =
+					spanLenSq > 1e-8
+						? Math.max(
+								0,
+								Math.min(1, ((pk.x - pStart.x) * spanDx + (pk.y - pStart.y) * spanDy) / spanLenSq)
+							)
+						: 0
+				const dev = Math.hypot(pk.x - (pStart.x + spanDx * t), pk.y - (pStart.y + spanDy * t))
+				if (dev > maxLineDev) maxLineDev = dev
+			}
+			if (run.length === 2 || maxLineDev <= Math.min(fitErr * 0.85, 1.0)) {
 				cubics.push({
-					seg: { p0: run[0]!, p1: run[0]!, p2: run[1]!, p3: run[1]! },
+					seg: { p0: pStart, p1: pStart, p2: pEnd, p3: pEnd },
 					startCorner: true
 				})
 			} else {
-				const t1 = normalize(sub(run[1]!, run[0]!))
-				const t2 = normalize(sub(run[run.length - 2]!, run[run.length - 1]!))
+				const t1 = estimateEndTangent(run, true)
+				const t2 = estimateEndTangent(run, false)
 				const fitted = fitCubicChain(run, t1, t2, fitErr)
 				fitted.forEach((seg, sIdx) => cubics.push({ seg, startCorner: sIdx === 0 }))
 			}
@@ -408,12 +567,17 @@ export function traceRgbaSilhouetteToVectorPath(
 	const minArea = Math.max(4, options.minAreaPx ?? 16)
 	const totalPx = width * height
 
-	// Detect if buffer uses transparency (cutout / sprite / text)
+	// Detect if buffer uses transparency (cutout / sprite / text) unless explicitly forced
 	let transparentCount = 0
 	for (let i = 3; i < rgba.length; i += 4) {
 		if (rgba[i]! < 245) transparentCount++
 	}
-	const useAlpha = transparentCount > totalPx * 0.02
+	const useAlpha =
+		options.colorMode === 'alpha'
+			? true
+			: options.colorMode === 'bw'
+				? false
+				: transparentCount > totalPx * 0.02
 
 	const mask = new Uint8Array(totalPx)
 	let sumR = 0
@@ -421,29 +585,69 @@ export function traceRgbaSilhouetteToVectorPath(
 	let sumB = 0
 	let fgCount = 0
 
-	for (let i = 0; i < totalPx; i++) {
-		const o = i * 4
-		const a = rgba[o + 3]!
-		let inside = false
-		if (useAlpha) {
-			inside = a >= thresh
-		} else if (a >= 16) {
-			const lum = 0.2126 * rgba[o]! + 0.7152 * rgba[o + 1]! + 0.0722 * rgba[o + 2]!
-			inside = options.invertThreshold ? lum >= thresh : lum <= thresh
-		}
-		if (inside) {
-			mask[i] = 255
-			sumR += rgba[o]!
-			sumG += rgba[o + 1]!
-			sumB += rgba[o + 2]!
-			fgCount++
+	let minX = width
+	let minY = height
+	let maxX = -1
+	let maxY = -1
+
+	for (let y = 0; y < height; y++) {
+		const row = y * width
+		for (let x = 0; x < width; x++) {
+			const i = row + x
+			const o = i * 4
+			const r = rgba[o]!
+			const g = rgba[o + 1]!
+			const b = rgba[o + 2]!
+			const a = rgba[o + 3]!
+			if (options.ignoreWhite && a >= 16 && r >= 242 && g >= 242 && b >= 242) {
+				continue
+			}
+			let inside = false
+			if (useAlpha) {
+				inside = a >= thresh
+			} else if (a >= 16) {
+				const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+				inside = options.invertThreshold ? lum >= thresh : lum <= thresh
+			}
+			if (inside) {
+				mask[i] = 255
+				sumR += r
+				sumG += g
+				sumB += b
+				fgCount++
+				if (x < minX) minX = x
+				if (x > maxX) maxX = x
+				if (y < minY) minY = y
+				if (y > maxY) maxY = y
+			}
 		}
 	}
 
-	if (fgCount === 0) return null
+	if (fgCount === 0 || maxX < minX || maxY < minY) return null
 	const fillColor = rgbToHex(sumR / fgCount, sumG / fgCount, sumB / fgCount)
 
-	const rings = extractMarchingSquaresContours(mask, width, height, 0, 0, 1, 1, 128, 320)
+	// Crop to tight non-empty bbox before Marching Squares so small shapes on huge layers trace at 1:1 resolution
+	const cropX = Math.max(0, minX - 1)
+	const cropY = Math.max(0, minY - 1)
+	const cropW = Math.min(width - cropX, maxX - cropX + 2)
+	const cropH = Math.min(height - cropY, maxY - cropY + 2)
+	const croppedMask = new Uint8Array(cropW * cropH)
+	for (let y = 0; y < cropH; y++) {
+		const srcOff = (cropY + y) * width + cropX
+		croppedMask.set(mask.subarray(srcOff, srcOff + cropW), y * cropW)
+	}
+
+	const rings = extractMarchingSquaresContours(
+		croppedMask,
+		cropW,
+		cropH,
+		cropX,
+		cropY,
+		1,
+		1,
+		128,
+		768
+	)
 	const subPaths: VectorSubPath[] = []
 	let totalArea = 0
 	for (const ring of rings) {
@@ -477,11 +681,38 @@ export function traceRgbaMulticolorToVectorRegions(
 	const k = Math.max(2, Math.min(16, Math.round(options.colorCount ?? 6)))
 	const minArea = Math.max(4, options.minAreaPx ?? 24)
 
-	// Downsample to <= 280px max dimension for snappy <80ms client-side K-Means + Marching Squares
-	const maxWorkDim = 280
-	const scaleDown = Math.min(1, maxWorkDim / Math.max(width, height))
-	const gw = Math.max(2, Math.round(width * scaleDown))
-	const gh = Math.max(2, Math.round(height * scaleDown))
+	const isGrayscale = options.colorMode === 'grayscale'
+	const ignoreWhite = Boolean(options.ignoreWhite)
+
+	// Find tight opaque bounding box so multicolor tracing preserves full resolution on sparse layers
+	let minX = width
+	let minY = height
+	let maxX = -1
+	let maxY = -1
+	for (let y = 0; y < height; y++) {
+		const row = y * width
+		for (let x = 0; x < width; x++) {
+			const o = (row + x) * 4
+			if (rgba[o + 3]! < 48) continue
+			if (ignoreWhite && rgba[o]! >= 242 && rgba[o + 1]! >= 242 && rgba[o + 2]! >= 242) continue
+			if (x < minX) minX = x
+			if (x > maxX) maxX = x
+			if (y < minY) minY = y
+			if (y > maxY) maxY = y
+		}
+	}
+	if (maxX < minX || maxY < minY) return []
+
+	const cropX = Math.max(0, minX - 1)
+	const cropY = Math.max(0, minY - 1)
+	const cropW = Math.min(width - cropX, maxX - cropX + 2)
+	const cropH = Math.min(height - cropY, maxY - cropY + 2)
+
+	// Downsample tight bbox to <= 440px max dimension for sharp sub-pixel accuracy & snappy <90ms K-Means
+	const maxWorkDim = 440
+	const scaleDown = Math.min(1, maxWorkDim / Math.max(cropW, cropH))
+	const gw = Math.max(2, Math.round(cropW * scaleDown))
+	const gh = Math.max(2, Math.round(cropH * scaleDown))
 
 	const samplesR = new Uint8Array(gw * gh)
 	const samplesG = new Uint8Array(gw * gh)
@@ -490,15 +721,26 @@ export function traceRgbaMulticolorToVectorRegions(
 	const opaqueIndices: number[] = []
 
 	for (let gy = 0; gy < gh; gy++) {
-		const sy = Math.min(height - 1, Math.floor((gy + 0.5) / scaleDown))
+		const sy = Math.min(height - 1, cropY + Math.floor(((gy + 0.5) * cropH) / gh))
 		for (let gx = 0; gx < gw; gx++) {
-			const sx = Math.min(width - 1, Math.floor((gx + 0.5) / scaleDown))
+			const sx = Math.min(width - 1, cropX + Math.floor(((gx + 0.5) * cropW) / gw))
 			const o = (sy * width + sx) * 4
 			const gi = gy * gw + gx
-			samplesR[gi] = rgba[o]!
-			samplesG[gi] = rgba[o + 1]!
-			samplesB[gi] = rgba[o + 2]!
-			if (rgba[o + 3]! >= 48) {
+			const rawR = rgba[o]!
+			const rawG = rgba[o + 1]!
+			const rawB = rgba[o + 2]!
+			if (isGrayscale) {
+				const l = Math.round(0.2126 * rawR + 0.7152 * rawG + 0.0722 * rawB)
+				samplesR[gi] = l
+				samplesG[gi] = l
+				samplesB[gi] = l
+			} else {
+				samplesR[gi] = rawR
+				samplesG[gi] = rawG
+				samplesB[gi] = rawB
+			}
+			const isNearWhite = ignoreWhite && rawR >= 242 && rawG >= 242 && rawB >= 242
+			if (rgba[o + 3]! >= 48 && !isNearWhite) {
 				opaqueMask[gi] = 1
 				opaqueIndices.push(gi)
 			}
@@ -617,12 +859,12 @@ export function traceRgbaMulticolorToVectorRegions(
 			bin,
 			gw,
 			gh,
-			0,
-			0,
-			width / gw,
-			height / gh,
+			cropX,
+			cropY,
+			cropW / gw,
+			cropH / gh,
 			128,
-			280
+			440
 		)
 		const subPaths: VectorSubPath[] = []
 		let totalArea = 0

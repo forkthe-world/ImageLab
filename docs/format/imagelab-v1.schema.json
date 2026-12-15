@@ -66,7 +66,7 @@
 				"properties": {
 					"id": { "type": "string" },
 					"name": { "type": "string" },
-					"kind": { "type": "string", "enum": ["raster", "text", "svg"] },
+					"kind": { "type": "string", "enum": ["raster", "text", "svg", "adjustment", "smart"] },
 					"visible": { "type": "boolean" },
 					"locked": { "type": "boolean" },
 					"opacity": { "type": "number", "minimum": 0, "maximum": 1 },
@@ -109,6 +109,7 @@
 						"enum": ["none", "copper", "amber", "sage", "slate", "crimson"]
 					},
 					"groupId": { "type": "string" },
+					"smartSourceId": { "type": "string" },
 					"isAiGuide": { "type": "boolean" },
 					"svgMarkup": { "type": "string" },
 					"shapeSpec": { "type": "object", "additionalProperties": true },
@@ -119,6 +120,7 @@
 					"gradientSpec": { "type": "object", "additionalProperties": true },
 					"pixelSpec": { "type": "object", "additionalProperties": true },
 					"pixelRawRef": { "type": "string" },
+					"pixelSampling": { "type": "string", "enum": ["smooth", "nearest"] },
 					"adjustments": { "type": "object", "additionalProperties": true },
 					"effects": { "type": "object", "additionalProperties": true },
 					"perceptionRefs": {
@@ -155,6 +157,7 @@
 		},
 		"extensions": { "type": "object", "additionalProperties": true },
 		"groups": { "type": "array" },
+		"smartSources": { "type": "object", "additionalProperties": true },
 		"postFx": { "type": "object", "additionalProperties": true },
 		"domainProfile": {
 			"type": "string",
@@ -168,6 +171,7 @@
 				"baseSnapshot": { "type": "object", "additionalProperties": true },
 				"features": { "type": "array" },
 				"groups": { "type": "array" },
+				"smartSources": { "type": "object", "additionalProperties": true },
 				"rollbackIndex": { "type": "integer", "minimum": 0 }
 			},
 			"additionalProperties": true

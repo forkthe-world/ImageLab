@@ -90,7 +90,10 @@ export function SettingsDialog() {
 			className="max-h-[90vh] w-[540px] flex-col open:flex"
 		>
 			<div className="border-border-subtle flex shrink-0 items-center justify-between border-b px-4 py-3">
-				<h1 id="settings-dialog-title" className="font-heading flex items-center gap-2 text-base">
+				<h1
+					id="settings-dialog-title"
+					className="flex items-center gap-2 text-[13.5px] font-semibold tracking-tight"
+				>
 					<span>{t('settingsTitle')}</span>
 					<span className="bg-elevated text-ink-muted rounded px-1.5 py-0.5 font-mono text-[10px] font-medium">
 						{getRuntimePlatform() === 'tauri' ? t('runtimeDesktop') : t('runtimeBrowser')}

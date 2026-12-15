@@ -47,7 +47,7 @@ export function AboutDialog() {
 						alt="ImageLab"
 						className="h-6 w-6 rounded-[6px] object-contain"
 					/>
-					<h1 id="about-dialog-title" className="font-heading text-base">
+					<h1 id="about-dialog-title" className="text-[14px] font-semibold tracking-tight">
 						ImageLab
 					</h1>
 				</div>

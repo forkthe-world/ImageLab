@@ -1,8 +1,20 @@
+// Layer Context Menu (Portaled, Compact Inline Bars + Viewport-Aware Flyout Submenus)
+// -----------------------------------------------------------------------------------
+// Description: Compact desktop-grade layer right-click menu with an inline Traits strip,
+// unified Convert Layer entry (+ 1-click zero-dialog chip), inline Transform strip,
+// auto-flipping flyout submenus (Layer Mask, Merge & Flatten, Export & Reuse), and Color Tags.
+
+import { Box, ChevronRight, FolderOutput, Unlink2 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useT } from '../../../lib/i18n'
-import { getQuickConvertActions } from '../../../lib/layerClassification'
+import { getLayerTypeInfo } from '../../../lib/layerClassification'
+import { hasAnyNonDefaultAdjustments } from '../../../lib/layerModules'
 import type { Layer, LayerColorTag, LayerConvertTarget } from '../../../lib/types'
+import { LayerActionIcon } from '../StudioIcons'
 import { clampContextMenuPos, TAG_SWATCH_HEX } from './layerPanelConstants'
+
+type SubmenuId = 'mask' | 'merge' | 'reuse' | null
 
 interface LayerContextMenuProps {
 	layer: Layer
@@ -11,6 +23,7 @@ interface LayerContextMenuProps {
 	containerWidth: number
 	containerHeight: number
 	multiCount: number
+	smartLinkedCount?: number
 	canMergeDown: boolean
 	alignPairLabel: string | null
 	copyMapsLabel: string | null
@@ -21,11 +34,17 @@ interface LayerContextMenuProps {
 	onGroup: () => void
 	onQuickConvert: (target: LayerConvertTarget) => void
 	onOpenConvertDialog: () => void
+	onWrapSmartContainer: () => void
+	onEnterSmartContainer: () => void
+	onUnpackSmartContainer: () => void
+	onMakeSmartIndependent: () => void
 	onTogglePixelSampling: () => void
+	onToggleLock: () => void
 	onMerge: () => void
 	onCenter: () => void
 	onFlipH: () => void
 	onFlipV: () => void
+	onRotate90: () => void
 	onAutoAlign: () => void
 	onToggleClip: () => void
 	onToggleAlphaLock: () => void
@@ -46,6 +65,7 @@ interface LayerContextMenuProps {
 	onCaptureRef: () => void
 	onDefinePattern: () => void
 	onQuickExport: () => void
+	onExtractAdjustment: () => void
 	onDelete: () => void
 }
 
@@ -56,6 +76,7 @@ export function LayerContextMenu({
 	containerWidth,
 	containerHeight,
 	multiCount,
+	smartLinkedCount = 0,
 	canMergeDown,
 	alignPairLabel,
 	copyMapsLabel,
@@ -66,11 +87,17 @@ export function LayerContextMenu({
 	onGroup,
 	onQuickConvert,
 	onOpenConvertDialog,
+	onWrapSmartContainer,
+	onEnterSmartContainer,
+	onUnpackSmartContainer,
+	onMakeSmartIndependent,
 	onTogglePixelSampling,
+	onToggleLock,
 	onMerge,
 	onCenter,
 	onFlipH,
 	onFlipV,
+	onRotate90,
 	onAutoAlign,
 	onToggleClip,
 	onToggleAlphaLock,
@@ -91,13 +118,21 @@ export function LayerContextMenu({
 	onCaptureRef,
 	onDefinePattern,
 	onQuickExport,
+	onExtractAdjustment,
 	onDelete
 }: LayerContextMenuProps) {
 	const t = useT()
 	const menuRef = useRef<HTMLDivElement>(null)
-	const [pos, setPos] = useState(() =>
-		clampContextMenuPos(x, y, 204, 360, containerWidth, containerHeight)
-	)
+	const subRef = useRef<HTMLDivElement>(null)
+	const closeSubTimerRef = useRef<number | null>(null)
+	const vw = typeof window !== 'undefined' ? window.innerWidth : containerWidth
+	const vh = typeof window !== 'undefined' ? window.innerHeight : containerHeight
+	const [pos, setPos] = useState(() => clampContextMenuPos(x, y, 240, 360, vw, vh))
+	const [openSub, setOpenSub] = useState<{
+		id: Exclude<SubmenuId, null>
+		anchorTop: number
+	} | null>(null)
+	const [subPos, setSubPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 })
 
 	useLayoutEffect(() => {
 		const el = menuRef.current
@@ -106,24 +141,37 @@ export function LayerContextMenu({
 			clampContextMenuPos(
 				x,
 				y,
-				el.offsetWidth || 204,
+				el.offsetWidth || 240,
 				el.offsetHeight || 360,
-				containerWidth,
-				containerHeight
+				window.innerWidth,
+				window.innerHeight
 			)
 		)
 	}, [x, y, containerWidth, containerHeight])
 
+	useLayoutEffect(() => {
+		if (!openSub || !menuRef.current) return
+		const menuRect = menuRef.current.getBoundingClientRect()
+		const subW = subRef.current?.offsetWidth || 196
+		const subH = subRef.current?.offsetHeight || 180
+		const pad = 8
+		const fitsRight = menuRect.right + 4 + subW <= window.innerWidth - pad
+		const sx = fitsRight ? menuRect.right + 4 : Math.max(pad, menuRect.left - subW - 4)
+		const sy = Math.max(pad, Math.min(openSub.anchorTop - 4, window.innerHeight - subH - pad))
+		setSubPos({ x: Math.round(sx), y: Math.round(sy) })
+	}, [openSub, pos.x, pos.y])
+
 	useEffect(() => {
 		const handlePointerDown = (e: PointerEvent) => {
-			if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-				onClose()
-			}
+			const target = e.target as Node
+			if (menuRef.current?.contains(target) || subRef.current?.contains(target)) return
+			onClose()
 		}
 		const handleKeyDown = (e: KeyboardEvent) => {
 			if (e.key === 'Escape') {
 				e.stopPropagation()
-				onClose()
+				if (openSub) setOpenSub(null)
+				else onClose()
 			}
 		}
 		window.addEventListener('pointerdown', handlePointerDown, true)
@@ -131,370 +179,692 @@ export function LayerContextMenu({
 		return () => {
 			window.removeEventListener('pointerdown', handlePointerDown, true)
 			window.removeEventListener('keydown', handleKeyDown, true)
+			if (closeSubTimerRef.current !== null) window.clearTimeout(closeSubTimerRef.current)
 		}
-	}, [onClose])
+	}, [onClose, openSub])
+
+	const cancelCloseSub = () => {
+		if (closeSubTimerRef.current !== null) {
+			window.clearTimeout(closeSubTimerRef.current)
+			closeSubTimerRef.current = null
+		}
+	}
+
+	const scheduleCloseSub = () => {
+		cancelCloseSub()
+		closeSubTimerRef.current = window.setTimeout(() => {
+			setOpenSub(null)
+		}, 120)
+	}
+
+	const triggerSub = (id: Exclude<SubmenuId, null>, el: HTMLElement) => {
+		cancelCloseSub()
+		const rect = el.getBoundingClientRect()
+		setOpenSub({ id, anchorTop: rect.top })
+	}
 
 	const multiSuffix = multiCount > 1 ? ` (${multiCount})` : ''
+	const typeInfo = getLayerTypeInfo(layer)
+	const isAdjustment = layer.kind === 'adjustment'
+	const canExtractAdjustment = !isAdjustment && hasAnyNonDefaultAdjustments(layer.adjustments)
+	const isCrisp =
+		layer.pixelSampling === 'nearest' ||
+		(layer.pixelSampling !== 'smooth' && Boolean(layer.pixelSpec))
 
-	return (
-		<div
-			ref={menuRef}
-			role="menu"
-			style={{ left: pos.x, top: pos.y }}
-			className="floating-panel absolute z-30 w-52 p-1 text-xs shadow-lg"
-		>
-			{/* Section 1: Organize */}
-			<button
-				type="button"
-				role="menuitem"
-				onClick={onRename}
-				className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
-			>
-				<span>Rename</span>
-				<span className="text-ink-faint text-[10px]">Dbl-click</span>
-			</button>
-			<button
-				type="button"
-				role="menuitem"
-				onClick={onSolo}
-				className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
-			>
-				<span>{t('soloLayer')}</span>
-				<span className="text-ink-faint text-[10px]">Alt+👁</span>
-			</button>
-			<button
-				type="button"
-				role="menuitem"
-				onClick={onDuplicate}
-				className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
-			>
-				<span>
-					{t('duplicate')}
-					{multiSuffix}
-				</span>
-				<span className="text-ink-faint font-mono text-[10px]">Ctrl+J</span>
-			</button>
-			<button
-				type="button"
-				role="menuitem"
-				onClick={onGroup}
-				className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
-			>
-				<span>{t('groupSelected')}</span>
-				<span className="text-ink-faint font-mono text-[10px]">Ctrl+G</span>
-			</button>
+	// Single zero-dialog inline conversion chip (keeps Convert Layer… unified while preserving 1-click speed)
+	const inlineConvert: { target: LayerConvertTarget; label: string; title: string } | null =
+		(() => {
+			if (isAdjustment) return null
+			if (typeInfo.subtype === 'shape') {
+				return {
+					target: 'vector',
+					label: '→ Path',
+					title: 'Convert primitive to editable Bézier path ($0)'
+				}
+			}
+			if (typeInfo.subtype === 'procedural' || typeInfo.subtype === 'svg') {
+				return { target: 'vector', label: '→ Paths', title: 'Extract editable Bézier paths ($0)' }
+			}
+			if (typeInfo.subtype !== 'raster') {
+				return { target: 'raster', label: 'Rasterize', title: 'Rasterize layer in place ($0)' }
+			}
+			return null
+		})()
 
-			<div className="border-border-subtle my-1 border-t" />
+	const canQuickExport =
+		!isAdjustment &&
+		Boolean(
+			layer.srcDataUrl ||
+			layer.svgMarkup ||
+			layer.proceduralSpec ||
+			layer.kind === 'text' ||
+			layer.gradientSpec
+		)
 
-			{/* Section 2: Transform */}
-			<button
-				type="button"
-				role="menuitem"
-				onClick={onCenter}
-				className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-			>
-				{t('centerLayer')}
-				{multiSuffix}
-			</button>
-			<button
-				type="button"
-				role="menuitem"
-				onClick={onFlipH}
-				className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-			>
-				{t('flipH')}
-			</button>
-			<button
-				type="button"
-				role="menuitem"
-				onClick={onFlipV}
-				className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-			>
-				{t('flipV')}
-			</button>
-			{alignPairLabel && (
-				<button
-					type="button"
-					role="menuitem"
-					onClick={onAutoAlign}
-					className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-				>
-					{alignPairLabel}
-				</button>
-			)}
+	const pillClass = (active: boolean) =>
+		`flex h-6 flex-1 items-center justify-center gap-1 rounded border px-1 text-[10px] transition-colors ${
+			active
+				? 'bg-accent-soft border-accent text-accent font-medium'
+				: 'border-border-subtle bg-well/70 hover:bg-hover text-ink-muted hover:text-ink'
+		}`
 
-			<div className="border-border-subtle my-1 border-t" />
-
-			{/* Section 3: Masks & 3D */}
-			<button
-				type="button"
-				role="menuitem"
-				onClick={onToggleClip}
-				className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+	const menuNode = (
+		<>
+			<div
+				ref={menuRef}
+				role="menu"
+				style={{ left: pos.x, top: pos.y }}
+				className="floating-panel fixed z-[80] max-h-[calc(100dvh-16px)] w-[248px] overflow-y-auto p-1 text-xs shadow-xl"
 			>
-				<span>{layer.clippedToBelow ? t('unclipLayer') : t('clipToBelow')}</span>
-				<span className="text-ink-faint font-mono text-[10px]">Alt</span>
-			</button>
-			<button
-				type="button"
-				role="menuitem"
-				onClick={onToggleAlphaLock}
-				className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
-			>
-				<span>{t('alphaLock')}</span>
-				<span
-					className={`font-mono text-[10px] ${layer.alphaLock ? 'text-accent font-semibold' : 'text-ink-faint'}`}
-				>
-					α
-				</span>
-			</button>
-			<button
-				type="button"
-				role="menuitem"
-				onClick={onToggleAiGuide}
-				className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
-			>
-				<span>{t('toggleAiGuide')}</span>
-				<span
-					className={`font-mono text-[10px] ${layer.isAiGuide ? 'text-accent font-semibold' : 'text-ink-faint'}`}
-				>
-					{layer.isAiGuide ? 'ON' : 'OFF'}
-				</span>
-			</button>
-			{copyMapsLabel && (
-				<button
-					type="button"
-					role="menuitem"
-					onClick={onCopyMaps}
-					className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-				>
-					{copyMapsLabel}
-				</button>
-			)}
-			{!layer.maskDataUrl ? (
-				<>
+				{/* Row 1: Inline Layer Traits Strip (custom duotone icons + tooltips) */}
+				<div className="flex items-center gap-1 px-1 py-0.5" role="group" aria-label="Layer traits">
 					<button
 						type="button"
-						role="menuitem"
-						onClick={onAddMaskReveal}
-						className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+						role="menuitemcheckbox"
+						aria-checked={Boolean(layer.clippedToBelow)}
+						title={`${layer.clippedToBelow ? t('unclipLayer') : t('clipToBelow')} (Alt)`}
+						onClick={onToggleClip}
+						className={pillClass(Boolean(layer.clippedToBelow))}
 					>
-						{t('addLayerMask')}
+						<LayerActionIcon
+							name="clip"
+							active={Boolean(layer.clippedToBelow)}
+							className="h-3.5 w-3.5"
+						/>
+						<span>Clip</span>
 					</button>
-					<button
-						type="button"
-						role="menuitem"
-						onClick={onAddMaskHide}
-						className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
-					>
-						<span>{t('addMaskHideAll')}</span>
-						<span className="text-ink-faint text-[10px]">Alt</span>
-					</button>
-				</>
-			) : (
-				<>
-					<button
-						type="button"
-						role="menuitem"
-						onClick={onToggleMaskDisabled}
-						className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
-					>
-						<span>{layer.maskDisabled ? t('enableMask') : t('disableMask')}</span>
-						<span className="text-ink-faint text-[10px]">Shift</span>
-					</button>
-					<button
-						type="button"
-						role="menuitem"
-						onClick={onInvertMask}
-						className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
-					>
-						<span>{t('invertMask')}</span>
-						<span className="text-ink-faint font-mono text-[10px]">Ctrl+I</span>
-					</button>
-					<button
-						type="button"
-						role="menuitem"
-						onClick={onLoadMaskSelection}
-						className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
-					>
-						<span>{t('loadMaskSelection')}</span>
-						<span className="text-ink-faint text-[10px]">Ctrl</span>
-					</button>
-					<button
-						type="button"
-						role="menuitem"
-						onClick={onFillMaskWhite}
-						className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-					>
-						{t('maskRevealAll')}
-					</button>
-					<button
-						type="button"
-						role="menuitem"
-						onClick={onFillMaskBlack}
-						className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-					>
-						{t('maskHideAll')}
-					</button>
-					{layer.maskMode === 'opacity' && !layer.maskDisabled && (
+					{!isAdjustment && (
 						<button
 							type="button"
-							role="menuitem"
-							onClick={onApplyMask}
-							className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+							role="menuitemcheckbox"
+							aria-checked={Boolean(layer.alphaLock)}
+							title={t('alphaLock')}
+							aria-label={t('alphaLock')}
+							onClick={onToggleAlphaLock}
+							className={pillClass(Boolean(layer.alphaLock))}
 						>
-							{t('applyMask')}
+							<LayerActionIcon
+								name="alpha-lock"
+								active={Boolean(layer.alphaLock)}
+								className="h-3.5 w-3.5"
+							/>
 						</button>
 					)}
 					<button
 						type="button"
-						role="menuitem"
-						onClick={onClearMask}
-						className="hover:bg-hover text-danger block w-full rounded px-2 py-1 text-left"
+						role="menuitemcheckbox"
+						aria-checked={Boolean(layer.isAiGuide)}
+						title={t('toggleAiGuide')}
+						onClick={onToggleAiGuide}
+						className={pillClass(Boolean(layer.isAiGuide))}
 					>
-						{t('deleteMask')}
-					</button>
-				</>
-			)}
-			<div className="flex items-center justify-between px-2 py-1">
-				<span className="text-ink-muted text-[10px]">{t('colorTag')}</span>
-				<div className="flex items-center gap-1">
-					{(['none', 'copper', 'amber', 'sage', 'slate', 'crimson'] as const).map((tag) => (
-						<button
-							key={tag}
-							type="button"
-							title={tag}
-							onClick={() => onSetColorTag(tag)}
-							style={{
-								backgroundColor: tag === 'none' ? 'transparent' : TAG_SWATCH_HEX[tag]
-							}}
-							className={`h-3 w-3 rounded-full border ${
-								(layer.colorTag ?? 'none') === tag ? 'border-ink scale-110' : 'border-border-strong'
-							}`}
+						<LayerActionIcon
+							name="guide"
+							active={Boolean(layer.isAiGuide)}
+							className="h-3.5 w-3.5"
 						/>
-					))}
+						<span>Guide</span>
+					</button>
+					{!isAdjustment && (
+						<button
+							type="button"
+							role="menuitemcheckbox"
+							aria-checked={isCrisp}
+							title="Pixel-Crisp nearest-neighbor sampling"
+							onClick={onTogglePixelSampling}
+							className={pillClass(isCrisp)}
+						>
+							<LayerActionIcon name="crisp" active={isCrisp} className="h-3.5 w-3.5" />
+							<span>Crisp</span>
+						</button>
+					)}
+					<button
+						type="button"
+						role="menuitemcheckbox"
+						aria-checked={Boolean(layer.locked)}
+						title={layer.locked ? 'Unlock Layer' : 'Lock Layer'}
+						aria-label={layer.locked ? 'Unlock Layer' : 'Lock Layer'}
+						onClick={onToggleLock}
+						className={`flex h-6 w-6 shrink-0 items-center justify-center rounded border transition-colors ${
+							layer.locked
+								? 'bg-accent-soft border-accent text-accent'
+								: 'border-border-subtle bg-well/70 hover:bg-hover text-ink-muted hover:text-ink'
+						}`}
+					>
+						<LayerActionIcon
+							name={layer.locked ? 'lock' : 'unlock'}
+							active={Boolean(layer.locked)}
+							className="h-3.5 w-3.5"
+						/>
+					</button>
 				</div>
-			</div>
 
-			<div className="border-border-subtle my-1 border-t" />
-
-			{/* Section 4: Convert, Composite & Export */}
-			{(() => {
-				const actions = getQuickConvertActions(layer)
-				const isCrisp =
-					layer.pixelSampling === 'nearest' ||
-					(layer.pixelSampling !== 'smooth' && Boolean(layer.pixelSpec))
-				return (
-					<>
-						{actions.map((act) => (
+				{/* Row 2: Unified Convert Layer… + Smart Container actions */}
+				{!isAdjustment && (
+					<div className="mt-0.5 space-y-0.5 px-0.5">
+						<div className="flex items-center gap-1">
 							<button
-								key={act.target}
 								type="button"
 								role="menuitem"
-								onClick={() => onQuickConvert(act.target)}
-								className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+								disabled={layer.locked}
+								onClick={onOpenConvertDialog}
+								className="hover:bg-hover flex min-w-0 flex-1 items-center justify-between gap-1 rounded px-1.5 py-1 text-left font-medium disabled:opacity-40"
 							>
-								<span>{act.label}</span>
-								<span className="text-ink-faint text-[9.5px]">$0</span>
+								<span className="flex min-w-0 items-center gap-1.5">
+									<LayerActionIcon name="convert" className="h-3.5 w-3.5 shrink-0" />
+									<span className="text-accent truncate">Convert Layer…</span>
+								</span>
+								<span className="bg-well border-border-subtle text-ink-muted shrink-0 rounded border px-1 font-mono text-[9px] uppercase">
+									{typeInfo.shortBadge}
+								</span>
 							</button>
-						))}
-						<button
-							type="button"
-							role="menuitem"
-							onClick={onOpenConvertDialog}
-							className="hover:bg-hover text-accent flex w-full items-center justify-between rounded px-2 py-1 text-left font-medium"
-						>
-							<span>Convert Layer…</span>
-							<span className="text-ink-faint text-[9.5px]">Options</span>
-						</button>
-						<button
-							type="button"
-							role="menuitem"
-							onClick={onTogglePixelSampling}
-							className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
-						>
-							<span>Pixel-Crisp Sampling</span>
-							<span
-								className={`font-mono text-[10px] ${isCrisp ? 'text-accent font-semibold' : 'text-ink-faint'}`}
+							{inlineConvert && (
+								<button
+									type="button"
+									role="menuitem"
+									disabled={layer.locked}
+									title={inlineConvert.title}
+									onClick={() => onQuickConvert(inlineConvert.target)}
+									className="border-border-subtle bg-well hover:bg-hover h-6 shrink-0 rounded border px-1.5 text-[10px] disabled:opacity-40"
+								>
+									{inlineConvert.label}
+								</button>
+							)}
+						</div>
+
+						{layer.kind === 'smart' ? (
+							<div className="flex items-center gap-1">
+								<button
+									type="button"
+									role="menuitem"
+									onClick={onEnterSmartContainer}
+									className="border-accent/45 bg-accent-soft text-accent hover:bg-accent/20 flex h-6 flex-1 items-center justify-center gap-1 rounded border px-1.5 text-[10px] font-medium"
+								>
+									<Box className="h-3 w-3 shrink-0" aria-hidden="true" />
+									<span>Edit Contents</span>
+								</button>
+								{smartLinkedCount > 1 && (
+									<button
+										type="button"
+										role="menuitem"
+										title="Unlink this instance into an independent Smart Container"
+										onClick={onMakeSmartIndependent}
+										className="border-border-subtle bg-well hover:bg-hover flex h-6 items-center gap-1 rounded border px-1.5 text-[10px]"
+									>
+										<Unlink2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+										<span>Unlink</span>
+									</button>
+								)}
+								<button
+									type="button"
+									role="menuitem"
+									title="Expand Smart Container layers back into this document"
+									onClick={onUnpackSmartContainer}
+									className="border-border-subtle bg-well hover:bg-hover flex h-6 items-center gap-1 rounded border px-1.5 text-[10px]"
+								>
+									<FolderOutput className="h-3 w-3 shrink-0" aria-hidden="true" />
+									<span>Unpack</span>
+								</button>
+							</div>
+						) : (
+							<button
+								type="button"
+								role="menuitem"
+								disabled={layer.locked}
+								onClick={onWrapSmartContainer}
+								className="hover:bg-hover flex w-full items-center justify-between gap-1 rounded px-1.5 py-1 text-left disabled:opacity-40"
 							>
-								{isCrisp ? 'ON' : 'OFF'}
-							</span>
-						</button>
-						<div className="border-border-subtle my-1 border-t" />
-					</>
-				)
-			})()}
-			{(multiCount > 1 || canMergeDown) && (
+								<span className="flex items-center gap-1.5">
+									<Box className="text-accent h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+									<span>Convert to Smart Container{multiSuffix}</span>
+								</span>
+							</button>
+						)}
+					</div>
+				)}
+
+				<div className="border-border-subtle my-1 border-t" />
+
+				{/* Section 2: Core Organize */}
 				<button
 					type="button"
 					role="menuitem"
-					onClick={onMerge}
+					onMouseEnter={scheduleCloseSub}
+					onClick={onRename}
 					className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
 				>
-					<span>{multiCount > 1 ? `Merge Selected (${multiCount})` : 'Merge Down'}</span>
-					<span className="text-ink-faint font-mono text-[10px]">Ctrl+E</span>
+					<span className="flex items-center gap-2">
+						<LayerActionIcon name="rename" className="text-ink-muted h-3.5 w-3.5 shrink-0" />
+						<span>Rename</span>
+					</span>
+					<span className="text-ink-faint text-[10px]">Dbl-click</span>
 				</button>
-			)}
-			<button
-				type="button"
-				role="menuitem"
-				onClick={onStampVisible}
-				className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-			>
-				{t('stampVisible')}
-			</button>
-			<button
-				type="button"
-				role="menuitem"
-				onClick={onFlattenVisible}
-				className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-			>
-				{t('flattenVisible')}
-			</button>
-			{layer.srcDataUrl && (
 				<button
 					type="button"
 					role="menuitem"
-					onClick={onCaptureRef}
-					className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+					onMouseEnter={scheduleCloseSub}
+					onClick={onDuplicate}
+					className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
 				>
-					{t('captureRef')}
+					<span className="flex items-center gap-2">
+						<LayerActionIcon name="duplicate" className="text-ink-muted h-3.5 w-3.5 shrink-0" />
+						<span>
+							{t('duplicate')}
+							{multiSuffix}
+						</span>
+					</span>
+					<span className="text-ink-faint font-mono text-[10px]">Ctrl+J</span>
 				</button>
-			)}
-			<button
-				type="button"
-				role="menuitem"
-				onClick={onDefinePattern}
-				className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-			>
-				{t('definePatternFromLayer')}
-			</button>
-			{layer.srcDataUrl && (
 				<button
 					type="button"
 					role="menuitem"
-					onClick={onQuickExport}
-					className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+					onMouseEnter={scheduleCloseSub}
+					onClick={onGroup}
+					className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
 				>
-					{t('quickExportLayer')}
+					<span className="flex items-center gap-2">
+						<LayerActionIcon name="group" className="text-ink-muted h-3.5 w-3.5 shrink-0" />
+						<span>{t('groupSelected')}</span>
+					</span>
+					<span className="text-ink-faint font-mono text-[10px]">Ctrl+G</span>
 				</button>
+				<button
+					type="button"
+					role="menuitem"
+					onMouseEnter={scheduleCloseSub}
+					onClick={onSolo}
+					className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+				>
+					<span className="flex items-center gap-2">
+						<LayerActionIcon name="solo" className="text-ink-muted h-3.5 w-3.5 shrink-0" />
+						<span>{t('soloLayer')}</span>
+					</span>
+					<span className="text-ink-faint text-[10px]">Alt+👁</span>
+				</button>
+
+				{/* Inline Transform Strip (crisp custom duotone icons) */}
+				{!isAdjustment && (
+					<div
+						className="mt-1 flex items-center gap-1 px-1 py-0.5"
+						role="group"
+						aria-label="Quick transform"
+						onMouseEnter={scheduleCloseSub}
+					>
+						<button
+							type="button"
+							role="menuitem"
+							title={`${t('centerLayer')}${multiSuffix}`}
+							aria-label={t('centerLayer')}
+							onClick={onCenter}
+							className={pillClass(false)}
+						>
+							<LayerActionIcon name="center" className="h-3.5 w-3.5" />
+						</button>
+						<button
+							type="button"
+							role="menuitem"
+							title={t('flipH')}
+							aria-label={t('flipH')}
+							onClick={onFlipH}
+							className={pillClass(false)}
+						>
+							<LayerActionIcon name="flip-h" className="h-3.5 w-3.5" />
+						</button>
+						<button
+							type="button"
+							role="menuitem"
+							title={t('flipV')}
+							aria-label={t('flipV')}
+							onClick={onFlipV}
+							className={pillClass(false)}
+						>
+							<LayerActionIcon name="flip-v" className="h-3.5 w-3.5" />
+						</button>
+						<button
+							type="button"
+							role="menuitem"
+							title="Rotate 90° clockwise"
+							aria-label="Rotate 90° clockwise"
+							onClick={onRotate90}
+							className={pillClass(false)}
+						>
+							<LayerActionIcon name="rotate-90" className="h-3.5 w-3.5" />
+						</button>
+						{alignPairLabel && (
+							<button
+								type="button"
+								role="menuitem"
+								title={alignPairLabel}
+								aria-label={alignPairLabel}
+								onClick={onAutoAlign}
+								className={pillClass(false)}
+							>
+								<LayerActionIcon name="align" className="h-3.5 w-3.5" />
+							</button>
+						)}
+					</div>
+				)}
+
+				<div className="border-border-subtle my-1 border-t" />
+
+				{/* Section 3: Flyout Submenus (Layer Mask, Merge & Flatten, Export & Reuse) */}
+				<button
+					type="button"
+					role="menuitem"
+					aria-haspopup="menu"
+					aria-expanded={openSub?.id === 'mask'}
+					onMouseEnter={(e) => triggerSub('mask', e.currentTarget)}
+					onMouseLeave={scheduleCloseSub}
+					onClick={(e) => {
+						if (!layer.maskDataUrl && openSub?.id !== 'mask') {
+							triggerSub('mask', e.currentTarget)
+						} else if (openSub?.id === 'mask') {
+							setOpenSub(null)
+						} else {
+							triggerSub('mask', e.currentTarget)
+						}
+					}}
+					className={`flex w-full items-center justify-between rounded px-2 py-1 text-left ${
+						openSub?.id === 'mask' ? 'bg-hover' : 'hover:bg-hover'
+					}`}
+				>
+					<span className="flex items-center gap-2">
+						<LayerActionIcon
+							name="mask"
+							active={Boolean(layer.maskDataUrl && !layer.maskDisabled)}
+							className={`h-3.5 w-3.5 shrink-0 ${
+								layer.maskDataUrl && !layer.maskDisabled ? 'text-accent' : 'text-ink-muted'
+							}`}
+						/>
+						<span>Layer Mask</span>
+					</span>
+					<ChevronRight className="text-ink-faint h-3.5 w-3.5" aria-hidden="true" />
+				</button>
+
+				<button
+					type="button"
+					role="menuitem"
+					aria-haspopup="menu"
+					aria-expanded={openSub?.id === 'merge'}
+					onMouseEnter={(e) => triggerSub('merge', e.currentTarget)}
+					onMouseLeave={scheduleCloseSub}
+					onClick={(e) =>
+						openSub?.id === 'merge' ? setOpenSub(null) : triggerSub('merge', e.currentTarget)
+					}
+					className={`flex w-full items-center justify-between rounded px-2 py-1 text-left ${
+						openSub?.id === 'merge' ? 'bg-hover' : 'hover:bg-hover'
+					}`}
+				>
+					<span className="flex items-center gap-2">
+						<LayerActionIcon name="merge" className="text-ink-muted h-3.5 w-3.5 shrink-0" />
+						<span>Merge &amp; Flatten</span>
+					</span>
+					<ChevronRight className="text-ink-faint h-3.5 w-3.5" aria-hidden="true" />
+				</button>
+
+				{!isAdjustment && (
+					<button
+						type="button"
+						role="menuitem"
+						aria-haspopup="menu"
+						aria-expanded={openSub?.id === 'reuse'}
+						onMouseEnter={(e) => triggerSub('reuse', e.currentTarget)}
+						onMouseLeave={scheduleCloseSub}
+						onClick={(e) =>
+							openSub?.id === 'reuse' ? setOpenSub(null) : triggerSub('reuse', e.currentTarget)
+						}
+						className={`flex w-full items-center justify-between rounded px-2 py-1 text-left ${
+							openSub?.id === 'reuse' ? 'bg-hover' : 'hover:bg-hover'
+						}`}
+					>
+						<span className="flex items-center gap-2">
+							<LayerActionIcon name="export" className="text-ink-muted h-3.5 w-3.5 shrink-0" />
+							<span>Export &amp; Reuse</span>
+						</span>
+						<ChevronRight className="text-ink-faint h-3.5 w-3.5" aria-hidden="true" />
+					</button>
+				)}
+
+				{/* Slim Color Tag Row */}
+				<div
+					className="flex items-center justify-between px-2 py-1"
+					onMouseEnter={scheduleCloseSub}
+				>
+					<span className="text-ink-muted text-[10px]">{t('colorTag')}</span>
+					<div className="flex items-center gap-1">
+						{(['none', 'copper', 'amber', 'sage', 'slate', 'crimson'] as const).map((tag) => (
+							<button
+								key={tag}
+								type="button"
+								title={tag}
+								onClick={() => onSetColorTag(tag)}
+								style={{
+									backgroundColor: tag === 'none' ? 'transparent' : TAG_SWATCH_HEX[tag]
+								}}
+								className={`h-3 w-3 rounded-full border ${
+									(layer.colorTag ?? 'none') === tag
+										? 'border-ink scale-110'
+										: 'border-border-strong'
+								}`}
+							/>
+						))}
+					</div>
+				</div>
+
+				<div className="border-border-subtle my-1 border-t" />
+
+				{/* Danger */}
+				<button
+					type="button"
+					role="menuitem"
+					onMouseEnter={scheduleCloseSub}
+					onClick={onDelete}
+					className="hover:bg-hover text-danger flex w-full items-center justify-between rounded px-2 py-1 text-left"
+				>
+					<span className="flex items-center gap-2">
+						<LayerActionIcon name="delete" className="h-3.5 w-3.5 shrink-0" />
+						<span>
+							{t('delete')}
+							{multiSuffix}
+						</span>
+					</span>
+					<span className="font-mono text-[10px] opacity-70">Del</span>
+				</button>
+			</div>
+
+			{/* Auto-flipping Viewport-Clamped Flyout Submenu */}
+			{openSub && (
+				<div
+					ref={subRef}
+					role="menu"
+					style={{ left: subPos.x, top: subPos.y }}
+					onMouseEnter={cancelCloseSub}
+					onMouseLeave={scheduleCloseSub}
+					className="floating-panel fixed z-[81] w-52 p-1 text-xs shadow-xl"
+				>
+					{openSub.id === 'mask' &&
+						(!layer.maskDataUrl ? (
+							<>
+								<button
+									type="button"
+									role="menuitem"
+									onClick={onAddMaskReveal}
+									className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+								>
+									{t('addLayerMask')}
+								</button>
+								<button
+									type="button"
+									role="menuitem"
+									onClick={onAddMaskHide}
+									className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+								>
+									<span>{t('addMaskHideAll')}</span>
+									<span className="text-ink-faint text-[10px]">Alt</span>
+								</button>
+							</>
+						) : (
+							<>
+								<button
+									type="button"
+									role="menuitem"
+									onClick={onToggleMaskDisabled}
+									className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+								>
+									<span>{layer.maskDisabled ? t('enableMask') : t('disableMask')}</span>
+									<span className="text-ink-faint text-[10px]">Shift</span>
+								</button>
+								<button
+									type="button"
+									role="menuitem"
+									onClick={onInvertMask}
+									className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+								>
+									<span>{t('invertMask')}</span>
+									<span className="text-ink-faint font-mono text-[10px]">Ctrl+I</span>
+								</button>
+								<button
+									type="button"
+									role="menuitem"
+									onClick={onLoadMaskSelection}
+									className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+								>
+									<span>{t('loadMaskSelection')}</span>
+									<span className="text-ink-faint text-[10px]">Ctrl</span>
+								</button>
+								<div className="border-border-subtle my-1 border-t" />
+								<button
+									type="button"
+									role="menuitem"
+									onClick={onFillMaskWhite}
+									className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+								>
+									{t('maskRevealAll')}
+								</button>
+								<button
+									type="button"
+									role="menuitem"
+									onClick={onFillMaskBlack}
+									className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+								>
+									{t('maskHideAll')}
+								</button>
+								{layer.maskMode === 'opacity' && !layer.maskDisabled && (
+									<button
+										type="button"
+										role="menuitem"
+										onClick={onApplyMask}
+										className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+									>
+										{t('applyMask')}
+									</button>
+								)}
+								<div className="border-border-subtle my-1 border-t" />
+								<button
+									type="button"
+									role="menuitem"
+									onClick={onClearMask}
+									className="hover:bg-hover text-danger block w-full rounded px-2 py-1 text-left"
+								>
+									{t('deleteMask')}
+								</button>
+							</>
+						))}
+
+					{openSub.id === 'merge' && (
+						<>
+							{(multiCount > 1 || canMergeDown) && (
+								<button
+									type="button"
+									role="menuitem"
+									onClick={onMerge}
+									className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+								>
+									<span>{multiCount > 1 ? `Merge Selected (${multiCount})` : 'Merge Down'}</span>
+									<span className="text-ink-faint font-mono text-[10px]">Ctrl+E</span>
+								</button>
+							)}
+							<button
+								type="button"
+								role="menuitem"
+								onClick={onStampVisible}
+								className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+							>
+								{t('stampVisible')}
+							</button>
+							<button
+								type="button"
+								role="menuitem"
+								onClick={onFlattenVisible}
+								className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+							>
+								{t('flattenVisible')}
+							</button>
+						</>
+					)}
+
+					{openSub.id === 'reuse' && (
+						<>
+							{canExtractAdjustment && (
+								<>
+									<button
+										type="button"
+										role="menuitem"
+										onClick={onExtractAdjustment}
+										className="hover:bg-hover text-accent block w-full rounded px-2 py-1 text-left font-medium"
+									>
+										Extract to Adjustment Layer
+									</button>
+									<div className="border-border-subtle my-1 border-t" />
+								</>
+							)}
+							{canQuickExport && (
+								<button
+									type="button"
+									role="menuitem"
+									onClick={onQuickExport}
+									className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+								>
+									{t('quickExportLayer')}
+								</button>
+							)}
+							{layer.srcDataUrl && (
+								<button
+									type="button"
+									role="menuitem"
+									onClick={onCaptureRef}
+									className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+								>
+									{t('captureRef')}
+								</button>
+							)}
+							<button
+								type="button"
+								role="menuitem"
+								onClick={onDefinePattern}
+								className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+							>
+								{t('definePatternFromLayer')}
+							</button>
+							{copyMapsLabel && (
+								<>
+									<div className="border-border-subtle my-1 border-t" />
+									<button
+										type="button"
+										role="menuitem"
+										onClick={onCopyMaps}
+										className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+									>
+										{copyMapsLabel}
+									</button>
+								</>
+							)}
+						</>
+					)}
+				</div>
 			)}
-
-			<div className="border-border-subtle my-1 border-t" />
-
-			{/* Section 5: Danger */}
-			<button
-				type="button"
-				role="menuitem"
-				onClick={onDelete}
-				className="hover:bg-hover text-danger flex w-full items-center justify-between rounded px-2 py-1 text-left"
-			>
-				<span>
-					{t('delete')}
-					{multiSuffix}
-				</span>
-				<span className="text-ink-faint font-mono text-[10px]">Del</span>
-			</button>
-		</div>
+		</>
 	)
+
+	return typeof document !== 'undefined' ? createPortal(menuNode, document.body) : menuNode
 }

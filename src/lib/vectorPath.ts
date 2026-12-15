@@ -781,10 +781,10 @@ export function reframeVectorPathBounds(
 	if (!bounds) {
 		return { path: spec, x: layerX, y: layerY, width: 32, height: 32 }
 	}
-	const shiftX = bounds.minX - pad
-	const shiftY = bounds.minY - pad
-	const rawW = bounds.maxX - bounds.minX + pad * 2
-	const rawH = bounds.maxY - bounds.minY + pad * 2
+	const shiftX = Math.floor(bounds.minX - pad)
+	const shiftY = Math.floor(bounds.minY - pad)
+	const rawW = bounds.maxX - shiftX + pad
+	const rawH = bounds.maxY - shiftY + pad
 	const width = Math.max(12, Math.ceil(rawW))
 	const height = Math.max(12, Math.ceil(rawH))
 
@@ -794,16 +794,16 @@ export function reframeVectorPathBounds(
 			...sub,
 			nodes: sub.nodes.map((node) => ({
 				...node,
-				x: node.x - shiftX,
-				y: node.y - shiftY
+				x: Math.round((node.x - shiftX) * 100) / 100,
+				y: Math.round((node.y - shiftY) * 100) / 100
 			}))
 		}))
 	}
 
 	return {
 		path,
-		x: Math.round(layerX + shiftX),
-		y: Math.round(layerY + shiftY),
+		x: layerX + shiftX,
+		y: layerY + shiftY,
 		width,
 		height
 	}

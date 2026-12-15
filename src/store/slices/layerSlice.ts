@@ -1,8 +1,17 @@
 import { applyCanvasCrop, applyCanvasResize } from '../../lib/canvasCrop'
 import { DEFAULT_ADJUSTMENTS, DEFAULT_POST_FX } from '../../lib/demoProjects'
+import { snapshotFromDoc } from '../../lib/historyDelta'
 import { makeId } from '../../lib/id'
 import { computeAlignedLayerPatches, computeDistributedLayerPatches } from '../../lib/layerAlign'
 import { computeLayerConversion, type LayerConversionResult } from '../../lib/layerConvert'
+import { hasAnyNonDefaultAdjustments } from '../../lib/layerModules'
+import {
+	cleanFileLayerName,
+	formatTextLayerName,
+	nextCopyLayerName,
+	nextDerivedLayerName,
+	nextNumberedLayerName
+} from '../../lib/layerNaming'
 import {
 	buildRasterizedLayerRecord,
 	mergeLayersToRaster,
@@ -27,7 +36,22 @@ import {
 	buildSelectionMaskDataUrlAsync,
 	clampSelectionToCanvas
 } from '../../lib/selectionOps'
-import type { Layer, StudioDocument, VectorBooleanOp, VectorShapeSpec } from '../../lib/types'
+import {
+	buildSmartContainerFromLayers,
+	cloneSmartSourceIndependent,
+	propagateSmartSourceUpdate,
+	pruneUnusedSmartSources,
+	renderSmartSourceToDataUrl,
+	unpackSmartContainerLayers
+} from '../../lib/smartContainer'
+import type {
+	Layer,
+	SmartContainerSource,
+	SmartEditFrame,
+	StudioDocument,
+	VectorBooleanOp,
+	VectorShapeSpec
+} from '../../lib/types'
 import { computeLayersVectorBoolean } from '../../lib/vectorBoolean'
 import { convertShapeSpecToPath, reframeVectorPathBounds } from '../../lib/vectorPath'
 import { buildVectorShapeSvg } from '../../lib/vectorShapes'
@@ -71,6 +95,8 @@ export function cloneLayerForDocument(
 export type LayerSlice = Pick<
 	StudioState,
 	| 'addBlankPaintLayer'
+	| 'addAdjustmentLayer'
+	| 'extractAdjustmentsToLayer'
 	| 'addAiGuideLayer'
 	| 'toggleLayerAiGuide'
 	| 'addVectorShapeLayer'
@@ -83,6 +109,11 @@ export type LayerSlice = Pick<
 	| 'convertLayerType'
 	| 'applyLayerConversionResult'
 	| 'setLayerSampling'
+	| 'wrapLayersInSmartContainer'
+	| 'enterSmartContainer'
+	| 'exitSmartContainer'
+	| 'unpackSmartContainer'
+	| 'makeSmartInstanceIndependent'
 	| 'addLayerModule'
 	| 'removeLayerModule'
 	| 'updateVectorShapeSpec'
@@ -147,20 +178,7 @@ export type LayerSlice = Pick<
 >
 
 export function nextPaintLayerName(layers: ReadonlyArray<Pick<Layer, 'name'>>): string {
-	let maxNum = 0
-	for (const layer of layers) {
-		const trimmed = layer.name.trim()
-		if (trimmed === 'Paint Layer') {
-			maxNum = Math.max(maxNum, 1)
-			continue
-		}
-		const m = /^Paint Layer\s+(\d+)$/i.exec(trimmed)
-		if (m) {
-			const n = Number.parseInt(m[1]!, 10)
-			if (Number.isFinite(n) && n > maxNum) maxNum = n
-		}
-	}
-	return `Paint Layer ${maxNum + 1}`
+	return nextNumberedLayerName(layers, 'Layer')
 }
 
 export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
@@ -199,6 +217,160 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 		return id
 	},
 
+	addAdjustmentLayer: (opts) => {
+		const id = makeId('adj')
+		const st = get()
+		const curDoc = getActiveDocument(st)
+		const name = opts?.name?.trim() || nextNumberedLayerName(curDoc.layers, 'Adjustment')
+		const baseLayer: Layer = {
+			id,
+			name,
+			kind: 'adjustment',
+			visible: true,
+			locked: false,
+			opacity: 1,
+			blendMode: 'normal',
+			x: 0,
+			y: 0,
+			width: curDoc.width,
+			height: curDoc.height,
+			scaleX: 1,
+			scaleY: 1,
+			rotation: 0,
+			zDepth: 0.5,
+			...(opts?.clippedToBelow ? { clippedToBelow: true } : {}),
+			enabledModules: ['tone', 'darkroom', 'wheels'],
+			maskInverted: false,
+			maskFeather: 0,
+			adjustments: { ...DEFAULT_ADJUSTMENTS, ...(opts?.adjustments ?? {}) },
+			perception: {}
+		}
+
+		// If an active selection exists, auto-mask the new Adjustment Layer to that selection (Photoshop parity)
+		const sel = st.activeSelection
+		const syncMask =
+			sel && typeof document !== 'undefined' ? buildSelectionMaskDataUrl(sel, baseLayer) : undefined
+		if (syncMask) {
+			baseLayer.maskDataUrl = syncMask
+			baseLayer.maskMode = 'opacity'
+			baseLayer.maskDensity = 1
+		}
+
+		set((s) => ({
+			...updateActiveDoc(s, (doc) => {
+				const selIdx = doc.selectedLayerId
+					? doc.layers.findIndex((l) => l.id === doc.selectedLayerId)
+					: -1
+				const insertIdx = selIdx >= 0 ? selIdx + 1 : doc.layers.length
+				const nextLayers = [...doc.layers]
+				// Inherit parent group if inserted right above a grouped layer
+				const refLayer = selIdx >= 0 ? doc.layers[selIdx] : undefined
+				if (refLayer?.groupId) baseLayer.groupId = refLayer.groupId
+				nextLayers.splice(insertIdx, 0, baseLayer)
+				return pushDocHistory(
+					{ ...doc, layers: nextLayers, selectedLayerId: id },
+					`Add ${name}`,
+					'layer'
+				)
+			}),
+			selectedLayerIds: [id],
+			layerEditTarget: 'content',
+			inspectorTab: 'layer',
+			rightPanelOpen: true,
+			focusedLayerModule: 'tone'
+		}))
+
+		// Async refinement if activeSelection was a raster mask
+		if (sel?.shape === 'mask' && sel.maskDataUrl && typeof document !== 'undefined') {
+			void buildSelectionMaskDataUrlAsync(sel, baseLayer).then((asyncMask) => {
+				if (!asyncMask) return
+				set((s) =>
+					updateActiveDoc(s, (doc) => ({
+						...doc,
+						layers: doc.layers.map((l) =>
+							l.id === id
+								? { ...l, maskDataUrl: asyncMask, maskMode: 'opacity', maskDensity: 1 }
+								: l
+						)
+					}))
+				)
+			})
+		}
+
+		return id
+	},
+
+	extractAdjustmentsToLayer: (layerId) => {
+		let createdId: string | null = null
+		set((s) => {
+			const doc = getActiveDocument(s)
+			const idx = doc.layers.findIndex((l) => l.id === layerId)
+			if (idx < 0) return {}
+			const src = doc.layers[idx]!
+			if (src.kind === 'adjustment') return {}
+			if (!hasAnyNonDefaultAdjustments(src.adjustments)) {
+				return {
+					toast: {
+						id: Date.now(),
+						message: 'Layer has no active adjustments to extract',
+						tone: 'info'
+					}
+				}
+			}
+			const id = makeId('adj')
+			createdId = id
+			const adjLayer: Layer = {
+				id,
+				name: nextDerivedLayerName(src.name, 'Adjustment', doc.layers),
+				kind: 'adjustment',
+				visible: true,
+				locked: false,
+				opacity: 1,
+				blendMode: 'normal',
+				x: 0,
+				y: 0,
+				width: doc.width,
+				height: doc.height,
+				scaleX: 1,
+				scaleY: 1,
+				rotation: 0,
+				zDepth: src.zDepth,
+				clippedToBelow: true,
+				...(src.groupId ? { groupId: src.groupId } : {}),
+				enabledModules: ['tone', 'darkroom', 'wheels'],
+				maskInverted: false,
+				maskFeather: 0,
+				adjustments: structuredClone(src.adjustments),
+				perception: {}
+			}
+			return {
+				...updateActiveDoc(s, (d) => {
+					const curIdx = d.layers.findIndex((l) => l.id === layerId)
+					if (curIdx < 0) return d
+					const nextLayers = d.layers.map((l) =>
+						l.id === layerId ? { ...l, adjustments: { ...DEFAULT_ADJUSTMENTS } } : l
+					)
+					nextLayers.splice(curIdx + 1, 0, adjLayer)
+					return pushDocHistory(
+						{ ...d, layers: nextLayers, selectedLayerId: id },
+						'Extract Adjustment Layer',
+						'layer'
+					)
+				}),
+				selectedLayerIds: [id],
+				inspectorTab: 'layer',
+				rightPanelOpen: true,
+				focusedLayerModule: 'tone',
+				toast: {
+					id: Date.now(),
+					message: `Extracted adjustments to "${adjLayer.name}"`,
+					tone: 'success'
+				}
+			}
+		})
+		return createdId
+	},
+
 	addVectorShapeLayer: (spec) => {
 		const id = makeId('layer')
 		const shapeSpec: VectorShapeSpec = {
@@ -223,13 +395,13 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 			star: 'Star',
 			line: 'Line',
 			arrow: 'Arrow',
-			path: 'Vector Path'
+			path: 'Path'
 		}
 		set((s) => ({
 			...updateActiveDoc(s, (doc) => {
 				const layer: Layer = {
 					id,
-					name: labelMap[spec.kind],
+					name: nextNumberedLayerName(doc.layers, labelMap[spec.kind]),
 					kind: 'svg',
 					visible: true,
 					locked: false,
@@ -292,8 +464,7 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 				}
 			}
 			targetId = makeId('guide')
-			const guideCount = doc.layers.filter((l) => l.isAiGuide).length
-			const name = guideCount === 0 ? 'AI Guide' : `AI Guide ${guideCount + 1}`
+			const name = nextNumberedLayerName(doc.layers, 'Guide')
 			return {
 				...updateActiveDoc(s, (d) => {
 					const layer: Layer = {
@@ -379,10 +550,9 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 		const svgMarkup = buildVectorShapeSvg(shapeSpec)
 		set((s) => ({
 			...updateActiveDoc(s, (doc) => {
-				const pathNum = doc.layers.filter((l) => l.shapeSpec?.kind === 'path').length + 1
 				const layer: Layer = {
 					id,
-					name: params.name ?? `Path ${pathNum}`,
+					name: params.name?.trim() || nextNumberedLayerName(doc.layers, 'Path'),
 					kind: 'svg',
 					visible: true,
 					locked: false,
@@ -553,7 +723,7 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 			const mergedLayer: Layer = {
 				...ordered[ordered.length - 1]!,
 				id,
-				name: `${opNames[op]} Path`,
+				name: nextNumberedLayerName(doc.layers, opNames[op]),
 				kind: 'svg',
 				x: res.x,
 				y: res.y,
@@ -806,9 +976,10 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 			const adaptEmpty = Boolean(active && active.layers.length === 0 && width > 0 && height > 0)
 			const layerIdCreated = makeId('layer')
 			const nextDocs = updateActiveDoc(s, (doc) => {
+				const cleanName = cleanFileLayerName(name, doc.layers)
 				const layer: Layer = {
 					id: layerIdCreated,
-					name,
+					name: cleanName,
 					kind: 'raster',
 					visible: true,
 					locked: false,
@@ -840,7 +1011,7 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 					layers: [...doc.layers, layer],
 					selectedLayerId: layer.id
 				}
-				return pushDocHistory(nextDoc, `Add ${name}`, 'import')
+				return pushDocHistory(nextDoc, `Add ${cleanName}`, 'import')
 			})
 			return adaptEmpty
 				? { ...nextDocs, selectedLayerIds: [layerIdCreated], fitRequestSeq: s.fitRequestSeq + 1 }
@@ -856,7 +1027,7 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 					const h = Math.round(doc.height * 0.2)
 					const layer: Layer = {
 						id: layerId,
-						name: `Text: ${text.slice(0, 14)}`,
+						name: formatTextLayerName(text, doc.layers),
 						kind: 'text',
 						visible: true,
 						locked: false,
@@ -937,7 +1108,8 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 							? {
 									...l,
 									textStyle: { ...l.textStyle, ...patch },
-									name: patch.text ? `Text: ${patch.text.slice(0, 14)}` : l.name
+									name:
+										patch.text !== undefined ? formatTextLayerName(patch.text, doc.layers) : l.name
 								}
 							: l
 					),
@@ -971,8 +1143,14 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 						? doc.selectedLayerId
 						: (remaining[remaining.length - 1]?.id ?? null)
 				nextSelIds = normalizeSelectedIds(remIds, s.selectedLayerIds, nextPrimary)
+				const nextSources = pruneUnusedSmartSources(remaining, doc.smartSources, doc.smartEditStack)
 				return pushDocHistory(
-					{ ...doc, layers: remaining, selectedLayerId: nextPrimary },
+					{
+						...doc,
+						layers: remaining,
+						...(nextSources ? { smartSources: nextSources } : { smartSources: undefined }),
+						selectedLayerId: nextPrimary
+					},
 					deletedCount > 1 ? `Delete ${deletedCount} Layers` : 'Delete Layer',
 					'layer'
 				)
@@ -998,10 +1176,12 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 				for (let i = 0; i < doc.layers.length; i++) {
 					if (selSet.has(doc.layers[i].id)) maxIdx = i
 				}
+				const runningExisting: Array<{ name: string }> = doc.layers.map((l) => ({ name: l.name }))
 				const copies = toCopy.map((orig) => {
 					const copy = structuredClone(orig)
 					copy.id = makeId('layer')
-					copy.name = `${copy.name} Copy`
+					copy.name = nextCopyLayerName(orig.name, runningExisting)
+					runningExisting.push({ name: copy.name })
 					copy.x += 16
 					copy.y += 16
 					return copy
@@ -1053,7 +1233,7 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 				const h = Math.round(doc.height * 0.16)
 				const layer: Layer = {
 					id,
-					name: `Text: ${text.slice(0, 14)}`,
+					name: formatTextLayerName(text, doc.layers),
 					kind: 'text',
 					visible: true,
 					locked: false,
@@ -1428,7 +1608,7 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 				const hidden = doc.layers.filter((l) => !l.visible)
 				const flat: Layer = {
 					id: makeId('layer'),
-					name: 'Flattened Composite',
+					name: 'Flattened',
 					kind: 'raster',
 					visible: true,
 					locked: false,
@@ -1462,7 +1642,7 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 			updateActiveDoc(s, (doc) => {
 				const stamped: Layer = {
 					id: makeId('layer'),
-					name: 'Stamped Visible',
+					name: nextNumberedLayerName(doc.layers, 'Stamped'),
 					kind: 'raster',
 					visible: true,
 					locked: false,
@@ -1556,15 +1736,112 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 		const idx = doc.layers.findIndex((l) => l.id === layerId)
 		if (idx < 0 || result.layers.length === 0) return false
 		const sourceLayer = doc.layers[idx]!
+
+		if (outputMode === 'smart') {
+			const hiddenOriginal: Layer = {
+				...structuredClone(sourceLayer),
+				id: makeId('layer'),
+				visible: false
+			}
+			const convertedChildren: Layer[] = result.layers.map((l) => ({
+				...structuredClone(l),
+				id: makeId('layer')
+			}))
+			const { source, smartLayer } = buildSmartContainerFromLayers(
+				[hiddenOriginal, ...convertedChildren],
+				doc.groups,
+				doc.layers,
+				{ width: doc.width, height: doc.height },
+				{
+					name:
+						result.layers.length === 1
+							? result.layers[0]!.name
+							: (result.groupName ?? nextDerivedLayerName(sourceLayer.name, 'Vector', doc.layers)),
+					previewDataUrl: result.previewDataUrl || convertedChildren[0]?.srcDataUrl,
+					groupId: sourceLayer.groupId,
+					preserveSingleMeta: false
+				}
+			)
+			smartLayer.opacity = sourceLayer.opacity
+			smartLayer.blendMode = sourceLayer.blendMode
+			if (sourceLayer.colorTag) smartLayer.colorTag = sourceLayer.colorTag
+			if (sourceLayer.clippedToBelow) smartLayer.clippedToBelow = true
+			if (sourceLayer.maskDataUrl) {
+				smartLayer.maskDataUrl = sourceLayer.maskDataUrl
+				smartLayer.maskMode = sourceLayer.maskMode
+				smartLayer.maskInverted = sourceLayer.maskInverted
+				smartLayer.maskFeather = sourceLayer.maskFeather
+				smartLayer.maskDisabled = sourceLayer.maskDisabled
+				smartLayer.maskDensity = sourceLayer.maskDensity
+			}
+
+			set((cur) => ({
+				...updateActiveDoc(cur, (d) => {
+					const curIdx = d.layers.findIndex((l) => l.id === layerId)
+					if (curIdx < 0) return d
+					const updatedLayers = [
+						...d.layers.slice(0, curIdx),
+						smartLayer,
+						...d.layers.slice(curIdx + 1)
+					]
+					return pushDocHistory(
+						{
+							...d,
+							layers: updatedLayers,
+							smartSources: { ...(d.smartSources ?? {}), [source.id]: source },
+							selectedLayerId: smartLayer.id
+						},
+						`${result.historyLabel} (Smart)`,
+						'layer'
+					)
+				}),
+				selectedLayerIds: [smartLayer.id],
+				selectedNodeIds: [],
+				...(result.aiCostUsd
+					? { sessionSpendUsd: Number((cur.sessionSpendUsd + result.aiCostUsd).toFixed(4)) }
+					: {}),
+				toast: {
+					id: Date.now(),
+					message: `${result.summary} · Original preserved in Smart Container`,
+					tone: 'success'
+				}
+			}))
+			return true
+		}
+
 		const groupId = result.layers.length > 1 ? makeId('grp') : sourceLayer.groupId
-		const nextLayersToInsert: Layer[] = result.layers.map((l, i) => ({
-			...l,
-			id:
-				outputMode === 'replace' && i === 0 && result.layers.length === 1
-					? sourceLayer.id
-					: makeId('layer'),
-			...(groupId ? { groupId } : {})
-		}))
+		const existingNamesForCheck =
+			outputMode === 'replace' ? doc.layers.filter((l) => l.id !== sourceLayer.id) : doc.layers
+		const nextLayersToInsert: Layer[] = result.layers.map((l, i) => {
+			let resolvedName = l.name
+			if (
+				result.layers.length === 1 &&
+				existingNamesForCheck.some(
+					(ex) => ex.name.trim().toLowerCase() === resolvedName.trim().toLowerCase()
+				)
+			) {
+				if (
+					outputMode === 'duplicate' &&
+					resolvedName.trim().toLowerCase() === sourceLayer.name.trim().toLowerCase() &&
+					l.kind === 'raster' &&
+					!l.pixelSpec &&
+					!l.patternSpec
+				) {
+					resolvedName = nextDerivedLayerName(sourceLayer.name, 'Raster', existingNamesForCheck)
+				} else {
+					resolvedName = nextNumberedLayerName(existingNamesForCheck, resolvedName)
+				}
+			}
+			return {
+				...l,
+				name: resolvedName,
+				id:
+					outputMode === 'replace' && i === 0 && result.layers.length === 1
+						? sourceLayer.id
+						: makeId('layer'),
+				...(groupId ? { groupId } : {})
+			}
+		})
 		const primaryId = nextLayersToInsert[nextLayersToInsert.length - 1]!.id
 		const insertedIds = nextLayersToInsert.map((l) => l.id)
 
@@ -1586,7 +1863,9 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 								...(d.groups ?? []),
 								{
 									id: groupId,
-									name: result.groupName ?? `${sourceLayer.name} (Converted)`,
+									name:
+										result.groupName ??
+										nextDerivedLayerName(sourceLayer.name, 'Vector', d.groups ?? []),
 									visible: true,
 									locked: false,
 									opacity: 1,
@@ -1800,10 +2079,9 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 			)
 			if (ids.length === 0) return s
 			const idSet = new Set(ids)
-			const existingCount = doc.groups?.length ?? 0
 			const newGroup = {
 				id: makeId('grp'),
-				name: `Group ${existingCount + 1}`,
+				name: nextNumberedLayerName(doc.groups ?? [], 'Group'),
 				visible: true,
 				locked: false,
 				opacity: 1,
@@ -2184,5 +2462,349 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 				}
 				return pushDocHistory(nextDoc, 'Invert Mask', 'mask')
 			})
+		),
+
+	wrapLayersInSmartContainer: async (explicitIds, opts) => {
+		const st = get()
+		const doc = getActiveDocument(st)
+		const ids =
+			explicitIds && explicitIds.length > 0
+				? explicitIds
+				: normalizeSelectedIds(
+						doc.layers.map((l) => l.id),
+						st.selectedLayerIds,
+						doc.selectedLayerId
+					)
+		const idSet = new Set(ids)
+		const ordered = doc.layers.filter((l) => idSet.has(l.id))
+		if (ordered.length === 0) return null
+
+		const sharedGroupId =
+			ordered.length === 1
+				? ordered[0]!.groupId
+				: ordered.every((l) => l.groupId && l.groupId === ordered[0]!.groupId)
+					? ordered[0]!.groupId
+					: undefined
+
+		const { source, smartLayer } = buildSmartContainerFromLayers(
+			ordered,
+			doc.groups,
+			doc.layers,
+			{ width: doc.width, height: doc.height },
+			{
+				name: opts?.name,
+				groupId: sharedGroupId,
+				preserveSingleMeta: ordered.length === 1
+			}
 		)
+
+		const rendered = await renderSmartSourceToDataUrl(source)
+		if (rendered) {
+			smartLayer.srcDataUrl = rendered.dataUrl
+			smartLayer.width = rendered.width
+			smartLayer.height = rendered.height
+		}
+
+		set((cur) => ({
+			...updateActiveDoc(cur, (d) => {
+				const removeSet = new Set(ordered.map((l) => l.id))
+				let topIdx = -1
+				for (let i = 0; i < d.layers.length; i++) {
+					if (removeSet.has(d.layers[i]!.id)) topIdx = i
+				}
+				if (topIdx < 0) return d
+				const kept: Layer[] = []
+				let inserted = false
+				for (let i = 0; i < d.layers.length; i++) {
+					if (i === topIdx && !inserted) {
+						kept.push(smartLayer)
+						inserted = true
+					}
+					if (!removeSet.has(d.layers[i]!.id)) {
+						kept.push(d.layers[i]!)
+					}
+				}
+				if (!inserted) kept.push(smartLayer)
+				return pushDocHistory(
+					{
+						...d,
+						layers: kept,
+						smartSources: { ...(d.smartSources ?? {}), [source.id]: source },
+						selectedLayerId: smartLayer.id
+					},
+					'Convert to Smart Container',
+					'layer'
+				)
+			}),
+			selectedLayerIds: [smartLayer.id],
+			selectedNodeIds: [],
+			layerEditTarget: 'content',
+			toast: {
+				id: Date.now(),
+				message: `Wrapped ${ordered.length} layer${ordered.length > 1 ? 's' : ''} into "${smartLayer.name}"`,
+				tone: 'success'
+			}
+		}))
+		return smartLayer.id
+	},
+
+	enterSmartContainer: (layerId) => {
+		const st = get()
+		const doc = getActiveDocument(st)
+		const target = doc.layers.find((l) => l.id === layerId)
+		if (!target || target.kind !== 'smart' || !target.smartSourceId) return false
+		const source = doc.smartSources?.[target.smartSourceId]
+		if (!source) {
+			st.showToast('Smart Container source data is missing', 'error')
+			return false
+		}
+
+		const frame: SmartEditFrame = {
+			sourceId: source.id,
+			layerId: target.id,
+			sourceName: target.name || source.name,
+			parentName: doc.smartEditStack?.length
+				? doc.smartEditStack[doc.smartEditStack.length - 1]!.sourceName
+				: doc.name,
+			parentWidth: doc.width,
+			parentHeight: doc.height,
+			parentAspectRatio: doc.aspectRatio,
+			parentBackgroundColor: doc.backgroundColor,
+			parentLayers: doc.layers,
+			parentGroups: doc.groups,
+			parentGuides: doc.guides,
+			parentSelectedLayerId: doc.selectedLayerId,
+			parentHistory: doc.history,
+			parentHistoryIndex: doc.historyIndex,
+			parentSnapshots: doc.snapshots,
+			parentTimeline: doc.timeline
+		}
+
+		const subLayers = structuredClone(source.layers)
+		const subGroups = source.groups ? structuredClone(source.groups) : undefined
+		const subSelectedId = subLayers[subLayers.length - 1]?.id ?? null
+		const subAspect = pickClosestAspectRatio(source.width, source.height).aspectRatio
+
+		set((cur) => ({
+			...updateActiveDoc(cur, (d) => {
+				const enteredDoc: StudioDocument = {
+					...d,
+					width: source.width,
+					height: source.height,
+					aspectRatio: subAspect,
+					backgroundColor: 'transparent',
+					layers: subLayers,
+					groups: subGroups,
+					guides: undefined,
+					selectedLayerId: subSelectedId,
+					smartEditStack: [...(d.smartEditStack ?? []), frame],
+					snapshots: undefined,
+					timeline: undefined,
+					history: [],
+					historyIndex: 0
+				}
+				const initSnap = snapshotFromDoc(enteredDoc)
+				enteredDoc.history = [
+					{
+						id: makeId('hist'),
+						label: `Open ${frame.sourceName}`,
+						kind: 'layer',
+						timestamp: new Date().toISOString(),
+						snapshot: initSnap
+					}
+				]
+				return enteredDoc
+			}),
+			selectedLayerIds: subSelectedId ? [subSelectedId] : [],
+			selectedNodeIds: [],
+			activeSelection: null,
+			layerEditTarget: 'content',
+			fitRequestSeq: cur.fitRequestSeq + 1
+		}))
+		return true
+	},
+
+	exitSmartContainer: async (targetDepth) => {
+		const st = get()
+		const doc = getActiveDocument(st)
+		const stack = doc.smartEditStack
+		if (!stack || stack.length === 0) return false
+
+		const goalDepth =
+			typeof targetDepth === 'number'
+				? Math.max(0, Math.min(stack.length - 1, Math.floor(targetDepth)))
+				: stack.length - 1
+
+		let curWidth = doc.width
+		let curHeight = doc.height
+		let curLayers = doc.layers
+		let curGroups = doc.groups
+		let curSources: Record<string, SmartContainerSource> = {
+			...(doc.smartSources ? structuredClone(doc.smartSources) : {})
+		}
+		const remainingStack = [...stack]
+		let lastUpdatedCount = 0
+		let lastSourceName = ''
+		let restoredFrame: SmartEditFrame | null = null
+
+		while (remainingStack.length > goalDepth) {
+			const frame = remainingStack.pop()!
+			restoredFrame = frame
+			lastSourceName = frame.sourceName
+			const updatedSource: SmartContainerSource = {
+				id: frame.sourceId,
+				name: curSources[frame.sourceId]?.name ?? frame.sourceName,
+				width: Math.max(1, Math.round(curWidth)),
+				height: Math.max(1, Math.round(curHeight)),
+				layers: structuredClone(curLayers),
+				...(curGroups && curGroups.length > 0 ? { groups: structuredClone(curGroups) } : {})
+			}
+			curSources[frame.sourceId] = updatedSource
+
+			const rendered = await renderSmartSourceToDataUrl(updatedSource)
+			const prop = propagateSmartSourceUpdate(frame.parentLayers, curSources, frame.sourceId, {
+				dataUrl: rendered?.dataUrl,
+				width: updatedSource.width,
+				height: updatedSource.height
+			})
+			lastUpdatedCount = prop.updatedCount
+			curLayers = prop.layers
+			curSources = prop.smartSources ?? curSources
+			curWidth = frame.parentWidth
+			curHeight = frame.parentHeight
+			curGroups = frame.parentGroups
+		}
+
+		if (!restoredFrame) return false
+		const finalFrame = restoredFrame
+		const nextSelectedId = finalFrame.layerId || finalFrame.parentSelectedLayerId
+		const finalSources = pruneUnusedSmartSources(curLayers, curSources, remainingStack)
+
+		set((cur) => ({
+			...updateActiveDoc(cur, (d) => {
+				const restoredDoc: StudioDocument = {
+					...d,
+					width: finalFrame.parentWidth,
+					height: finalFrame.parentHeight,
+					aspectRatio: finalFrame.parentAspectRatio,
+					backgroundColor: finalFrame.parentBackgroundColor,
+					layers: curLayers,
+					groups: finalFrame.parentGroups,
+					guides: finalFrame.parentGuides,
+					selectedLayerId: nextSelectedId,
+					smartSources: finalSources,
+					smartEditStack: remainingStack.length > 0 ? remainingStack : undefined,
+					history: finalFrame.parentHistory,
+					historyIndex: finalFrame.parentHistoryIndex,
+					snapshots: finalFrame.parentSnapshots,
+					timeline: finalFrame.parentTimeline
+				}
+				return pushDocHistory(restoredDoc, `Edit Smart: ${lastSourceName}`, 'layer')
+			}),
+			selectedLayerIds: nextSelectedId ? [nextSelectedId] : [],
+			selectedNodeIds: [],
+			activeSelection: null,
+			layerEditTarget: 'content',
+			fitRequestSeq: cur.fitRequestSeq + 1,
+			...(lastUpdatedCount > 1
+				? {
+						toast: {
+							id: Date.now(),
+							message: `Updated ${lastUpdatedCount} linked "${lastSourceName}" instances`,
+							tone: 'success' as const
+						}
+					}
+				: {})
+		}))
+		return true
+	},
+
+	unpackSmartContainer: (layerId) => {
+		let unpackedCount = 0
+		set((cur) => {
+			const doc = getActiveDocument(cur)
+			const idx = doc.layers.findIndex((l) => l.id === layerId)
+			if (idx < 0) return {}
+			const smartLayer = doc.layers[idx]!
+			if (smartLayer.kind !== 'smart' || !smartLayer.smartSourceId) return {}
+			const source = doc.smartSources?.[smartLayer.smartSourceId]
+			if (!source) return {}
+
+			const { layers: unpackedLayers, groups: unpackedGroups } = unpackSmartContainerLayers(
+				smartLayer,
+				source
+			)
+			unpackedCount = unpackedLayers.length
+			const unpackedIds = unpackedLayers.map((l) => l.id)
+			const primaryId = unpackedIds[unpackedIds.length - 1] ?? null
+
+			return {
+				...updateActiveDoc(cur, (d) => {
+					const curIdx = d.layers.findIndex((l) => l.id === layerId)
+					if (curIdx < 0) return d
+					const nextLayers = [
+						...d.layers.slice(0, curIdx),
+						...unpackedLayers,
+						...d.layers.slice(curIdx + 1)
+					]
+					const nextGroups =
+						unpackedGroups.length > 0 ? [...(d.groups ?? []), ...unpackedGroups] : d.groups
+					const nextSources = pruneUnusedSmartSources(nextLayers, d.smartSources, d.smartEditStack)
+					return pushDocHistory(
+						{
+							...d,
+							layers: nextLayers,
+							...(nextGroups ? { groups: nextGroups } : {}),
+							smartSources: nextSources,
+							selectedLayerId: primaryId
+						},
+						`Unpack ${smartLayer.name}`,
+						'layer'
+					)
+				}),
+				selectedLayerIds: unpackedIds,
+				selectedNodeIds: [],
+				toast: {
+					id: Date.now(),
+					message: `Unpacked ${unpackedCount} layer${unpackedCount > 1 ? 's' : ''} from "${smartLayer.name}"`,
+					tone: 'success'
+				}
+			}
+		})
+		return unpackedCount > 0
+	},
+
+	makeSmartInstanceIndependent: (layerId) => {
+		let ok = false
+		set((cur) => {
+			const doc = getActiveDocument(cur)
+			const target = doc.layers.find((l) => l.id === layerId)
+			if (!target || target.kind !== 'smart' || !target.smartSourceId) return {}
+			const source = doc.smartSources?.[target.smartSourceId]
+			if (!source) return {}
+			const cloned = cloneSmartSourceIndependent(source)
+			ok = true
+			return {
+				...updateActiveDoc(cur, (d) =>
+					pushDocHistory(
+						{
+							...d,
+							layers: d.layers.map((l) =>
+								l.id === layerId ? { ...l, smartSourceId: cloned.id } : l
+							),
+							smartSources: { ...(d.smartSources ?? {}), [cloned.id]: cloned }
+						},
+						'Make Smart Instance Independent',
+						'layer'
+					)
+				),
+				toast: {
+					id: Date.now(),
+					message: `"${target.name}" is now an independent Smart Container`,
+					tone: 'success'
+				}
+			}
+		})
+		return ok
+	}
 })

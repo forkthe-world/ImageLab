@@ -463,7 +463,7 @@ describe('Dual History Persistence — Ephemeral Rollback Safety, .imagelab v1.7
 		assert.equal(assetEntries.length, 1)
 
 		const restored = await loadProjectContainer(zipBytes)
-		assert.equal(restored.schemaRevision, '1.7')
+		assert.equal(restored.schemaRevision, '1.9')
 		assert.equal(restored.timeline?.features.length, 2)
 		assert.equal(restored.snapshots?.length, 2)
 		assert.equal(restored.snapshots?.[1]?.name, 'Warm Pass')
@@ -506,5 +506,107 @@ describe('Dual History Persistence — Ephemeral Rollback Safety, .imagelab v1.7
 		assert.ok(unpacked)
 		assert.equal(unpacked.state.documents[0]!.timeline?.features.length, 2)
 		assert.equal(unpacked.state.documents[0]!.snapshots?.length, 2)
+	})
+
+	it('skips zero-diff ghost commits, enriches target/detail metadata, and folds consecutive same-layer transforms in the timeline', () => {
+		const doc = createBlankDocument('Coherent History', '1:1', '1K', '#f9f6f1')
+		const s0 = snapshotFromDoc(doc)
+		const rect = makeRasterLayer('l-rect', 'Rounded Rect 3', {
+			x: 100,
+			y: 100,
+			width: 400,
+			height: 300
+		})
+		const s1: DocumentContentSnapshot = { ...s0, layers: [rect], selectedLayerId: 'l-rect' }
+
+		const h1 = commitDeltaHistory(
+			doc.history,
+			doc.historyIndex,
+			s1,
+			{ id: 'op-1', label: 'Add Shape', kind: 'layer', timestamp: '2026-01-01T00:00:01Z' },
+			80
+		)
+		assert.equal(h1.history.length, 2)
+		assert.equal(h1.history[1]!.targetName, 'Rounded Rect 3')
+
+		// No-op blur commit (identical snapshot) must NOT push a ghost entry
+		const hNoOp = commitDeltaHistory(
+			h1.history,
+			h1.historyIndex,
+			{ ...s1 },
+			{ id: 'op-ghost', label: 'Resize Layer', kind: 'layer', timestamp: '2026-01-01T00:00:02Z' },
+			80
+		)
+		assert.equal(hNoOp.history.length, 2)
+
+		// Real resize records exact effective dimensions detail (512×360)
+		const s2: DocumentContentSnapshot = {
+			...s1,
+			layers: [{ ...rect, x: 140, y: 120, scaleX: 1.28, scaleY: 1.2 }]
+		}
+		const h2 = commitDeltaHistory(
+			hNoOp.history,
+			hNoOp.historyIndex,
+			s2,
+			{ id: 'op-2', label: 'Resize Layer', kind: 'layer', timestamp: '2026-01-01T00:00:03Z' },
+			80
+		)
+		assert.equal(h2.history.length, 3)
+		assert.equal(h2.history[2]!.targetName, 'Rounded Rect 3')
+		assert.equal(h2.history[2]!.detail, '512×360')
+
+		// Procedural timeline folds consecutive Move + Resize + Resize on the same layer into 1 Transform feature
+		let tl = createInitialTimelineFromSnapshot(s0)
+		tl = recordFeatureAtRollback(
+			tl,
+			deriveProceduralFeatureFromTransition(s0, s1, {
+				label: 'Add Shape',
+				kind: 'layer',
+				selectedLayerId: 'l-rect'
+			})!
+		)
+		const sMove: DocumentContentSnapshot = { ...s1, layers: [{ ...rect, x: 140, y: 120 }] }
+		tl = recordFeatureAtRollback(
+			tl,
+			deriveProceduralFeatureFromTransition(s1, sMove, {
+				label: 'Move Layer',
+				kind: 'layer',
+				selectedLayerId: 'l-rect'
+			})!
+		)
+		tl = recordFeatureAtRollback(
+			tl,
+			deriveProceduralFeatureFromTransition(sMove, s2, {
+				label: 'Resize Layer',
+				kind: 'layer',
+				selectedLayerId: 'l-rect'
+			})!
+		)
+		const s3: DocumentContentSnapshot = {
+			...s2,
+			layers: [{ ...s2.layers[0]!, scaleX: 1.5, scaleY: 1.5 }]
+		}
+		tl = recordFeatureAtRollback(
+			tl,
+			deriveProceduralFeatureFromTransition(s2, s3, {
+				label: 'Resize Layer',
+				kind: 'layer',
+				selectedLayerId: 'l-rect'
+			})!
+		)
+
+		// 1 Create + 1 folded Transform (mergeCount === 3) instead of 4 cluttered tiles!
+		assert.equal(tl.features.length, 2)
+		assert.equal(tl.features[1]!.kind, 'transform')
+		assert.equal(tl.features[1]!.label, 'Transform Layer')
+		assert.equal(tl.features[1]!.mergeCount, 3)
+		assert.equal(tl.features[1]!.targetName, 'Rounded Rect 3')
+		assert.equal(tl.features[1]!.detail, '600×450')
+
+		const replayed = evaluateProceduralTimeline(tl)
+		assert.equal(replayed.layers[0]!.x, 140)
+		assert.equal(replayed.layers[0]!.y, 120)
+		assert.ok(Math.abs(replayed.layers[0]!.scaleX - 1.5) < 0.002)
+		assert.ok(Math.abs(replayed.layers[0]!.scaleY - 1.5) < 0.002)
 	})
 })

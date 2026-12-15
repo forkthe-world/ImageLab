@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { computeVisibleLayersBounds, fitCropRectToAspect, parseCropAspect } from '../lib/canvasCrop'
 import { parseFlexibleHex } from '../lib/colorMath'
+import { nextDerivedLayerName, nextNumberedLayerName } from '../lib/layerNaming'
 import { createDefaultPixelParams, DOMAIN_PROFILES } from '../lib/domainProfiles'
 import { expandRampTo5HueShifted } from '../lib/oklabPalette'
 import {
@@ -346,6 +347,7 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 	timelineScopeFilter: 'all',
 	timelineSelectedFeatureIds: [],
 	timelinePlaying: false,
+	hoveredTimelineFeatureId: null,
 
 	setWorkspaceHydrated: (workspaceHydrated) => set({ workspaceHydrated }),
 	setSnapEnabled: (snapEnabled) => set({ snapEnabled }),
@@ -412,7 +414,7 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 				...updateActiveDoc(s, (d) => {
 					const layer: Layer = {
 						id,
-						name: `${kind[0]!.toUpperCase()}${kind.slice(1)} Gradient`,
+						name: nextNumberedLayerName(d.layers, 'Gradient'),
 						kind: 'raster',
 						visible: true,
 						locked: false,
@@ -547,7 +549,7 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 				...updateActiveDoc(s, (d) => {
 					const layer: Layer = {
 						id,
-						name: 'Gradient Fill',
+						name: nextNumberedLayerName(d.layers, 'Gradient'),
 						kind: 'raster',
 						visible: true,
 						locked: false,
@@ -721,7 +723,7 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 				...updateActiveDoc(s, (d) => {
 					const layer: Layer = {
 						id,
-						name: 'Bucket Fill',
+						name: nextNumberedLayerName(d.layers, 'Fill'),
 						kind: 'raster',
 						visible: true,
 						locked: false,
@@ -2165,7 +2167,7 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 		const newLayer: Layer = {
 			...structuredClone(target),
 			id: newId,
-			name: `${target.name} · Selection`,
+			name: nextDerivedLayerName(target.name, 'Cutout', doc.layers),
 			srcDataUrl: cutout.dataUrl,
 			x: cutout.x,
 			y: cutout.y,
@@ -2308,7 +2310,7 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 			const svgMarkup = renderProceduralSvgMarkup(spec, w, clampedH, doc.brandKit)
 			const layer: Layer = {
 				id,
-				name: opts?.name ?? `Procedural · ${gen.shortName}`,
+				name: opts?.name?.trim() || nextNumberedLayerName(doc.layers, gen.shortName),
 				kind: 'svg',
 				visible: true,
 				locked: false,
@@ -2405,7 +2407,7 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 			const groupId = makeId('grp')
 			const newGroup = {
 				id: groupId,
-				name: `Set · ${gen.shortName} (${items.length})`,
+				name: nextNumberedLayerName(doc.groups ?? [], `${gen.shortName} Set`),
 				visible: true,
 				locked: false,
 				opacity: 1,
@@ -2583,7 +2585,7 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 			const doc = getActiveDocument(s)
 			const layer: Layer = {
 				id,
-				name: name ?? `Pattern · ${spec.repeatMode}`,
+				name: name?.trim() || nextNumberedLayerName(doc.layers, 'Pattern'),
 				kind: 'raster',
 				visible: true,
 				locked: false,
@@ -3255,6 +3257,7 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 	setTimelineSelectedFeatureIds: (timelineSelectedFeatureIds) =>
 		set({ timelineSelectedFeatureIds }),
 	setTimelinePlaying: (timelinePlaying) => set({ timelinePlaying }),
+	setHoveredTimelineFeatureId: (hoveredTimelineFeatureId) => set({ hoveredTimelineFeatureId }),
 
 	setTimelineRollbackIndex: (index) =>
 		set((s) =>

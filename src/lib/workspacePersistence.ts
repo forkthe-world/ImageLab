@@ -10,6 +10,7 @@ import {
 	putBinaryAsset
 } from './assetStore'
 import { snapshotFromDoc, trimHistoryWithAnchor } from './historyDelta'
+import { flattenSmartEditStackForPersistence } from './smartContainer'
 import type {
 	DepthColormap,
 	DocumentHistoryDelta,
@@ -18,6 +19,7 @@ import type {
 	Layer,
 	ProceduralFeature,
 	ProceduralTimelineState,
+	SmartContainerSource,
 	StudioDocument,
 	ToolId,
 	UsageLedgerEntry,
@@ -227,6 +229,21 @@ function mapSnapshotsDataUrls(
 	}))
 }
 
+function mapSmartSourcesDataUrls(
+	smartSources: Record<string, SmartContainerSource> | undefined,
+	mapUrl: DataUrlMapper
+): Record<string, SmartContainerSource> | undefined {
+	if (!smartSources) return undefined
+	const out: Record<string, SmartContainerSource> = {}
+	for (const [id, src] of Object.entries(smartSources)) {
+		out[id] = {
+			...src,
+			layers: (src.layers ?? []).map((l) => mapLayerDataUrls(l, mapUrl))
+		}
+	}
+	return out
+}
+
 function mapDeltaDataUrls(
 	delta: DocumentHistoryDelta | undefined,
 	mapUrl: DataUrlMapper
@@ -244,6 +261,12 @@ function mapDeltaDataUrls(
 		...delta,
 		addedLayers: delta.addedLayers?.map((l) => mapLayerDataUrls(l, mapUrl)),
 		patchedLayers,
+		...(delta.smartSources !== undefined
+			? {
+					smartSources:
+						delta.smartSources === null ? null : mapSmartSourcesDataUrls(delta.smartSources, mapUrl)
+				}
+			: {}),
 		...(delta.timeline !== undefined
 			? { timeline: delta.timeline === null ? null : mapTimelineDataUrls(delta.timeline, mapUrl) }
 			: {})
@@ -257,6 +280,9 @@ function mapHistoryOpDataUrls(op: HistoryOp, mapUrl: DataUrlMapper): HistoryOp {
 			? {
 					...op.snapshot,
 					layers: (op.snapshot.layers ?? []).map((l) => mapLayerDataUrls(l, mapUrl)),
+					...(op.snapshot.smartSources
+						? { smartSources: mapSmartSourcesDataUrls(op.snapshot.smartSources, mapUrl) }
+						: {}),
 					...(op.snapshot.timeline
 						? { timeline: mapTimelineDataUrls(op.snapshot.timeline, mapUrl) }
 						: {})
@@ -298,7 +324,8 @@ function packDocumentsWithMapper(
 	maxHistory: number,
 	mapUrl: DataUrlMapper
 ): StudioDocument[] {
-	return slice.documents.map((doc) => {
+	return slice.documents.map((rawDoc) => {
+		const doc = flattenSmartEditStackForPersistence(rawDoc)
 		const { history: slicedHistory, historyIndex: nextHistoryIndex } = trimHistoryWithAnchor(
 			doc.history ?? [],
 			doc.historyIndex ?? -1,
@@ -309,6 +336,9 @@ function packDocumentsWithMapper(
 		return {
 			...doc,
 			layers: doc.layers.map((l) => mapLayerDataUrls(l, mapUrl)),
+			...(doc.smartSources
+				? { smartSources: mapSmartSourcesDataUrls(doc.smartSources, mapUrl) }
+				: {}),
 			references: doc.references.map((r) => ({
 				...r,
 				dataUrl: mapUrl(r.dataUrl) ?? r.dataUrl
@@ -409,6 +439,13 @@ export function unpackWorkspaceSnapshot(
 		const documents: StudioDocument[] = rec.state.documents.map((doc) => ({
 			...doc,
 			layers: (doc.layers ?? []).map((l) => mapLayerDataUrls(l, (v) => resolveDataUrl(v, assets))),
+			...(doc.smartSources
+				? {
+						smartSources: mapSmartSourcesDataUrls(doc.smartSources, (v) =>
+							resolveDataUrl(v, assets)
+						)
+					}
+				: {}),
 			references: (doc.references ?? []).map((r) => ({
 				...r,
 				dataUrl: resolveDataUrl(r.dataUrl, assets) ?? ''
@@ -529,6 +566,7 @@ export async function unpackWorkspaceFromBlobs(
 	}
 	for (const doc of rec.state.documents) {
 		for (const l of doc.layers ?? []) mapLayerDataUrls(l, collectRef)
+		if (doc.smartSources) mapSmartSourcesDataUrls(doc.smartSources, collectRef)
 		for (const r of doc.references ?? []) collectRef(r.dataUrl)
 		for (const op of doc.history ?? []) mapHistoryOpDataUrls(op, collectRef)
 		if (doc.timeline) mapTimelineDataUrls(doc.timeline, collectRef)
@@ -549,6 +587,13 @@ export async function unpackWorkspaceFromBlobs(
 			layers: (doc.layers ?? []).map((l) =>
 				mapLayerDataUrls(l, (v) => resolveDataUrl(v, resolvedAssets))
 			),
+			...(doc.smartSources
+				? {
+						smartSources: mapSmartSourcesDataUrls(doc.smartSources, (v) =>
+							resolveDataUrl(v, resolvedAssets)
+						)
+					}
+				: {}),
 			references: (doc.references ?? []).map((r) => ({
 				...r,
 				dataUrl: resolveDataUrl(r.dataUrl, resolvedAssets) ?? ''

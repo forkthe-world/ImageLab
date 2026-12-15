@@ -6,6 +6,7 @@
 // upstream stale detection, and enforces layer-dependency safety during reorder/delete.
 
 import { computeHistoryCoalesceKey } from './historyCoalesce'
+import { summarizeHistoryTransition } from './historyDelta'
 import { makeId } from './id'
 import type {
 	AiActionKind,
@@ -231,14 +232,14 @@ export function createInitialTimelineFromSnapshot(
 			createdLayerIds: [layer.id],
 			...(layer.aiMeta
 				? {
-					aiMeta: {
-						action: 'generate' as const,
-						prompt: layer.aiMeta.prompt,
-						costUsd: layer.aiMeta.costUsd,
-						model: layer.aiMeta.model,
-						resolution: layer.aiMeta.resolution
+						aiMeta: {
+							action: 'generate' as const,
+							prompt: layer.aiMeta.prompt,
+							costUsd: layer.aiMeta.costUsd,
+							model: layer.aiMeta.model,
+							resolution: layer.aiMeta.resolution
+						}
 					}
-				}
 				: {}),
 			payload: {
 				addedLayers: [shallowCloneLayer(layer)]
@@ -450,13 +451,13 @@ export function deriveProceduralFeatureFromTransition(
 			...(relightChanged ? { relight: cloneSmall(to.relight) } : {}),
 			...(sizeChanged
 				? {
-					canvasSize: {
-						width: to.width,
-						height: to.height,
-						aspectRatio: to.aspectRatio,
-						mode: meta.kind === 'ai-upscale' ? 'upscale' : 'resize'
+						canvasSize: {
+							width: to.width,
+							height: to.height,
+							aspectRatio: to.aspectRatio,
+							mode: meta.kind === 'ai-upscale' ? 'upscale' : 'resize'
+						}
 					}
-				}
 				: {})
 		}
 		return {
@@ -516,8 +517,7 @@ export function deriveProceduralFeatureFromTransition(
 						const pKeys = Object.keys(p)
 						if (!pKeys.every((k) => k === 'x' || k === 'y')) return false
 						return (
-							Math.round(prevL.x - nextL.x) === cropX &&
-							Math.round(prevL.y - nextL.y) === cropY
+							Math.round(prevL.x - nextL.x) === cropX && Math.round(prevL.y - nextL.y) === cropY
 						)
 					})
 			}
@@ -695,6 +695,7 @@ export function deriveProceduralFeatureFromTransition(
 			const scaleXMul = Math.abs(prevL.scaleX) > 1e-6 ? nextL.scaleX / prevL.scaleX : 1
 			const scaleYMul = Math.abs(prevL.scaleY) > 1e-6 ? nextL.scaleY / prevL.scaleY : 1
 			const dRot = nextL.rotation - prevL.rotation
+			const summary = summarizeHistoryTransition(from, to)
 			return {
 				id: makeId('feat'),
 				kind: 'transform',
@@ -702,8 +703,10 @@ export function deriveProceduralFeatureFromTransition(
 				timestamp,
 				iconKind: 'layer',
 				targetLayerId: targetId,
+				targetName: nextL.name,
+				...(summary.detail ? { detail: summary.detail } : {}),
 				dependsOnLayerIds: [targetId],
-				coalesceKey,
+				coalesceKey: coalesceKey ?? `timeline-transform:${targetId}`,
 				payload: {
 					transformDelta: {
 						dx,
@@ -740,6 +743,7 @@ export function deriveProceduralFeatureFromTransition(
 			featureKind = 'raster-stroke'
 		}
 
+		const summary = summarizeHistoryTransition(from, to)
 		return {
 			id: makeId('feat'),
 			kind: featureKind,
@@ -747,6 +751,8 @@ export function deriveProceduralFeatureFromTransition(
 			timestamp,
 			iconKind: mapFeatureKindToIcon(featureKind, meta.kind),
 			targetLayerId: targetId,
+			targetName: nextL.name,
+			...(summary.detail ? { detail: summary.detail } : {}),
 			dependsOnLayerIds: [targetId],
 			coalesceKey,
 			payload: {
@@ -968,6 +974,8 @@ export function applyFeatureToSnapshot(
 		backgroundColor,
 		layers,
 		groups,
+		...(cur.smartSources ? { smartSources: cur.smartSources } : {}),
+		...(cur.guides ? { guides: cur.guides } : {}),
 		postFx,
 		domainProfile,
 		styleBible,
@@ -1098,14 +1106,19 @@ export function recordFeatureAtRollback(
 			mergedPayload.layerPatch = { ...prev.payload.layerPatch, ...feature.payload.layerPatch }
 		}
 
+		const mergedLabel =
+			prev.label === 'Add Text Layer' && feature.label === 'Edit Text'
+				? prev.label
+				: prev.kind === 'transform' && prev.label !== feature.label
+					? 'Transform Layer'
+					: feature.label
 		const merged: ProceduralFeature = {
 			...prev,
-			label:
-				prev.label === 'Add Text Layer' && feature.label === 'Edit Text'
-					? prev.label
-					: feature.label,
+			label: mergedLabel,
 			timestamp: feature.timestamp,
 			mergeCount: (prev.mergeCount ?? 1) + 1,
+			targetName: feature.targetName ?? prev.targetName,
+			detail: feature.detail ?? prev.detail,
 			payload: mergedPayload
 		}
 		const features = timeline.features.slice()
@@ -1505,12 +1518,12 @@ export function clearFeatureStaleFlag(
 		features: timeline.features.map((f) =>
 			f.id === featureId
 				? {
-					...f,
-					stale: false,
-					timestamp: new Date().toISOString(),
-					...(nextPayload ? { payload: nextPayload } : {}),
-					...(typeof costUsd === 'number' && f.aiMeta ? { aiMeta: { ...f.aiMeta, costUsd } } : {})
-				}
+						...f,
+						stale: false,
+						timestamp: new Date().toISOString(),
+						...(nextPayload ? { payload: nextPayload } : {}),
+						...(typeof costUsd === 'number' && f.aiMeta ? { aiMeta: { ...f.aiMeta, costUsd } } : {})
+					}
 				: f
 		)
 	}

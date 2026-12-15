@@ -9,11 +9,13 @@ import {
 	migrateProjectPayload,
 	validateAndNormalizeProjectV1
 } from './containerMigrations'
+import { flattenSmartEditStackForPersistence } from './smartContainer'
 import type {
 	DocumentSnapshot,
 	Layer,
 	PerceptionUvTransform,
 	ProceduralTimelineState,
+	SmartContainerSource,
 	StudioDocument
 } from './types'
 
@@ -113,6 +115,7 @@ interface SerializedProjectV1 {
 	selectedLayerId: string | null
 	layers: SerializedLayer[]
 	groups?: StudioDocument['groups']
+	smartSources?: Record<string, SmartContainerSource>
 	guides?: StudioDocument['guides']
 	postFx?: StudioDocument['postFx']
 	domainProfile?: StudioDocument['domainProfile']
@@ -284,9 +287,10 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
 }
 
 export async function saveProjectContainer(
-	doc: StudioDocument,
+	rawDoc: StudioDocument,
 	thumbnailPng?: Uint8Array
 ): Promise<Uint8Array> {
+	const doc = flattenSmartEditStackForPersistence(rawDoc)
 	const files: Record<string, Uint8Array | [Uint8Array, { level: 0 }]> = {}
 	const partDigests: Record<string, string> = {}
 
@@ -400,6 +404,13 @@ export async function saveProjectContainer(
 			)) as ProceduralTimelineState)
 		: undefined
 
+	const serializedSmartSources =
+		doc.smartSources && Object.keys(doc.smartSources).length > 0
+			? ((await extractDataUrlsDeep(doc.smartSources, (dataUrl) =>
+					addContentAsset('assets', dataUrl)
+				)) as Record<string, SmartContainerSource>)
+			: undefined
+
 	const serializedSnapshots =
 		doc.snapshots && doc.snapshots.length > 0
 			? ((await extractDataUrlsDeep(doc.snapshots, (dataUrl) =>
@@ -419,6 +430,7 @@ export async function saveProjectContainer(
 		selectedLayerId: doc.selectedLayerId,
 		layers: serializedLayers,
 		...(doc.groups && doc.groups.length > 0 ? { groups: doc.groups } : {}),
+		...(serializedSmartSources ? { smartSources: serializedSmartSources } : {}),
 		...(doc.guides && doc.guides.length > 0 ? { guides: doc.guides } : {}),
 		...(doc.postFx ? { postFx: doc.postFx } : {}),
 		...(doc.domainProfile ? { domainProfile: doc.domainProfile } : {}),
@@ -575,6 +587,12 @@ export async function loadProjectContainer(zipBytes: Uint8Array): Promise<Studio
 		return { ...rest, dataUrl }
 	})
 
+	const hydratedSmartSources = project.smartSources
+		? (hydrateDataUrlsDeep(project.smartSources, readRefDataUrl) as Record<
+				string,
+				SmartContainerSource
+			>)
+		: undefined
 	const hydratedTimeline = project.timeline
 		? (hydrateDataUrlsDeep(project.timeline, readRefDataUrl) as ProceduralTimelineState)
 		: undefined
@@ -595,6 +613,7 @@ export async function loadProjectContainer(zipBytes: Uint8Array): Promise<Studio
 		aspectRatio: project.aspectRatio,
 		backgroundColor: project.backgroundColor,
 		layers: structuredClone(layers),
+		...(hydratedSmartSources ? { smartSources: structuredClone(hydratedSmartSources) } : {}),
 		selectedLayerId: project.selectedLayerId,
 		relight: structuredClone(project.relight),
 		depthFx: structuredClone(project.depthFx),
@@ -613,6 +632,7 @@ export async function loadProjectContainer(zipBytes: Uint8Array): Promise<Studio
 		backgroundColor: project.backgroundColor,
 		layers,
 		...(project.groups ? { groups: project.groups } : {}),
+		...(hydratedSmartSources ? { smartSources: hydratedSmartSources } : {}),
 		...(project.guides ? { guides: project.guides } : {}),
 		...(project.postFx ? { postFx: project.postFx } : {}),
 		...(project.domainProfile ? { domainProfile: project.domainProfile } : {}),

@@ -29,6 +29,28 @@ export function isPathOnlyLayer(layer: Layer): boolean {
 
 /** Classifies a layer into its canonical family, subtype, human label, and valid conversion targets. */
 export function getLayerTypeInfo(layer: Layer): LayerTypeInfo {
+	if (layer.kind === 'smart') {
+		return {
+			family: 'smart',
+			subtype: 'smart',
+			label: 'Smart Container',
+			shortBadge: 'SMART',
+			isPathOnly: false,
+			targets: ['raster', 'vector', 'pixel-art', 'pattern']
+		}
+	}
+
+	if (layer.kind === 'adjustment') {
+		return {
+			family: 'dynamic',
+			subtype: 'adjustment',
+			label: 'Adjustment',
+			shortBadge: 'ADJ',
+			isPathOnly: false,
+			targets: []
+		}
+	}
+
 	if (layer.kind === 'text') {
 		return {
 			family: 'text',

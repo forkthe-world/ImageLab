@@ -4,6 +4,7 @@ import { requestStudioConfirm } from '../../lib/confirmDialog'
 import { DEFAULT_ADJUSTMENTS } from '../../lib/demoProjects'
 import { buildDomainGuidedPrompt, DOMAIN_PROFILES } from '../../lib/domainProfiles'
 import { makeId } from '../../lib/id'
+import { nextDerivedLayerName, nextNumberedLayerName } from '../../lib/layerNaming'
 import { rasterizeVisibleAiGuides } from '../../lib/layerRasterize'
 import { estimateModelImageCostUsd, formatShortModelLabel } from '../../lib/openRouterModels'
 import {
@@ -29,6 +30,7 @@ import {
 	prepareAlignedSource,
 	preparePerceptionSource,
 	remapPerceptionTransformBetweenBoxes,
+	resolveExplodeBackgroundTransform,
 	unpadImageResult,
 	unpadPerceptionResult,
 	type LayerBox
@@ -1080,22 +1082,48 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 				}
 			} else if (isExplodeFromSource && prep && rawSource) {
 				processedExplode = []
-				for (const im of res.images) {
+				for (let idx = 0; idx < res.images.length; idx++) {
+					const im = res.images[idx]!
 					let layerUrl = im.dataUrl
+					let outW = prep.srcW
+					let outH = prep.srcH
 					try {
 						const unpadded = await unpadImageResult(im.dataUrl, prep, true)
 						layerUrl = unpadded.dataUrl
+						outW = unpadded.outW
+						outH = unpadded.outH
 					} catch {
 						layerUrl = im.dataUrl
 					}
-					try {
-						const aligned = await autoAlignImageToSource(rawSource, layerUrl)
-						if (aligned.applied) alignedExplodeCount++
+					// Layer 0 is the full-frame Background clean plate (foreground removed & inpainted).
+					// Never run foreground-edge alignment on it or Sobel correlation will slide/shrink it off-center.
+					if (idx === 0) {
+						const bgFit = resolveExplodeBackgroundTransform(prep.srcW, prep.srcH, outW, outH)
+						if (bgFit.applied) alignedExplodeCount++
 						processedExplode.push({
 							dataUrl: layerUrl,
-							transform: aligned.transform,
-							applied: aligned.applied
+							transform: bgFit.transform,
+							applied: bgFit.applied
 						})
+						continue
+					}
+					try {
+						const aligned = await autoAlignImageToSource(rawSource, layerUrl)
+						// Guard against full-frame opaque layers drifting off-center when aspect already matches
+						if (aligned.opaqueFraction >= 0.95 && !aligned.ratioMismatch) {
+							processedExplode.push({
+								dataUrl: layerUrl,
+								transform: { ...DEFAULT_PERCEPTION_TRANSFORM },
+								applied: false
+							})
+						} else {
+							if (aligned.applied) alignedExplodeCount++
+							processedExplode.push({
+								dataUrl: layerUrl,
+								transform: aligned.transform,
+								applied: aligned.applied
+							})
+						}
 					} catch {
 						processedExplode.push({
 							dataUrl: layerUrl,
@@ -1212,7 +1240,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 								: { ...baseBox }
 							return {
 								id: makeId('layer'),
-								name: idx === 0 ? 'Layer 0 · Background' : `Layer ${idx} · Subject`,
+								name: idx === 0 ? nextNumberedLayerName(d.layers, 'Background') : `Subject ${idx}`,
 								kind: 'raster',
 								visible: true,
 								locked: false,
@@ -1321,7 +1349,9 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 						const newId = makeId('layer')
 						const editLayer = buildDerivedAiFilterLayer(targetLayer, {
 							id: newId,
-							name: targetLayer ? `${targetLayer.name} · AI Edit` : 'NB3 AI Edit',
+							name: targetLayer
+								? nextDerivedLayerName(targetLayer.name, 'AI Edit', d.layers)
+								: nextNumberedLayerName(d.layers, 'AI Edit'),
 							srcDataUrl: primaryUrl,
 							width: targetLayer ? targetLayer.width : d.width,
 							height: targetLayer ? targetLayer.height : d.height,
@@ -1352,8 +1382,8 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 						const upscaleLayer = buildDerivedAiFilterLayer(targetLayer, {
 							id: newId,
 							name: targetLayer
-								? `${targetLayer.name} · AI Upscale ${params.resolution}`
-								: `NB3 Upscale ${params.resolution}`,
+								? nextDerivedLayerName(targetLayer.name, `Upscale ${params.resolution}`, d.layers)
+								: nextNumberedLayerName(d.layers, `Upscale ${params.resolution}`),
 							srcDataUrl: primaryUrl,
 							width: dims.width,
 							height: dims.height,
@@ -1420,8 +1450,10 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 							id: makeId('layer'),
 							name:
 								params.action === 'cutout'
-									? 'RGBA Cutout'
-									: params.prompt.slice(0, 24) || 'NB3 Layer',
+									? targetLayer
+										? nextDerivedLayerName(targetLayer.name, 'Cutout', d.layers)
+										: nextNumberedLayerName(d.layers, 'Cutout')
+									: params.prompt.trim().slice(0, 24) || nextNumberedLayerName(d.layers, 'Layer'),
 							kind: 'raster',
 							visible: true,
 							locked: false,
@@ -1657,7 +1689,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 					const topVisible = [...d.layers].reverse().find((l) => l.visible)
 					const newLayer: Layer = {
 						id: newId,
-						name: 'Magic Remove · Clean Plate',
+						name: nextNumberedLayerName(d.layers, 'Clean Plate'),
 						kind: 'raster',
 						visible: true,
 						locked: false,
@@ -1856,7 +1888,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 					const topVisible = [...shiftedLayers].reverse().find((l) => l.visible)
 					const newLayer: Layer = {
 						id: newId,
-						name: `Generative Expand (${plan.outWidth}×${plan.outHeight})`,
+						name: nextNumberedLayerName(shiftedLayers, 'Expanded'),
 						kind: 'raster',
 						visible: true,
 						locked: false,
@@ -2393,7 +2425,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 					const newH = Math.max(d.height, strip.height)
 					const stripLayer: Layer = {
 						id: newId,
-						name: `${target.name} · Idle 4f ($0)`,
+						name: nextDerivedLayerName(target.name, 'Idle 4f', d.layers),
 						kind: 'raster',
 						visible: true,
 						locked: false,

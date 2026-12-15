@@ -4,27 +4,31 @@
 // eye-scrubbing, dedicated mask thumbnails, drag-and-drop reordering, group rename, and compact action dock.
 
 import {
-	ArrowDown,
-	ArrowUp,
-	Copy,
+	ChevronUp,
 	Grid,
+	ImagePlus,
+	Layers,
 	Plus,
+	Scissors,
 	Search,
 	Shapes,
 	Sparkles,
-	Trash2,
+	Type,
 	X
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { strToU8 } from 'fflate'
 import { dataUrlToBytes } from '../../lib/container'
 import { renderGradientToCanvas } from '../../lib/fillEngine'
 import { useT } from '../../lib/i18n'
+import { getLayerTypeInfo } from '../../lib/layerClassification'
 import { filterLayers, type LayerFilterCriteria } from '../../lib/layerFilter'
 import { normalizeSelectedIds } from '../../lib/layerSelection'
 import { fileToDataUrl, measureImageDataUrl, saveBytesWithPicker } from '../../lib/localFiles'
 import { capturePatternFromLayer } from '../../lib/patternLibrary'
 import { renderProceduralSvgMarkup } from '../../lib/proceduralSvg'
+import { countSmartSourceInstances } from '../../lib/smartContainer'
 import { renderTextToCanvas } from '../../lib/webgl/compositor'
 import type { BlendMode, Layer } from '../../lib/types'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
@@ -32,7 +36,7 @@ import { LayerContextMenu } from './layers/LayerContextMenu'
 import { LayerGroupHeader } from './layers/LayerGroupHeader'
 import { BLEND_MODES, TAG_SWATCH_HEX } from './layers/layerPanelConstants'
 import { LayerRow } from './layers/LayerRow'
-import { AtelierIconImg } from './StudioIcons'
+import { AtelierIconImg, LayerActionIcon } from './StudioIcons'
 import { StudioSlider } from './StudioSlider'
 import { getActiveCompositor } from './Viewport'
 
@@ -57,9 +61,10 @@ export function LayersPanel() {
 	const duplicateLayers = useStudioStore((s) => s.duplicateLayers)
 	const flipLayers = useStudioStore((s) => s.flipLayers)
 	const centerLayers = useStudioStore((s) => s.centerLayers)
-	const moveLayersOrder = useStudioStore((s) => s.moveLayersOrder)
 	const reorderLayersToTarget = useStudioStore((s) => s.reorderLayersToTarget)
 	const addBlankPaintLayer = useStudioStore((s) => s.addBlankPaintLayer)
+	const addAdjustmentLayer = useStudioStore((s) => s.addAdjustmentLayer)
+	const extractAdjustmentsToLayer = useStudioStore((s) => s.extractAdjustmentsToLayer)
 	const addAiGuideLayer = useStudioStore((s) => s.addAiGuideLayer)
 	const toggleLayerAiGuide = useStudioStore((s) => s.toggleLayerAiGuide)
 	const setActiveTool = useStudioStore((s) => s.setActiveTool)
@@ -80,6 +85,10 @@ export function LayersPanel() {
 	const mergeSelectedLayers = useStudioStore((s) => s.mergeSelectedLayers)
 	const convertLayerType = useStudioStore((s) => s.convertLayerType)
 	const openConvertLayerDialog = useStudioStore((s) => s.openConvertLayerDialog)
+	const wrapLayersInSmartContainer = useStudioStore((s) => s.wrapLayersInSmartContainer)
+	const enterSmartContainer = useStudioStore((s) => s.enterSmartContainer)
+	const unpackSmartContainer = useStudioStore((s) => s.unpackSmartContainer)
+	const makeSmartInstanceIndependent = useStudioStore((s) => s.makeSmartInstanceIndependent)
 	const setLayerSampling = useStudioStore((s) => s.setLayerSampling)
 	const toggleLayerClip = useStudioStore((s) => s.toggleLayerClip)
 	const toggleLayerAlphaLock = useStudioStore((s) => s.toggleLayerAlphaLock)
@@ -98,7 +107,6 @@ export function LayersPanel() {
 	const layerEditTarget = useStudioStore((s) => s.layerEditTarget)
 	const setLayerEditTarget = useStudioStore((s) => s.setLayerEditTarget)
 	const activeSelection = useStudioStore((s) => s.activeSelection)
-	const moveLayerOrder = useStudioStore((s) => s.moveLayerOrder)
 	const reorderLayerByIndex = useStudioStore((s) => s.reorderLayerByIndex)
 	const commitHistory = useStudioStore((s) => s.commitHistory)
 	const addReference = useStudioStore((s) => s.addReference)
@@ -120,11 +128,51 @@ export function LayersPanel() {
 	const [dragLayerId, setDragLayerId] = useState<string | null>(null)
 	const [dropTarget, setDropTarget] = useState<{ idx: number; pos: 'above' | 'below' } | null>(null)
 	const [ctxMenu, setCtxMenu] = useState<{ layerId: string; x: number; y: number } | null>(null)
+	const [footerMenu, setFooterMenu] = useState<{
+		kind: 'add' | 'ai'
+		left: number
+		bottom: number
+	} | null>(null)
 	const [filter, setFilter] = useState<LayerFilterCriteria>(EMPTY_FILTER)
 
 	const asideRef = useRef<HTMLDivElement>(null)
 	const importRef = useRef<HTMLInputElement>(null)
+	const footerMenuRef = useRef<HTMLDivElement>(null)
 	const eyeScrubRef = useRef<{ targetVisible: boolean; visited: Set<string> } | null>(null)
+
+	useEffect(() => {
+		if (!footerMenu) return
+		const onDown = (e: PointerEvent) => {
+			const target = e.target as HTMLElement | null
+			if (footerMenuRef.current?.contains(target)) return
+			if (target?.closest?.('[data-footer-menu-trigger]')) return
+			setFooterMenu(null)
+		}
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key === 'Escape') setFooterMenu(null)
+		}
+		window.addEventListener('pointerdown', onDown, true)
+		window.addEventListener('keydown', onKey)
+		return () => {
+			window.removeEventListener('pointerdown', onDown, true)
+			window.removeEventListener('keydown', onKey)
+		}
+	}, [footerMenu])
+
+	const toggleFooterMenu = (kind: 'add' | 'ai', triggerEl: HTMLElement) => {
+		setCtxMenu(null)
+		setFooterMenu((prev) => {
+			if (prev?.kind === kind) return null
+			const rect = triggerEl.getBoundingClientRect()
+			const menuW = kind === 'add' ? 184 : 176
+			const vw = typeof window !== 'undefined' ? window.innerWidth : 1280
+			const vh = typeof window !== 'undefined' ? window.innerHeight : 800
+			const idealLeft = kind === 'ai' ? rect.right - menuW : rect.left
+			const left = Math.max(8, Math.min(idealLeft, vw - menuW - 8))
+			const bottom = Math.max(8, vh - rect.top + 6)
+			return { kind, left, bottom }
+		})
+	}
 
 	useEffect(() => {
 		const finishScrub = () => {
@@ -293,7 +341,7 @@ export function LayersPanel() {
 			className="relative flex h-full min-h-0 w-full flex-col overflow-hidden text-xs select-none"
 		>
 			{/* Compact Controls Header: Blend/Opacity + Search Filter */}
-			<div className="border-border-subtle bg-toolbar flex items-center gap-1.5 border-b px-2 py-1">
+			<div className="ds-compact-bar border-border-subtle bg-toolbar flex h-[26px] shrink-0 items-center gap-1.5 border-b px-1.5">
 				{selectedLayer ? (
 					<>
 						<select
@@ -306,7 +354,7 @@ export function LayersPanel() {
 								if (selectedIds.length > 1) batchPatchSelected({ blendMode }, true, 'Blend')
 								else updateLayer(selectedLayer.id, { blendMode }, true, 'Blend')
 							}}
-							className="bg-surface border-border-subtle w-[88px] shrink-0 rounded border px-1.5 py-0.5 text-[11px]"
+							className="bg-surface border-border-subtle h-[20px] w-[82px] shrink-0 rounded border px-1.5 py-0 text-[10.5px]"
 						>
 							{BLEND_MODES.map((m) => (
 								<option key={m} value={m}>
@@ -331,7 +379,8 @@ export function LayersPanel() {
 									else updateLayer(selectedLayer.id, { opacity })
 								}}
 								onCommit={() => commitHistory('Layer Opacity', 'layer')}
-								readoutClassName="font-mono-num w-9 shrink-0 text-right"
+								className="flex items-center gap-1.5 text-[10.5px]"
+								readoutClassName="font-mono-num w-8 shrink-0 text-right text-[10.5px]"
 							/>
 						</div>
 					</>
@@ -345,7 +394,7 @@ export function LayersPanel() {
 						type="button"
 						onClick={() => selectLayer(activeDoc.selectedLayerId)}
 						title="Click to select primary layer only"
-						className="bg-accent-soft text-accent shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium"
+						className="bg-accent-soft text-accent flex h-[18px] shrink-0 items-center rounded px-1.5 text-[10px] font-medium"
 					>
 						{selectedIds.length}
 					</button>
@@ -355,11 +404,11 @@ export function LayersPanel() {
 					onClick={() => setFilterOpen((o) => !o)}
 					aria-expanded={filterOpen || isFiltered}
 					title="Search & filter layers"
-					className={`hover:bg-hover relative shrink-0 rounded p-1 ${
+					className={`hover:bg-hover relative flex h-5 w-5 shrink-0 items-center justify-center rounded ${
 						filterOpen || isFiltered ? 'bg-accent-soft text-accent' : 'text-ink-muted'
 					}`}
 				>
-					<Search className="h-3.5 w-3.5" aria-hidden="true" />
+					<Search className="h-3 w-3" aria-hidden="true" />
 					{isFiltered && (
 						<span className="bg-accent absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full" />
 					)}
@@ -562,6 +611,15 @@ export function LayersPanel() {
 											showBotLine={dropTarget?.idx === dIdx && dropTarget.pos === 'below'}
 											viewChannel={viewChannel}
 											inGroup={Boolean(grp)}
+											smartLinkedCount={
+												layer.kind === 'smart' && layer.smartSourceId
+													? countSmartSourceInstances(
+															activeDoc.layers,
+															layer.smartSourceId,
+															activeDoc.smartSources
+														)
+													: 0
+											}
 											clipTitle={`${t('unclipLayer')} (Alt+Click)`}
 											alphaLockTitle={t('alphaLock')}
 											actionsTitle={t('layerActions')}
@@ -588,11 +646,10 @@ export function LayersPanel() {
 											onContextMenu={(e) => {
 												e.preventDefault()
 												if (!selectedSet.has(layer.id)) selectLayer(layer.id)
-												const rect = asideRef.current?.getBoundingClientRect()
 												setCtxMenu({
 													layerId: layer.id,
-													x: e.clientX - (rect?.left ?? 0),
-													y: e.clientY - (rect?.top ?? 0)
+													x: e.clientX,
+													y: e.clientY
 												})
 											}}
 											onKeyDown={(e) => {
@@ -600,11 +657,10 @@ export function LayersPanel() {
 													e.preventDefault()
 													if (!selectedSet.has(layer.id)) selectLayer(layer.id)
 													const rowRect = e.currentTarget.getBoundingClientRect()
-													const rect = asideRef.current?.getBoundingClientRect()
 													setCtxMenu({
 														layerId: layer.id,
-														x: 32,
-														y: rowRect.bottom - (rect?.top ?? 0)
+														x: rowRect.left + 32,
+														y: rowRect.bottom
 													})
 												}
 											}}
@@ -641,6 +697,10 @@ export function LayersPanel() {
 											onSelectContentThumb={() => {
 												setCtxMenu(null)
 												setLayerEditTarget('content', layer.id)
+											}}
+											onEnterSmartContainer={() => {
+												setCtxMenu(null)
+												enterSmartContainer(layer.id)
 											}}
 											onSelectMaskThumb={(e) => {
 												setCtxMenu(null)
@@ -704,11 +764,10 @@ export function LayersPanel() {
 											onOpenMenuFromButton={(e) => {
 												if (!selectedSet.has(layer.id)) selectLayer(layer.id)
 												const btnRect = e.currentTarget.getBoundingClientRect()
-												const rect = asideRef.current?.getBoundingClientRect()
 												setCtxMenu({
 													layerId: layer.id,
-													x: btnRect.left - (rect?.left ?? 0) - 160,
-													y: btnRect.bottom - (rect?.top ?? 0)
+													x: btnRect.right - 224,
+													y: btnRect.bottom + 2
 												})
 											}}
 										/>
@@ -729,6 +788,15 @@ export function LayersPanel() {
 					containerWidth={asideBox?.width ?? 280}
 					containerHeight={asideBox?.height ?? 560}
 					multiCount={multiCtx ? selectedIds.length : 1}
+					smartLinkedCount={
+						ctxLayer.kind === 'smart' && ctxLayer.smartSourceId
+							? countSmartSourceInstances(
+									activeDoc.layers,
+									ctxLayer.smartSourceId,
+									activeDoc.smartSources
+								)
+							: 0
+					}
 					canMergeDown={activeDoc.layers.findIndex((l) => l.id === ctxLayer.id) > 0}
 					alignPairLabel={alignPair?.label ?? null}
 					copyMapsLabel={copyMapsAction?.label ?? null}
@@ -753,19 +821,67 @@ export function LayersPanel() {
 					}}
 					onQuickConvert={(target) => {
 						const id = ctxLayer.id
+						const info = getLayerTypeInfo(ctxLayer)
 						setCtxMenu(null)
-						void convertLayerType(id, { target, outputMode: 'replace' })
+						const opensTraceStudio =
+							target === 'vector' &&
+							(info.subtype === 'raster' ||
+								info.subtype === 'pixel-art' ||
+								info.subtype === 'pattern')
+						if (opensTraceStudio) {
+							openConvertLayerDialog(id, 'vector')
+						} else {
+							void convertLayerType(id, { target, outputMode: 'replace' })
+						}
 					}}
 					onOpenConvertDialog={() => {
 						const id = ctxLayer.id
 						setCtxMenu(null)
 						openConvertLayerDialog(id)
 					}}
+					onWrapSmartContainer={() => {
+						const ids = multiCtx ? selectedIds : [ctxLayer.id]
+						setCtxMenu(null)
+						void wrapLayersInSmartContainer(ids)
+					}}
+					onEnterSmartContainer={() => {
+						const id = ctxLayer.id
+						setCtxMenu(null)
+						enterSmartContainer(id)
+					}}
+					onUnpackSmartContainer={() => {
+						const id = ctxLayer.id
+						setCtxMenu(null)
+						unpackSmartContainer(id)
+					}}
+					onMakeSmartIndependent={() => {
+						const id = ctxLayer.id
+						setCtxMenu(null)
+						makeSmartInstanceIndependent(id)
+					}}
 					onTogglePixelSampling={() => {
 						const isCrisp =
 							ctxLayer.pixelSampling === 'nearest' ||
 							(ctxLayer.pixelSampling !== 'smooth' && Boolean(ctxLayer.pixelSpec))
 						setLayerSampling(ctxLayer.id, isCrisp ? 'smooth' : 'nearest')
+						setCtxMenu(null)
+					}}
+					onToggleLock={() => {
+						const nextLocked = !ctxLayer.locked
+						if (multiCtx) {
+							batchPatchSelected(
+								{ locked: nextLocked },
+								true,
+								nextLocked ? 'Lock Layers' : 'Unlock Layers'
+							)
+						} else {
+							updateLayer(
+								ctxLayer.id,
+								{ locked: nextLocked },
+								true,
+								nextLocked ? 'Lock Layer' : 'Unlock Layer'
+							)
+						}
 						setCtxMenu(null)
 					}}
 					onMerge={() => {
@@ -786,6 +902,24 @@ export function LayersPanel() {
 					onFlipV={() => {
 						if (multiCtx) flipLayers(selectedIds, 'v')
 						else flipLayer(ctxLayer.id, 'v')
+						setCtxMenu(null)
+					}}
+					onRotate90={() => {
+						if (multiCtx) {
+							const patches: Record<string, Partial<Layer>> = {}
+							for (const id of selectedIds) {
+								const l = activeDoc.layers.find((it) => it.id === id)
+								if (l && !l.locked) patches[id] = { rotation: ((l.rotation || 0) + 90) % 360 }
+							}
+							updateLayersBatch(patches, true, 'Rotate 90°')
+						} else if (!ctxLayer.locked) {
+							updateLayer(
+								ctxLayer.id,
+								{ rotation: ((ctxLayer.rotation || 0) + 90) % 360 },
+								true,
+								'Rotate 90°'
+							)
+						}
 						setCtxMenu(null)
 					}}
 					onAutoAlign={() => {
@@ -959,6 +1093,10 @@ export function LayersPanel() {
 							}, 'image/png')
 						}
 					}}
+					onExtractAdjustment={() => {
+						extractAdjustmentsToLayer(ctxLayer.id)
+						setCtxMenu(null)
+					}}
 					onDelete={() => {
 						if (multiCtx) deleteLayers(selectedIds)
 						else deleteLayer(ctxLayer.id)
@@ -967,30 +1105,45 @@ export function LayersPanel() {
 				/>
 			)}
 
-			{/* Compact Bottom Action Dock */}
-			<div className="border-border-subtle bg-toolbar flex items-center justify-between gap-1 border-t px-1.5 py-1">
-				<div className="flex items-center gap-0.5">
+			{/* Compact 6-Action Footer Dock (Photoshop/Affinity rhythm + progressive disclosure popovers) */}
+			<div className="border-border-subtle bg-toolbar flex h-[28px] shrink-0 items-center justify-between gap-1 border-t px-1.5">
+				<div className="flex items-center gap-1">
+					<div className="border-border-subtle bg-well/60 inline-flex h-[22px] items-center overflow-hidden rounded border">
+						<button
+							type="button"
+							onClick={addBlankPaintLayer}
+							title="New Layer"
+							aria-label="New Layer"
+							className="hover:bg-hover flex h-full items-center justify-center px-1.5"
+						>
+							<Plus className="h-3.5 w-3.5" aria-hidden="true" />
+						</button>
+						<button
+							type="button"
+							data-footer-menu-trigger="add"
+							aria-haspopup="menu"
+							aria-expanded={footerMenu?.kind === 'add'}
+							onClick={(e) => toggleFooterMenu('add', e.currentTarget)}
+							title="More layer types & import…"
+							aria-label="More layer types"
+							className={`border-border-subtle hover:bg-hover flex h-full items-center justify-center border-l px-0.5 ${
+								footerMenu?.kind === 'add' ? 'bg-accent-soft text-accent' : 'text-ink-muted'
+							}`}
+						>
+							<ChevronUp className="h-2.5 w-2.5" aria-hidden="true" />
+						</button>
+					</div>
+
 					<button
 						type="button"
-						onClick={addBlankPaintLayer}
-						title="New paint layer"
-						aria-label="New paint layer"
-						className="hover:bg-hover rounded p-1"
+						onClick={(e) => addAdjustmentLayer({ clippedToBelow: e.altKey })}
+						title="Adjustment Layer (Click: Global · Alt+Click: Clip to Selected)"
+						aria-label="New Adjustment Layer"
+						className="hover:bg-hover flex h-[22px] w-[22px] items-center justify-center rounded"
 					>
-						<Plus className="h-3.5 w-3.5" aria-hidden="true" />
+						<LayerActionIcon name="extract-adj" className="h-3.5 w-3.5" />
 					</button>
-					<button
-						type="button"
-						onClick={() => {
-							addAiGuideLayer()
-							setActiveTool('paint')
-						}}
-						title={`${t('addAiGuide')} (Non-exporting sketch guide layer for NB3)`}
-						aria-label={t('addAiGuide')}
-						className="hover:bg-hover text-accent rounded p-1"
-					>
-						<AtelierIconImg name="doodle" className="h-3.5 w-3.5" />
-					</button>
+
 					<button
 						type="button"
 						disabled={!selectedLayer}
@@ -1010,73 +1163,32 @@ export function LayersPanel() {
 								addLayerMask(selectedLayer.id, 'reveal')
 							}
 						}}
-						title={`${t('addLayerMask')} (Click: Reveal All / Selection · Alt+Click: Hide All)`}
+						title={`${t('addLayerMask')} (Click: Reveal / Selection · Alt+Click: Hide All)`}
 						aria-label={t('addLayerMask')}
-						className={`hover:bg-hover rounded p-1 disabled:opacity-35 ${
+						className={`hover:bg-hover flex h-[22px] w-[22px] items-center justify-center rounded disabled:opacity-35 ${
 							selectedLayer?.maskDataUrl && layerEditTarget === 'mask'
 								? 'bg-accent-soft text-accent'
 								: ''
 						}`}
 					>
-						<svg viewBox="0 0 20 20" fill="none" className="h-3.5 w-3.5" aria-hidden="true">
-							<rect
-								x="2.5"
-								y="3.5"
-								width="15"
-								height="13"
-								rx="2"
-								stroke="currentColor"
-								strokeWidth="1.6"
-							/>
-							<circle cx="10" cy="10" r="3.4" fill="currentColor" />
-						</svg>
+						<LayerActionIcon
+							name="mask"
+							active={Boolean(selectedLayer?.maskDataUrl && layerEditTarget === 'mask')}
+							className="h-3.5 w-3.5"
+						/>
 					</button>
-					<button
-						type="button"
-						onClick={() => addTextLayer('IMAGELAB')}
-						title={t('addText')}
-						aria-label={t('addText')}
-						className="hover:bg-hover rounded p-1"
-					>
-						<AtelierIconImg name="text" className="h-3.5 w-3.5" />
-					</button>
-					<button
-						type="button"
-						onClick={() => setProceduralDialogOpen(true)}
-						title={t('proceduralStudioTitle')}
-						aria-label={t('proceduralStudioTitle')}
-						className="hover:bg-hover rounded p-1"
-					>
-						<Shapes className="text-accent h-3.5 w-3.5" aria-hidden="true" />
-					</button>
-					<button
-						type="button"
-						onClick={() => setPatternDialogOpen(true)}
-						title={t('patternMakerTitle')}
-						aria-label={t('patternMakerTitle')}
-						className="hover:bg-hover rounded p-1"
-					>
-						<Grid className="h-3.5 w-3.5" aria-hidden="true" />
-					</button>
+
 					<button
 						type="button"
 						onClick={groupSelectedLayers}
 						disabled={selectedIds.length === 0}
 						title={`${t('groupSelected')} (Ctrl+G)`}
 						aria-label={t('groupSelected')}
-						className="hover:bg-hover rounded p-1 disabled:opacity-35"
+						className="hover:bg-hover flex h-[22px] w-[22px] items-center justify-center rounded disabled:opacity-35"
 					>
-						<AtelierIconImg name="folder-plus" className="h-3.5 w-3.5" />
+						<LayerActionIcon name="group" className="h-3.5 w-3.5" />
 					</button>
-					<button
-						type="button"
-						onClick={() => importRef.current?.click()}
-						title={t('importImage')}
-						aria-label={t('importImage')}
-						className="hover:bg-hover rounded p-1"
-					>
-						<AtelierIconImg name="image-plus" className="h-3.5 w-3.5" />
-					</button>
+
 					<input
 						ref={importRef}
 						id="layers-import-file"
@@ -1090,106 +1202,197 @@ export function LayersPanel() {
 							e.target.value = ''
 						}}
 					/>
-					<span className="bg-border-subtle mx-0.5 h-3.5 w-px" aria-hidden="true" />
-					<button
-						type="button"
-						onClick={() => runQuickAction('explode')}
-						title={t('explodeShort')}
-						aria-label={t('explodeShort')}
-						className="hover:bg-hover rounded p-1"
-					>
-						<AtelierIconImg name="ai-explode" className="h-3.5 w-3.5" />
-					</button>
-					<button
-						type="button"
-						onClick={() => runQuickAction('cutout')}
-						title={t('cutoutShort')}
-						aria-label={t('cutoutShort')}
-						className="hover:bg-hover rounded p-1"
-					>
-						<AtelierIconImg name="cutout" className="h-3.5 w-3.5" />
-					</button>
-					{selectedLayer?.kind === 'raster' && !selectedLayer.perception.normalDataUrl && (
-						<button
-							type="button"
-							title="Generate 3D Normals Map"
-							aria-label="Generate 3D Normals Map"
-							onClick={() => {
-								setInspectorTab('relight')
-								void executeAiAction({
-									action: 'normals',
-									prompt: '',
-									resolution: '1K',
-									aspectRatio: activeDoc.aspectRatio,
-									transparent: true,
-									effort: 'minimal',
-									webSearch: false,
-									continueConversation: false,
-									bytePreserveMask: false
-								})
-							}}
-							className="hover:bg-hover text-emerald rounded p-1"
-						>
-							<Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-						</button>
-					)}
 				</div>
 
-				{selectedLayer && (
-					<div className="flex items-center gap-0.5">
-						<button
-							type="button"
-							aria-label="Move up"
-							title="Move up"
-							onClick={() =>
-								selectedIds.length > 1
-									? moveLayersOrder(selectedIds, 'up')
-									: moveLayerOrder(selectedLayer.id, 'up')
-							}
-							className="hover:bg-hover rounded p-1"
-						>
-							<ArrowUp className="h-3 w-3" aria-hidden="true" />
-						</button>
-						<button
-							type="button"
-							aria-label="Move down"
-							title="Move down"
-							onClick={() =>
-								selectedIds.length > 1
-									? moveLayersOrder(selectedIds, 'down')
-									: moveLayerOrder(selectedLayer.id, 'down')
-							}
-							className="hover:bg-hover rounded p-1"
-						>
-							<ArrowDown className="h-3 w-3" aria-hidden="true" />
-						</button>
-						<button
-							type="button"
-							aria-label={t('duplicate')}
-							title={`${t('duplicate')} (Ctrl+J)`}
-							onClick={() =>
-								selectedIds.length > 1
-									? duplicateLayers(selectedIds)
-									: duplicateLayer(selectedLayer.id)
-							}
-							className="hover:bg-hover rounded p-1"
-						>
-							<Copy className="h-3 w-3" aria-hidden="true" />
-						</button>
-						<button
-							type="button"
-							aria-label={t('delete')}
-							title={`${t('delete')} (Del)`}
-							onClick={() =>
-								selectedIds.length > 1 ? deleteLayers(selectedIds) : deleteLayer(selectedLayer.id)
-							}
-							className="hover:bg-hover text-danger rounded p-1"
-						>
-							<Trash2 className="h-3 w-3" aria-hidden="true" />
-						</button>
-					</div>
-				)}
+				<div className="flex items-center gap-1">
+					<button
+						type="button"
+						data-footer-menu-trigger="ai"
+						aria-haspopup="menu"
+						aria-expanded={footerMenu?.kind === 'ai'}
+						onClick={(e) => toggleFooterMenu('ai', e.currentTarget)}
+						title="AI layer actions…"
+						aria-label="AI layer actions"
+						className={`hover:bg-hover inline-flex h-[22px] items-center gap-0.5 rounded px-1.5 ${
+							footerMenu?.kind === 'ai' ? 'bg-accent-soft text-accent' : 'text-ink-muted'
+						}`}
+					>
+						<Sparkles className="text-accent h-3.5 w-3.5" aria-hidden="true" />
+						<ChevronUp className="h-2.5 w-2.5 opacity-65" aria-hidden="true" />
+					</button>
+
+					<button
+						type="button"
+						disabled={!selectedLayer}
+						aria-label={t('delete')}
+						title={`${t('delete')} (Del)`}
+						onClick={() => {
+							if (!selectedLayer) return
+							if (selectedIds.length > 1) deleteLayers(selectedIds)
+							else deleteLayer(selectedLayer.id)
+						}}
+						className="hover:bg-hover text-ink-muted hover:text-danger flex h-[22px] w-[22px] items-center justify-center rounded disabled:opacity-35"
+					>
+						<LayerActionIcon name="delete" className="h-3.5 w-3.5" />
+					</button>
+				</div>
 			</div>
+
+			{/* Portaled Progressive-Disclosure Menus (+ More Layers / AI Layer Actions) */}
+			{footerMenu &&
+				typeof document !== 'undefined' &&
+				createPortal(
+					<div
+						ref={footerMenuRef}
+						role="menu"
+						style={{ left: footerMenu.left, bottom: footerMenu.bottom }}
+						className="floating-panel fixed z-[140] w-[184px] py-1 text-[11px] shadow-xl select-none"
+					>
+						{footerMenu.kind === 'add' ? (
+							<>
+								<button
+									type="button"
+									role="menuitem"
+									onClick={() => {
+										addBlankPaintLayer()
+										setFooterMenu(null)
+									}}
+									className="hover:bg-hover flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
+								>
+									<Plus className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
+									<span>New Layer</span>
+								</button>
+								<button
+									type="button"
+									role="menuitem"
+									onClick={(e) => {
+										addAdjustmentLayer({ clippedToBelow: e.altKey })
+										setFooterMenu(null)
+									}}
+									className="hover:bg-hover flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
+								>
+									<LayerActionIcon name="extract-adj" className="h-3.5 w-3.5 shrink-0" />
+									<span>Adjustment Layer</span>
+								</button>
+								<button
+									type="button"
+									role="menuitem"
+									onClick={() => {
+										addAiGuideLayer()
+										setActiveTool('paint')
+										setFooterMenu(null)
+									}}
+									className="hover:bg-hover flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
+								>
+									<LayerActionIcon name="guide" active className="h-3.5 w-3.5 shrink-0" />
+									<span>{t('addAiGuide')}</span>
+								</button>
+								<button
+									type="button"
+									role="menuitem"
+									onClick={() => {
+										addTextLayer('IMAGELAB')
+										setFooterMenu(null)
+									}}
+									className="hover:bg-hover flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
+								>
+									<Type className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
+									<span>{t('addText')}</span>
+								</button>
+								<button
+									type="button"
+									role="menuitem"
+									onClick={() => {
+										setProceduralDialogOpen(true)
+										setFooterMenu(null)
+									}}
+									className="hover:bg-hover flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
+								>
+									<Shapes className="text-accent h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+									<span>{t('proceduralStudioTitle')}…</span>
+								</button>
+								<button
+									type="button"
+									role="menuitem"
+									onClick={() => {
+										setPatternDialogOpen(true)
+										setFooterMenu(null)
+									}}
+									className="hover:bg-hover flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
+								>
+									<Grid className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
+									<span>{t('patternMakerTitle')}…</span>
+								</button>
+								<div className="border-border-subtle my-1 border-t" />
+								<button
+									type="button"
+									role="menuitem"
+									onClick={() => {
+										setFooterMenu(null)
+										importRef.current?.click()
+									}}
+									className="hover:bg-hover flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
+								>
+									<ImagePlus className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
+									<span>{t('importImage')}…</span>
+								</button>
+							</>
+						) : (
+							<>
+								<button
+									type="button"
+									role="menuitem"
+									onClick={() => {
+										setFooterMenu(null)
+										runQuickAction('explode')
+									}}
+									className="hover:bg-hover flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
+								>
+									<Layers className="text-accent h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+									<span>{t('explodeShort')}</span>
+								</button>
+								<button
+									type="button"
+									role="menuitem"
+									onClick={() => {
+										setFooterMenu(null)
+										runQuickAction('cutout')
+									}}
+									className="hover:bg-hover flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
+								>
+									<Scissors className="text-accent h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+									<span>{t('cutoutShort')}</span>
+								</button>
+								{selectedLayer?.kind === 'raster' && !selectedLayer.perception.normalDataUrl && (
+									<button
+										type="button"
+										role="menuitem"
+										onClick={() => {
+											setFooterMenu(null)
+											setInspectorTab('relight')
+											void executeAiAction({
+												action: 'normals',
+												prompt: '',
+												resolution: '1K',
+												aspectRatio: activeDoc.aspectRatio,
+												transparent: true,
+												effort: 'minimal',
+												webSearch: false,
+												continueConversation: false,
+												bytePreserveMask: false
+											})
+										}}
+										className="hover:bg-hover flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
+									>
+										<Sparkles className="text-accent h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+										<span>3D Normals Map</span>
+									</button>
+								)}
+							</>
+						)}
+					</div>,
+					document.body
+				)}
 		</div>
 	)
 }

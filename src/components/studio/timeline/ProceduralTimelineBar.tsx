@@ -57,6 +57,8 @@ export function ProceduralTimelineBar() {
 	const scopeFilter = useStudioStore((s) => s.timelineScopeFilter)
 	const selectedFeatureIds = useStudioStore((s) => s.timelineSelectedFeatureIds)
 	const playing = useStudioStore((s) => s.timelinePlaying)
+	const hoveredTimelineFeatureId = useStudioStore((s) => s.hoveredTimelineFeatureId)
+	const setHoveredTimelineFeatureId = useStudioStore((s) => s.setHoveredTimelineFeatureId)
 
 	const setScopeFilter = useStudioStore((s) => s.setTimelineScopeFilter)
 	const setSelectedFeatureIds = useStudioStore((s) => s.setTimelineSelectedFeatureIds)
@@ -245,11 +247,11 @@ export function ProceduralTimelineBar() {
 		const entries: Array<
 			| { kind: 'feature'; feat: ProceduralFeature; idx: number }
 			| {
-					kind: 'collapsed-group'
-					groupId: string
-					memberIndices: number[]
-					members: ProceduralFeature[]
-			  }
+				kind: 'collapsed-group'
+				groupId: string
+				memberIndices: number[]
+				members: ProceduralFeature[]
+			}
 		> = []
 		const seenCollapsed = new Set<string>()
 
@@ -313,11 +315,19 @@ export function ProceduralTimelineBar() {
 					<span className="font-semibold">
 						{hoveredFeat.feat.label}
 						{(hoveredFeat.feat.mergeCount ?? 1) > 1 && (
-							<span className="font-mono-num text-ink-muted ml-1">
+							<span className="font-mono-num text-accent ml-1">
 								×{hoveredFeat.feat.mergeCount}
 							</span>
 						)}
 					</span>
+					{hoveredFeat.feat.targetName && !hoveredFeat.feat.label.includes(hoveredFeat.feat.targetName) && (
+						<span className="text-ink-muted text-[10.5px]">{hoveredFeat.feat.targetName}</span>
+					)}
+					{hoveredFeat.feat.detail && (
+						<span className="font-mono-num text-ink-faint text-[10px]">
+							{hoveredFeat.feat.detail}
+						</span>
+					)}
 					<span className="font-mono-num text-ink-faint text-[10px]">
 						#{hoveredFeat.idx + 1}/{features.length}
 					</span>
@@ -373,9 +383,8 @@ export function ProceduralTimelineBar() {
 					title={playing ? t('timelinePauseReplay') : t('timelinePlayReplay')}
 					disabled={features.length === 0}
 					onClick={handleTogglePlay}
-					className={`ds-btn h-5 w-5 rounded p-0 disabled:opacity-35 ${
-						playing ? 'bg-accent text-white' : 'ds-btn-ghost'
-					}`}
+					className={`ds-btn h-5 w-5 rounded p-0 disabled:opacity-35 ${playing ? 'bg-accent text-white' : 'ds-btn-ghost'
+						}`}
 				>
 					{playing ? (
 						<Pause className="h-2.5 w-2.5" aria-hidden="true" />
@@ -427,11 +436,10 @@ export function ProceduralTimelineBar() {
 						? `${t('timelineScopeLayer')} → ${t('timelineScopeAll')}`
 						: `${t('timelineScopeAll')} → ${t('timelineScopeLayer')}`
 				}
-				className={`flex h-5 shrink-0 items-center gap-1 rounded border px-1.5 text-[10px] font-medium transition-colors ${
-					scopeFilter === 'layer'
-						? 'border-accent/60 bg-accent-soft text-accent'
-						: 'border-border-subtle bg-surface text-ink-muted hover:text-ink'
-				}`}
+				className={`flex h-5 shrink-0 items-center gap-1 rounded border px-1.5 text-[10px] font-medium transition-colors ${scopeFilter === 'layer'
+					? 'border-accent/60 bg-accent-soft text-accent'
+					: 'border-border-subtle bg-surface text-ink-muted hover:text-ink'
+					}`}
 			>
 				<Layers className="h-2.5 w-2.5" aria-hidden="true" />
 				<span>{scopeFilter === 'layer' ? t('timelineScopeLayer') : t('timelineScopeAll')}</span>
@@ -462,9 +470,8 @@ export function ProceduralTimelineBar() {
 									onClick={() => toggleGroupCollapsed(grp.id)}
 									onContextMenu={(e) => openContextMenu(e, 'group', grp.id, lastMemberIdx)}
 									title={`${grp.name} (${entry.members.length} features) · Click to expand`}
-									className={`border-border-strong bg-surface hover:bg-hover relative inline-flex h-6 shrink-0 items-center gap-1 rounded border px-1.5 text-[10px] font-medium ${
-										allFuture ? 'opacity-40' : ''
-									}`}
+									className={`border-border-strong bg-surface hover:bg-hover relative inline-flex h-6 shrink-0 items-center gap-1 rounded border px-1.5 text-[10px] font-medium ${allFuture ? 'opacity-40' : ''
+										}`}
 								>
 									<span className="text-accent font-mono text-[10px]">+</span>
 									<span className="max-w-[72px] truncate">{grp.name}</span>
@@ -498,6 +505,7 @@ export function ProceduralTimelineBar() {
 							: 'bg-border-strong'
 					const isDropHere = dropTarget?.idx === idx
 					const inGroup = Boolean(feat.groupId && groupById.has(feat.groupId))
+					const isCrossHovered = hoveredTimelineFeatureId === feat.id
 
 					return (
 						<Fragment key={feat.id}>
@@ -505,11 +513,17 @@ export function ProceduralTimelineBar() {
 								type="button"
 								draggable
 								data-feat-idx={idx}
-								aria-label={`${feat.label}${feat.suppressed ? ' (suppressed)' : ''}${feat.stale ? ' (stale AI)' : ''}`}
+								aria-label={`${feat.label}${feat.targetName ? ` (${feat.targetName})` : ''}${feat.suppressed ? ' (suppressed)' : ''}${feat.stale ? ' (stale AI)' : ''}`}
 								aria-current={isEditing ? 'step' : undefined}
 								onClick={(e) => handleFeatureClick(feat, idx, e)}
 								onContextMenu={(e) => openContextMenu(e, 'feature', feat.id, idx)}
-								onMouseEnter={(e) => showTooltip(feat, idx, e.currentTarget)}
+								onMouseEnter={(e) => {
+									showTooltip(feat, idx, e.currentTarget)
+									setHoveredTimelineFeatureId(feat.id)
+								}}
+								onMouseLeave={() => {
+									if (hoveredTimelineFeatureId === feat.id) setHoveredTimelineFeatureId(null)
+								}}
 								onFocus={(e) => showTooltip(feat, idx, e.currentTarget)}
 								onBlur={() => setHoveredFeat(null)}
 								onDragStart={(e) => {
@@ -546,10 +560,25 @@ export function ProceduralTimelineBar() {
 								} ${isLayerMatch && !isRolledOut ? 'is-layer-match' : ''} ${
 									isDimmedByFilter ? 'opacity-25' : ''
 								} ${inGroup ? 'ring-border-strong/60 ring-1 ring-inset' : ''} ${
+									isCrossHovered && !isEditing ? 'ring-accent/80 bg-accent-soft/50 ring-1' : ''
+								} ${
 									isDropHere ? (dropTarget.ok ? 'ring-accent ring-2' : 'ring-danger ring-2') : ''
 								}`}
 							>
-								<HistoryOpIcon kind={feat.iconKind} className="h-4 w-4" />
+								<HistoryOpIcon
+									kind={feat.iconKind}
+									label={feat.label}
+									featureKind={feat.kind}
+									className="h-3.5 w-3.5"
+								/>
+								{(feat.mergeCount ?? 1) > 1 && (
+									<span
+										className="bg-panel/90 text-accent font-mono-num pointer-events-none absolute -top-1 -right-1 rounded px-0.5 text-[8px] leading-tight font-semibold"
+										aria-hidden="true"
+									>
+										{feat.mergeCount}
+									</span>
+								)}
 								<span
 									className={`absolute right-0.5 bottom-0 left-0.5 h-[2px] rounded-full ${bottomBarCls}`}
 									aria-hidden="true"
@@ -606,11 +635,15 @@ export function ProceduralTimelineBar() {
 					</button>
 				</div>
 			) : activeHeadFeat ? (
-				<div className="ds-badge max-w-[190px] shrink-0">
+				<div className="ds-badge max-w-[230px] shrink-0">
 					<span className="text-ink truncate">
 						{activeHeadFeat.label}
+						{activeHeadFeat.targetName &&
+							!activeHeadFeat.label.includes(activeHeadFeat.targetName) && (
+								<span className="text-ink-muted ml-1 font-normal">{activeHeadFeat.targetName}</span>
+							)}
 						{(activeHeadFeat.mergeCount ?? 1) > 1 && (
-							<span className="font-mono-num text-ink-muted ml-1">
+							<span className="font-mono-num text-accent ml-1">
 								×{activeHeadFeat.mergeCount}
 							</span>
 						)}

@@ -3,6 +3,7 @@
 // Description: Ping-pong FBO compositor supporting 12 blend modes, 3D normal relighting,
 // Vogel DoF bokeh, depth fog, 2.5D parallax, live text rasterization, and clean export.
 
+import { evaluateDarkroomRgb } from '../darkroomMath'
 import { buildGroupMap, resolveEffectiveLayerProps } from '../layerGroups'
 import { hasActiveLayerEffects } from '../layerModules'
 import { clampMaskDensity, computeEffectiveMaskAlpha } from '../maskOps'
@@ -159,7 +160,7 @@ export function renderTextToCanvas(
 
 	for (const line of lines) {
 		if (style.letterSpacing !== 0 && 'letterSpacing' in ctx) {
-			; (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing =
+			;(ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing =
 				`${style.letterSpacing}px`
 		}
 		ctx.fillText(line, anchorX, y)
@@ -1084,6 +1085,106 @@ export class ImageLabCompositor {
 			if (!effProps.visible) continue
 			if (inspectChannelIdx !== 0 && inspectSolo && layer.id !== doc.selectedLayerId) continue
 
+			// Full-GPU Adjustment Layer Pass: grades accumulated backdrop without overwriting clipBaseLayer
+			if (layer.kind === 'adjustment') {
+				const maskTex = this.resolveLayerMaskTex(layer)
+				if (inspectChannelIdx !== 0 && !(inspectChannelIdx === 4 && maskTex)) continue
+				const useClipBase = Boolean(layer.clippedToBelow && clipBaseLayer && clipBaseTex)
+				const curveLutTex = this.resolveLayerCurveLutTex(layer)
+				const fallbackTex = readBuf.tex
+
+				gl.bindFramebuffer(gl.FRAMEBUFFER, writeBuf.fbo)
+				gl.activeTexture(gl.TEXTURE0)
+				gl.bindTexture(gl.TEXTURE_2D, readBuf.tex)
+				gl.uniform1i(uLoc('uBackdrop'), 0)
+
+				gl.activeTexture(gl.TEXTURE1)
+				gl.bindTexture(gl.TEXTURE_2D, fallbackTex)
+				gl.uniform1i(uLoc('uLayerTex'), 1)
+
+				gl.activeTexture(gl.TEXTURE2)
+				gl.bindTexture(gl.TEXTURE_2D, maskTex ?? fallbackTex)
+				gl.uniform1i(uLoc('uMaskTex'), 2)
+
+				gl.activeTexture(gl.TEXTURE13)
+				gl.bindTexture(gl.TEXTURE_2D, useClipBase ? clipBaseTex! : fallbackTex)
+				gl.uniform1i(uLoc('uClipBaseTex'), 13)
+				gl.uniform1i(uLoc('uHasClipBase'), useClipBase ? 1 : 0)
+				gl.uniformMatrix3fv(
+					uLoc('uClipBaseMatInv'),
+					false,
+					useClipBase && clipBaseLayer
+						? invertAffine3x3(clipBaseLayer, doc.width, doc.height)
+						: invertAffine3x3(layer, doc.width, doc.height)
+				)
+
+				gl.activeTexture(gl.TEXTURE14)
+				gl.bindTexture(gl.TEXTURE_2D, curveLutTex ?? fallbackTex)
+				gl.uniform1i(uLoc('uCurveLutTex'), 14)
+				gl.uniform1i(uLoc('uHasCurveLut'), curveLutTex ? 1 : 0)
+
+				gl.uniform2f(uLoc('uArtboardSize'), doc.width, doc.height)
+				gl.uniform1f(uLoc('uArtboardAspect'), artboardAspect)
+				gl.uniform2f(
+					uLoc('uLayerTexelSize'),
+					1 / Math.max(1, this.fboW),
+					1 / Math.max(1, this.fboH)
+				)
+				gl.uniform1i(uLoc('uIsAdjustment'), 1)
+				gl.uniform1f(uLoc('uOpacity'), effProps.opacity)
+				gl.uniform1i(uLoc('uBlendMode'), BLEND_MODE_INDEX[layer.blendMode] ?? 0)
+				gl.uniform1i(uLoc('uHasMask'), maskTex ? 1 : 0)
+				const isAiMask = layer.maskMode === 'ai-edit'
+				gl.uniform1i(uLoc('uMaskMode'), isAiMask ? 1 : 0)
+				gl.uniform1i(uLoc('uMaskInverted'), layer.maskInverted ? 1 : 0)
+				gl.uniform1f(uLoc('uMaskFeather'), Math.max(0, Number(layer.maskFeather) || 0))
+				gl.uniform1f(uLoc('uMaskDensity'), clampMaskDensity(layer.maskDensity))
+				gl.uniform1i(uLoc('uMaskDisabled'), layer.maskDisabled ? 1 : 0)
+				const showRubylith =
+					inspectChannelIdx === 0 &&
+					!this.exportStraightAlpha &&
+					Boolean(maskTex) &&
+					!layer.maskDisabled &&
+					(isAiMask ||
+						(Boolean(this.latestOpts.maskRubylithOverlay) && layer.id === doc.selectedLayerId))
+				gl.uniform1i(uLoc('uMaskRubylith'), showRubylith ? 1 : 0)
+				gl.uniform1i(uLoc('uInspectChannel'), inspectChannelIdx)
+
+				gl.uniform1f(uLoc('uExposure'), layer.adjustments.exposure)
+				gl.uniform1f(uLoc('uContrast'), layer.adjustments.contrast)
+				gl.uniform1f(uLoc('uSaturation'), layer.adjustments.saturation)
+				gl.uniform1f(uLoc('uTemperature'), layer.adjustments.temperature)
+				gl.uniform1f(uLoc('uTint'), layer.adjustments.tint)
+				gl.uniform1f(uLoc('uVignette'), layer.adjustments.vignette)
+				gl.uniform1f(uLoc('uHighlights'), layer.adjustments.highlights ?? 0)
+				gl.uniform1f(uLoc('uShadows'), layer.adjustments.shadows ?? 0)
+				gl.uniform1f(uLoc('uWhites'), layer.adjustments.whites ?? 0)
+				gl.uniform1f(uLoc('uBlacks'), layer.adjustments.blacks ?? 0)
+				gl.uniform1f(uLoc('uClarity'), layer.adjustments.clarity ?? 0)
+				gl.uniform1f(uLoc('uDehaze'), layer.adjustments.dehaze ?? 0)
+				gl.uniform2f(
+					uLoc('uShadowTint'),
+					layer.adjustments.shadowTint?.[0] ?? 0,
+					layer.adjustments.shadowTint?.[1] ?? 0
+				)
+				gl.uniform2f(
+					uLoc('uMidtoneTint'),
+					layer.adjustments.midtoneTint?.[0] ?? 0,
+					layer.adjustments.midtoneTint?.[1] ?? 0
+				)
+				gl.uniform2f(
+					uLoc('uHighlightTint'),
+					layer.adjustments.highlightTint?.[0] ?? 0,
+					layer.adjustments.highlightTint?.[1] ?? 0
+				)
+
+				gl.drawArrays(gl.TRIANGLES, 0, 6)
+				const tmpA = readBuf
+				readBuf = writeBuf
+				writeBuf = tmpA
+				continue
+			}
+
 			const primary = this.getLayerPrimaryTex(layer)
 			if (!primary.tex) continue
 			if (!layer.clippedToBelow) {
@@ -1133,7 +1234,12 @@ export class ImageLabCompositor {
 				const occluders: Layer[] = []
 				for (let j = layerIdx + 1; j < layerList.length; j++) {
 					const upper = layerList[j]
-					if (!upper.visible || upper.opacity <= 0.02 || upper.relight?.castShadow === false) {
+					if (
+						upper.kind === 'adjustment' ||
+						!upper.visible ||
+						upper.opacity <= 0.02 ||
+						upper.relight?.castShadow === false
+					) {
 						continue
 					}
 					if (computeLayerBaseZ(upper.zDepth, layerDepthSpread) > recvBaseZ + 0.005) {
@@ -1319,6 +1425,7 @@ export class ImageLabCompositor {
 				false,
 				computeNormalRotMat2(layer.scaleX, layer.scaleY, layer.rotation)
 			)
+			gl.uniform1i(uLoc('uIsAdjustment'), 0)
 			gl.uniform1f(uLoc('uOpacity'), layerFxActive ? 1 : effProps.opacity)
 			gl.uniform1i(uLoc('uBlendMode'), layerFxActive ? 0 : (BLEND_MODE_INDEX[layer.blendMode] ?? 0))
 			gl.uniform1i(uLoc('uHasMask'), maskTex ? 1 : 0)
@@ -1443,9 +1550,9 @@ export class ImageLabCompositor {
 					const shadowSrc =
 						ds.blur > 0.15
 							? (() => {
-								this.runFxBlurPass(this.fboFxSrc!, this.fboFxBlur!, ds.blur, doc.width)
-								return this.fboFxBlur!
-							})()
+									this.runFxBlurPass(this.fboFxSrc!, this.fboFxBlur!, ds.blur, doc.width)
+									return this.fboFxBlur!
+								})()
 							: this.fboFxSrc
 					const [sr, sg, sb] = hexToRgb01(ds.color)
 					gl.useProgram(sProg)
@@ -1481,9 +1588,9 @@ export class ImageLabCompositor {
 					const glowSrc =
 						og.blur > 0.15
 							? (() => {
-								this.runFxBlurPass(this.fboFxSrc!, this.fboFxBlur!, og.blur, doc.width)
-								return this.fboFxBlur!
-							})()
+									this.runFxBlurPass(this.fboFxSrc!, this.fboFxBlur!, og.blur, doc.width)
+									return this.fboFxBlur!
+								})()
 							: this.fboFxSrc
 					const [gr, gg, gb] = hexToRgb01(og.color)
 					gl.useProgram(sProg)
@@ -1974,6 +2081,38 @@ export class ImageLabCompositor {
 			if (!eff.visible) continue
 			if (channel !== 'composite' && solo && layer.id !== doc.selectedLayerId) continue
 
+			// Canvas2D fallback for Adjustment Layers
+			if (layer.kind === 'adjustment') {
+				if (channel !== 'composite' || eff.opacity <= 0.001) continue
+				const artX = Math.max(0, Math.round(this.latestCam.panX * dpr))
+				const artY = Math.max(0, Math.round(this.latestCam.panY * dpr))
+				const artW = Math.min(
+					this.canvas.width - artX,
+					Math.max(1, Math.round(doc.width * this.latestCam.zoom * dpr))
+				)
+				const artH = Math.min(
+					this.canvas.height - artY,
+					Math.max(1, Math.round(doc.height * this.latestCam.zoom * dpr))
+				)
+				if (artW > 0 && artH > 0) {
+					const imgData = ctx.getImageData(artX, artY, artW, artH)
+					const d = imgData.data
+					const op = eff.opacity
+					for (let i = 0; i < d.length; i += 4) {
+						if (d[i + 3]! === 0) continue
+						const r0 = d[i]! / 255
+						const g0 = d[i + 1]! / 255
+						const b0 = d[i + 2]! / 255
+						const [gr, gg, gb] = evaluateDarkroomRgb([r0, g0, b0], layer.adjustments)
+						d[i] = Math.round((r0 + (gr - r0) * op) * 255)
+						d[i + 1] = Math.round((g0 + (gg - g0) * op) * 255)
+						d[i + 2] = Math.round((b0 + (gb - b0) * op) * 255)
+					}
+					ctx.putImageData(imgData, artX, artY)
+				}
+				continue
+			}
+
 			let drawSource = this.getLayerPrimaryTex(layer).source
 			if (channel === 'normals') {
 				drawSource =
@@ -2259,6 +2398,7 @@ export class ImageLabCompositor {
 		const groupMap = buildGroupMap(doc.groups)
 		for (let i = doc.layers.length - 1; i >= 0; i--) {
 			const layer = doc.layers[i]
+			if (layer.kind === 'adjustment') continue
 			const effProps = resolveEffectiveLayerProps(layer, groupMap)
 			if (!effProps.visible) continue
 			const m = invertAffine3x3(layer, doc.width, doc.height)

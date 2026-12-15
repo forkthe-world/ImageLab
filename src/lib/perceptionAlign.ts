@@ -152,6 +152,28 @@ export function computeAspectFitTransform(
 		: { offsetX: 0, offsetY: 0, scaleX: Number((mapR / srcR).toFixed(3)), scaleY: 1 }
 }
 
+/**
+ * Keeps full-frame Explode background clean plates strictly centered on the source frame:
+ * never lets foreground-biased edge alignment slide or shrink an inpainted background plate.
+ * Only applies a centered aspect-cover fit if the model returned a mismatched aspect ratio.
+ */
+export function resolveExplodeBackgroundTransform(
+	srcW: number,
+	srcH: number,
+	layerW: number,
+	layerH: number
+): { transform: PerceptionUvTransform; applied: boolean } {
+	const srcR = Math.max(1, srcW) / Math.max(1, srcH)
+	const layerR = Math.max(1, layerW) / Math.max(1, layerH)
+	if (Math.abs(srcR / layerR - 1) <= 0.025) {
+		return { transform: { ...DEFAULT_PERCEPTION_TRANSFORM }, applied: false }
+	}
+	return {
+		transform: computeAspectFitTransform(srcW, srcH, layerW, layerH, 'cover'),
+		applied: true
+	}
+}
+
 export function applyPerceptionUv(
 	u: number,
 	v: number,

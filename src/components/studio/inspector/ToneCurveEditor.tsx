@@ -20,7 +20,7 @@ import { getActiveCompositor } from '../Viewport'
 
 const VIEW_W = 240
 const VIEW_H = 164
-const PAD = 8
+const PAD = 10
 const PLOT_W = VIEW_W - PAD * 2
 const PLOT_H = VIEW_H - PAD * 2
 
@@ -45,7 +45,7 @@ function toSvgY(y01: number): number {
 
 function buildLutSvgPath(points: ReadonlyArray<ToneCurvePoint> | undefined): string {
 	const lut = evaluateChannelCurveLut(points)
-	const steps = 64
+	const steps = 128
 	let d = ''
 	for (let i = 0; i <= steps; i++) {
 		const idx = Math.min(255, Math.round((i / steps) * 255))
@@ -68,9 +68,18 @@ export function ToneCurveEditor({
 	const [channel, setChannel] = useState<ToneCurveChannel>('rgb')
 	const [activePtIdx, setActivePtIdx] = useState<number | null>(null)
 	const [hoverReadout, setHoverReadout] = useState<{ inVal: number; outVal: number } | null>(null)
+	const [activeModLabel, setActiveModLabel] = useState<string | null>(null)
+	const [isDragging, setIsDragging] = useState(false)
 	const [hist, setHist] = useState<HistogramReport | null>(null)
 	const svgRef = useRef<SVGSVGElement>(null)
-	const dragIdxRef = useRef<number | null>(null)
+	const dragStateRef = useRef<{
+		idx: number
+		originPt: ToneCurvePoint
+		accumPt: { x: number; y: number }
+		lastNorm: { x: number; y: number }
+		moved: boolean
+	} | null>(null)
+	const livePointsRef = useRef<ToneCurvePoint[]>([])
 
 	const safeCurves: ToneCurveSet = useMemo(() => {
 		const base = createIdentityToneCurveSet()
@@ -84,6 +93,7 @@ export function ToneCurveEditor({
 	}, [curves])
 
 	const activePoints = safeCurves[channel]
+	livePointsRef.current = activePoints
 
 	useEffect(() => {
 		const timer = window.setTimeout(() => {
@@ -111,30 +121,118 @@ export function ToneCurveEditor({
 		return d
 	}, [hist, channel])
 
-	const clientToNorm = (clientX: number, clientY: number): { x: number; y: number } => {
+	const clientToSvg = (clientX: number, clientY: number): { sx: number; sy: number } => {
 		const svg = svgRef.current
-		if (!svg) return { x: 0.5, y: 0.5 }
+		if (!svg) return { sx: VIEW_W * 0.5, sy: VIEW_H * 0.5 }
+		const ctm = svg.getScreenCTM()
+		if (ctm) {
+			const inv = ctm.inverse()
+			return {
+				sx: inv.a * clientX + inv.c * clientY + inv.e,
+				sy: inv.b * clientX + inv.d * clientY + inv.f
+			}
+		}
 		const rect = svg.getBoundingClientRect()
-		const sx = ((clientX - rect.left) / Math.max(1, rect.width)) * VIEW_W
-		const sy = ((clientY - rect.top) / Math.max(1, rect.height)) * VIEW_H
+		return {
+			sx: ((clientX - rect.left) / Math.max(1, rect.width)) * VIEW_W,
+			sy: ((clientY - rect.top) / Math.max(1, rect.height)) * VIEW_H
+		}
+	}
+
+	const clientToNorm = (clientX: number, clientY: number): { x: number; y: number } => {
+		const { sx, sy } = clientToSvg(clientX, clientY)
 		const x = Math.max(0, Math.min(1, (sx - PAD) / PLOT_W))
 		const y = Math.max(0, Math.min(1, 1 - (sy - PAD) / PLOT_H))
 		return { x, y }
 	}
 
-	const updatePointAt = (idx: number, rawX: number, rawY: number) => {
-		const pts = activePoints.map((p) => ({ ...p }))
+	const findHitPointIndex = (
+		clientX: number,
+		clientY: number,
+		pts: ReadonlyArray<ToneCurvePoint>
+	): number => {
+		const { sx, sy } = clientToSvg(clientX, clientY)
+		let hitIdx = -1
+		let bestDist = Infinity
+		for (let i = 0; i < pts.length; i++) {
+			const isEnd = i === 0 || i === pts.length - 1
+			const maxRadius = isEnd ? 18 : 13
+			const d = Math.hypot(toSvgX(pts[i]!.x) - sx, toSvgY(pts[i]!.y) - sy)
+			if (d <= maxRadius && d < bestDist) {
+				bestDist = d
+				hitIdx = i
+			}
+		}
+		return hitIdx
+	}
+
+	const applyModifiersToTarget = (
+		pt: { x: number; y: number },
+		drag: {
+			idx: number
+			originPt: ToneCurvePoint
+			accumPt: { x: number; y: number }
+			lastNorm: { x: number; y: number }
+		},
+		mods: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }
+	): { x: number; y: number; modLabel: string | null } => {
+		// Incremental delta scaling: Alt switches smoothly to 0.25x fine precision mid-drag with zero jump
+		const scale = mods.altKey ? 0.25 : 1
+		drag.accumPt = {
+			x: Math.max(-0.2, Math.min(1.2, drag.accumPt.x + (pt.x - drag.lastNorm.x) * scale)),
+			y: Math.max(-0.2, Math.min(1.2, drag.accumPt.y + (pt.y - drag.lastNorm.y) * scale))
+		}
+		drag.lastNorm = pt
+
+		let nextX = drag.accumPt.x
+		let nextY = drag.accumPt.y
+		const tags: string[] = []
+		if (mods.altKey) tags.push('FINE')
+
+		// Ctrl / Cmd: lock to dominant axis from drag origin (horizontal slide or vertical lift/pull)
+		let lockedAxis: 'x' | 'y' | null = null
+		if (mods.ctrlKey || mods.metaKey) {
+			const dx = Math.abs(nextX - drag.originPt.x)
+			const dy = Math.abs(nextY - drag.originPt.y)
+			if (dx > dy * 1.25) {
+				nextY = drag.originPt.y
+				lockedAxis = 'y'
+				tags.push('LOCK Y')
+			} else {
+				nextX = drag.originPt.x
+				lockedAxis = 'x'
+				tags.push('LOCK X')
+			}
+		}
+
+		// Shift: snap unlocked axis/axes to 1/8 tonal grid stops (0, 32, 64, ..., 255)
+		if (mods.shiftKey) {
+			if (lockedAxis !== 'x') nextX = Math.round(nextX * 8) / 8
+			if (lockedAxis !== 'y') nextY = Math.round(nextY * 8) / 8
+			tags.push('SNAP')
+		}
+
+		return {
+			x: Math.max(0, Math.min(1, nextX)),
+			y: Math.max(0, Math.min(1, nextY)),
+			modLabel: tags.length > 0 ? tags.join(' · ') : null
+		}
+	}
+
+	const updatePointAt = (
+		idx: number,
+		rawX: number,
+		rawY: number,
+		basePoints: ReadonlyArray<ToneCurvePoint> = livePointsRef.current
+	) => {
+		const pts = basePoints.map((p) => ({ ...p }))
 		if (idx < 0 || idx >= pts.length) return
 		const minX = idx === 0 ? 0 : Math.min(1, pts[idx - 1]!.x + 0.015)
 		const maxX = idx === pts.length - 1 ? 1 : Math.max(0, pts[idx + 1]!.x - 0.015)
-		const clampedX =
-			idx === 0 && pts.length > 1
-				? Math.min(maxX, Math.max(0, rawX))
-				: idx === pts.length - 1 && pts.length > 1
-					? Math.max(minX, Math.min(1, rawX))
-					: Math.max(minX, Math.min(maxX, rawX))
+		const clampedX = Math.max(minX, Math.min(maxX, rawX))
 		const clampedY = Math.max(0, Math.min(1, rawY))
 		pts[idx] = { x: Number(clampedX.toFixed(3)), y: Number(clampedY.toFixed(3)) }
+		livePointsRef.current = pts
 		setHoverReadout({
 			inVal: Math.round(clampedX * 255),
 			outVal: Math.round(clampedY * 255)
@@ -146,17 +244,21 @@ export function ToneCurveEditor({
 	}
 
 	const removePointAt = (idx: number) => {
-		if (activePoints.length <= 2) return
-		// Keep endpoints pinned unless >2 points and interior removed
-		if (idx === 0 || idx === activePoints.length - 1) {
-			const resetEnd = activePoints.map((p, i) =>
+		const pts = livePointsRef.current
+		if (idx < 0 || idx >= pts.length) return
+		// First & last handles always reset cleanly to (0,0) / (1,1) on double-click / right-click
+		if (idx === 0 || idx === pts.length - 1) {
+			const resetEnd = pts.map((p, i) =>
 				i === idx ? { x: idx === 0 ? 0 : 1, y: idx === 0 ? 0 : 1 } : p
 			)
+			livePointsRef.current = resetEnd
 			onChange({ ...safeCurves, [channel]: resetEnd })
 			onCommit()
 			return
 		}
-		const next = activePoints.filter((_, i) => i !== idx)
+		if (pts.length <= 2) return
+		const next = pts.filter((_, i) => i !== idx)
+		livePointsRef.current = next
 		setActivePtIdx(null)
 		onChange({ ...safeCurves, [channel]: next })
 		onCommit()
@@ -193,6 +295,11 @@ export function ToneCurveEditor({
 				</div>
 
 				<div className="flex items-center gap-1.5">
+					{activeModLabel && (
+						<span className="border-accent/40 bg-accent/15 text-accent rounded border px-1 py-px text-[8.5px] font-semibold tracking-wide">
+							{activeModLabel}
+						</span>
+					)}
 					{hoverReadout && (
 						<span className="font-mono-num text-ink-faint text-[9.5px]">
 							{hoverReadout.inVal}→{hoverReadout.outVal}
@@ -215,62 +322,120 @@ export function ToneCurveEditor({
 			</div>
 
 			{/* Interactive Spline Plot */}
-			<div className="bg-well border-border-subtle overflow-hidden rounded border">
+			<div
+				title="Drag handles (including black/white corners) · Alt+Drag: fine · Ctrl+Drag: lock axis · Shift+Drag: snap · Right-click or Dbl-click: reset/remove"
+				className="bg-well border-border-subtle overflow-hidden rounded border"
+			>
 				<svg
 					ref={svgRef}
+					tabIndex={0}
 					viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
 					aria-label={`Tone curve (${channel.toUpperCase()})`}
+					onKeyDown={(e) => {
+						if (activePtIdx === null || activePtIdx >= livePointsRef.current.length) return
+						if (e.key === 'Delete' || e.key === 'Backspace') {
+							e.preventDefault()
+							removePointAt(activePtIdx)
+							return
+						}
+						const step = e.shiftKey ? 10 / 255 : 1 / 255
+						const cur = livePointsRef.current[activePtIdx]!
+						if (e.key === 'ArrowUp') {
+							e.preventDefault()
+							updatePointAt(activePtIdx, cur.x, cur.y + step)
+							onCommit()
+						} else if (e.key === 'ArrowDown') {
+							e.preventDefault()
+							updatePointAt(activePtIdx, cur.x, cur.y - step)
+							onCommit()
+						} else if (e.key === 'ArrowLeft') {
+							e.preventDefault()
+							updatePointAt(activePtIdx, cur.x - step, cur.y)
+							onCommit()
+						} else if (e.key === 'ArrowRight') {
+							e.preventDefault()
+							updatePointAt(activePtIdx, cur.x + step, cur.y)
+							onCommit()
+						}
+					}}
 					onContextMenu={(e) => {
 						e.preventDefault()
-						const pt = clientToNorm(e.clientX, e.clientY)
-						let nearest = -1
-						let bestDist = 0.075
-						for (let i = 0; i < activePoints.length; i++) {
-							const d = Math.hypot(activePoints[i]!.x - pt.x, activePoints[i]!.y - pt.y)
-							if (d < bestDist) {
-								bestDist = d
-								nearest = i
-							}
-						}
+						const nearest = findHitPointIndex(e.clientX, e.clientY, livePointsRef.current)
 						if (nearest >= 0) removePointAt(nearest)
+					}}
+					onDoubleClick={(e) => {
+						const nearest = findHitPointIndex(e.clientX, e.clientY, livePointsRef.current)
+						if (nearest >= 0) {
+							e.preventDefault()
+							removePointAt(nearest)
+						}
 					}}
 					onPointerDown={(e) => {
 						if (e.button !== 0) return
+						e.currentTarget.focus({ preventScroll: true })
+						const currentPts = livePointsRef.current
 						const pt = clientToNorm(e.clientX, e.clientY)
-						let hitIdx = -1
-						let bestDist = 0.068
-						for (let i = 0; i < activePoints.length; i++) {
-							const d = Math.hypot(activePoints[i]!.x - pt.x, activePoints[i]!.y - pt.y)
-							if (d < bestDist) {
-								bestDist = d
-								hitIdx = i
-							}
+						const targetEl = e.target as Element | null
+						const attrIdx = targetEl?.getAttribute?.('data-curve-pt-idx')
+						let hitIdx =
+							attrIdx !== null && attrIdx !== undefined && attrIdx !== ''
+								? Number(attrIdx)
+								: findHitPointIndex(e.clientX, e.clientY, currentPts)
+						if (!Number.isInteger(hitIdx) || hitIdx < 0 || hitIdx >= currentPts.length) {
+							hitIdx = findHitPointIndex(e.clientX, e.clientY, currentPts)
 						}
-						if (hitIdx === -1 && activePoints.length < 14) {
-							const nextPts = normalizeCurvePoints([...activePoints, pt])
+						let workingPoints: ToneCurvePoint[] = currentPts
+						let insertedNew = false
+						if (hitIdx === -1 && currentPts.length < 14) {
+							const clampedNewPt = {
+								x: Number(Math.max(0.015, Math.min(0.985, pt.x)).toFixed(3)),
+								y: Number(Math.max(0, Math.min(1, pt.y)).toFixed(3))
+							}
+							const nextPts = normalizeCurvePoints([...currentPts, clampedNewPt])
 							let insertedIdx = 0
 							let minDx = Infinity
 							for (let i = 0; i < nextPts.length; i++) {
-								const dx = Math.abs(nextPts[i]!.x - pt.x)
+								const dx = Math.abs(nextPts[i]!.x - clampedNewPt.x)
 								if (dx < minDx) {
 									minDx = dx
 									insertedIdx = i
 								}
 							}
-							onChange({ ...safeCurves, [channel]: nextPts })
+							workingPoints = nextPts
+							livePointsRef.current = nextPts
 							hitIdx = insertedIdx
+							insertedNew = true
 						}
 						if (hitIdx >= 0) {
 							e.currentTarget.setPointerCapture(e.pointerId)
-							dragIdxRef.current = hitIdx
+							const originPt = { ...workingPoints[hitIdx]! }
+							dragStateRef.current = {
+								idx: hitIdx,
+								originPt,
+								accumPt: { x: originPt.x, y: originPt.y },
+								lastNorm: pt,
+								moved: insertedNew
+							}
 							setActivePtIdx(hitIdx)
-							updatePointAt(hitIdx, pt.x, pt.y)
+							setIsDragging(true)
+							if (insertedNew) {
+								updatePointAt(hitIdx, originPt.x, originPt.y, workingPoints)
+							} else {
+								setHoverReadout({
+									inVal: Math.round(originPt.x * 255),
+									outVal: Math.round(originPt.y * 255)
+								})
+							}
 						}
 					}}
 					onPointerMove={(e) => {
 						const pt = clientToNorm(e.clientX, e.clientY)
-						if (dragIdxRef.current !== null) {
-							updatePointAt(dragIdxRef.current, pt.x, pt.y)
+						const drag = dragStateRef.current
+						if (drag !== null) {
+							drag.moved = true
+							const target = applyModifiersToTarget(pt, drag, e)
+							setActiveModLabel(target.modLabel)
+							updatePointAt(drag.idx, target.x, target.y)
 						} else {
 							setHoverReadout({
 								inVal: Math.round(pt.x * 255),
@@ -279,15 +444,23 @@ export function ToneCurveEditor({
 						}
 					}}
 					onPointerUp={() => {
-						if (dragIdxRef.current !== null) {
-							dragIdxRef.current = null
-							onCommit()
+						const drag = dragStateRef.current
+						setIsDragging(false)
+						setActiveModLabel(null)
+						if (drag !== null) {
+							dragStateRef.current = null
+							if (drag.moved) onCommit()
 						}
 					}}
-					onPointerLeave={() => {
-						if (dragIdxRef.current === null) setHoverReadout(null)
+					onPointerCancel={() => {
+						dragStateRef.current = null
+						setIsDragging(false)
+						setActiveModLabel(null)
 					}}
-					className="block h-[156px] w-full cursor-crosshair touch-none"
+					onPointerLeave={() => {
+						if (dragStateRef.current === null) setHoverReadout(null)
+					}}
+					className="block aspect-[240/164] max-h-[196px] w-full cursor-crosshair touch-none focus:outline-none"
 				>
 					{/* Live Background Histogram */}
 					{histPath && <path d={histPath} fill="rgba(196, 104, 30, 0.13)" />}
@@ -348,25 +521,70 @@ export function ToneCurveEditor({
 						strokeLinecap="round"
 					/>
 
-					{/* Control Points */}
+					{/* Active Drag Crosshair Guide */}
+					{isDragging && activePtIdx !== null && activePoints[activePtIdx] && (
+						<g className="pointer-events-none" opacity="0.45">
+							<line
+								x1={toSvgX(activePoints[activePtIdx]!.x)}
+								y1={PAD}
+								x2={toSvgX(activePoints[activePtIdx]!.x)}
+								y2={PAD + PLOT_H}
+								stroke={activeStroke}
+								strokeDasharray="2 2"
+								strokeWidth="0.9"
+							/>
+							<line
+								x1={PAD}
+								y1={toSvgY(activePoints[activePtIdx]!.y)}
+								x2={PAD + PLOT_W}
+								y2={toSvgY(activePoints[activePtIdx]!.y)}
+								stroke={activeStroke}
+								strokeDasharray="2 2"
+								strokeWidth="0.9"
+							/>
+						</g>
+					)}
+
+					{/* Control Points (endpoints rendered as draggable rounded-square black/white anchors) */}
 					{activePoints.map((pt, idx) => {
 						const cx = toSvgX(pt.x)
 						const cy = toSvgY(pt.y)
 						const isFocused = activePtIdx === idx
+						const isEndpoint = idx === 0 || idx === activePoints.length - 1
+						const half = isFocused ? 4.5 : 3.8
 						return (
-							<circle
-								key={idx}
-								cx={cx}
-								cy={cy}
-								r={isFocused ? 4.4 : 3.5}
-								fill="var(--ds-surface)"
-								stroke={activeStroke}
-								strokeWidth={isFocused ? 2.1 : 1.6}
-								onDoubleClick={(e) => {
-									e.stopPropagation()
-									removePointAt(idx)
-								}}
-							/>
+							<g key={idx} className="cursor-grab active:cursor-grabbing">
+								<circle
+									cx={cx}
+									cy={cy}
+									r={isEndpoint ? 14 : 10}
+									fill="transparent"
+									data-curve-pt-idx={idx}
+								/>
+								{isEndpoint ? (
+									<rect
+										x={cx - half}
+										y={cy - half}
+										width={half * 2}
+										height={half * 2}
+										rx="1.6"
+										fill={isFocused ? activeStroke : 'var(--ds-surface)'}
+										stroke={activeStroke}
+										strokeWidth={isFocused ? 2 : 1.7}
+										className="pointer-events-none"
+									/>
+								) : (
+									<circle
+										cx={cx}
+										cy={cy}
+										r={isFocused ? 4.4 : 3.5}
+										fill={isFocused ? activeStroke : 'var(--ds-surface)'}
+										stroke={activeStroke}
+										strokeWidth={isFocused ? 2.1 : 1.6}
+										className="pointer-events-none"
+									/>
+								)}
+							</g>
 						)
 					})}
 				</svg>

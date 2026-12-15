@@ -26,6 +26,7 @@ import { renderTextToCanvas } from './webgl/compositor'
 import type {
 	BlendMode,
 	CanvasGuide,
+	ColorAdjustments,
 	Layer,
 	LayerGroup,
 	StudioDocument,
@@ -340,6 +341,114 @@ function extractTextStyleFromPsd(psdLayer: PsdLayer): TextLayerStyle | undefined
 	}
 }
 
+function mapPsdAdjustmentToColorAdjustments(
+	adj: NonNullable<PsdLayer['adjustment']>
+): ColorAdjustments | null {
+	const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
+	switch (adj.type) {
+		case 'exposure':
+			return {
+				...DEFAULT_ADJUSTMENTS,
+				exposure: clamp(adj.exposure ?? 0, -2, 2),
+				blacks: clamp((adj.offset ?? 0) * 2, -1, 1)
+			}
+		case 'brightness/contrast':
+			return {
+				...DEFAULT_ADJUSTMENTS,
+				exposure: clamp((adj.brightness ?? 0) / 100, -2, 2),
+				contrast: clamp((adj.contrast ?? 0) / 100, -0.8, 1.2)
+			}
+		case 'vibrance':
+			return {
+				...DEFAULT_ADJUSTMENTS,
+				saturation: clamp(((adj.saturation ?? 0) + (adj.vibrance ?? 0) * 0.5) / 100, -1, 1)
+			}
+		case 'hue/saturation':
+			return {
+				...DEFAULT_ADJUSTMENTS,
+				saturation: clamp((adj.master?.saturation ?? 0) / 100, -1, 1),
+				exposure: clamp((adj.master?.lightness ?? 0) / 100, -2, 2)
+			}
+		case 'black & white':
+			return {
+				...DEFAULT_ADJUSTMENTS,
+				saturation: -1
+			}
+		case 'curves': {
+			const toPts = (ch?: { input: number; output: number }[]) => {
+				if (!ch || ch.length < 2) return undefined
+				return ch
+					.map((p) => ({ x: clamp(p.input / 255, 0, 1), y: clamp(p.output / 255, 0, 1) }))
+					.sort((a, b) => a.x - b.x)
+			}
+			const chs = adj.channels ?? []
+			const identity = () => [
+				{ x: 0, y: 0 },
+				{ x: 1, y: 1 }
+			]
+			return {
+				...DEFAULT_ADJUSTMENTS,
+				curves: {
+					rgb: toPts(chs[0]) ?? identity(),
+					r: toPts(chs[1]) ?? identity(),
+					g: toPts(chs[2]) ?? identity(),
+					b: toPts(chs[3]) ?? identity()
+				}
+			}
+		}
+		default:
+			return null
+	}
+}
+
+function mapColorAdjustmentsToPsdAdjustment(
+	adj: ColorAdjustments
+): NonNullable<PsdLayer['adjustment']> {
+	if (adj.curves && adj.curves.rgb.length >= 2) {
+		const toPsdCh = (pts: { x: number; y: number }[]) =>
+			pts.map(({ x, y }) => ({
+				input: Math.round(Math.max(0, Math.min(1, x)) * 255),
+				output: Math.round(Math.max(0, Math.min(1, y)) * 255)
+			}))
+		return {
+			type: 'curves',
+			channels: [
+				toPsdCh(adj.curves.rgb),
+				toPsdCh(adj.curves.r),
+				toPsdCh(adj.curves.g),
+				toPsdCh(adj.curves.b)
+			]
+		}
+	}
+	if (
+		Math.abs(adj.saturation) > 0.05 &&
+		Math.abs(adj.exposure) < 0.05 &&
+		Math.abs(adj.contrast) < 0.05
+	) {
+		return {
+			type: 'hue/saturation',
+			master: {
+				hue: 0,
+				saturation: Math.round(Math.max(-100, Math.min(100, adj.saturation * 100))),
+				lightness: 0
+			}
+		}
+	}
+	if (Math.abs(adj.contrast) > 0.01) {
+		return {
+			type: 'brightness/contrast',
+			brightness: Math.round(Math.max(-150, Math.min(150, adj.exposure * 100))),
+			contrast: Math.round(Math.max(-50, Math.min(100, adj.contrast * 100)))
+		}
+	}
+	return {
+		type: 'exposure',
+		exposure: Number(Math.max(-4, Math.min(4, adj.exposure)).toFixed(2)),
+		offset: Number(Math.max(-0.5, Math.min(0.5, (adj.blacks ?? 0) * 0.5)).toFixed(3)),
+		gamma: 1
+	}
+}
+
 /**
  * Parses a Photoshop / Procreate / Photopea `.psd` binary buffer into a full multi-layer
  * ImageLab `StudioDocument` (layers, groups, masks, clipping, blend modes, guides, text).
@@ -402,9 +511,54 @@ export function importPsdToDocument(bytes: Uint8Array, fileName = 'Imported.psd'
 			const rawW = imgData?.width ?? Math.max(0, Math.round((node.right ?? 0) - rawLeft))
 			const rawH = imgData?.height ?? Math.max(0, Math.round((node.bottom ?? 0) - rawTop))
 
-			// Track skipped Photoshop adjustment / non-raster helper layers for transparent toast warning
+			// Convert supported Photoshop Adjustment Layers into live GPU Adjustment Layers
 			if (!textStyle && (!imgData || rawW <= 0 || rawH <= 0)) {
-				if (node.adjustment) skippedAdjustmentCount++
+				if (node.adjustment) {
+					const mappedAdj = mapPsdAdjustmentToColorAdjustments(node.adjustment)
+					if (mappedAdj) {
+						const maskDataUrl = buildAlignedMaskDataUrl(node, 0, 0, docW, docH)
+						layers.push({
+							id: makeId('adj'),
+							name: node.name?.trim() || 'Adjustment',
+							kind: 'adjustment',
+							visible: nodeVisible,
+							locked: Boolean(node.protected?.position || node.protected?.composite),
+							opacity: nodeOpacity,
+							blendMode: psdBlendModeToImageLab(node.blendMode),
+							x: 0,
+							y: 0,
+							width: docW,
+							height: docH,
+							scaleX: 1,
+							scaleY: 1,
+							rotation: 0,
+							zDepth: 0.5,
+							enabledModules: ['tone', 'darkroom', 'wheels'],
+							...(maskDataUrl
+								? {
+										maskDataUrl,
+										maskMode: 'opacity' as const,
+										maskDisabled: Boolean(node.mask?.disabled),
+										maskDensity:
+											typeof node.mask?.userMaskDensity === 'number'
+												? Math.max(0, Math.min(1, node.mask.userMaskDensity))
+												: 1
+									}
+								: {}),
+							maskInverted: false,
+							maskFeather:
+								typeof node.mask?.userMaskFeather === 'number'
+									? Math.max(0, Math.round(node.mask.userMaskFeather))
+									: 0,
+							...(node.clipping ? { clippedToBelow: true } : {}),
+							...(parentGroupId ? { groupId: parentGroupId } : {}),
+							adjustments: mappedAdj,
+							perception: {}
+						})
+					} else {
+						skippedAdjustmentCount++
+					}
+				}
 				continue
 			}
 
@@ -720,6 +874,54 @@ export async function exportDocumentToPsd(
 	for (const g of doc.groups ?? []) groupById.set(g.id, g)
 
 	const buildPsdLeaf = async (layer: Layer): Promise<PsdLayer | null> => {
+		if (layer.kind === 'adjustment') {
+			const adjPsdLayer: PsdLayer = {
+				name: layer.name || 'Adjustment',
+				left: 0,
+				top: 0,
+				right: 0,
+				bottom: 0,
+				opacity: Math.max(0, Math.min(1, layer.opacity)),
+				hidden: !layer.visible,
+				blendMode: imageLabBlendModeToPsd(layer.blendMode),
+				clipping: Boolean(layer.clippedToBelow),
+				adjustment: mapColorAdjustmentsToPsdAdjustment(layer.adjustments),
+				protected: {
+					position: layer.locked,
+					composite: layer.locked
+				}
+			}
+			if (includeMasks && layer.maskDataUrl && (layer.maskMode ?? 'opacity') === 'opacity') {
+				const decodedMask = await decodeDataUrlToRgba(layer.maskDataUrl, docW, docH)
+				if (decodedMask) {
+					if (layer.maskInverted) {
+						for (let i = 0; i < decodedMask.data.length; i += 4) {
+							const inv = 255 - decodedMask.data[i]!
+							decodedMask.data[i] = inv
+							decodedMask.data[i + 1] = inv
+							decodedMask.data[i + 2] = inv
+						}
+					}
+					adjPsdLayer.mask = {
+						left: 0,
+						top: 0,
+						right: decodedMask.width,
+						bottom: decodedMask.height,
+						defaultColor: 255,
+						disabled: Boolean(layer.maskDisabled),
+						userMaskDensity: Math.max(0, Math.min(1, layer.maskDensity ?? 1)),
+						userMaskFeather: Math.max(0, layer.maskFeather || 0),
+						imageData: {
+							width: decodedMask.width,
+							height: decodedMask.height,
+							data: decodedMask.data
+						}
+					}
+				}
+			}
+			return adjPsdLayer
+		}
+
 		const rendered = await rasterizeLayerForPsd(layer, doc)
 		const absW = Math.max(1, Math.round(layer.width * Math.abs(layer.scaleX || 1)))
 		const absH = Math.max(1, Math.round(layer.height * Math.abs(layer.scaleY || 1)))

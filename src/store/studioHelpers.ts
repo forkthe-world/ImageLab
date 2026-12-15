@@ -1,8 +1,11 @@
 import {
 	commitDeltaHistory,
+	computeHistoryDelta,
 	ensureInitialSnapshot,
+	isMeaningfulHistoryDelta,
 	materializeHistoryState,
-	snapshotFromDoc
+	snapshotFromDoc,
+	summarizeHistoryTransition
 } from '../lib/historyDelta'
 import { makeId } from '../lib/id'
 import { normalizeSelectedIds } from '../lib/layerSelection'
@@ -17,6 +20,7 @@ import type {
 	ApiSettings,
 	DocumentContentSnapshot,
 	HistoryOpKind,
+	ProceduralFeatureKind,
 	StudioDocument
 } from '../lib/types'
 import type { StudioState } from './studioTypes'
@@ -125,9 +129,26 @@ export function pushDocHistory(
 			? materializeHistoryState(doc.history, -1, doc.historyIndex, rawNextSnap)
 			: rawNextSnap
 
+	// Zero-diff guard: skip ghost commits when nothing actually changed (e.g. input blur without edit)
+	const rawDelta =
+		doc.history.length > 0 ? computeHistoryDelta(prevCommittedSnap, rawNextSnap) : null
+	if (
+		rawDelta &&
+		!isMeaningfulHistoryDelta(rawDelta) &&
+		!(typeof costUsd === 'number' && costUsd > 0) &&
+		!opts?.skipTimelineCapture
+	) {
+		return doc
+	}
+
+	const summary = rawDelta
+		? summarizeHistoryTransition(prevCommittedSnap, rawNextSnap, rawDelta)
+		: {}
 	const snapshots = ensureInitialSnapshot(doc.snapshots, prevCommittedSnap)
 	let finalDoc: StudioDocument = { ...doc, snapshots }
 	let historyLabel = label
+	let linkedFeatureId: string | undefined
+	let linkedFeatureKind: ProceduralFeatureKind | undefined
 
 	if (!opts?.skipTimelineCapture) {
 		const baseTimeline = doc.timeline ?? createInitialTimelineFromSnapshot(prevCommittedSnap)
@@ -156,6 +177,8 @@ export function pushDocHistory(
 					(f) => f.id === baseTimeline.editingFeatureId
 				)
 				historyLabel = editedFeat ? `Edit Feature: ${editedFeat.label}` : label
+				linkedFeatureId = editedFeat?.id
+				linkedFeatureKind = editedFeat?.kind
 				finalDoc = {
 					...finalDoc,
 					...replayed,
@@ -171,9 +194,19 @@ export function pushDocHistory(
 					costUsd,
 					timestamp: nowIso
 				})
+				if (feat) {
+					if (!feat.targetName && summary.targetName) feat.targetName = summary.targetName
+					if (!feat.detail && summary.detail) feat.detail = summary.detail
+				}
 				const nextTimeline = feat
 					? recordFeatureAtRollback(exitedTimeline, feat)
 					: { ...exitedTimeline, ephemeralRollback: false }
+				const activeFeat =
+					nextTimeline.rollbackIndex > 0
+						? nextTimeline.features[nextTimeline.rollbackIndex - 1]
+						: undefined
+				linkedFeatureId = activeFeat?.id
+				linkedFeatureKind = activeFeat?.kind
 				finalDoc = { ...finalDoc, timeline: nextTimeline }
 			}
 		} else {
@@ -184,9 +217,19 @@ export function pushDocHistory(
 				costUsd,
 				timestamp: nowIso
 			})
+			if (feat) {
+				if (!feat.targetName && summary.targetName) feat.targetName = summary.targetName
+				if (!feat.detail && summary.detail) feat.detail = summary.detail
+			}
 			const nextTimeline = feat
 				? recordFeatureAtRollback(baseTimeline, feat)
 				: { ...baseTimeline, ephemeralRollback: false }
+			const activeFeat =
+				nextTimeline.rollbackIndex > 0
+					? nextTimeline.features[nextTimeline.rollbackIndex - 1]
+					: undefined
+			linkedFeatureId = activeFeat?.id
+			linkedFeatureKind = activeFeat?.kind
 			finalDoc = { ...finalDoc, timeline: nextTimeline }
 		}
 	} else if (finalDoc.timeline) {
@@ -205,7 +248,11 @@ export function pushDocHistory(
 			label: historyLabel,
 			kind,
 			timestamp: new Date().toISOString(),
-			costUsd
+			costUsd,
+			...(summary.targetName ? { targetName: summary.targetName } : {}),
+			...(summary.detail ? { detail: summary.detail } : {}),
+			...(linkedFeatureId ? { featureId: linkedFeatureId } : {}),
+			...(linkedFeatureKind ? { featureKind: linkedFeatureKind } : {})
 		},
 		MAX_HISTORY
 	)

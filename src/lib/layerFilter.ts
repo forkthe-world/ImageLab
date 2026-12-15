@@ -6,7 +6,7 @@ import type { Layer, LayerColorTag } from './types'
 
 export interface LayerFilterCriteria {
 	query: string
-	kind: 'all' | 'raster' | 'text' | 'svg'
+	kind: 'all' | 'raster' | 'text' | 'svg' | 'adjustment'
 	mapsOnly: boolean
 	colorTag: LayerColorTag | 'any'
 }

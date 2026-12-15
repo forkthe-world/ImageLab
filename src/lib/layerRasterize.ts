@@ -5,6 +5,7 @@
 // unclipped rotated union bounds (preserving off-canvas pixels), merges layers accurately, and
 // stamps vector shapes onto existing raster layers.
 
+import { evaluateDarkroomRgb } from './darkroomMath'
 import { DEFAULT_ADJUSTMENTS } from './demoProjects'
 import { makeId } from './id'
 import { renderPatternSpecToCanvas } from './patternMaker'
@@ -148,6 +149,7 @@ export function buildRasterizedLayerRecord(
 	delete next.shapeSpec
 	delete next.proceduralSpec
 	delete next.patternSpec
+	delete next.smartSourceId
 	return next
 }
 
@@ -272,13 +274,70 @@ function drawTransformedLayer(
 	ctx.restore()
 }
 
-/** Composites 2+ layers (bottom-to-top order) onto their full unclipped union bounding box. */
+/** Applies an Adjustment Layer's full Darkroom/Tone/Wheels/Curves grade onto a Canvas2D buffer in place. */
+export async function applyAdjustmentLayerToCanvas2D(
+	ctx: CanvasRenderingContext2D,
+	layer: Layer,
+	originX = 0,
+	originY = 0
+): Promise<void> {
+	const w = ctx.canvas.width
+	const h = ctx.canvas.height
+	if (w <= 0 || h <= 0) return
+	const effOp = Math.max(0, Math.min(1, layer.opacity))
+	if (effOp <= 0.001) return
+
+	let maskData: Uint8ClampedArray | null = null
+	if (layer.maskDataUrl && !layer.maskDisabled && (layer.maskMode ?? 'opacity') === 'opacity') {
+		const maskImg = await loadImage(layer.maskDataUrl).catch(() => null)
+		if (maskImg) {
+			const mc = document.createElement('canvas')
+			mc.width = w
+			mc.height = h
+			const mctx = mc.getContext('2d')
+			if (mctx) {
+				mctx.drawImage(maskImg, layer.x - originX, layer.y - originY, layer.width, layer.height)
+				maskData = mctx.getImageData(0, 0, w, h).data
+			}
+		}
+	}
+
+	const imgData = ctx.getImageData(0, 0, w, h)
+	const d = imgData.data
+	const maskInv = Boolean(layer.maskInverted)
+	const maskDen = Math.max(0, Math.min(1, layer.maskDensity ?? 1))
+	for (let i = 0; i < d.length; i += 4) {
+		const a = d[i + 3]!
+		if (a === 0) continue
+		let mWeight = effOp
+		if (maskData) {
+			const raw = (maskData[i]! / 255) * (maskData[i + 3]! / 255)
+			const m = maskInv ? 1 - raw : raw
+			mWeight *= 1 - maskDen + m * maskDen
+		}
+		if (mWeight <= 0.001) continue
+		const r0 = d[i]! / 255
+		const g0 = d[i + 1]! / 255
+		const b0 = d[i + 2]! / 255
+		const [gr, gg, gb] = evaluateDarkroomRgb([r0, g0, b0], layer.adjustments)
+		d[i] = Math.round((r0 + (gr - r0) * mWeight) * 255)
+		d[i + 1] = Math.round((g0 + (gg - g0) * mWeight) * 255)
+		d[i + 2] = Math.round((b0 + (gb - b0) * mWeight) * 255)
+	}
+	ctx.putImageData(imgData, 0, 0)
+}
+
+/** Composites 2+ layers (bottom-to-top order) onto their full unclipped union bounding box (or explicit fixedBounds). */
 export async function mergeLayersToRaster(
 	layersBottomToTop: Layer[],
-	mergedName?: string
+	mergedName?: string,
+	fixedBounds?: RectBounds
 ): Promise<Layer | null> {
 	if (typeof document === 'undefined' || layersBottomToTop.length === 0) return null
-	const bounds = computeLayersUnionBounds(layersBottomToTop)
+	const contentLayers = layersBottomToTop.filter((l) => l.kind !== 'adjustment')
+	const bounds =
+		fixedBounds ??
+		computeLayersUnionBounds(contentLayers.length > 0 ? contentLayers : layersBottomToTop)
 	if (!bounds) return null
 
 	const canvas = document.createElement('canvas')
@@ -288,6 +347,10 @@ export async function mergeLayersToRaster(
 	if (!ctx) return null
 
 	for (const layer of layersBottomToTop) {
+		if (layer.kind === 'adjustment') {
+			await applyAdjustmentLayerToCanvas2D(ctx, layer, bounds.x, bounds.y)
+			continue
+		}
 		let src = await renderLayerToCanvas(layer)
 		if (!src) continue
 		if (layer.maskDataUrl && layer.maskMode === 'opacity') {

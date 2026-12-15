@@ -75,7 +75,7 @@ export function ShortcutsDialog() {
 			className="w-[540px]"
 		>
 			<div className="border-border-subtle flex items-center justify-between border-b px-4 py-3">
-				<h1 id="shortcuts-dialog-title" className="font-heading text-base">
+				<h1 id="shortcuts-dialog-title" className="text-[13.5px] font-semibold tracking-tight">
 					{t('shortcutsTitle')}
 				</h1>
 				<button

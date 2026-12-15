@@ -740,7 +740,10 @@ export function ExportDialog() {
 			{/* Header */}
 			<div className="border-border-subtle flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2.5">
 				<div className="flex min-w-0 items-center gap-2.5">
-					<h1 id="export-dialog-title" className="font-heading text-base whitespace-nowrap">
+					<h1
+						id="export-dialog-title"
+						className="text-[13.5px] font-semibold tracking-tight whitespace-nowrap"
+					>
 						{t('exportTitle')}
 					</h1>
 					<span className="text-ink-muted bg-panel border-border-subtle hidden truncate rounded border px-2 py-0.5 text-[11px] sm:inline-block">

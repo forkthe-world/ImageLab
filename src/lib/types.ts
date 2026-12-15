@@ -456,7 +456,7 @@ export type ActiveOpCardKind = LayerModuleId | 'paint' | 'light' | 'relight' | '
 
 export type InspectorTab = 'ai' | 'layer' | 'relight' | 'refs'
 
-export type LayerKind = 'raster' | 'text' | 'svg'
+export type LayerKind = 'raster' | 'text' | 'svg' | 'adjustment' | 'smart'
 
 export type LayerTypeFamily = 'raster' | 'vector' | 'text' | 'dynamic' | 'smart'
 
@@ -480,25 +480,30 @@ export type LayerConvertTarget = 'raster' | 'vector' | 'pixel-art' | 'pattern'
 
 export type VectorizeMethod = 'silhouette' | 'multicolor' | 'ai-clean'
 
+export type VectorTraceColorMode = 'auto' | 'alpha' | 'bw' | 'grayscale' | 'color'
+
 export type PixelQuantizePaletteId = 'adaptive' | 'db32' | 'pico8' | 'gameboy' | 'endesga32'
 
 export type QuantizeDitherMode = 'none' | 'bayer4' | 'floyd-steinberg'
 
 export interface LayerConvertOptions {
 	target: LayerConvertTarget
-	outputMode?: 'replace' | 'duplicate'
+	outputMode?: 'replace' | 'duplicate' | 'smart'
 	// Rasterize options
 	rasterScale?: 1 | 2 | 4
 	bakeAdjustments?: boolean
 	// Vectorize options
 	vectorMethod?: VectorizeMethod
+	traceColorMode?: VectorTraceColorMode
 	threshold?: number
 	invertThreshold?: boolean
+	ignoreWhite?: boolean
 	colorCount?: number
 	smoothness?: number
 	cornerAngleDeg?: number
 	minAreaPx?: number
 	strokeOnly?: boolean
+	includeStroke?: boolean
 	// Pixel-Art options
 	pixelSize?: number
 	paletteId?: PixelQuantizePaletteId
@@ -641,6 +646,8 @@ export interface Layer {
 	isAiGuide?: boolean
 	colorTag?: LayerColorTag
 	groupId?: string
+	/** Links a `kind: 'smart'` layer instance to a reusable `SmartContainerSource` in `doc.smartSources`. */
+	smartSourceId?: string
 	svgMarkup?: string
 	shapeSpec?: VectorShapeSpec
 	proceduralSpec?: ProceduralSvgSpec
@@ -848,6 +855,10 @@ export interface ProceduralFeature {
 	stale?: boolean
 	coalesceKey?: string
 	mergeCount?: number
+	/** Target layer display name for scannable timeline tooltips (e.g. "Rounded Rect 3"). */
+	targetName?: string
+	/** Concise human delta summary (e.g. "513×360", "65%", "45°"). */
+	detail?: string
 	aiMeta?: {
 		action: AiActionKind
 		prompt: string
@@ -887,6 +898,34 @@ export interface DocumentSnapshot {
 	isInitial?: boolean
 }
 
+export interface SmartContainerSource {
+	id: string
+	name: string
+	width: number
+	height: number
+	layers: Layer[]
+	groups?: LayerGroup[]
+}
+
+export interface SmartEditFrame {
+	sourceId: string
+	layerId: string
+	sourceName: string
+	parentName: string
+	parentWidth: number
+	parentHeight: number
+	parentAspectRatio: AspectRatio
+	parentBackgroundColor: string | 'transparent'
+	parentLayers: Layer[]
+	parentGroups?: LayerGroup[]
+	parentGuides?: CanvasGuide[]
+	parentSelectedLayerId: string | null
+	parentHistory: HistoryOp[]
+	parentHistoryIndex: number
+	parentSnapshots?: DocumentSnapshot[]
+	parentTimeline?: ProceduralTimelineState
+}
+
 export interface DocumentContentSnapshot {
 	width: number
 	height: number
@@ -895,6 +934,7 @@ export interface DocumentContentSnapshot {
 	backgroundColor: string | 'transparent'
 	layers: Layer[]
 	groups?: LayerGroup[]
+	smartSources?: Record<string, SmartContainerSource>
 	guides?: CanvasGuide[]
 	postFx?: PostFilterSettings
 	domainProfile?: DomainProfileId
@@ -914,6 +954,7 @@ export interface DocumentHistoryDelta {
 	backgroundColor?: string | 'transparent'
 	selectedLayerId?: string | null
 	groups?: LayerGroup[] | null
+	smartSources?: Record<string, SmartContainerSource> | null
 	guides?: CanvasGuide[] | null
 	postFx?: PostFilterSettings | null
 	domainProfile?: DomainProfileId | null
@@ -937,6 +978,14 @@ export interface HistoryOp {
 	costUsd?: number
 	coalesceKey?: string
 	mergeCount?: number
+	/** Target layer display name (e.g. "Rounded Rect 3"). */
+	targetName?: string
+	/** Concise delta readout (e.g. "513×360", "65%", "45°"). */
+	detail?: string
+	/** Linked Procedural Timeline feature ID for bidirectional highlight correlation. */
+	featureId?: string
+	/** Semantic feature kind for distinct per-action iconography. */
+	featureKind?: ProceduralFeatureKind
 	snapshot?: DocumentContentSnapshot
 	forward?: DocumentHistoryDelta
 	backward?: DocumentHistoryDelta
@@ -960,6 +1009,9 @@ export interface StudioDocument {
 	backgroundColor: string | 'transparent'
 	layers: Layer[]
 	groups?: LayerGroup[]
+	smartSources?: Record<string, SmartContainerSource>
+	/** Transient breadcrumb isolation stack when editing inside Smart Container(s). Not persisted to disk. */
+	smartEditStack?: SmartEditFrame[]
 	guides?: CanvasGuide[]
 	postFx?: PostFilterSettings
 	domainProfile?: DomainProfileId

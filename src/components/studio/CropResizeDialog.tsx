@@ -123,17 +123,17 @@ export function CropResizeDialog() {
 			aria-labelledby="crop-resize-title"
 			className="w-[440px]"
 		>
-			<div className="border-border-subtle flex items-center justify-between border-b px-4 py-3">
-				<h1 id="crop-resize-title" className="font-heading text-base">
+			<div className="border-border-subtle flex items-center justify-between border-b px-4 py-2.5">
+				<h1 id="crop-resize-title" className="text-[13.5px] font-semibold tracking-tight">
 					{t('cropResizeTitle')}
 				</h1>
 				<button
 					type="button"
 					aria-label={t('close')}
 					onClick={() => dialogRef.current?.close()}
-					className="hover:bg-hover rounded p-1"
+					className="text-ink-muted hover:bg-hover hover:text-ink rounded p-1"
 				>
-					<X className="h-4 w-4" aria-hidden="true" />
+					<X className="h-3.5 w-3.5" aria-hidden="true" />
 				</button>
 			</div>
 
@@ -193,7 +193,7 @@ export function CropResizeDialog() {
 								<button
 									type="button"
 									onClick={handleTrimToVisible}
-									className="ds-btn ds-btn-secondary w-full text-[11px]"
+									className="ds-btn ds-btn-secondary h-7 w-full px-2.5 text-[11px]"
 								>
 									{t('trimToLayers')}
 								</button>
@@ -241,27 +241,6 @@ export function CropResizeDialog() {
 									className="bg-surface border-border-strong font-mono-num w-full rounded border px-2 py-1"
 								/>
 							</label>
-						</div>
-
-						<div className="flex justify-end gap-2 pt-1">
-							<button
-								type="button"
-								onClick={() => dialogRef.current?.close()}
-								className="ds-btn ds-btn-secondary"
-							>
-								{t('cancel')}
-							</button>
-							<button
-								type="button"
-								onClick={() => {
-									cropDocumentCanvas({ x: cropX, y: cropY, width: cropW, height: cropH })
-									requestFitView()
-									dialogRef.current?.close()
-								}}
-								className="ds-btn ds-btn-primary"
-							>
-								{t('applyCrop')}
-							</button>
 						</div>
 					</>
 				) : (
@@ -316,28 +295,42 @@ export function CropResizeDialog() {
 								))}
 							</div>
 						</div>
-
-						<div className="flex justify-end gap-2 pt-1">
-							<button
-								type="button"
-								onClick={() => dialogRef.current?.close()}
-								className="ds-btn ds-btn-secondary"
-							>
-								{t('cancel')}
-							</button>
-							<button
-								type="button"
-								onClick={() => {
-									resizeDocumentCanvas(resW, resH)
-									requestFitView()
-									dialogRef.current?.close()
-								}}
-								className="ds-btn ds-btn-primary"
-							>
-								{t('applyResize')}
-							</button>
-						</div>
 					</>
+				)}
+			</div>
+
+			<div className="border-border-subtle flex items-center justify-end gap-2 border-t px-4 py-2.5">
+				<button
+					type="button"
+					onClick={() => dialogRef.current?.close()}
+					className="ds-btn ds-btn-secondary h-7 px-3 text-[11.5px]"
+				>
+					{t('cancel')}
+				</button>
+				{tab === 'crop' ? (
+					<button
+						type="button"
+						onClick={() => {
+							cropDocumentCanvas({ x: cropX, y: cropY, width: cropW, height: cropH })
+							requestFitView()
+							dialogRef.current?.close()
+						}}
+						className="ds-btn ds-btn-primary h-7 px-3.5 text-[11.5px]"
+					>
+						{t('applyCrop')}
+					</button>
+				) : (
+					<button
+						type="button"
+						onClick={() => {
+							resizeDocumentCanvas(resW, resH)
+							requestFitView()
+							dialogRef.current?.close()
+						}}
+						className="ds-btn ds-btn-primary h-7 px-3.5 text-[11.5px]"
+					>
+						{t('applyResize')}
+					</button>
 				)}
 			</div>
 		</dialog>

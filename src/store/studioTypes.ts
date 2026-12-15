@@ -257,6 +257,7 @@ export interface StudioState {
 	timelineScopeFilter: 'all' | 'layer'
 	timelineSelectedFeatureIds: string[]
 	timelinePlaying: boolean
+	hoveredTimelineFeatureId: string | null
 
 	// Actions
 	setWorkspaceHydrated: (hydrated: boolean) => void
@@ -553,6 +554,12 @@ export interface StudioState {
 	) => void
 	offsetActiveLayer50: () => Promise<void>
 	addBlankPaintLayer: () => string
+	addAdjustmentLayer: (opts?: {
+		name?: string
+		adjustments?: Partial<ColorAdjustments>
+		clippedToBelow?: boolean
+	}) => string
+	extractAdjustmentsToLayer: (layerId: string) => string | null
 	addAiGuideLayer: () => string
 	toggleLayerAiGuide: (layerId: string) => void
 	addVectorShapeLayer: (spec: VectorShapeSpec & { x: number; y: number }) => string
@@ -586,9 +593,17 @@ export interface StudioState {
 	applyLayerConversionResult: (
 		layerId: string,
 		result: LayerConversionResult,
-		outputMode?: 'replace' | 'duplicate'
+		outputMode?: 'replace' | 'duplicate' | 'smart'
 	) => boolean
 	setLayerSampling: (layerId: string, sampling: LayerPixelSampling) => void
+	wrapLayersInSmartContainer: (
+		layerIds?: string[],
+		opts?: { name?: string }
+	) => Promise<string | null>
+	enterSmartContainer: (layerId: string) => boolean
+	exitSmartContainer: (targetDepth?: number) => Promise<boolean>
+	unpackSmartContainer: (layerId: string) => boolean
+	makeSmartInstanceIndependent: (layerId: string) => boolean
 	setHasDoodleOverlay: (has: boolean) => void
 	clearDoodle: () => void
 	setZoom: (zoom: number) => void
@@ -853,6 +868,7 @@ export interface StudioState {
 	setTimelineScopeFilter: (filter: 'all' | 'layer') => void
 	setTimelineSelectedFeatureIds: (ids: string[]) => void
 	setTimelinePlaying: (playing: boolean) => void
+	setHoveredTimelineFeatureId: (id: string | null) => void
 	setTimelineRollbackIndex: (index: number) => void
 	beginEditTimelineFeature: (featureId: string) => void
 	endEditTimelineFeature: () => void

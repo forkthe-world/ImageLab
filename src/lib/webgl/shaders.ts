@@ -57,6 +57,7 @@ uniform int uHasClipBase;
 uniform mat2 uNormalRotMat;
 uniform float uOpacity;
 uniform int uBlendMode;
+uniform int uIsAdjustment;
 uniform int uHasMask;
 uniform int uMaskMode;
 uniform int uMaskInverted;
@@ -382,12 +383,22 @@ vec3 adjustColor(vec3 col, vec2 uv) {
 
 	if (abs(uClarity) > 0.0005) {
 		vec2 off = uLayerTexelSize * 2.5;
-		float nL = (
-			dot(texture(uLayerTex, clamp(uv + vec2(off.x, 0.0), 0.0, 1.0)).rgb, vec3(0.2126, 0.7152, 0.0722)) +
-			dot(texture(uLayerTex, clamp(uv - vec2(off.x, 0.0), 0.0, 1.0)).rgb, vec3(0.2126, 0.7152, 0.0722)) +
-			dot(texture(uLayerTex, clamp(uv + vec2(0.0, off.y), 0.0, 1.0)).rgb, vec3(0.2126, 0.7152, 0.0722)) +
-			dot(texture(uLayerTex, clamp(uv - vec2(0.0, off.y), 0.0, 1.0)).rgb, vec3(0.2126, 0.7152, 0.0722))
-		) * 0.25;
+		float nL;
+		if (uIsAdjustment == 1) {
+			nL = (
+				dot(texture(uBackdrop, clamp(vFboUv + vec2(off.x, 0.0), 0.0, 1.0)).rgb, vec3(0.2126, 0.7152, 0.0722)) +
+				dot(texture(uBackdrop, clamp(vFboUv - vec2(off.x, 0.0), 0.0, 1.0)).rgb, vec3(0.2126, 0.7152, 0.0722)) +
+				dot(texture(uBackdrop, clamp(vFboUv + vec2(0.0, off.y), 0.0, 1.0)).rgb, vec3(0.2126, 0.7152, 0.0722)) +
+				dot(texture(uBackdrop, clamp(vFboUv - vec2(0.0, off.y), 0.0, 1.0)).rgb, vec3(0.2126, 0.7152, 0.0722))
+			) * 0.25;
+		} else {
+			nL = (
+				dot(texture(uLayerTex, clamp(uv + vec2(off.x, 0.0), 0.0, 1.0)).rgb, vec3(0.2126, 0.7152, 0.0722)) +
+				dot(texture(uLayerTex, clamp(uv - vec2(off.x, 0.0), 0.0, 1.0)).rgb, vec3(0.2126, 0.7152, 0.0722)) +
+				dot(texture(uLayerTex, clamp(uv + vec2(0.0, off.y), 0.0, 1.0)).rgb, vec3(0.2126, 0.7152, 0.0722)) +
+				dot(texture(uLayerTex, clamp(uv - vec2(0.0, off.y), 0.0, 1.0)).rgb, vec3(0.2126, 0.7152, 0.0722))
+			) * 0.25;
+		}
 		float curL = dot(col, vec3(0.2126, 0.7152, 0.0722));
 		float midW = max(0.0, 4.0 * clamp(curL, 0.0, 1.0) * (1.0 - clamp(curL, 0.0, 1.0)));
 		col += (curL - nL) * uClarity * 0.85 * midW;
@@ -459,6 +470,50 @@ void main() {
 	vec4 bg = texture(uBackdrop, vFboUv);
 
 	vec2 artPx = vTopUv * uArtboardSize;
+
+	// Full-GPU Adjustment Layer Pass: grades accumulated backdrop directly with mask, clip, blend & opacity
+	if (uIsAdjustment == 1) {
+		float effMask = uHasMask == 1 ? sampleMaskValue(vTopUv) : 1.0;
+
+		if (uInspectChannel != 0) {
+			if (uInspectChannel == 4 && uHasMask == 1) {
+				fragColor = vec4(vec3(effMask), 1.0);
+				return;
+			}
+			fragColor = bg;
+			return;
+		}
+
+		float clipAlpha = 1.0;
+		if (uHasClipBase == 1) {
+			vec3 clipP = uClipBaseMatInv * vec3(artPx, 1.0);
+			if (clipP.x < 0.0 || clipP.x > 1.0 || clipP.y < 0.0 || clipP.y > 1.0) {
+				clipAlpha = 0.0;
+			} else {
+				clipAlpha = texture(uClipBaseTex, clipP.xy).a;
+			}
+		}
+
+		float rubylithOverlayA = 0.0;
+		if (uMaskRubylith == 1 && uHasMask == 1 && uMaskDisabled == 0) {
+			rubylithOverlayA = uMaskMode == 1 ? effMask * 0.44 : (1.0 - effMask) * 0.44;
+		}
+
+		float maskFactor = (uHasMask == 1 && uMaskMode == 0 && uMaskDisabled == 0) ? effMask : 1.0;
+		float effWeight = clamp(uOpacity * maskFactor * clipAlpha, 0.0, 1.0);
+
+		vec4 outCol = bg;
+		if (bg.a > 0.001 && effWeight > 0.001) {
+			vec3 graded = adjustColor(bg.rgb, vTopUv);
+			vec3 blended = applyBlend(bg.rgb, graded, uBlendMode);
+			outCol = vec4(mix(bg.rgb, blended, effWeight), bg.a);
+		}
+		if (rubylithOverlayA > 0.001) {
+			outCol = porterDuffOver(outCol, vec3(0.88, 0.16, 0.18), rubylithOverlayA);
+		}
+		fragColor = outCol;
+		return;
+	}
 	// 2.5D parallax shift using layer zDepth and optional per-pixel depth map
 	if (uParallaxEnabled > 0.5 && uInspectChannel == 0) {
 		float depthBoost = 1.0 - uLayerZDepth;

@@ -84,6 +84,7 @@ import { getActiveDocument, useStudioStore } from '../../store/studioStore'
 import { drawViewportOverlay } from './viewport/drawViewportOverlay'
 import { FloatingOpCard } from './viewport/FloatingOpCard'
 import { InspectChannelBanner } from './viewport/InspectChannelBanner'
+import { SmartBreadcrumbBar } from './viewport/SmartBreadcrumbBar'
 import { SelectionFloatingPill } from './viewport/SelectionFloatingPill'
 import { hasToolQuickParams, ToolQuickPopover } from './viewport/ToolQuickPopover'
 import { ViewportContextMenu } from './viewport/ViewportContextMenu'
@@ -714,7 +715,11 @@ export function Viewport({
 		}
 
 		const isPathOnly = st.penOutputMode === 'path'
-		const strokeW = isPathOnly ? 0 : closeLoop ? st.shapeStrokeWidth : Math.max(2, st.shapeStrokeWidth)
+		const strokeW = isPathOnly
+			? 0
+			: closeLoop
+				? st.shapeStrokeWidth
+				: Math.max(2, st.shapeStrokeWidth)
 		const reframed = reframeVectorPathBounds({ subPaths: [sub] }, 0, 0, Math.max(1, strokeW))
 		st.addVectorPathLayer({
 			...(isPathOnly ? { name: 'Work Path' } : {}),
@@ -4465,12 +4470,16 @@ export function Viewport({
 		}
 		if (activeTool === 'select') {
 			const hit = compositorRef.current?.hitTestLayerAt(activeDoc, ax, ay)
-			if (hit && hit.kind === 'text') {
+			if (hit && hit.kind === 'smart') {
+				useStudioStore.getState().enterSmartContainer(hit.id)
+			} else if (hit && hit.kind === 'text') {
 				selectLayer(hit.id)
 				openInlineTextForLayer(hit)
 			} else if (hit && hit.kind === 'svg' && hit.shapeSpec) {
 				selectLayer(hit.id)
 				useStudioStore.getState().setActiveTool('direct-select')
+			} else if (!hit && activeDoc.smartEditStack && activeDoc.smartEditStack.length > 0) {
+				void useStudioStore.getState().exitSmartContainer()
 			}
 		}
 	}
@@ -4705,6 +4714,16 @@ export function Viewport({
 					multiSelected={multiSelected}
 					compositorRef={compositorRef}
 					onClose={() => setContextMenu(null)}
+				/>
+			)}
+
+			{/* Smart Container Breadcrumb Isolation Bar */}
+			{activeDoc.smartEditStack && activeDoc.smartEditStack.length > 0 && (
+				<SmartBreadcrumbBar
+					rootDocName={activeDoc.name}
+					stack={activeDoc.smartEditStack}
+					onExitToDepth={(depth) => void useStudioStore.getState().exitSmartContainer(depth)}
+					onDone={() => void useStudioStore.getState().exitSmartContainer()}
 				/>
 			)}
 

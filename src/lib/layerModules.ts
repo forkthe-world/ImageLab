@@ -24,7 +24,7 @@ export const LAYER_MODULE_CATALOG: LayerModuleMeta[] = [
 	{ id: 'tone', label: 'Tone & Exposure', removable: true },
 	{ id: 'darkroom', label: 'Darkroom HDR', removable: true },
 	{ id: 'wheels', label: '3-Way Color Wheels', removable: true },
-	{ id: 'print-fx', label: 'Print & Film FX', removable: true },
+	{ id: 'print-fx', label: 'Canvas FX (Print & Film)', removable: true },
 	{ id: 'perception', label: '3D & PBR Maps', removable: true }
 ]
 
@@ -61,7 +61,8 @@ export function hasNonZeroDarkroom(adj: Layer['adjustments']): boolean {
 		Math.abs(adj.whites ?? 0) > 1e-4 ||
 		Math.abs(adj.blacks ?? 0) > 1e-4 ||
 		Math.abs(adj.clarity ?? 0) > 1e-4 ||
-		Math.abs(adj.dehaze ?? 0) > 1e-4
+		Math.abs(adj.dehaze ?? 0) > 1e-4 ||
+		Boolean(adj.curves)
 	)
 }
 
@@ -69,6 +70,10 @@ export function hasNonZeroWheels(adj: Layer['adjustments']): boolean {
 	const check = (pair?: [number, number]) =>
 		pair ? Math.abs(pair[0]) > 1e-4 || Math.abs(pair[1]) > 1e-4 : false
 	return check(adj.shadowTint) || check(adj.midtoneTint) || check(adj.highlightTint)
+}
+
+export function hasAnyNonDefaultAdjustments(adj: Layer['adjustments']): boolean {
+	return hasNonZeroTone(adj) || hasNonZeroDarkroom(adj) || hasNonZeroWheels(adj)
 }
 
 export function hasNonDefaultPostFx(postFx?: PostFilterSettings): boolean {
@@ -112,6 +117,11 @@ export function inferActiveLayerModules(
 	postFx?: PostFilterSettings
 ): LayerModuleId[] {
 	const set = new Set<LayerModuleId>(layer.enabledModules ?? [])
+	if (layer.kind === 'adjustment') {
+		set.add('tone')
+		set.add('darkroom')
+		set.add('wheels')
+	}
 	if (layer.shapeSpec) set.add('shape')
 	if (layer.proceduralSpec) set.add('procedural')
 	if (layer.patternSpec) set.add('pattern')

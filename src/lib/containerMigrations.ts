@@ -3,7 +3,7 @@
 // Description: Validates project.json payloads on open, backfills defaults for older minor
 // revisions, preserves unknown extension namespaces, and runs declarative v->v+1 migrations.
 
-export const IMAGELAB_SCHEMA_REVISION = '1.7'
+export const IMAGELAB_SCHEMA_REVISION = '1.9'
 
 export type ContainerErrorCode =
 	'invalid_archive' | 'unsupported_version' | 'integrity_failed' | 'invalid_schema'
@@ -115,6 +115,7 @@ export function validateAndNormalizeProjectV1(raw: unknown): Record<string, unkn
 					? item.colorTag
 					: undefined,
 			groupId: typeof item.groupId === 'string' ? item.groupId : undefined,
+			smartSourceId: typeof item.smartSourceId === 'string' ? item.smartSourceId : undefined,
 			adjustments: {
 				exposure: typeof adj.exposure === 'number' ? adj.exposure : 0,
 				contrast: typeof adj.contrast === 'number' ? adj.contrast : 0,
@@ -153,6 +154,7 @@ export function validateAndNormalizeProjectV1(raw: unknown): Record<string, unkn
 				: null,
 		layers: normalizedLayers,
 		groups: Array.isArray(raw.groups) ? raw.groups : undefined,
+		smartSources: isPlainObject(raw.smartSources) ? raw.smartSources : undefined,
 		postFx: isPlainObject(raw.postFx) ? raw.postFx : undefined,
 		domainProfile:
 			typeof raw.domainProfile === 'string' &&

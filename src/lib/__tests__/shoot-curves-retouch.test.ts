@@ -51,6 +51,32 @@ describe('toneCurve & darkroomMath — Monotonic Cubic Hermite 1D-LUT Engine', (
 			assert.ok(steep[i]! >= 0 && steep[i]! <= 1)
 		}
 
+		// Single midpoint drag produces a smooth Photoshop-style bowed spline from (0,0) to (1,1)
+		const bowed = evaluateChannelCurveLut([
+			{ x: 0, y: 0 },
+			{ x: 0.5, y: 0.25 },
+			{ x: 1, y: 1 }
+		])
+		assert.ok(Math.abs(bowed[0]! - 0) < 1e-4)
+		assert.ok(Math.abs(bowed[128]! - 0.25) < 0.01)
+		assert.ok(Math.abs(bowed[255]! - 1) < 1e-4)
+		// Smooth parabolic bow (not piecewise-linear 0.125 / 0.625)
+		assert.ok(bowed[64]! < 0.11, `Expected smooth toe bow < 0.11, got ${bowed[64]}`)
+		assert.ok(bowed[191]! < 0.59, `Expected smooth shoulder bow < 0.59, got ${bowed[191]}`)
+		for (let i = 1; i < 256; i++) {
+			assert.ok(bowed[i]! >= bowed[i - 1]! - 1e-5)
+		}
+
+		// Moving first & last handles clamps black/white points cleanly
+		const movedEnds = evaluateChannelCurveLut([
+			{ x: 0.12, y: 0.04 },
+			{ x: 0.88, y: 0.94 }
+		])
+		assert.ok(Math.abs(movedEnds[0]! - 0.04) < 1e-4)
+		assert.ok(Math.abs(movedEnds[20]! - 0.04) < 1e-4)
+		assert.ok(Math.abs(movedEnds[240]! - 0.94) < 1e-4)
+		assert.ok(Math.abs(movedEnds[255]! - 0.94) < 1e-4)
+
 		// Matte Film preset lifts black point > 0 and lowers peak white < 255
 		const matteLut = buildCombinedRgbaCurveLut(TONE_CURVE_PRESETS['matte-film'].curves)
 		assert.equal(isDefaultToneCurveSet(TONE_CURVE_PRESETS['matte-film'].curves), false)

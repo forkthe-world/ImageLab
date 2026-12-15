@@ -1,33 +1,183 @@
-// Convert Layer Type Studio Dialog
-// --------------------------------
-// Description: Native <dialog> for 2-tier Simple ($0) and Advanced/AI layer type conversions
-// (Raster, Vector Silhouette/Multi-Color/AI, Pixel-Art Quantize, Live Pattern Tile) with live preview.
+// Convert Layer & Illustrator Image Trace Studio Dialog
+// -----------------------------------------------------
+// Description: Native <dialog> with interactive zoomable/split/outline preview canvas,
+// Illustrator-style Image Trace presets & modes (Color, Grayscale, B&W, Alpha, AI Clean),
+// Rasterize scaling, Pixel-Art quantization, and Pattern Tile conversion.
 
 import { Loader2, Sparkles, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { getEffectiveKey } from '../../lib/aiClient'
 import { getLayerTypeInfo } from '../../lib/layerClassification'
 import { computeLayerConversion, type LayerConversionResult } from '../../lib/layerConvert'
+import { renderLayerToCanvas } from '../../lib/layerRasterize'
 import { PIXEL_QUANTIZE_PALETTES } from '../../lib/pixelQuantize'
 import type {
 	LayerConvertOptions,
 	LayerConvertTarget,
 	PixelQuantizePaletteId,
 	QuantizeDitherMode,
-	VectorizeMethod
+	VectorizeMethod,
+	VectorTraceColorMode
 } from '../../lib/types'
+import { isCurvedSegment } from '../../lib/vectorPath'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
 import { StudioSlider } from './StudioSlider'
 
 const TARGET_LABEL: Record<LayerConvertTarget, string> = {
-	vector: 'Vector',
+	vector: 'Vectorize',
 	raster: 'Raster',
 	'pixel-art': 'Pixel Art',
 	pattern: 'Pattern'
 }
 
+type PreviewViewMode = 'result' | 'result-outlines' | 'outlines' | 'split' | 'source'
+type PreviewZoomMode = 'fit' | 1 | 2 | 4
+
+interface VectorTracePreset {
+	id: string
+	label: string
+	method: VectorizeMethod
+	colorMode: VectorTraceColorMode
+	colorCount: number
+	threshold: number
+	pathFit: number
+	cornerAngleDeg: number
+	minAreaPx: number
+	ignoreWhite: boolean
+	fills: boolean
+	strokes: boolean
+}
+
+const VECTOR_TRACE_PRESETS: readonly VectorTracePreset[] = [
+	{
+		id: 'logo-bw',
+		label: 'Logo B&W',
+		method: 'silhouette',
+		colorMode: 'bw',
+		colorCount: 2,
+		threshold: 140,
+		pathFit: 72,
+		cornerAngleDeg: 118,
+		minAreaPx: 14,
+		ignoreWhite: true,
+		fills: true,
+		strokes: false
+	},
+	{
+		id: '3-color',
+		label: '3 Colors',
+		method: 'multicolor',
+		colorMode: 'color',
+		colorCount: 3,
+		threshold: 128,
+		pathFit: 55,
+		cornerAngleDeg: 115,
+		minAreaPx: 28,
+		ignoreWhite: false,
+		fills: true,
+		strokes: false
+	},
+	{
+		id: '6-color',
+		label: '6 Colors',
+		method: 'multicolor',
+		colorMode: 'color',
+		colorCount: 6,
+		threshold: 128,
+		pathFit: 62,
+		cornerAngleDeg: 115,
+		minAreaPx: 20,
+		ignoreWhite: false,
+		fills: true,
+		strokes: false
+	},
+	{
+		id: '16-color',
+		label: '16 High-Fi',
+		method: 'multicolor',
+		colorMode: 'color',
+		colorCount: 16,
+		threshold: 128,
+		pathFit: 78,
+		cornerAngleDeg: 110,
+		minAreaPx: 10,
+		ignoreWhite: false,
+		fills: true,
+		strokes: false
+	},
+	{
+		id: 'grayscale',
+		label: 'Grayscale',
+		method: 'multicolor',
+		colorMode: 'grayscale',
+		colorCount: 6,
+		threshold: 128,
+		pathFit: 60,
+		cornerAngleDeg: 115,
+		minAreaPx: 22,
+		ignoreWhite: false,
+		fills: true,
+		strokes: false
+	},
+	{
+		id: 'line-art',
+		label: 'Line Art',
+		method: 'silhouette',
+		colorMode: 'bw',
+		colorCount: 2,
+		threshold: 155,
+		pathFit: 80,
+		cornerAngleDeg: 122,
+		minAreaPx: 8,
+		ignoreWhite: true,
+		fills: false,
+		strokes: true
+	},
+	{
+		id: 'silhouette',
+		label: 'Silhouette',
+		method: 'silhouette',
+		colorMode: 'alpha',
+		colorCount: 2,
+		threshold: 128,
+		pathFit: 65,
+		cornerAngleDeg: 115,
+		minAreaPx: 16,
+		ignoreWhite: false,
+		fills: true,
+		strokes: false
+	},
+	{
+		id: 'ai-clean',
+		label: 'AI Clean',
+		method: 'ai-clean',
+		colorMode: 'color',
+		colorCount: 8,
+		threshold: 128,
+		pathFit: 70,
+		cornerAngleDeg: 115,
+		minAreaPx: 18,
+		ignoreWhite: false,
+		fills: true,
+		strokes: false
+	}
+]
+
+function loadImg(src: string): Promise<HTMLImageElement> {
+	return new Promise((resolve, reject) => {
+		const img = new Image()
+		img.onload = () => resolve(img)
+		img.onerror = () => reject(new Error('Image decode failed'))
+		img.src = src
+	})
+}
+
 export function ConvertLayerDialog() {
 	const dialogRef = useRef<HTMLDialogElement>(null)
+	const previewCanvasRef = useRef<HTMLCanvasElement>(null)
+	const sourceImgRef = useRef<HTMLCanvasElement | null>(null)
+	const resultImgRef = useRef<HTMLImageElement | null>(null)
+
 	const convertDialogState = useStudioStore((s) => s.convertDialogState)
 	const closeConvertLayerDialog = useStudioStore((s) => s.closeConvertLayerDialog)
 	const applyLayerConversionResult = useStudioStore((s) => s.applyLayerConversionResult)
@@ -49,21 +199,38 @@ export function ConvertLayerDialog() {
 	)
 
 	const [target, setTarget] = useState<LayerConvertTarget>('vector')
-	const [outputMode, setOutputMode] = useState<'replace' | 'duplicate'>('replace')
+	const [outputMode, setOutputMode] = useState<'replace' | 'duplicate' | 'smart'>('replace')
+
+	// Preview controls
+	const [viewMode, setViewMode] = useState<PreviewViewMode>('result')
+	const [zoomMode, setZoomMode] = useState<PreviewZoomMode>('fit')
+	const [splitRatio, setSplitRatio] = useState(0.5)
+	const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 })
+	const [sourceReadySeq, setSourceReadySeq] = useState(0)
+	const [resultReadySeq, setResultReadySeq] = useState(0)
+	const dragRef = useRef<
+		| null
+		| { kind: 'split' }
+		| { kind: 'pan'; startX: number; startY: number; origX: number; origY: number }
+	>(null)
 
 	// Rasterize params
 	const [rasterScale, setRasterScale] = useState<1 | 2 | 4>(1)
 	const [bakeAdjustments, setBakeAdjustments] = useState(false)
 
-	// Vectorize params
-	const [vectorMethod, setVectorMethod] = useState<VectorizeMethod>('silhouette')
+	// Illustrator Image Trace params
+	const [activePresetId, setActivePresetId] = useState<string>('6-color')
+	const [vectorMethod, setVectorMethod] = useState<VectorizeMethod>('multicolor')
+	const [traceColorMode, setTraceColorMode] = useState<VectorTraceColorMode>('color')
 	const [threshold, setThreshold] = useState(128)
 	const [invertThreshold, setInvertThreshold] = useState(false)
+	const [ignoreWhite, setIgnoreWhite] = useState(false)
 	const [colorCount, setColorCount] = useState(6)
-	const [smoothness, setSmoothness] = useState(0.45)
+	const [pathFit, setPathFit] = useState(62)
 	const [cornerAngleDeg, setCornerAngleDeg] = useState(115)
-	const [minAreaPx, setMinAreaPx] = useState(16)
-	const [strokeOnly, setStrokeOnly] = useState(false)
+	const [minAreaPx, setMinAreaPx] = useState(20)
+	const [fillsEnabled, setFillsEnabled] = useState(true)
+	const [strokesEnabled, setStrokesEnabled] = useState(false)
 
 	// Pixel-Art params
 	const [pixelSize, setPixelSize] = useState(8)
@@ -74,13 +241,27 @@ export function ConvertLayerDialog() {
 	// Pattern params
 	const [patternScale, setPatternScale] = useState(0.35)
 
-	// Preview state
+	// Async computation state
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState<string | null>(null)
 	const [preview, setPreview] = useState<LayerConversionResult | null>(null)
 	const runSeqRef = useRef(0)
 
-	// Sync target & native dialog open state
+	const applyPreset = (p: VectorTracePreset) => {
+		setActivePresetId(p.id)
+		setVectorMethod(p.method)
+		setTraceColorMode(p.colorMode)
+		setColorCount(p.colorCount)
+		setThreshold(p.threshold)
+		setPathFit(p.pathFit)
+		setCornerAngleDeg(p.cornerAngleDeg)
+		setMinAreaPx(p.minAreaPx)
+		setIgnoreWhite(p.ignoreWhite)
+		setFillsEnabled(p.fills)
+		setStrokesEnabled(p.strokes)
+	}
+
+	// Sync target, source snapshot & native dialog open state
 	useEffect(() => {
 		const dlg = dialogRef.current
 		if (!dlg) return
@@ -91,16 +272,53 @@ export function ConvertLayerDialog() {
 					: (validTargets[0] ?? 'raster')
 			setTarget(nextTarget)
 			setOutputMode('replace')
+			setViewMode(nextTarget === 'vector' ? 'result-outlines' : 'result')
+			setZoomMode('fit')
+			setPan({ x: 0, y: 0 })
+			setSplitRatio(0.5)
 			setPreview(null)
 			setError(null)
+			resultImgRef.current = null
+			sourceImgRef.current = null
+
+			// Render source snapshot once for instant 60fps Split / Source comparison
+			let cancelled = false
+			void renderLayerToCanvas(layer).then((c) => {
+				if (cancelled) return
+				sourceImgRef.current = c
+				setSourceReadySeq((n) => n + 1)
+			})
+
 			if (!dlg.open) {
 				dlg.showModal()
 				dlg.focus()
 			}
+			return () => {
+				cancelled = true
+			}
 		} else if (dlg.open) {
 			dlg.close()
 		}
+		return undefined
 	}, [convertDialogState, layer, validTargets])
+
+	// Decode result preview image whenever preview updates
+	useEffect(() => {
+		if (!preview?.previewDataUrl) {
+			resultImgRef.current = null
+			setResultReadySeq((n) => n + 1)
+			return
+		}
+		let cancelled = false
+		void loadImg(preview.previewDataUrl).then((img) => {
+			if (cancelled) return
+			resultImgRef.current = img
+			setResultReadySeq((n) => n + 1)
+		})
+		return () => {
+			cancelled = true
+		}
+	}, [preview?.previewDataUrl])
 
 	const buildOptions = (): LayerConvertOptions => ({
 		target,
@@ -108,13 +326,21 @@ export function ConvertLayerDialog() {
 		rasterScale,
 		bakeAdjustments,
 		vectorMethod,
+		traceColorMode,
 		threshold,
 		invertThreshold,
+		ignoreWhite,
 		colorCount,
-		smoothness,
+		// Higher Path Fit % -> tighter Bezier curve tolerance (lower smoothness)
+		smoothness: Math.max(0, Math.min(1, (100 - pathFit) / 100)),
 		cornerAngleDeg,
 		minAreaPx,
-		strokeOnly,
+		strokeOnly: !fillsEnabled && strokesEnabled,
+		includeStroke: strokesEnabled
+	})
+
+	const buildFullOptions = (): LayerConvertOptions => ({
+		...buildOptions(),
 		pixelSize,
 		paletteId,
 		paletteColors,
@@ -141,7 +367,7 @@ export function ConvertLayerDialog() {
 		try {
 			const res = await computeLayerConversion(
 				layer,
-				buildOptions(),
+				buildFullOptions(),
 				{ width: activeDoc.width, height: activeDoc.height },
 				settings
 			)
@@ -177,13 +403,16 @@ export function ConvertLayerDialog() {
 		rasterScale,
 		bakeAdjustments,
 		vectorMethod,
+		traceColorMode,
 		threshold,
 		invertThreshold,
+		ignoreWhite,
 		colorCount,
-		smoothness,
+		pathFit,
 		cornerAngleDeg,
 		minAreaPx,
-		strokeOnly,
+		fillsEnabled,
+		strokesEnabled,
 		pixelSize,
 		paletteId,
 		paletteColors,
@@ -191,6 +420,226 @@ export function ConvertLayerDialog() {
 		patternScale,
 		isAiVectorize
 	])
+
+	// Compute live Illustrator-style telemetry stats
+	const vectorStats = useMemo(() => {
+		if (!preview || target !== 'vector') return null
+		let paths = 0
+		let anchors = 0
+		for (const l of preview.layers) {
+			const sp = l.shapeSpec?.path
+			if (!sp) continue
+			paths += sp.subPaths.length
+			for (const sub of sp.subPaths) anchors += sub.nodes.length
+		}
+		return {
+			colors: preview.layers.length,
+			paths,
+			anchors
+		}
+	}, [preview, target])
+
+	// Imperative HiDPI Interactive Preview Canvas Renderer (Result / Outlines / Split / Zoom / Pan)
+	useEffect(() => {
+		const canvas = previewCanvasRef.current
+		if (!canvas || !layer) return
+		const rect = canvas.getBoundingClientRect()
+		const cw = Math.max(120, Math.round(rect.width || 380))
+		const ch = Math.max(120, Math.round(rect.height || 360))
+		const dpr = window.devicePixelRatio || 1
+		if (canvas.width !== Math.round(cw * dpr) || canvas.height !== Math.round(ch * dpr)) {
+			canvas.width = Math.round(cw * dpr)
+			canvas.height = Math.round(ch * dpr)
+		}
+		const ctx = canvas.getContext('2d')
+		if (!ctx) return
+
+		ctx.save()
+		ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+		ctx.clearRect(0, 0, cw, ch)
+
+		const lw = Math.max(1, layer.width)
+		const lh = Math.max(1, layer.height)
+		const fitScale = Math.min((cw - 24) / lw, (ch - 24) / lh)
+		const scale = zoomMode === 'fit' ? fitScale : zoomMode
+		const drawW = lw * scale
+		const drawH = lh * scale
+		const ox = (cw - drawW) * 0.5 + (zoomMode === 'fit' ? 0 : pan.x)
+		const oy = (ch - drawH) * 0.5 + (zoomMode === 'fit' ? 0 : pan.y)
+
+		const srcCanvas = sourceImgRef.current
+		const resImg = resultImgRef.current
+
+		const drawSource = () => {
+			if (!srcCanvas) return
+			ctx.save()
+			ctx.imageSmoothingEnabled = layer.pixelSampling !== 'nearest' && !layer.pixelSpec
+			ctx.drawImage(srcCanvas, ox, oy, drawW, drawH)
+			ctx.restore()
+		}
+
+		const drawResult = () => {
+			if (!resImg) return
+			ctx.save()
+			ctx.imageSmoothingEnabled = target !== 'pixel-art'
+			ctx.drawImage(resImg, ox, oy, drawW, drawH)
+			ctx.restore()
+		}
+
+		const drawVectorOutlines = (showAnchors: boolean) => {
+			if (!preview || target !== 'vector') return
+			const lScaleX = Math.max(1e-4, Math.abs(layer.scaleX || 1))
+			const lScaleY = Math.max(1e-4, Math.abs(layer.scaleY || 1))
+			ctx.save()
+			for (const vl of preview.layers) {
+				const pathSpec = vl.shapeSpec?.path
+				if (!pathSpec) continue
+				const offX = (vl.x - layer.x) / lScaleX
+				const offY = (vl.y - layer.y) / lScaleY
+				const mapPt = (px: number, py: number) => ({
+					x: ox + (offX + px) * scale,
+					y: oy + (offY + py) * scale
+				})
+				for (const sub of pathSpec.subPaths) {
+					if (sub.nodes.length < 2) continue
+					ctx.beginPath()
+					const p0 = mapPt(sub.nodes[0]!.x, sub.nodes[0]!.y)
+					ctx.moveTo(p0.x, p0.y)
+					const segCount = sub.closed ? sub.nodes.length : sub.nodes.length - 1
+					for (let i = 0; i < segCount; i++) {
+						const a = sub.nodes[i]!
+						const b = sub.nodes[(i + 1) % sub.nodes.length]!
+						const pb = mapPt(b.x, b.y)
+						if (isCurvedSegment(a, b)) {
+							const c1 = mapPt(a.x + a.outX, a.y + a.outY)
+							const c2 = mapPt(b.x + b.inX, b.y + b.inY)
+							ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, pb.x, pb.y)
+						} else {
+							ctx.lineTo(pb.x, pb.y)
+						}
+					}
+					if (sub.closed) ctx.closePath()
+					// Dual-contrast hairline so outlines stay crisp on both light and copper fills
+					ctx.strokeStyle = 'rgba(19, 15, 12, 0.72)'
+					ctx.lineWidth = 2.1
+					ctx.stroke()
+					ctx.strokeStyle = '#f9f6f1'
+					ctx.lineWidth = 1
+					ctx.stroke()
+
+					if (showAnchors && sub.nodes.length <= 240) {
+						for (const node of sub.nodes) {
+							const pt = mapPt(node.x, node.y)
+							ctx.fillStyle = node.kind === 'corner' ? '#c4681e' : '#f9f6f1'
+							ctx.strokeStyle = '#130f0c'
+							ctx.lineWidth = 1
+							ctx.fillRect(pt.x - 2.2, pt.y - 2.2, 4.4, 4.4)
+							ctx.strokeRect(pt.x - 2.2, pt.y - 2.2, 4.4, 4.4)
+						}
+					}
+				}
+			}
+			ctx.restore()
+		}
+
+		if (viewMode === 'source') {
+			drawSource()
+		} else if (viewMode === 'result') {
+			drawResult()
+		} else if (viewMode === 'result-outlines') {
+			drawResult()
+			drawVectorOutlines(true)
+		} else if (viewMode === 'outlines') {
+			drawVectorOutlines(true)
+		} else if (viewMode === 'split') {
+			const splitX = Math.round(cw * splitRatio)
+			ctx.save()
+			ctx.beginPath()
+			ctx.rect(0, 0, splitX, ch)
+			ctx.clip()
+			drawSource()
+			ctx.restore()
+
+			ctx.save()
+			ctx.beginPath()
+			ctx.rect(splitX, 0, cw - splitX, ch)
+			ctx.clip()
+			drawResult()
+			ctx.restore()
+
+			// Burnished Copper interactive split divider + pill tags
+			ctx.save()
+			ctx.strokeStyle = '#c4681e'
+			ctx.lineWidth = 1.75
+			ctx.beginPath()
+			ctx.moveTo(splitX + 0.5, 0)
+			ctx.lineTo(splitX + 0.5, ch)
+			ctx.stroke()
+			ctx.fillStyle = '#c4681e'
+			ctx.beginPath()
+			ctx.arc(splitX + 0.5, ch * 0.5, 7, 0, Math.PI * 2)
+			ctx.fill()
+			ctx.strokeStyle = '#f9f6f1'
+			ctx.lineWidth = 1.4
+			ctx.stroke()
+
+			ctx.font = '600 9px "Source Code Pro", monospace'
+			const drawBadge = (txt: string, bx: number) => {
+				const bw = ctx.measureText(txt).width + 10
+				ctx.fillStyle = 'rgba(19, 15, 12, 0.82)'
+				ctx.beginPath()
+				ctx.roundRect(bx, 8, bw, 16, 4)
+				ctx.fill()
+				ctx.fillStyle = '#f9f6f1'
+				ctx.fillText(txt, bx + 5, 19)
+			}
+			drawBadge('SOURCE', 8)
+			drawBadge(TARGET_LABEL[target].toUpperCase(), Math.max(splitX + 8, cw - 76))
+			ctx.restore()
+		}
+
+		ctx.restore()
+	}, [layer, preview, target, viewMode, zoomMode, splitRatio, pan, sourceReadySeq, resultReadySeq])
+
+	const handlePreviewPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+		const rect = e.currentTarget.getBoundingClientRect()
+		const sx = e.clientX - rect.left
+		if (viewMode === 'split') {
+			e.currentTarget.setPointerCapture(e.pointerId)
+			dragRef.current = { kind: 'split' }
+			setSplitRatio(Math.max(0.05, Math.min(0.95, sx / Math.max(1, rect.width))))
+			return
+		}
+		if (zoomMode !== 'fit') {
+			e.currentTarget.setPointerCapture(e.pointerId)
+			dragRef.current = {
+				kind: 'pan',
+				startX: e.clientX,
+				startY: e.clientY,
+				origX: pan.x,
+				origY: pan.y
+			}
+		}
+	}
+
+	const handlePreviewPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+		const drag = dragRef.current
+		if (!drag) return
+		if (drag.kind === 'split') {
+			const rect = e.currentTarget.getBoundingClientRect()
+			const sx = e.clientX - rect.left
+			setSplitRatio(Math.max(0.05, Math.min(0.95, sx / Math.max(1, rect.width))))
+		} else {
+			setPan({
+				x: drag.origX + (e.clientX - drag.startX),
+				y: drag.origY + (e.clientY - drag.startY)
+			})
+		}
+	}
+
+	const handlePreviewPointerUp = () => {
+		dragRef.current = null
+	}
 
 	const handleApply = async () => {
 		if (!layer) return
@@ -205,7 +654,7 @@ export function ConvertLayerDialog() {
 		try {
 			const res = await computeLayerConversion(
 				layer,
-				buildOptions(),
+				buildFullOptions(),
 				{ width: activeDoc.width, height: activeDoc.height },
 				settings
 			)
@@ -227,7 +676,7 @@ export function ConvertLayerDialog() {
 			closedby="any"
 			onClose={closeConvertLayerDialog}
 			aria-labelledby="convert-layer-title"
-			className="bg-panel text-ink border-border-subtle fixed inset-0 m-auto max-h-[86dvh] w-[min(94vw,680px)] flex-col overflow-hidden rounded-lg border p-0 shadow-2xl outline-none backdrop:bg-black/55 open:flex"
+			className="bg-panel text-ink border-border-subtle fixed inset-0 m-auto max-h-[88dvh] w-[min(95vw,820px)] flex-col overflow-hidden rounded-lg border p-0 shadow-2xl outline-none backdrop:bg-black/55 open:flex"
 		>
 			{layer && typeInfo && (
 				<>
@@ -235,12 +684,14 @@ export function ConvertLayerDialog() {
 					<div className="border-border-subtle flex items-center justify-between border-b px-3.5 py-2.5">
 						<div className="flex items-center gap-2">
 							<h2 id="convert-layer-title" className="text-[12.5px] font-semibold">
-								Convert Layer
+								{target === 'vector' && !isDirectVectorSource
+									? 'Image Trace · Vectorize'
+									: 'Convert Layer'}
 							</h2>
 							<span className="bg-well border-border-subtle text-ink-muted rounded border px-1.5 py-0.5 font-mono text-[9.5px] uppercase">
 								{typeInfo.shortBadge}
 							</span>
-							<span className="text-ink-muted max-w-[220px] truncate text-[11px]">
+							<span className="text-ink-muted max-w-[260px] truncate text-[11px]">
 								{layer.name}
 							</span>
 						</div>
@@ -254,54 +705,112 @@ export function ConvertLayerDialog() {
 						</button>
 					</div>
 
-					{/* Body: Live Preview (left) + Target & Method Controls (right) */}
-					<div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3.5 sm:grid-cols-[1.05fr_1fr]">
-						{/* Live Preview Stage */}
-						<div className="flex flex-col gap-1.5">
-							<div className="checker-bg border-border-subtle relative flex aspect-square max-h-[320px] w-full items-center justify-center overflow-hidden rounded border p-2">
-								{preview?.previewDataUrl ? (
-									<img
-										src={preview.previewDataUrl}
-										alt="Conversion preview"
-										style={target === 'pixel-art' ? { imageRendering: 'pixelated' } : undefined}
-										className="max-h-full max-w-full object-contain"
-									/>
-								) : (
-									<div className="text-ink-faint flex flex-col items-center gap-1.5 text-[11px]">
-										{busy ? (
-											<>
-												<Loader2 className="text-accent h-5 w-5 animate-spin" aria-hidden="true" />
-												<span>Computing…</span>
-											</>
-										) : isAiVectorize ? (
-											<span>Click Run AI Preview</span>
-										) : (
-											<span>No preview</span>
-										)}
+					{/* Body: Interactive Preview Stage (left) + Target & Method Controls (right) */}
+					<div className="grid min-h-0 flex-1 grid-cols-1 gap-3.5 overflow-y-auto p-3.5 sm:grid-cols-[1.2fr_1fr]">
+						{/* Left Column: Interactive View Mode Bar + HiDPI Preview Canvas + Telemetry */}
+						<div className="flex min-h-0 flex-col gap-2">
+							<div className="flex flex-wrap items-center justify-between gap-1.5">
+								<div className="ds-segmented" role="group" aria-label="Preview view mode">
+									{(target === 'vector'
+										? ([
+												['result', 'Result'],
+												['result-outlines', '+Outlines'],
+												['outlines', 'Outlines'],
+												['split', 'Split'],
+												['source', 'Source']
+											] as const)
+										: ([
+												['result', 'Result'],
+												['split', 'Split'],
+												['source', 'Source']
+											] as const)
+									).map(([vm, lbl]) => (
+										<button
+											key={vm}
+											type="button"
+											aria-pressed={viewMode === vm}
+											onClick={() => setViewMode(vm)}
+											className="ds-segmented-btn h-6 px-2 text-[10px]"
+										>
+											{lbl}
+										</button>
+									))}
+								</div>
+
+								<div className="ds-segmented" role="group" aria-label="Preview zoom">
+									{(['fit', 1, 2, 4] as const).map((zm) => (
+										<button
+											key={String(zm)}
+											type="button"
+											aria-pressed={zoomMode === zm}
+											onClick={() => {
+												setZoomMode(zm)
+												if (zm === 'fit') setPan({ x: 0, y: 0 })
+											}}
+											className="ds-segmented-btn font-mono-num h-6 px-1.5 text-[10px]"
+										>
+											{zm === 'fit' ? 'Fit' : `${zm * 100}%`}
+										</button>
+									))}
+								</div>
+							</div>
+
+							<div className="checker-bg border-border-subtle relative flex min-h-[300px] flex-1 items-center justify-center overflow-hidden rounded border">
+								<canvas
+									ref={previewCanvasRef}
+									onPointerDown={handlePreviewPointerDown}
+									onPointerMove={handlePreviewPointerMove}
+									onPointerUp={handlePreviewPointerUp}
+									onPointerCancel={handlePreviewPointerUp}
+									style={{
+										cursor:
+											viewMode === 'split' ? 'col-resize' : zoomMode !== 'fit' ? 'grab' : 'default'
+									}}
+									className="h-full w-full touch-none"
+								/>
+
+								{!preview && !busy && isAiVectorize && (
+									<div className="bg-panel/90 border-border-subtle pointer-events-none absolute rounded border px-3 py-1.5 text-[11px]">
+										Click Run AI Preview
 									</div>
 								)}
-								{busy && preview && (
-									<div className="bg-panel/85 border-border-subtle absolute right-2 bottom-2 flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px]">
-										<Loader2 className="text-accent h-3 w-3 animate-spin" aria-hidden="true" />
-										<span>Updating</span>
+
+								{busy && (
+									<div className="bg-panel/90 border-border-subtle absolute right-2 bottom-2 flex items-center gap-1.5 rounded border px-2 py-1 text-[10.5px]">
+										<Loader2 className="text-accent h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+										<span>Tracing…</span>
 									</div>
 								)}
 							</div>
-							<div className="flex items-center justify-between text-[10.5px]">
-								<span className="text-ink-muted truncate">
-									{error ? (
-										<span className="text-danger">{error}</span>
-									) : (
-										(preview?.summary ?? `${layer.width}×${layer.height} px`)
-									)}
-								</span>
+
+							{/* Illustrator-style Bottom Telemetry Bar */}
+							<div className="bg-well border-border-subtle flex items-center justify-between gap-2 rounded border px-2.5 py-1 text-[10.5px]">
+								{error ? (
+									<span className="text-danger truncate">{error}</span>
+								) : vectorStats ? (
+									<div className="font-mono-num text-ink-muted flex items-center gap-3">
+										<span>
+											Paths <strong className="text-ink">{vectorStats.paths}</strong>
+										</span>
+										<span>
+											Anchors <strong className="text-ink">{vectorStats.anchors}</strong>
+										</span>
+										<span>
+											Colors <strong className="text-ink">{vectorStats.colors}</strong>
+										</span>
+									</div>
+								) : (
+									<span className="text-ink-muted truncate">
+										{preview?.summary ?? `${layer.width}×${layer.height} px`}
+									</span>
+								)}
 								<span className="text-ink-faint font-mono-num shrink-0 text-[10px]">
 									{isAiVectorize ? 'NB3 API' : '$0 Local'}
 								</span>
 							</div>
 						</div>
 
-						{/* Right Column: Target + Method + Params */}
+						{/* Right Column: Target Tabs + Illustrator Presets + Method & Params */}
 						<div className="flex flex-col gap-2.5 text-[11px]">
 							{/* Target Type Tabs */}
 							<div className="ds-segmented w-full" role="tablist" aria-label="Target layer type">
@@ -312,7 +821,15 @@ export function ConvertLayerDialog() {
 										role="tab"
 										aria-selected={target === tgt}
 										aria-pressed={target === tgt}
-										onClick={() => setTarget(tgt)}
+										onClick={() => {
+											setTarget(tgt)
+											if (
+												tgt !== 'vector' &&
+												(viewMode === 'outlines' || viewMode === 'result-outlines')
+											) {
+												setViewMode('result')
+											}
+										}}
 										className="ds-segmented-btn h-7 flex-1 px-1.5 text-[10.5px]"
 									>
 										{TARGET_LABEL[tgt]}
@@ -320,96 +837,131 @@ export function ConvertLayerDialog() {
 								))}
 							</div>
 
-							{/* VECTOR CONTROLS */}
+							{/* ILLUSTRATOR IMAGE TRACE CONTROLS */}
 							{target === 'vector' && (
-								<div className="space-y-2">
+								<div className="space-y-2.5">
 									{!isDirectVectorSource && (
-										<div className="ds-segmented w-full" role="group" aria-label="Vectorize method">
-											{(
-												[
-													['silhouette', 'Silhouette'],
-													['multicolor', 'Color Trace'],
-													['ai-clean', 'AI Clean']
-												] as const
-											).map(([id, lbl]) => (
-												<button
-													key={id}
-													type="button"
-													aria-pressed={vectorMethod === id}
-													onClick={() => setVectorMethod(id)}
-													className="ds-segmented-btn h-6 flex-1 gap-1 px-1 text-[10px]"
-												>
-													{id === 'ai-clean' && (
-														<Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
-													)}
-													<span>{lbl}</span>
-												</button>
-											))}
-										</div>
-									)}
-
-									{!isDirectVectorSource && vectorMethod === 'silhouette' && (
 										<>
-											<StudioSlider
-												label="Threshold"
-												value={threshold}
-												defaultValue={128}
-												min={8}
-												max={248}
-												step={1}
-												decimals={0}
-												onChange={setThreshold}
-												labelClassName="text-ink-muted w-20 shrink-0"
-												readoutClassName="font-mono-num w-10 shrink-0 text-right"
-											/>
-											<label
-												htmlFor="convert-vec-invert"
-												className="flex cursor-pointer items-center justify-between"
-											>
-												<span className="text-ink-muted">Invert Polarity</span>
-												<input
-													id="convert-vec-invert"
-													name="convertVecInvert"
-													type="checkbox"
-													checked={invertThreshold}
-													onChange={(e) => setInvertThreshold(e.target.checked)}
-													className="accent-accent"
+											{/* 1-Click Illustrator Trace Presets */}
+											<div className="space-y-1">
+												<span className="text-ink-faint block text-[9.5px] font-semibold tracking-wide uppercase">
+													Presets
+												</span>
+												<div className="grid grid-cols-4 gap-1">
+													{VECTOR_TRACE_PRESETS.map((p) => (
+														<button
+															key={p.id}
+															type="button"
+															aria-pressed={activePresetId === p.id}
+															onClick={() => applyPreset(p)}
+															className={`flex h-6 items-center justify-center gap-1 rounded border px-1 text-[10px] ${
+																activePresetId === p.id
+																	? 'bg-accent-soft border-accent text-accent font-medium'
+																	: 'border-border-subtle bg-surface hover:bg-hover text-ink-muted'
+															}`}
+														>
+															{p.id === 'ai-clean' && (
+																<Sparkles className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+															)}
+															<span className="truncate">{p.label}</span>
+														</button>
+													))}
+												</div>
+											</div>
+
+											{/* Color / Detection Mode */}
+											<div className="flex items-center justify-between gap-2">
+												<span className="text-ink-muted shrink-0">Mode</span>
+												<div
+													className="ds-segmented flex-1"
+													role="group"
+													aria-label="Trace color mode"
+												>
+													{(
+														[
+															['color', 'Color', 'multicolor'],
+															['grayscale', 'Gray', 'multicolor'],
+															['bw', 'B&W', 'silhouette'],
+															['alpha', 'Alpha', 'silhouette']
+														] as const
+													).map(([cm, lbl, meth]) => {
+														const active = !isAiVectorize && traceColorMode === cm
+														return (
+															<button
+																key={cm}
+																type="button"
+																aria-pressed={active}
+																onClick={() => {
+																	setActivePresetId('')
+																	setVectorMethod(meth)
+																	setTraceColorMode(cm)
+																}}
+																className="ds-segmented-btn h-6 flex-1 px-1 text-[10px]"
+															>
+																{lbl}
+															</button>
+														)
+													})}
+												</div>
+											</div>
+
+											{/* Primary Mode Slider (Colors / Shades / Threshold) */}
+											{traceColorMode === 'color' ||
+											traceColorMode === 'grayscale' ||
+											isAiVectorize ? (
+												<StudioSlider
+													label={traceColorMode === 'grayscale' ? 'Shades' : 'Colors'}
+													value={colorCount}
+													defaultValue={6}
+													min={2}
+													max={traceColorMode === 'grayscale' ? 12 : 16}
+													step={1}
+													decimals={0}
+													onChange={(v) => {
+														setActivePresetId('')
+														setColorCount(v)
+													}}
+													labelClassName="text-ink-muted w-20 shrink-0"
+													readoutClassName="font-mono-num w-10 shrink-0 text-right"
 												/>
-											</label>
+											) : (
+												<StudioSlider
+													label="Threshold"
+													value={threshold}
+													defaultValue={128}
+													min={8}
+													max={248}
+													step={1}
+													decimals={0}
+													onChange={(v) => {
+														setActivePresetId('')
+														setThreshold(v)
+													}}
+													labelClassName="text-ink-muted w-20 shrink-0"
+													readoutClassName="font-mono-num w-10 shrink-0 text-right"
+												/>
+											)}
 										</>
 									)}
 
-									{!isDirectVectorSource &&
-										(vectorMethod === 'multicolor' || vectorMethod === 'ai-clean') && (
-											<StudioSlider
-												label="Colors"
-												value={colorCount}
-												defaultValue={6}
-												min={2}
-												max={16}
-												step={1}
-												decimals={0}
-												onChange={setColorCount}
-												labelClassName="text-ink-muted w-20 shrink-0"
-												readoutClassName="font-mono-num w-10 shrink-0 text-right"
-											/>
-										)}
-
+									{/* Curve Fitting Sliders (Paths, Corners, Noise) */}
 									{typeInfo.subtype !== 'shape' &&
 										typeInfo.subtype !== 'procedural' &&
 										typeInfo.subtype !== 'svg' && (
-											<>
+											<div className="border-border-subtle space-y-2 border-t pt-2">
 												<StudioSlider
-													label="Smoothness"
-													value={smoothness}
-													defaultValue={0.45}
+													label="Paths Fit"
+													value={pathFit}
+													defaultValue={62}
 													min={0}
-													max={1}
-													step={0.05}
-													displayScale={100}
+													max={100}
+													step={2}
 													decimals={0}
 													unit="%"
-													onChange={setSmoothness}
+													onChange={(v) => {
+														setActivePresetId('')
+														setPathFit(v)
+													}}
 													labelClassName="text-ink-muted w-20 shrink-0"
 													readoutClassName="font-mono-num w-10 shrink-0 text-right"
 												/>
@@ -422,41 +974,108 @@ export function ConvertLayerDialog() {
 													step={1}
 													decimals={0}
 													unit="°"
-													onChange={setCornerAngleDeg}
+													onChange={(v) => {
+														setActivePresetId('')
+														setCornerAngleDeg(v)
+													}}
 													labelClassName="text-ink-muted w-20 shrink-0"
 													readoutClassName="font-mono-num w-10 shrink-0 text-right"
 												/>
 												<StudioSlider
-													label="Min Area"
+													label="Noise"
 													value={minAreaPx}
-													defaultValue={16}
-													min={4}
+													defaultValue={20}
+													min={2}
 													max={200}
 													step={2}
 													decimals={0}
 													unit="px"
-													onChange={setMinAreaPx}
+													onChange={(v) => {
+														setActivePresetId('')
+														setMinAreaPx(v)
+													}}
 													labelClassName="text-ink-muted w-20 shrink-0"
 													readoutClassName="font-mono-num w-10 shrink-0 text-right"
 												/>
-											</>
+											</div>
 										)}
 
+									{/* Create: Fills / Strokes / Ignore White / Invert */}
 									{typeInfo.subtype !== 'shape' && (
-										<label
-											htmlFor="convert-vec-stroke-only"
-											className="flex cursor-pointer items-center justify-between"
-										>
-											<span className="text-ink-muted">Outline Only (No Fill)</span>
-											<input
-												id="convert-vec-stroke-only"
-												name="convertVecStrokeOnly"
-												type="checkbox"
-												checked={strokeOnly}
-												onChange={(e) => setStrokeOnly(e.target.checked)}
-												className="accent-accent"
-											/>
-										</label>
+										<div className="border-border-subtle flex flex-wrap items-center gap-3 border-t pt-2 text-[10.5px]">
+											<label
+												htmlFor="convert-vec-fills"
+												className="flex cursor-pointer items-center gap-1.5"
+											>
+												<input
+													id="convert-vec-fills"
+													name="convertVecFills"
+													type="checkbox"
+													checked={fillsEnabled}
+													onChange={(e) => {
+														const next = e.target.checked
+														setFillsEnabled(next)
+														if (!next && !strokesEnabled) setStrokesEnabled(true)
+													}}
+													className="accent-accent"
+												/>
+												<span>Fills</span>
+											</label>
+											<label
+												htmlFor="convert-vec-strokes"
+												className="flex cursor-pointer items-center gap-1.5"
+											>
+												<input
+													id="convert-vec-strokes"
+													name="convertVecStrokes"
+													type="checkbox"
+													checked={strokesEnabled}
+													onChange={(e) => {
+														const next = e.target.checked
+														setStrokesEnabled(next)
+														if (!next && !fillsEnabled) setFillsEnabled(true)
+													}}
+													className="accent-accent"
+												/>
+												<span>Strokes</span>
+											</label>
+											{!isDirectVectorSource && (
+												<label
+													htmlFor="convert-vec-ignore-white"
+													title="Skip near-white background pixels"
+													className="flex cursor-pointer items-center gap-1.5"
+												>
+													<input
+														id="convert-vec-ignore-white"
+														name="convertVecIgnoreWhite"
+														type="checkbox"
+														checked={ignoreWhite}
+														onChange={(e) => {
+															setActivePresetId('')
+															setIgnoreWhite(e.target.checked)
+														}}
+														className="accent-accent"
+													/>
+													<span>Ignore White</span>
+												</label>
+											)}
+											{!isDirectVectorSource && traceColorMode === 'bw' && (
+												<label
+													htmlFor="convert-vec-invert"
+													className="flex cursor-pointer items-center gap-1.5"
+												>
+													<input
+														id="convert-vec-invert"
+														name="convertVecInvert"
+														type="checkbox"
+														checked={invertThreshold}
+														onChange={(e) => setInvertThreshold(e.target.checked)}
+														className="accent-accent"
+													/>
+													<span>Invert</span>
+												</label>
+											)}
+										</div>
 									)}
 
 									{isAiVectorize && (
@@ -605,7 +1224,7 @@ export function ConvertLayerDialog() {
 								</div>
 							)}
 
-							{/* Output Mode: Replace vs Duplicate */}
+							{/* Output Mode: Replace | Keep Original | Smart Container */}
 							<div className="border-border-subtle mt-auto flex items-center justify-between gap-2 border-t pt-2.5">
 								<span className="text-ink-muted">Output</span>
 								<div className="ds-segmented" role="group" aria-label="Conversion output mode">
@@ -623,7 +1242,16 @@ export function ConvertLayerDialog() {
 										onClick={() => setOutputMode('duplicate')}
 										className="ds-segmented-btn px-2 text-[10.5px]"
 									>
-										Keep Original
+										Duplicate
+									</button>
+									<button
+										type="button"
+										aria-pressed={outputMode === 'smart'}
+										title="Keep original layer inside a reusable Smart Container"
+										onClick={() => setOutputMode('smart')}
+										className="ds-segmented-btn px-2 text-[10.5px]"
+									>
+										Smart
 									</button>
 								</div>
 							</div>
@@ -645,7 +1273,11 @@ export function ConvertLayerDialog() {
 							onClick={() => void handleApply()}
 							className="ds-btn-primary h-7 rounded px-3.5 text-[11px] font-medium disabled:opacity-45"
 						>
-							{busy ? 'Converting…' : 'Apply Conversion'}
+							{busy
+								? 'Tracing…'
+								: target === 'vector' && !isDirectVectorSource
+									? 'Expand to Vector'
+									: 'Apply Conversion'}
 						</button>
 					</div>
 				</>

@@ -466,7 +466,10 @@ export function PatternDialog() {
 			{/* Header */}
 			<div className="border-border-subtle flex items-center justify-between border-b px-4 py-3">
 				<div className="flex items-center gap-3">
-					<h1 id="pattern-dialog-title" className="font-heading flex items-center gap-2 text-base">
+					<h1
+						id="pattern-dialog-title"
+						className="flex items-center gap-2 text-[13.5px] font-semibold tracking-tight"
+					>
 						<Grid className="text-accent h-4 w-4" aria-hidden="true" />
 						<span>{t('patternMakerTitle')}</span>
 					</h1>

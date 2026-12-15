@@ -109,7 +109,8 @@ import {
 	estimatePerceptionTransformFromEdges,
 	pickClosestAspectRatio,
 	premultiplyTransparentRgba,
-	remapPerceptionTransformBetweenBoxes
+	remapPerceptionTransformBetweenBoxes,
+	resolveExplodeBackgroundTransform
 } from '../perceptionAlign'
 import {
 	ASPECT_RATIOS,
@@ -803,6 +804,17 @@ test('perceptionAlign: convertUvTransformToLayerBox preserves flips, rotation, a
 	)
 	assert.ok(Math.abs(rotated.x - 100) < 0.01)
 	assert.ok(Math.abs(rotated.y - 90) < 0.01)
+
+	// Explode background clean plate stays locked & centered (0 offset) unless aspect ratio mismatches
+	const sameRatio = resolveExplodeBackgroundTransform(1920, 1080, 1344, 768)
+	assert.equal(sameRatio.applied, false)
+	assert.deepEqual(sameRatio.transform, { offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1 })
+
+	const mismatchRatio = resolveExplodeBackgroundTransform(1920, 1080, 1024, 1024)
+	assert.equal(mismatchRatio.applied, true)
+	assert.equal(mismatchRatio.transform.offsetX, 0)
+	assert.equal(mismatchRatio.transform.offsetY, 0)
+	assert.ok(mismatchRatio.transform.scaleY > 1.7)
 })
 
 test('prompts: explode and cutout include registration and padding clauses when padded', () => {
@@ -1290,7 +1302,7 @@ test('containerFormat: content-addressed deduplication, legacy normalization, ex
 		height: 512,
 		layers: [{ id: 'l0', name: 'Base' }]
 	})
-	assert.equal(normalized.schemaRevision, '1.7')
+	assert.equal(normalized.schemaRevision, '1.9')
 	assert.ok(Array.isArray(normalized.layers) && normalized.layers.length === 1)
 
 	// Invalid schema throws ContainerFormatError('invalid_schema')

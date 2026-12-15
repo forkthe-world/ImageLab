@@ -5,6 +5,14 @@
 
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import {
+	cleanFileLayerName,
+	formatTextLayerName,
+	nextCopyLayerName,
+	nextDerivedLayerName,
+	nextNumberedLayerName,
+	stripDerivedLayerSuffix
+} from '../layerNaming'
 import { nextPaintLayerName } from '../../store/slices/layerSlice'
 import {
 	getRelativeLuminance,
@@ -205,18 +213,58 @@ describe('colorMath — HEX / RGB / HSB Conversions', () => {
 	})
 })
 
-describe('nextPaintLayerName — Incrementing Paint Layer Names', () => {
-	it('increments sequentially and skips existing paint layer numbers', () => {
-		assert.equal(nextPaintLayerName([]), 'Paint Layer 1')
-		assert.equal(nextPaintLayerName([{ name: 'Paint Layer 1' }]), 'Paint Layer 2')
-		assert.equal(nextPaintLayerName([{ name: 'Paint Layer' }]), 'Paint Layer 2')
+describe('layerNaming — Coherent Default Layer Naming', () => {
+	it('numbers fresh blank/paint layers as Layer 1, Layer 2, skipping gaps', () => {
+		assert.equal(nextPaintLayerName([]), 'Layer 1')
+		assert.equal(nextPaintLayerName([{ name: 'Layer 1' }]), 'Layer 2')
+		assert.equal(nextPaintLayerName([{ name: 'Layer' }]), 'Layer 2')
 		assert.equal(
-			nextPaintLayerName([
-				{ name: 'Background' },
-				{ name: 'Paint Layer 1' },
-				{ name: 'Paint Layer 4' }
-			]),
-			'Paint Layer 5'
+			nextPaintLayerName([{ name: 'Background' }, { name: 'Layer 1' }, { name: 'Layer 4' }]),
+			'Layer 5'
 		)
+	})
+
+	it('produces sequential <Noun> <N> names for every fresh layer type', () => {
+		assert.equal(nextNumberedLayerName([], 'Adjustment'), 'Adjustment 1')
+		assert.equal(nextNumberedLayerName([{ name: 'Adjustment 1' }], 'Adjustment'), 'Adjustment 2')
+		assert.equal(nextNumberedLayerName([], 'Rectangle'), 'Rectangle 1')
+		assert.equal(nextNumberedLayerName([{ name: 'Path 2' }], 'Path'), 'Path 3')
+	})
+
+	it('increments duplicate copies cleanly without chaining Copy Copy', () => {
+		assert.equal(nextCopyLayerName('Layer 1', [{ name: 'Layer 1' }]), 'Layer 1 Copy')
+		assert.equal(
+			nextCopyLayerName('Layer 1 Copy', [{ name: 'Layer 1' }, { name: 'Layer 1 Copy' }]),
+			'Layer 1 Copy 2'
+		)
+		assert.equal(
+			nextCopyLayerName('Layer 1 Copy 2', [
+				{ name: 'Layer 1' },
+				{ name: 'Layer 1 Copy' },
+				{ name: 'Layer 1 Copy 2' }
+			]),
+			'Layer 1 Copy 3'
+		)
+	})
+
+	it('replaces prior conversion tags instead of stacking suffixes', () => {
+		assert.equal(stripDerivedLayerSuffix('cute3 · Pixel Art'), 'cute3')
+		assert.equal(stripDerivedLayerSuffix('Path 1 (Vector) (Pattern)'), 'Path 1')
+		assert.equal(nextDerivedLayerName('cute3 · Pixel Art', 'Vector'), 'cute3 · Vector')
+		assert.equal(
+			nextDerivedLayerName('cute3 · Vector', 'Pattern', [{ name: 'cute3 · Pattern' }]),
+			'cute3 · Pattern 2'
+		)
+	})
+
+	it('formats text layer names directly and cleans imported filenames', () => {
+		assert.equal(formatTextLayerName('IMAGELAB'), 'IMAGELAB')
+		assert.equal(formatTextLayerName('  Hello World\nSecond line  '), 'Hello World')
+		assert.equal(formatTextLayerName('   ', [{ name: 'Text 1' }]), 'Text 2')
+
+		assert.equal(cleanFileLayerName('cute3.jpg', []), 'cute3')
+		assert.equal(cleanFileLayerName('cute3.jpg', [{ name: 'cute3' }]), 'cute3 2')
+		assert.equal(cleanFileLayerName('image.png', []), 'Image 1')
+		assert.equal(cleanFileLayerName('Pasted SVG', [{ name: 'SVG 1' }]), 'SVG 2')
 	})
 })

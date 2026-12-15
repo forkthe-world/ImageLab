@@ -7,6 +7,7 @@
 import { getEffectiveKey, runNanoBanana } from './aiClient'
 import { DEFAULT_ADJUSTMENTS } from './demoProjects'
 import { makeId } from './id'
+import { nextDerivedLayerName, stripDerivedLayerSuffix } from './layerNaming'
 import { buildRasterizedLayerRecord, renderLayerToCanvas } from './layerRasterize'
 import { renderPatternSpecToCanvas } from './patternMaker'
 import { quantizeRgbaToPixelArt } from './pixelQuantize'
@@ -80,9 +81,14 @@ function buildVectorLayerFromRegion(
 	sourceLayer: Layer,
 	region: TracedVectorRegion,
 	name: string,
-	strokeOnly = false
+	strokeOnly = false,
+	includeStroke = false
 ): Layer {
-	const strokeW = strokeOnly ? 2 : (region.strokeWidth ?? 0)
+	const strokeW = strokeOnly
+		? 2
+		: includeStroke
+			? Math.max(1.5, region.strokeWidth ?? 1.5)
+			: (region.strokeWidth ?? 0)
 	const fillOp = strokeOnly ? 0 : (region.fillOpacity ?? 1)
 	const reframed = reframeVectorPathBounds(
 		region.path,
@@ -96,18 +102,30 @@ function buildVectorLayerFromRegion(
 		height: reframed.height,
 		fillColor: region.color,
 		fillOpacity: fillOp,
-		strokeColor: region.strokeColor ?? region.color,
+		strokeColor: region.strokeColor ?? (includeStroke ? '#201815' : region.color),
 		strokeWidth: strokeW,
 		path: reframed.path
 	}
 	const svgMarkup = buildVectorShapeSvg(shapeSpec)
+	const sx = sourceLayer.scaleX || 1
+	const sy = sourceLayer.scaleY || 1
+	const localOffX = reframed.x - sourceLayer.x
+	const localOffY = reframed.y - sourceLayer.y
+	const nextX =
+		sx < 0
+			? sourceLayer.x + (sourceLayer.width - localOffX - reframed.width) * Math.abs(sx)
+			: sourceLayer.x + localOffX * Math.abs(sx)
+	const nextY =
+		sy < 0
+			? sourceLayer.y + (sourceLayer.height - localOffY - reframed.height) * Math.abs(sy)
+			: sourceLayer.y + localOffY * Math.abs(sy)
 	const next: Layer = {
 		...sourceLayer,
 		id: makeId('path'),
 		name,
 		kind: 'svg',
-		x: sourceLayer.x + (reframed.x - sourceLayer.x) * Math.abs(sourceLayer.scaleX || 1),
-		y: sourceLayer.y + (reframed.y - sourceLayer.y) * Math.abs(sourceLayer.scaleY || 1),
+		x: nextX,
+		y: nextY,
 		width: reframed.width,
 		height: reframed.height,
 		svgMarkup,
@@ -233,6 +251,7 @@ export async function computeLayerConversion(
 
 		const dataUrl = rendered.canvas.toDataURL('image/png')
 		const rec = buildRasterizedLayerRecord(layer, dataUrl, rendered.width, rendered.height)
+		rec.name = stripDerivedLayerSuffix(layer.name)
 		delete rec.gradientSpec
 		delete rec.pixelSpec
 		rec.pixelSampling = 'smooth'
@@ -291,11 +310,14 @@ export async function computeLayerConversion(
 			if (regions.length === 0) {
 				throw new Error('No vector shapes found in SVG markup')
 			}
+			const baseName = stripDerivedLayerSuffix(layer.name)
 			const vecLayers = regions.map((reg, idx) =>
 				buildVectorLayerFromRegion(
 					layer,
 					reg,
-					regions.length === 1 ? `${layer.name} (Path)` : `${layer.name} · Path ${idx + 1}`,
+					regions.length === 1
+						? nextDerivedLayerName(layer.name, 'Path')
+						: `${baseName} · Path ${idx + 1}`,
 					Boolean(options.strokeOnly)
 				)
 			)
@@ -315,7 +337,7 @@ export async function computeLayerConversion(
 			return {
 				previewDataUrl: preview,
 				layers: vecLayers,
-				groupName: regions.length > 1 ? `${layer.name} (Vector)` : undefined,
+				groupName: regions.length > 1 ? nextDerivedLayerName(layer.name, 'Vector') : undefined,
 				summary: `${regions.length} editable path${regions.length > 1 ? 's' : ''} · ${totalNodes} anchors`,
 				historyLabel: 'Convert SVG to Vector Paths'
 			}
@@ -349,7 +371,7 @@ export async function computeLayerConversion(
 			const vecLayer = buildVectorLayerFromRegion(
 				layer,
 				region,
-				`${layer.name} (Outlines)`,
+				nextDerivedLayerName(layer.name, 'Outlines'),
 				Boolean(options.strokeOnly)
 			)
 			const preview = await renderVectorLayersPreview(
@@ -401,11 +423,14 @@ export async function computeLayerConversion(
 			if (res.svgMarkup) {
 				const regions = parseSvgMarkupToVectorRegions(res.svgMarkup, layer.width, layer.height)
 				if (regions.length > 0) {
+					const baseName = stripDerivedLayerSuffix(layer.name)
 					const vecLayers = regions.map((reg, idx) =>
 						buildVectorLayerFromRegion(
 							layer,
 							reg,
-							`${layer.name} · AI Vector ${idx + 1}`,
+							regions.length === 1
+								? nextDerivedLayerName(layer.name, 'AI Vector')
+								: `${baseName} · Path ${idx + 1}`,
 							Boolean(options.strokeOnly)
 						)
 					)
@@ -421,7 +446,8 @@ export async function computeLayerConversion(
 					return {
 						previewDataUrl: preview,
 						layers: vecLayers,
-						groupName: vecLayers.length > 1 ? `${layer.name} (AI Vector)` : undefined,
+						groupName:
+							vecLayers.length > 1 ? nextDerivedLayerName(layer.name, 'AI Vector') : undefined,
 						summary: `AI SVG · ${vecLayers.length} paths`,
 						historyLabel: 'AI Vectorize Layer',
 						aiCostUsd
@@ -442,12 +468,23 @@ export async function computeLayerConversion(
 		const sctx = sourceCanvas.getContext('2d')!
 		const imgData = sctx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height)
 
-		if (method === 'multicolor' || method === 'ai-clean') {
+		const effectiveColorMode =
+			options.traceColorMode ??
+			(method === 'multicolor' || method === 'ai-clean' ? 'color' : 'auto')
+		const useMultiRegion =
+			method === 'multicolor' ||
+			method === 'ai-clean' ||
+			effectiveColorMode === 'color' ||
+			effectiveColorMode === 'grayscale'
+
+		if (useMultiRegion) {
 			const regions = traceRgbaMulticolorToVectorRegions(
 				imgData.data,
 				sourceCanvas.width,
 				sourceCanvas.height,
 				{
+					colorMode: effectiveColorMode === 'grayscale' ? 'grayscale' : 'color',
+					ignoreWhite: options.ignoreWhite,
 					colorCount: options.colorCount ?? 6,
 					smoothness: options.smoothness ?? 0.45,
 					cornerAngleDeg: options.cornerAngleDeg ?? 115,
@@ -455,14 +492,20 @@ export async function computeLayerConversion(
 				}
 			)
 			if (regions.length === 0) {
-				throw new Error('No traceable color regions found (try lower Min Area)')
+				throw new Error(
+					'No traceable color regions found (try lower Min Area or uncheck Ignore White)'
+				)
 			}
+			const baseName = stripDerivedLayerSuffix(layer.name)
 			const vecLayers = regions.map((reg, idx) =>
 				buildVectorLayerFromRegion(
 					layer,
 					reg,
-					`${layer.name} · ${reg.color.toUpperCase()} (${idx + 1})`,
-					Boolean(options.strokeOnly)
+					regions.length === 1
+						? nextDerivedLayerName(layer.name, 'Vector')
+						: `${baseName} · Color ${idx + 1}`,
+					Boolean(options.strokeOnly),
+					Boolean(options.includeStroke)
 				)
 			)
 			const preview = await renderVectorLayersPreview(
@@ -474,6 +517,7 @@ export async function computeLayerConversion(
 				layer.scaleX,
 				layer.scaleY
 			)
+			const totalPaths = regions.reduce((acc, r) => acc + r.path.subPaths.length, 0)
 			const totalNodes = regions.reduce(
 				(acc, r) => acc + r.path.subPaths.reduce((s, sp) => s + sp.nodes.length, 0),
 				0
@@ -481,34 +525,42 @@ export async function computeLayerConversion(
 			return {
 				previewDataUrl: preview,
 				layers: vecLayers,
-				groupName: vecLayers.length > 1 ? `${layer.name} (Vector)` : undefined,
-				summary: `${regions.length} color paths · ${totalNodes} anchors`,
-				historyLabel: method === 'ai-clean' ? 'AI Vectorize Layer' : 'Image Trace (Multi-Color)',
+				groupName: vecLayers.length > 1 ? nextDerivedLayerName(layer.name, 'Vector') : undefined,
+				summary: `${regions.length} colors · ${totalPaths} paths · ${totalNodes} anchors`,
+				historyLabel:
+					method === 'ai-clean'
+						? 'AI Vectorize Layer'
+						: effectiveColorMode === 'grayscale'
+							? 'Image Trace (Grayscale)'
+							: 'Image Trace (Color)',
 				aiCostUsd
 			}
 		}
 
-		// Silhouette Trace ($0 instant)
+		// Silhouette / B&W / Alpha Trace ($0 instant)
 		const traced = traceRgbaSilhouetteToVectorPath(
 			imgData.data,
 			sourceCanvas.width,
 			sourceCanvas.height,
 			{
+				colorMode: effectiveColorMode,
 				threshold: options.threshold ?? 128,
 				invertThreshold: options.invertThreshold,
+				ignoreWhite: options.ignoreWhite,
 				smoothness: options.smoothness ?? 0.45,
 				cornerAngleDeg: options.cornerAngleDeg ?? 115,
 				minAreaPx: options.minAreaPx ?? 16
 			}
 		)
 		if (!traced) {
-			throw new Error('No contour found — adjust Threshold or Invert')
+			throw new Error('No contour found — adjust Threshold, Mode, or Invert')
 		}
 		const vecLayer = buildVectorLayerFromRegion(
 			layer,
 			{ color: traced.fillColor, path: traced.path, area: traced.area },
-			`${layer.name} (Vector)`,
-			Boolean(options.strokeOnly)
+			nextDerivedLayerName(layer.name, 'Vector'),
+			Boolean(options.strokeOnly),
+			Boolean(options.includeStroke)
 		)
 		const preview = await renderVectorLayersPreview(
 			[vecLayer],
@@ -523,7 +575,7 @@ export async function computeLayerConversion(
 		return {
 			previewDataUrl: preview,
 			layers: [vecLayer],
-			summary: `Silhouette · ${traced.path.subPaths.length} contours · ${ptCount} anchors`,
+			summary: `1 color · ${traced.path.subPaths.length} paths · ${ptCount} anchors`,
 			historyLabel: 'Vectorize Silhouette'
 		}
 	}
@@ -545,6 +597,7 @@ export async function computeLayerConversion(
 		const physW = layer.width * Math.abs(layer.scaleX || 1)
 		const physH = layer.height * Math.abs(layer.scaleY || 1)
 		const nextLayer = buildRasterizedLayerRecord(layer, spriteUrl, quant.width, quant.height)
+		nextLayer.name = nextDerivedLayerName(layer.name, 'Pixel Art')
 		delete nextLayer.gradientSpec
 		nextLayer.scaleX = (layer.scaleX < 0 ? -1 : 1) * (physW / Math.max(1, quant.width))
 		nextLayer.scaleY = (layer.scaleY < 0 ? -1 : 1) * (physH / Math.max(1, quant.height))
@@ -616,7 +669,7 @@ export async function computeLayerConversion(
 	const nextLayer: Layer = {
 		...layer,
 		id: makeId('pat'),
-		name: `${layer.name} (Pattern)`,
+		name: nextDerivedLayerName(layer.name, 'Pattern'),
 		kind: 'raster',
 		x: 0,
 		y: 0,
@@ -635,6 +688,7 @@ export async function computeLayerConversion(
 	delete nextLayer.proceduralSpec
 	delete nextLayer.gradientSpec
 	delete nextLayer.pixelSpec
+	delete nextLayer.smartSourceId
 	return {
 		previewDataUrl: patUrl,
 		layers: [nextLayer],

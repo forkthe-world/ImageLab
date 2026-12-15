@@ -201,8 +201,22 @@ export function evaluateChannelCurveLut(
 	}
 
 	const tangents = new Float64Array(n)
-	tangents[0] = ms[0]!
-	tangents[n - 1] = ms[n - 2]!
+	if (n === 2) {
+		tangents[0] = ms[0]!
+		tangents[1] = ms[0]!
+	} else {
+		const pchipEnd = (h0: number, h1: number, m0: number, m1: number): number => {
+			let d = ((2 * h0 + h1) * m0 - h0 * m1) / Math.max(1e-6, h0 + h1)
+			if (Math.sign(d) !== Math.sign(m0)) {
+				d = 0
+			} else if (Math.sign(m0) !== Math.sign(m1) && Math.abs(d) > Math.abs(3 * m0)) {
+				d = 3 * m0
+			}
+			return d
+		}
+		tangents[0] = pchipEnd(dxs[0]!, dxs[1]!, ms[0]!, ms[1]!)
+		tangents[n - 1] = pchipEnd(dxs[n - 2]!, dxs[n - 3]!, ms[n - 2]!, ms[n - 3]!)
+	}
 	for (let i = 1; i < n - 1; i++) {
 		const m0 = ms[i - 1]!
 		const m1 = ms[i]!

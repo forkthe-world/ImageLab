@@ -183,7 +183,7 @@ export function ProceduralStudioDialog() {
 			<div className="border-border-subtle flex items-center justify-between border-b px-4 py-3">
 				<div className="flex items-center gap-2">
 					<Shapes className="text-accent h-4 w-4" aria-hidden="true" />
-					<h1 id="procedural-studio-title" className="font-heading text-base">
+					<h1 id="procedural-studio-title" className="text-[13.5px] font-semibold tracking-tight">
 						{t('proceduralStudioTitle')}
 					</h1>
 					<span className="text-ink-muted text-[11px]">
@@ -351,7 +351,7 @@ export function ProceduralStudioDialog() {
 				<div className="border-border-subtle flex min-h-0 flex-col gap-3 overflow-y-auto border-l pl-4">
 					<div>
 						<div className="flex items-baseline justify-between gap-2">
-							<h2 className="font-heading text-sm">{activeGen.name}</h2>
+							<h2 className="text-[13px] font-semibold tracking-tight">{activeGen.name}</h2>
 							<span className="text-ink-muted text-[10px] uppercase">
 								{PROCEDURAL_CATEGORY_LABELS[activeGen.category]}
 							</span>

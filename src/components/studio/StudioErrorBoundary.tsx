@@ -75,7 +75,7 @@ export class StudioErrorBoundary extends Component<Props, State> {
 			<div className="bg-well text-ink flex h-dvh w-screen items-center justify-center p-6">
 				<div className="floating-panel border-border-strong max-w-lg space-y-4 border p-6 text-xs">
 					<div className="space-y-1">
-						<h1 className="font-heading text-base">{t('errorBoundaryTitle')}</h1>
+						<h1 className="text-[14px] font-semibold tracking-tight">{t('errorBoundaryTitle')}</h1>
 						<p className="text-ink-muted">{t('errorBoundaryMessage')}</p>
 					</div>
 					<pre className="bg-surface border-border-subtle text-danger max-h-32 overflow-auto rounded border p-2 font-mono text-[11px] whitespace-pre-wrap">

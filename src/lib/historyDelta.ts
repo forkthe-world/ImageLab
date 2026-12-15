@@ -13,6 +13,7 @@ import type {
 	HistoryOp,
 	HistoryOpKind,
 	Layer,
+	ProceduralFeatureKind,
 	StudioDocument
 } from './types'
 
@@ -64,6 +65,7 @@ export function snapshotFromDoc(doc: StudioDocument): DocumentContentSnapshot {
 		backgroundColor: doc.backgroundColor,
 		layers: doc.layers.slice(),
 		groups: doc.groups ? cloneSmall(doc.groups) : undefined,
+		...(doc.smartSources ? { smartSources: doc.smartSources } : {}),
 		guides: doc.guides ? cloneSmall(doc.guides) : undefined,
 		postFx: doc.postFx ? { ...doc.postFx } : undefined,
 		domainProfile: doc.domainProfile,
@@ -137,6 +139,9 @@ export function computeHistoryDelta(
 
 	if (!deepEqualSmall(from.groups, to.groups)) {
 		delta.groups = to.groups ? cloneSmall(to.groups) : null
+	}
+	if (from.smartSources !== to.smartSources) {
+		delta.smartSources = to.smartSources ? { ...to.smartSources } : null
 	}
 	if (!deepEqualSmall(from.guides, to.guides)) {
 		delta.guides = to.guides ? cloneSmall(to.guides) : null
@@ -265,6 +270,13 @@ export function applyHistoryDelta(
 				? undefined
 				: cloneSmall(delta.groups)
 
+	const nextSmartSources =
+		delta.smartSources === undefined
+			? base.smartSources
+			: delta.smartSources === null
+				? undefined
+				: { ...delta.smartSources }
+
 	const nextGuides =
 		delta.guides === undefined
 			? base.guides
@@ -319,6 +331,7 @@ export function applyHistoryDelta(
 		selectedLayerId:
 			delta.selectedLayerId !== undefined ? delta.selectedLayerId : base.selectedLayerId,
 		groups: nextGroups,
+		...(nextSmartSources ? { smartSources: nextSmartSources } : {}),
 		guides: nextGuides,
 		postFx: nextPostFx,
 		domainProfile: nextDomainProfile,
@@ -493,11 +506,109 @@ export interface CommitDeltaHistoryMeta {
 	kind: HistoryOpKind
 	timestamp: string
 	costUsd?: number
+	targetName?: string
+	detail?: string
+	featureId?: string
+	featureKind?: ProceduralFeatureKind
 }
 
 /**
- * Pushes a new delta-based history entry (with cumulative edit coalescing and
- * anchor-preserving cap at `maxHistory`).
+ * Returns true if `delta` contains at least one real document or layer content change
+ * (ignoring selection-only or timeline-wrapper-only mutations so no-op blurs never create ghosts).
+ */
+export function isMeaningfulHistoryDelta(delta: DocumentHistoryDelta): boolean {
+	return Boolean(
+		delta.width !== undefined ||
+		delta.height !== undefined ||
+		delta.dpi !== undefined ||
+		delta.aspectRatio !== undefined ||
+		delta.backgroundColor !== undefined ||
+		delta.groups !== undefined ||
+		delta.smartSources !== undefined ||
+		delta.guides !== undefined ||
+		delta.postFx !== undefined ||
+		delta.domainProfile !== undefined ||
+		delta.styleBible !== undefined ||
+		delta.pixelArtMode !== undefined ||
+		delta.relight !== undefined ||
+		delta.depthFx !== undefined ||
+		delta.layerOrder !== undefined ||
+		(delta.addedLayers && delta.addedLayers.length > 0) ||
+		(delta.removedLayerIds && delta.removedLayerIds.length > 0) ||
+		(delta.patchedLayers && Object.keys(delta.patchedLayers).length > 0) ||
+		(delta.unsetLayerFields && Object.keys(delta.unsetLayerFields).length > 0)
+	)
+}
+
+/** Extracts a concise target layer name and delta readout for scannable History & Timeline rows. */
+export function summarizeHistoryTransition(
+	prevSnap: DocumentContentSnapshot,
+	nextSnap: DocumentContentSnapshot,
+	delta?: DocumentHistoryDelta
+): { targetName?: string; detail?: string } {
+	const d = delta ?? computeHistoryDelta(prevSnap, nextSnap)
+	if (d.width !== undefined || d.height !== undefined) {
+		return { detail: `${nextSnap.width}×${nextSnap.height}` }
+	}
+	if (d.addedLayers && d.addedLayers.length > 0) {
+		if (d.addedLayers.length === 1) {
+			return { targetName: d.addedLayers[0]!.name }
+		}
+		return { detail: `${d.addedLayers.length} layers` }
+	}
+	if (d.removedLayerIds && d.removedLayerIds.length > 0) {
+		if (d.removedLayerIds.length === 1) {
+			const removed = prevSnap.layers.find((l) => l.id === d.removedLayerIds![0])
+			return { targetName: removed?.name }
+		}
+		return { detail: `${d.removedLayerIds.length} layers` }
+	}
+
+	const patchedIds = d.patchedLayers ? Object.keys(d.patchedLayers) : []
+	if (patchedIds.length === 1) {
+		const id = patchedIds[0]!
+		const prevL = prevSnap.layers.find((l) => l.id === id)
+		const nextL = nextSnap.layers.find((l) => l.id === id)
+		const patch = d.patchedLayers![id]!
+		const targetName = nextL?.name ?? prevL?.name
+		if (nextL) {
+			if (
+				patch.width !== undefined ||
+				patch.height !== undefined ||
+				patch.scaleX !== undefined ||
+				patch.scaleY !== undefined
+			) {
+				const effW = Math.round(nextL.width * Math.abs(nextL.scaleX || 1))
+				const effH = Math.round(nextL.height * Math.abs(nextL.scaleY || 1))
+				return { targetName, detail: `${effW}×${effH}` }
+			}
+			if (patch.rotation !== undefined) {
+				return { targetName, detail: `${Math.round(nextL.rotation)}°` }
+			}
+			if (patch.x !== undefined || patch.y !== undefined) {
+				return { targetName, detail: `${Math.round(nextL.x)}, ${Math.round(nextL.y)}` }
+			}
+			if (patch.opacity !== undefined) {
+				return { targetName, detail: `${Math.round(nextL.opacity * 100)}%` }
+			}
+			if (patch.blendMode !== undefined) {
+				return { targetName, detail: nextL.blendMode }
+			}
+		}
+		return { targetName }
+	}
+	if (patchedIds.length > 1) {
+		return { detail: `${patchedIds.length} layers` }
+	}
+	const selLayer = nextSnap.selectedLayerId
+		? nextSnap.layers.find((l) => l.id === nextSnap.selectedLayerId)
+		: undefined
+	return selLayer ? { targetName: selLayer.name } : {}
+}
+
+/**
+ * Pushes a new delta-based history entry (with zero-diff guard, cumulative edit coalescing,
+ * and anchor-preserving cap at `maxHistory`).
  */
 export function commitDeltaHistory(
 	history: HistoryOp[],
@@ -530,6 +641,20 @@ export function commitDeltaHistory(
 	// Pass fromIndex = -1 so we materialize the exact stored state at prevIdx (never nextSnap!)
 	const prevSnap = materializeHistoryState(trimmed, -1, prevIdx, nextSnap)
 
+	// Zero-diff guard: never commit empty ghost entries when nothing actually changed
+	const directForward = computeHistoryDelta(prevSnap, nextSnap)
+	if (
+		!isMeaningfulHistoryDelta(directForward) &&
+		!(typeof meta.costUsd === 'number' && meta.costUsd > 0)
+	) {
+		return { history: trimmed, historyIndex: prevIdx }
+	}
+
+	const summary =
+		meta.targetName === undefined && meta.detail === undefined
+			? summarizeHistoryTransition(prevSnap, nextSnap, directForward)
+			: { targetName: meta.targetName, detail: meta.detail }
+
 	const canCoalesce =
 		trimmed.length > 1 &&
 		Boolean(prevOp?.coalesceKey && coalesceKey && prevOp.coalesceKey === coalesceKey) &&
@@ -550,6 +675,10 @@ export function commitDeltaHistory(
 			label: mergedLabel,
 			coalesceKey,
 			mergeCount: (prevOp.mergeCount ?? 1) + 1,
+			targetName: summary.targetName ?? prevOp.targetName,
+			detail: summary.detail ?? prevOp.detail,
+			featureId: meta.featureId ?? prevOp.featureId,
+			featureKind: meta.featureKind ?? prevOp.featureKind,
 			forward,
 			backward
 		}
@@ -561,12 +690,14 @@ export function commitDeltaHistory(
 	}
 
 	// Normal delta commit relative to prevSnap
-	const forward = computeHistoryDelta(prevSnap, nextSnap)
+	const forward = directForward
 	const backward = computeHistoryDelta(nextSnap, prevSnap)
 	const nextOp: HistoryOp = {
 		...meta,
 		coalesceKey,
 		mergeCount: 1,
+		...(summary.targetName ? { targetName: summary.targetName } : {}),
+		...(summary.detail ? { detail: summary.detail } : {}),
 		forward,
 		backward
 	}

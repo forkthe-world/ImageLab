@@ -1,4 +1,16 @@
-import { Eye, EyeOff, Grid, Layers, Link2, Lock, MoreHorizontal, Type, Unlock } from 'lucide-react'
+import {
+	Box,
+	Contrast,
+	Eye,
+	EyeOff,
+	Grid,
+	Layers,
+	Link2,
+	Lock,
+	MoreHorizontal,
+	Type,
+	Unlock
+} from 'lucide-react'
 import type React from 'react'
 import { getLayerTypeInfo } from '../../../lib/layerClassification'
 import { hasActiveLayerEffects, inferActiveLayerModules } from '../../../lib/layerModules'
@@ -18,6 +30,7 @@ interface LayerRowProps {
 	showBotLine: boolean
 	viewChannel: ViewChannel
 	inGroup: boolean
+	smartLinkedCount?: number
 	clipTitle: string
 	alphaLockTitle: string
 	actionsTitle: string
@@ -35,6 +48,7 @@ interface LayerRowProps {
 	onToggleClip: () => void
 	onToggleAlphaLock: () => void
 	onSelectContentThumb: () => void
+	onEnterSmartContainer?: () => void
 	onSelectMaskThumb: (e: React.MouseEvent<HTMLButtonElement>) => void
 	onToggleInspectChannel: (ch: ViewChannel) => void
 	onOpenFxModule: (mod: LayerModuleId) => void
@@ -57,6 +71,7 @@ export function LayerRow({
 	showBotLine,
 	viewChannel,
 	inGroup,
+	smartLinkedCount = 0,
 	clipTitle,
 	alphaLockTitle,
 	actionsTitle,
@@ -74,6 +89,7 @@ export function LayerRow({
 	onToggleClip,
 	onToggleAlphaLock,
 	onSelectContentThumb,
+	onEnterSmartContainer,
 	onSelectMaskThumb,
 	onToggleInspectChannel,
 	onOpenFxModule,
@@ -153,14 +169,26 @@ export function LayerRow({
 						</button>
 					)}
 
-					{/* Layer Thumbnail (targets layer content) */}
+					{/* Layer Thumbnail (targets layer content; double-click enters Smart Container) */}
 					<button
 						type="button"
-						title={layer.maskDataUrl ? 'Click to edit layer pixels' : layer.name}
+						title={
+							layer.kind === 'smart'
+								? 'Double-click to edit Smart Container contents'
+								: layer.maskDataUrl
+									? 'Click to edit layer pixels'
+									: layer.name
+						}
 						onClick={(e) => {
 							if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return
 							e.stopPropagation()
 							onSelectContentThumb()
+						}}
+						onDoubleClick={(e) => {
+							if (layer.kind === 'smart' && onEnterSmartContainer) {
+								e.stopPropagation()
+								onEnterSmartContainer()
+							}
 						}}
 						className={`checker-bg relative flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded border transition-all ${
 							isSel && layer.maskDataUrl && !isEditingMask
@@ -168,7 +196,9 @@ export function LayerRow({
 								: 'border-border-subtle'
 						}`}
 					>
-						{layer.kind === 'text' ? (
+						{layer.kind === 'adjustment' ? (
+							<Contrast className="text-accent h-4 w-4" aria-hidden="true" />
+						) : layer.kind === 'text' ? (
 							<Type className="h-3.5 w-3.5" aria-hidden="true" />
 						) : layer.patternSpec?.tileDataUrl ? (
 							<img
@@ -186,8 +216,18 @@ export function LayerRow({
 								draggable={false}
 								className="pointer-events-none h-full w-full object-contain"
 							/>
+						) : layer.kind === 'smart' ? (
+							<Box className="text-accent h-3.5 w-3.5" aria-hidden="true" />
 						) : (
 							<Layers className="h-3.5 w-3.5 opacity-50" aria-hidden="true" />
+						)}
+						{layer.kind === 'smart' && (
+							<span
+								className="bg-panel/90 border-accent/60 text-accent pointer-events-none absolute right-0 bottom-0 flex h-3 w-3 items-center justify-center rounded-tl border-t border-l"
+								aria-hidden="true"
+							>
+								<Box className="h-2 w-2" />
+							</span>
 						)}
 					</button>
 
@@ -291,9 +331,21 @@ export function LayerRow({
 								{showTypeBadge && (
 									<span
 										title={typeInfo.label}
-										className="bg-well border-border-subtle text-ink-muted rounded border px-1 font-mono text-[8.5px] font-semibold uppercase"
+										className={`rounded border px-1 font-mono text-[8.5px] font-semibold uppercase ${
+											layer.kind === 'smart'
+												? 'bg-accent-soft border-accent/45 text-accent'
+												: 'bg-well border-border-subtle text-ink-muted'
+										}`}
 									>
 										{typeInfo.shortBadge}
+									</span>
+								)}
+								{layer.kind === 'smart' && smartLinkedCount > 1 && (
+									<span
+										title={`${smartLinkedCount} linked instances share this Smart Container`}
+										className="bg-well border-border-subtle text-ink-faint rounded border px-1 font-mono text-[8.5px]"
+									>
+										×{smartLinkedCount}
 									</span>
 								)}
 								{layer.pixelSampling === 'nearest' && typeInfo.subtype !== 'pixel-art' && (

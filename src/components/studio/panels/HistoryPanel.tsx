@@ -56,6 +56,8 @@ export function HistoryPanel() {
 	const compareSnapshotId = useStudioStore((s) => s.compareSnapshotId)
 	const wipeEnabled = useStudioStore((s) => s.wipeEnabled)
 	const wipeMode = useStudioStore((s) => s.wipeMode)
+	const hoveredTimelineFeatureId = useStudioStore((s) => s.hoveredTimelineFeatureId)
+	const setHoveredTimelineFeatureId = useStudioStore((s) => s.setHoveredTimelineFeatureId)
 
 	const undo = useStudioStore((s) => s.undo)
 	const redo = useStudioStore((s) => s.redo)
@@ -68,7 +70,7 @@ export function HistoryPanel() {
 	const branchHistoryStateToNewDoc = useStudioStore((s) => s.branchHistoryStateToNewDoc)
 	const clearUndoHistory = useStudioStore((s) => s.clearUndoHistory)
 
-	const [snapshotsOpen, setSnapshotsOpen] = useState(true)
+	const [snapshotsOpen, setSnapshotsOpen] = useState(() => (activeDoc.snapshots?.length ?? 0) > 1)
 	const [renamingSnapId, setRenamingSnapId] = useState<string | null>(null)
 	const [renameDraft, setRenameDraft] = useState('')
 	const activeRowRef = useRef<HTMLDivElement>(null)
@@ -91,6 +93,7 @@ export function HistoryPanel() {
 	const handleCaptureSnapshot = async () => {
 		const thumb = await captureMiniSnapshotThumb(activeDoc)
 		captureSnapshot(undefined, thumb)
+		setSnapshotsOpen(true)
 	}
 
 	const startRename = (id: string, currentName: string) => {
@@ -259,30 +262,57 @@ export function HistoryPanel() {
 					const isFuture = idx > activeDoc.historyIndex
 					const hasCost = typeof op.costUsd === 'number' && op.costUsd > 0
 					const isAccent = HISTORY_OP_ACCENT[op.kind] === 'accent'
+					const isCrossHovered = Boolean(
+						hoveredTimelineFeatureId && op.featureId === hoveredTimelineFeatureId
+					)
 					return (
 						<div
 							key={op.id}
 							ref={isCurrent ? activeRowRef : undefined}
 							role="listitem"
+							onMouseEnter={() => {
+								if (op.featureId) setHoveredTimelineFeatureId(op.featureId)
+							}}
+							onMouseLeave={() => {
+								if (op.featureId && hoveredTimelineFeatureId === op.featureId) {
+									setHoveredTimelineFeatureId(null)
+								}
+							}}
 							className={`group flex items-center gap-1.5 rounded-r border-l-2 pr-1 pl-1.5 transition-colors ${
 								isCurrent
 									? 'border-accent bg-accent-soft/85 text-ink font-semibold'
-									: isFuture
-										? 'hover:bg-hover/60 border-transparent opacity-45 hover:opacity-75'
-										: 'hover:bg-hover text-ink border-transparent'
+									: isCrossHovered
+										? 'border-accent/70 bg-accent-soft/45 text-ink'
+										: isFuture
+											? 'hover:bg-hover/60 border-transparent opacity-45 hover:opacity-75'
+											: 'hover:bg-hover text-ink border-transparent'
 							}`}
 						>
 							<button
 								type="button"
 								aria-current={isCurrent ? 'step' : undefined}
 								onClick={() => jumpToHistory(idx)}
+								title={
+									[op.label, op.targetName, op.detail].filter(Boolean).join(' · ') +
+									` (#${idx + 1})`
+								}
 								className="flex min-w-0 flex-1 items-center gap-1.5 py-1 text-left"
 							>
-								<HistoryOpIcon kind={op.kind} className="h-3.5 w-3.5 shrink-0" />
-								<span className="min-w-0 flex-1 truncate text-[11px]">
-									{op.label}
+								<HistoryOpIcon
+									kind={op.kind}
+									label={op.label}
+									featureKind={op.featureKind}
+									className="h-3.5 w-3.5 shrink-0"
+								/>
+								<span className="flex min-w-0 flex-1 items-baseline gap-1 truncate text-[11px]">
+									<span className="truncate">{op.label}</span>
+									{op.targetName && !op.label.includes(op.targetName) && (
+										<span className="text-ink-muted truncate text-[10px] font-normal">
+											{op.targetName}
+										</span>
+									)}
 									{(op.mergeCount ?? 1) > 1 && (
-										<span className="font-mono-num text-ink-muted ml-1 text-[10px]">
+										<span className="font-mono-num text-accent shrink-0 text-[9.5px]">
 											×{op.mergeCount}
 										</span>
 									)}
@@ -292,15 +322,22 @@ export function HistoryPanel() {
 										{formatUsd(op.costUsd!)}
 									</span>
 								)}
-								{!hasCost && isAccent && (
+								{!hasCost && op.detail && (
+									<span className="font-mono-num text-ink-faint shrink-0 text-[9.5px] font-normal">
+										{op.detail}
+									</span>
+								)}
+								{!hasCost && !op.detail && isAccent && (
 									<span
 										className="bg-accent/70 h-1.5 w-1.5 shrink-0 rounded-full"
 										aria-hidden="true"
 									/>
 								)}
-								<span className="font-mono-num text-ink-faint shrink-0 text-[9.5px]">
-									#{idx + 1}
-								</span>
+								{!op.detail && (
+									<span className="font-mono-num text-ink-faint shrink-0 text-[9.5px]">
+										#{idx + 1}
+									</span>
+								)}
 							</button>
 
 							<button

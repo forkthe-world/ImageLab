@@ -104,7 +104,7 @@ export function ConfirmDialog() {
 								className={`h-3.5 w-3.5 shrink-0 ${isDanger ? 'text-danger' : 'text-accent'}`}
 								aria-hidden="true"
 							/>
-							<h1 id={titleId} className="font-heading truncate text-sm font-normal">
+							<h1 id={titleId} className="truncate text-[13.5px] font-semibold tracking-tight">
 								{req.title}
 							</h1>
 						</div>

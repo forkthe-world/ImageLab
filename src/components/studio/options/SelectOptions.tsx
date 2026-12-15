@@ -11,13 +11,12 @@ import {
 	AlignStartHorizontal,
 	AlignStartVertical,
 	AlignVerticalSpaceAround,
-	FlipHorizontal2,
-	FlipVertical2,
 	Magnet
 } from 'lucide-react'
 import { useT } from '../../../lib/i18n'
 import { normalizeSelectedIds } from '../../../lib/layerSelection'
 import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
+import { LayerActionIcon } from '../StudioIcons'
 
 export function SelectOptions() {
 	const t = useT()
@@ -124,7 +123,7 @@ export function SelectOptions() {
 						aria-label={t('flipH')}
 						className="hover:bg-hover border-border-subtle flex h-[22px] items-center justify-center rounded border px-1.5"
 					>
-						<FlipHorizontal2 className="h-3 w-3" aria-hidden="true" />
+						<LayerActionIcon name="flip-h" className="h-3.5 w-3.5" />
 					</button>
 					<button
 						type="button"
@@ -133,14 +132,15 @@ export function SelectOptions() {
 						aria-label={t('flipV')}
 						className="hover:bg-hover border-border-subtle flex h-[22px] items-center justify-center rounded border px-1.5"
 					>
-						<FlipVertical2 className="h-3 w-3" aria-hidden="true" />
+						<LayerActionIcon name="flip-v" className="h-3.5 w-3.5" />
 					</button>
 					<button
 						type="button"
 						onClick={() => centerLayers(selectedIds)}
-						className="hover:bg-hover border-border-subtle flex h-[22px] items-center rounded border px-2 text-[11px] whitespace-nowrap"
+						className="hover:bg-hover border-border-subtle flex h-[22px] items-center gap-1 rounded border px-1.5 text-[11px] whitespace-nowrap"
 					>
-						Center
+						<LayerActionIcon name="center" className="h-3.5 w-3.5" />
+						<span>Center</span>
 					</button>
 				</>
 			)}

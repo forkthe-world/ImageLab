@@ -498,7 +498,7 @@ export function drawViewportOverlay({
 	)
 	if (st.activeTool === 'select' && selIds.length === 1) {
 		const selLayer = doc.layers.find((l) => l.id === selIds[0])
-		if (selLayer) {
+		if (selLayer && selLayer.kind !== 'adjustment') {
 			const { w: lw, h: lh, cx, cy, rad } = getLayerGeometry(selLayer)
 			ctx.save()
 			ctx.translate(cam.panX + cx * cam.zoom, cam.panY + cy * cam.zoom)

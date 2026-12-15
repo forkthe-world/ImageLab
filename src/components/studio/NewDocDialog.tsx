@@ -262,7 +262,7 @@ export function NewDocDialog() {
 			{/* Header */}
 			<div className="border-border-subtle flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
 				<div className="flex items-center gap-3">
-					<h1 id="newdoc-dialog-title" className="font-heading text-base">
+					<h1 id="newdoc-dialog-title" className="text-[13.5px] font-semibold tracking-tight">
 						{t('newDocTitle')}
 					</h1>
 					<div role="tablist" aria-label="Document source" className="ds-segmented">
@@ -340,20 +340,18 @@ export function NewDocDialog() {
 										key={tpl.id}
 										type="button"
 										onClick={() => applyTemplate(tpl)}
-										className={`flex items-center gap-2.5 rounded border p-2.5 text-left transition-colors ${
-											isActive
-												? 'border-accent bg-accent-soft'
-												: 'bg-panel border-border-subtle hover:border-border-strong'
-										}`}
+										className={`flex items-center gap-2.5 rounded border p-2.5 text-left transition-colors ${isActive
+											? 'border-accent bg-accent-soft'
+											: 'bg-panel border-border-subtle hover:border-border-strong'
+											}`}
 									>
 										<div className="flex h-8 w-8 shrink-0 items-center justify-center">
 											<span
 												style={{ width: boxW, height: boxH }}
-												className={`block rounded-[2px] border ${
-													isActive
-														? 'border-accent bg-accent/15'
-														: 'border-border-strong bg-surface'
-												}`}
+												className={`block rounded-[2px] border ${isActive
+													? 'border-accent bg-accent/15'
+													: 'border-border-strong bg-surface'
+													}`}
 												aria-hidden="true"
 											/>
 										</div>
@@ -460,11 +458,10 @@ export function NewDocDialog() {
 												key={presetDpi}
 												type="button"
 												onClick={() => setDpi(presetDpi)}
-												className={`rounded px-1.5 py-0.5 text-[10px] ${
-													dpi === presetDpi
-														? 'bg-accent-soft text-accent font-semibold'
-														: 'text-ink-muted hover:bg-hover'
-												}`}
+												className={`rounded px-1.5 py-0.5 text-[10px] ${dpi === presetDpi
+													? 'bg-accent-soft text-accent font-semibold'
+													: 'text-ink-muted hover:bg-hover'
+													}`}
 											>
 												{presetDpi}
 											</button>
@@ -501,11 +498,10 @@ export function NewDocDialog() {
 											aria-pressed={bg === sw.value}
 											onClick={() => setBg(sw.value)}
 											style={sw.checker ? undefined : { backgroundColor: sw.value }}
-											className={`h-6 w-6 rounded border ${sw.checker ? 'checker-bg' : ''} ${
-												bg === sw.value
-													? 'border-accent ring-accent ring-1'
-													: 'border-border-strong'
-											}`}
+											className={`h-6 w-6 rounded border ${sw.checker ? 'checker-bg' : ''} ${bg === sw.value
+												? 'border-accent ring-accent ring-1'
+												: 'border-border-strong'
+												}`}
 										/>
 									))}
 									<input
@@ -547,11 +543,10 @@ export function NewDocDialog() {
 					<button
 						type="button"
 						onClick={() => fileInputRef.current?.click()}
-						className={`flex w-full flex-col items-center justify-center gap-2 rounded border border-dashed px-4 py-6 text-center transition-colors ${
-							dropActive
-								? 'border-accent bg-accent-soft'
-								: 'bg-panel border-border-strong hover:border-accent'
-						}`}
+						className={`flex w-full flex-col items-center justify-center gap-2 rounded border border-dashed px-4 py-6 text-center transition-colors ${dropActive
+							? 'border-accent bg-accent-soft'
+							: 'bg-panel border-border-strong hover:border-accent'
+							}`}
 					>
 						<AtelierIconImg name="image-plus" className="h-7 w-7" />
 						<span className="text-ink-muted max-w-md text-[11.5px]">{t('importDropHint')}</span>
@@ -663,11 +658,10 @@ export function NewDocDialog() {
 												aria-pressed={importBg === sw.value}
 												onClick={() => setImportBg(sw.value)}
 												style={sw.checker ? undefined : { backgroundColor: sw.value }}
-												className={`h-5 w-5 rounded border ${sw.checker ? 'checker-bg' : ''} ${
-													importBg === sw.value
-														? 'border-accent ring-accent ring-1'
-														: 'border-border-strong'
-												}`}
+												className={`h-5 w-5 rounded border ${sw.checker ? 'checker-bg' : ''} ${importBg === sw.value
+													? 'border-accent ring-accent ring-1'
+													: 'border-border-strong'
+													}`}
 											/>
 										))}
 									</div>
