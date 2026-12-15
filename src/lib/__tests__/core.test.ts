@@ -7,14 +7,22 @@ import fs from 'node:fs'
 import test from 'node:test'
 import { strToU8, unzipSync, zipSync } from 'fflate'
 import { buildDerivedAiFilterLayer, insertAiFilterLayerAbove } from '../aiLayerStack'
+import { requestStudioConfirm, useConfirmStore } from '../confirmDialog'
 import { PALETTE_COMMANDS, buildDynamicLayerCommands, matchCommands } from '../commandPalette'
 import {
 	clampSelectionToCanvas,
 	isPointInSelection,
 	normalizeLassoSelection,
-	normalizeSelectionRect
+	normalizeSelectionRect,
+	smoothLassoPoints,
+	snapSegmentAngle45
 } from '../selectionOps'
-import { clampFlyoutTop, cycleMarqueeShape } from '../../components/studio/toolVariants'
+import {
+	buildToolFlyoutOptions,
+	clampFlyoutTop,
+	cycleMarqueeShape,
+	type ToolFlyoutContext
+} from '../../components/studio/toolVariants'
 import {
 	buildRasterizedLayerRecord,
 	computeLayersUnionBounds,
@@ -70,7 +78,17 @@ import { buildGroupMap, resolveEffectiveLayerProps } from '../layerGroups'
 import { computeAlignedLayerPatches, computeDistributedLayerPatches } from '../layerAlign'
 import { filterLayers } from '../layerFilter'
 import { computeHistogramBins } from '../scopes'
-import { getRuntimePlatform, isTauriRuntime, takeTauriStartupFiles } from '../platform'
+import { clearDocFileHandle, getDocNativePath, setDocNativePath } from '../fileHandles'
+import {
+	getPathBasename,
+	getRuntimePlatform,
+	isTauriRuntime,
+	joinNativePath,
+	setDesktopWindowTitle,
+	subscribeDesktopCloseRequested,
+	subscribeTauriDesktopEvents,
+	takeTauriStartupFiles
+} from '../platform'
 import {
 	computeRangeSelection,
 	normalizeSelectedIds,
@@ -549,7 +567,7 @@ test('workspacePersistence: deduplicates shared base64 assets, trims history, an
 	const slice: PersistedWorkspaceSlice = {
 		documents: [doc1, doc2],
 		activeDocId: doc1.id,
-		workspaceMode: 'inspect',
+		workspaceMode: 'generate',
 		activeTool: 'select',
 		inspectorTab: 'layer',
 		viewChannel: 'normals',
@@ -584,7 +602,7 @@ test('workspacePersistence: deduplicates shared base64 assets, trims history, an
 		scaleX: 1.05,
 		scaleY: 0.95
 	})
-	assert.equal(restored.state.documents[0].history[7].snapshot.layers[0].srcDataUrl, sharedDataUrl)
+	assert.equal(restored.state.documents[0].history[7].snapshot?.layers[0].srcDataUrl, sharedDataUrl)
 
 	assert.equal(unpackWorkspaceSnapshot({ version: 99 }), null)
 	assert.equal(slicesShallowEqual(slice, { ...slice }), true)
@@ -906,6 +924,31 @@ test('platform: safely detects browser fallback in Node/SSR without throwing', a
 	assert.equal(getRuntimePlatform(), 'browser')
 	const startup = await takeTauriStartupFiles()
 	assert.deepEqual(startup, [])
+
+	assert.equal(
+		joinNativePath('C:\\Users\\eliea\\Shoots\\', 'IMG_01.imagelab'),
+		'C:\\Users\\eliea\\Shoots\\IMG_01.imagelab'
+	)
+	assert.equal(
+		joinNativePath('/Users/eliea/Shoots/', 'IMG_01.imagelab'),
+		'/Users/eliea/Shoots/IMG_01.imagelab'
+	)
+	assert.equal(getPathBasename('C:\\Users\\eliea\\Projects\\studio.imagelab'), 'studio.imagelab')
+	assert.equal(getPathBasename('/tmp/work/hero.png/'), 'hero.png')
+
+	setDocNativePath('doc-native-1', 'C:\\Projects\\hero.imagelab')
+	assert.equal(getDocNativePath('doc-native-1'), 'C:\\Projects\\hero.imagelab')
+	clearDocFileHandle('doc-native-1')
+	assert.equal(getDocNativePath('doc-native-1'), undefined)
+
+	await setDesktopWindowTitle('Test — ImageLab')
+	const unsubEvents = await subscribeTauriDesktopEvents({})
+	unsubEvents()
+	const unsubClose = await subscribeDesktopCloseRequested({
+		getDirtyCount: () => 0,
+		onBeforeQuit: async () => {}
+	})
+	unsubClose()
 })
 
 test('containerClient: async save/load round-trips PBR relight, maskMode, and uvTransforms', async () => {
@@ -1008,14 +1051,14 @@ test('pbrMath: IEC 61966-2-1 sRGB round-trip, AgX & PBR Neutral tone mapping, Cl
 	assert.ok(frontZ > backZ)
 })
 
-test('historyCoalesce: collapses cumulative edits on same target while keeping structural & paid ops distinct', () => {
+test('historyCoalesce: keeps discrete brush/mask/transform strokes 1:1 undoable while collapsing cumulative parametric tweaks', () => {
 	const doc = createBlankDocument('Coalesce', '1:1', '1K', '#f9f6f1')
 	let history = doc.history
 	let historyIndex = doc.historyIndex
 
 	const push = (
 		label: string,
-		kind: 'layer' | 'text' | 'relight' | 'ai-generate',
+		kind: 'layer' | 'mask' | 'text' | 'relight' | 'ai-generate',
 		layerId: string | null,
 		costUsd?: number
 	) => {
@@ -1038,40 +1081,69 @@ test('historyCoalesce: collapses cumulative edits on same target while keeping s
 		historyIndex = res.historyIndex
 	}
 
-	// Cumulative layer edits on l1 -> single tile with mergeCount 4 (index 0 'create' preserved)
+	// 3 consecutive Paint Strokes MUST remain 3 separate undo steps (never coalesced!)
+	push('Paint Stroke', 'layer', 'l1')
+	push('Paint Stroke', 'layer', 'l1')
+	push('Paint Stroke', 'layer', 'l1')
+	assert.equal(history.length, 4)
+
+	// Consecutive Mask strokes MUST also remain separate undo steps
+	push('Paint Mask', 'mask', 'l1')
+	push('Erase Mask', 'mask', 'l1')
+	push('Paint Layer Mask', 'mask', 'l1')
+	assert.equal(history.length, 7)
+
+	// Discrete transform/fill gestures remain distinct steps
 	push('Move Layer', 'layer', 'l1')
 	push('Resize Layer', 'layer', 'l1')
-	push('Nudge Layer', 'layer', 'l1')
-	push('Color Adjust', 'layer', 'l1')
-	assert.equal(history.length, 2)
-	assert.equal(history[0].kind, 'create')
-	assert.equal(history[1].label, 'Color Adjust')
-	assert.equal(history[1].mergeCount, 4)
+	push('Gradient Fill', 'layer', 'l1')
+	assert.equal(history.length, 10)
 
-	// Switching target layer starts a new tile
-	push('Move Layer', 'layer', 'l2')
-	assert.equal(history.length, 3)
+	// Cumulative parametric edits of the same family on the same layer collapse into 1 tile
+	push('Color Adjust', 'layer', 'l1')
+	push('Color Adjust', 'layer', 'l1')
+	push('Color Adjust', 'layer', 'l1')
+	assert.equal(history.length, 11)
+	assert.equal(history[10].label, 'Color Adjust')
+	assert.equal(history[10].mergeCount, 3)
+
+	// Switching edit family (Color Adjust -> Drop Shadow) or target layer starts a new tile
+	push('Drop Shadow', 'layer', 'l1')
+	push('Drop Shadow', 'layer', 'l1')
+	assert.equal(history.length, 12)
+	assert.equal(history[11].mergeCount, 2)
+
+	push('Nudge Layer', 'layer', 'l1')
+	push('Nudge Layer', 'layer', 'l1')
+	push('Nudge Layer', 'layer', 'l2')
+	assert.equal(history.length, 14)
+
+	// Mask slider tweaks still coalesce without affecting Paint Mask
+	push('Mask Feather', 'mask', 'l1')
+	push('Mask Feather', 'mask', 'l1')
+	assert.equal(history.length, 15)
+	assert.equal(history[14].mergeCount, 2)
 
 	// Add Text Layer + immediate Edit Text folds into 1 tile; adding a 2nd text layer creates a new tile
 	push('Add Text Layer', 'text', 't1')
 	push('Edit Text', 'text', 't1')
 	push('Edit Text', 'text', 't1')
-	assert.equal(history.length, 4)
-	assert.equal(history[3].label, 'Add Text Layer')
-	assert.equal(history[3].mergeCount, 3)
+	assert.equal(history.length, 16)
+	assert.equal(history[15].label, 'Add Text Layer')
+	assert.equal(history[15].mergeCount, 3)
 
 	push('Add Text Layer', 'text', 't2')
-	assert.equal(history.length, 5)
+	assert.equal(history.length, 17)
 
-	// Consecutive relight tweaks coalesce; presets and paid AI ops stay distinct
+	// Consecutive relight slider tweaks coalesce; presets and paid AI ops stay distinct
 	push('Relight 3D', 'relight', 'l1')
-	push('Move 3D Light', 'relight', 'l1')
-	assert.equal(history.length, 6)
-	assert.equal(history[5].mergeCount, 2)
+	push('Relight Clearcoat', 'relight', 'l1')
+	assert.equal(history.length, 18)
+	assert.equal(history[17].mergeCount, 2)
 
 	push('Preset: golden', 'relight', 'l1')
 	push('NB3 Generate', 'ai-generate', 'l1', 0.0336)
-	assert.equal(history.length, 8)
+	assert.equal(history.length, 20)
 })
 
 test('wave2b: intrinsic PBR prompts, relight polish prompt, segmentation click-masking, and container round-trip', async () => {
@@ -1218,7 +1290,7 @@ test('containerFormat: content-addressed deduplication, legacy normalization, ex
 		height: 512,
 		layers: [{ id: 'l0', name: 'Base' }]
 	})
-	assert.equal(normalized.schemaRevision, '1.2')
+	assert.equal(normalized.schemaRevision, '1.7')
 	assert.ok(Array.isArray(normalized.layers) && normalized.layers.length === 1)
 
 	// Invalid schema throws ContainerFormatError('invalid_schema')
@@ -1796,23 +1868,27 @@ test('prompts: deep NB3 albedo shadow-erasure and dual-input relight polish inst
 	assert.match(polishPrompt, /Re-illuminate this photograph physically/)
 })
 
-test('toolCursors: covers all 15 studio tools, clamps hotspots, formats CSS url(), and falls back safely in SSR', () => {
+test('toolCursors: covers all 19 studio tools, clamps hotspots, formats CSS url(), and falls back safely in SSR', () => {
 	const tools = [
 		'select',
+		'direct-select',
 		'marquee',
+		'lasso',
+		'smart-select',
 		'crop',
-		'hand',
-		'zoom',
 		'paint',
-		'mask-brush',
-		'mask-eraser',
-		'doodle',
+		'pixel-pencil',
+		'eraser',
+		'heal',
+		'tone-brush',
+		'fill',
+		'pen',
 		'shape',
-		'cutout',
 		'text',
 		'light',
 		'eyedropper',
-		'wipe'
+		'hand',
+		'zoom'
 	] as const
 	assert.equal(Object.keys(TOOL_CURSOR_SPEC).length, tools.length)
 	for (const tool of tools) {
@@ -1832,6 +1908,7 @@ test('toolCursors: covers all 15 studio tools, clamps hotspots, formats CSS url(
 	assert.equal(getToolCssCursor('zoom', 'zoom-out'), 'zoom-out')
 	assert.equal(getToolCssCursor('eyedropper'), 'crosshair')
 	assert.equal(getToolCssCursor('paint'), 'none')
+	assert.equal(getToolCssCursor('eraser'), 'none')
 })
 
 test('documentFactory: converts physical units/DPI, clamps px, and builds custom & image-backed documents', () => {
@@ -1841,7 +1918,8 @@ test('documentFactory: converts physical units/DPI, clamps px, and builds custom
 	assert.equal(unitToPixels(10, 'cm', 72), 283)
 	assert.equal(pixelsToUnit(2480, 'mm', 300), 210)
 	assert.equal(pixelsToUnit(2550, 'in', 300), 8.5)
-	assert.equal(clampCanvasPixels(12), 64)
+	assert.equal(clampCanvasPixels(4), 8)
+	assert.equal(clampCanvasPixels(16), 16)
 	assert.equal(clampCanvasPixels(12000), 8192)
 	assert.equal(stripFileExtension('portrait.final.png'), 'portrait.final')
 	assert.equal(stripFileExtension('   '), 'Untitled')
@@ -2041,14 +2119,15 @@ test('documentTabs: computes dirty state and close-target IDs for all 5 tab cont
 	assert.deepEqual(computeDocumentIdsToClose(tabs, 'd2', 'all'), ['d1', 'd2', 'd3', 'd4'])
 })
 
-test('viewportZoom: computeWheelZoomFactor scales wheel & pinch smoothly and clampViewportZoom bounds [0.05, 16]', () => {
+test('viewportZoom: computeWheelZoomFactor scales wheel & pinch smoothly and clampViewportZoom bounds [0.05, 64]', () => {
 	assert.equal(computeWheelZoomFactor(0, false), 1)
 	assert.ok(computeWheelZoomFactor(-100, false) > 1)
 	assert.ok(computeWheelZoomFactor(100, false) < 1)
 	assert.ok(computeWheelZoomFactor(-12, true) > computeWheelZoomFactor(-12, false))
 	assert.equal(computeWheelZoomFactor(-9999, true), computeWheelZoomFactor(-80, true))
 	assert.equal(clampViewportZoom(0.001), 0.05)
-	assert.equal(clampViewportZoom(50), 16)
+	assert.equal(clampViewportZoom(50), 50)
+	assert.equal(clampViewportZoom(100), 64)
 	assert.equal(clampViewportZoom(1.5), 1.5)
 })
 
@@ -2216,16 +2295,135 @@ test('selectionOps: normalizes rect/square/center selections, hit-tests ellipse,
 		},
 		{ x: 0, y: 0, width: 100, height: 80 }
 	)
+
+	// Smoothing damps micro-jitter along an edge while preserving shape & feather metadata
+	const jittery = [
+		{ x: 0, y: 0 },
+		{ x: 25, y: 4 },
+		{ x: 50, y: -4 },
+		{ x: 75, y: 4 },
+		{ x: 100, y: 0 },
+		{ x: 100, y: 100 },
+		{ x: 0, y: 100 }
+	]
+	const smoothed = smoothLassoPoints(jittery, 0.5)
+	assert.ok(smoothed.length >= 5)
+	const maxTopJitter = Math.max(...smoothed.slice(1, 4).map((p) => Math.abs(p.y)))
+	assert.ok(maxTopJitter < 3.5, `expected jitter damped below 3.5, got ${maxTopJitter}`)
+
+	// Polygonal lasso preserves crisp unsmoothed vertices, featherPx, and 45° angle snapping
+	const poly = normalizeLassoSelection(
+		[
+			{ x: 10, y: 10 },
+			{ x: 110, y: 10 },
+			{ x: 110, y: 90 },
+			{ x: 10, y: 90 }
+		],
+		{ shape: 'poly-lasso', featherPx: 6 }
+	)
+	assert.ok(poly && poly.shape === 'poly-lasso' && poly.smoothed === false)
+	assert.equal(poly.featherPx, 6)
+	assert.equal(isPointInSelection(poly, 50, 50), true)
+	assert.equal(isPointInSelection(poly, 2, 2), false)
+
+	const snapped45 = snapSegmentAngle45({ x: 0, y: 0 }, { x: 100, y: 82 })
+	assert.ok(Math.abs(snapped45.x - snapped45.y) < 0.2)
 })
 
-test('toolVariants: cycles marquee shapes and clamps flyout top inside viewport', () => {
+test('toolVariants: cycles marquee shapes, clamps flyout top, and assigns sub-icons to every tool option', () => {
 	assert.equal(cycleMarqueeShape('rect'), 'ellipse')
 	assert.equal(cycleMarqueeShape('ellipse'), 'lasso')
-	assert.equal(cycleMarqueeShape('lasso'), 'rect')
+	assert.equal(cycleMarqueeShape('lasso'), 'poly-lasso')
+	assert.equal(cycleMarqueeShape('poly-lasso'), 'magnetic-lasso')
+	assert.equal(cycleMarqueeShape('magnetic-lasso'), 'smart-object')
+	assert.equal(cycleMarqueeShape('smart-object'), 'smart-brush')
+	assert.equal(cycleMarqueeShape('smart-brush'), 'smart-wand')
+	assert.equal(cycleMarqueeShape('smart-wand'), 'smart-range')
+	assert.equal(cycleMarqueeShape('smart-range'), 'rect')
 
 	assert.equal(clampFlyoutTop(60, 3, 800), 60)
 	assert.equal(clampFlyoutTop(-10, 3, 800), 8)
 	assert.equal(clampFlyoutTop(780, 5, 800), 640)
+
+	const noop = () => {}
+	const ctx: ToolFlyoutContext = {
+		activeTool: 'marquee',
+		marqueeKind: 'rect',
+		lassoKind: 'lasso',
+		smartSelectKind: 'smart-object',
+		cropAspect: 'free',
+		brushPreset: 'round',
+		brushTargetMode: 'auto',
+		eraserMode: 'pixel',
+		penMode: 'pen',
+		fillToolMode: 'linear',
+		shapeKind: 'rounded-rect',
+		hasMask: true,
+		hasSelectedLayer: true,
+		canConvertShapeToPath: true,
+		canApplyBoolean: true,
+		selectedLightKind: 'point',
+		eyedropperHex: '#C4681E',
+		selectTool: noop,
+		setMarqueeKind: noop,
+		setLassoKind: noop,
+		setSmartSelectKind: noop,
+		runSelectSubject: noop,
+		setCropAspect: noop,
+		trimCropToVisible: noop,
+		setBrushPreset: noop,
+		setBrushTargetMode: noop,
+		setEraserMode: noop,
+		setPenMode: noop,
+		setFillToolMode: noop,
+		setShapeKind: noop,
+		convertSelectedToPath: noop,
+		applyVectorBoolean: noop,
+		openProceduralDialog: noop,
+		openPatternDialog: noop,
+		invertSelectedMask: noop,
+		addAiGuideLayer: noop,
+		centerSelected: noop,
+		fitSelected: noop,
+		openCropDialog: noop,
+		fitCanvas: noop,
+		zoomStep: noop,
+		addHeadingText: noop,
+		setSelectedLightKind: noop,
+		addLight: noop,
+		applyEyedropperTo: noop
+	}
+	const allTools = [
+		'select',
+		'direct-select',
+		'marquee',
+		'lasso',
+		'smart-select',
+		'crop',
+		'paint',
+		'eraser',
+		'fill',
+		'pen',
+		'shape',
+		'text',
+		'light',
+		'eyedropper',
+		'hand',
+		'zoom'
+	] as const
+
+	for (const tool of allTools) {
+		const opts = buildToolFlyoutOptions(tool, ctx)
+		assert.ok(opts.length > 0, `${tool} should expose flyout options`)
+		for (const opt of opts) {
+			assert.ok(opt.icon && opt.icon.length > 0, `${tool}/${opt.id} must define a sub-icon`)
+		}
+	}
+	const eyeOpts = buildToolFlyoutOptions('eyedropper', ctx)
+	assert.equal(eyeOpts.find((o) => o.id === 'eye-brush')?.swatchColor, '#C4681E')
+	const smartOpts = buildToolFlyoutOptions('smart-select', ctx)
+	assert.ok(smartOpts.some((o) => o.id === 'smart-smart-object'))
+	assert.ok(smartOpts.some((o) => o.id === 'smart-select-subject'))
 })
 
 test('layerRasterize: preserves off-canvas rotated union bounds and exterior layer metadata', () => {
@@ -2347,4 +2545,35 @@ test('canvasCrop interactive: aspect presets, handle resizing, outward expansion
 	assert.equal(cursorForCropHandle(null), 'crosshair')
 	assert.equal(cursorForCropHandle('move'), 'move')
 	assert.equal(cursorForCropHandle('nw'), 'nwse-resize')
+})
+
+test('confirmDialog: resolves active request, cancels superseded prompt, and degrades safely in SSR', async () => {
+	// Node SSR resolves safely to cancel without throwing
+	const ssrResult = await requestStudioConfirm({
+		title: 'Unsaved',
+		message: 'Close?',
+		confirmLabel: 'Discard'
+	})
+	assert.equal(ssrResult, 'cancel')
+
+	const p1 = useConfirmStore.getState().openConfirm({
+		title: 'First',
+		message: 'Close tab 1?',
+		confirmLabel: 'Discard',
+		saveLabel: 'Save & Close'
+	})
+	assert.equal(useConfirmStore.getState().active?.request.title, 'First')
+
+	// Opening a second prompt cancels the first cleanly
+	const p2 = useConfirmStore.getState().openConfirm({
+		title: 'Second',
+		message: 'Close tab 2?',
+		confirmLabel: 'Discard'
+	})
+	assert.equal(await p1, 'cancel')
+	assert.equal(useConfirmStore.getState().active?.request.title, 'Second')
+
+	useConfirmStore.getState().resolveConfirm('save')
+	assert.equal(await p2, 'save')
+	assert.equal(useConfirmStore.getState().active, null)
 })

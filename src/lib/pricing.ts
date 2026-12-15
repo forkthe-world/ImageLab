@@ -92,8 +92,7 @@ export function estimateRequestCost(params: {
 }): number {
 	const count = Math.max(1, params.layerCount ?? 1)
 	const promptTokens = Math.max(30, Math.ceil((params.promptChars ?? 160) / 4))
-	const reasoningTokens =
-		REASONING_TOKENS_BY_EFFORT[params.effort] * (count > 1 ? 2 : 1)
+	const reasoningTokens = REASONING_TOKENS_BY_EFFORT[params.effort] * (count > 1 ? 2 : 1)
 	const imageTokens = IMAGE_TOKENS_BY_TIER[params.resolution] * count
 	return computeUsageCostUsd({
 		promptTokens,
@@ -108,4 +107,3 @@ export function formatUsd(amount: number): string {
 	if (amount < 0.01) return `$${amount.toFixed(4)}`
 	return `$${amount.toFixed(3)}`
 }
-

@@ -4,9 +4,19 @@
 // and imperative drag-draft composition helpers shared by Viewport and its overlay renderer.
 
 import type { CropHandleKind, CropRect } from '../../../lib/canvasCrop'
-import type { CanvasSelection, Layer, Light3D, StudioDocument } from '../../../lib/types'
+import type { SmartAlignGuide, SmartSpacingGuide } from '../../../lib/smartGuides'
+import type {
+	CanvasSelection,
+	Layer,
+	Light3D,
+	SelectionBooleanOp,
+	SelectionPoint,
+	StudioDocument,
+	VectorAnchorNode,
+	VectorPathSpec
+} from '../../../lib/types'
 
-export const RULER_PX = 22
+export const RULER_PX = 17
 
 export type HandleKind = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'rot'
 
@@ -31,6 +41,13 @@ export interface ViewportDraft {
 	liveMaskOverride: { layerId: string; canvas: HTMLCanvasElement } | null
 	liveRasterOverride: { layerId: string; canvas: HTMLCanvasElement } | null
 	draftShape: { x0: number; y0: number; x1: number; y1: number } | null
+	draftGradient: {
+		x0: number
+		y0: number
+		x1: number
+		y1: number
+		kind: 'linear' | 'radial' | 'conic'
+	} | null
 	hoverLayer: Layer | null
 	hoverHandle: HandleKind | null
 	hoverLightId: string | null
@@ -39,12 +56,41 @@ export interface ViewportDraft {
 	draftGuide: { guideId: string | null; axis: 'x' | 'y'; pos: number } | null
 	snapX: number | null
 	snapY: number | null
+	smartGuides: SmartAlignGuide[]
+	spacingGuides: SmartSpacingGuide[]
 	hudText: string | null
 	loupeHex: string | null
 	marquee: { x0: number; y0: number; x1: number; y1: number } | null
 	draftSelection: CanvasSelection | null
+	polyDraft: { points: SelectionPoint[]; cursor: SelectionPoint; nearStart: boolean } | null
+	smartBrushPts: SelectionPoint[] | null
+	smartObjectBox: { x0: number; y0: number; x1: number; y1: number } | null
+	smartHoverSelection: CanvasSelection | null
 	draftCrop: CropRect | null
 	hoverCropHandle: CropHandleKind | null
+	brushResizePreview: {
+		sx: number
+		sy: number
+		size: number
+		hardness: number
+		color: string
+		isSmartBrush: boolean
+	} | null
+	penDraft: {
+		nodes: VectorAnchorNode[]
+		cursor: { x: number; y: number }
+		nearStart: boolean
+		resume?: {
+			layerId: string
+			subPathId: string
+		}
+	} | null
+	vectorSegmentHover: {
+		ax: number
+		ay: number
+		kind: 'add' | 'delete' | 'convert' | 'anchor' | 'handle' | 'segment'
+	} | null
+	nodeMarquee: { x0: number; y0: number; x1: number; y1: number } | null
 	compareUnlit: boolean
 }
 
@@ -72,6 +118,26 @@ export type ViewportDragState =
 			startAx: number
 			startAy: number
 			points?: Array<{ x: number; y: number }>
+			booleanOp?: SelectionBooleanOp
+	  }
+	| {
+			kind: 'poly-lasso-seg'
+			startAx: number
+			startAy: number
+			dragged: boolean
+	  }
+	| {
+			kind: 'smart-brush'
+			points: SelectionPoint[]
+			booleanOp: SelectionBooleanOp
+	  }
+	| {
+			kind: 'smart-object-box'
+			startAx: number
+			startAy: number
+			dragged: boolean
+			isNegative: boolean
+			isAdditive: boolean
 	  }
 	| {
 			kind: 'resize'
@@ -92,8 +158,59 @@ export type ViewportDragState =
 	| { kind: 'light'; lightId: string; zMode: boolean; startSy: number; origZ: number }
 	| { kind: 'wipe' }
 	| { kind: 'guide'; guideId: string | null; axis: 'x' | 'y'; pos: number }
-	| { kind: 'paint'; mode: 'mask' | 'erase' | 'doodle' | 'color'; layerId: string }
+	| {
+			kind: 'paint'
+			mode: 'mask' | 'erase-mask' | 'color' | 'erase-pixel'
+			layerId: string
+			maskColor?: string
+			useBrushPreset?: boolean
+	  }
+	| {
+			kind: 'pen-new-node'
+			nodeIndex: number
+			startAx: number
+			startAy: number
+	  }
+	| {
+			kind: 'vector-node-move'
+			layerId: string
+			startLx: number
+			startLy: number
+			basePath: VectorPathSpec
+			origPositions: Record<string, { x: number; y: number }>
+			moved: boolean
+	  }
+	| {
+			kind: 'vector-handle-drag'
+			layerId: string
+			subPathId: string
+			nodeId: string
+			which: 'in' | 'out'
+			basePath: VectorPathSpec
+			pullFromAnchor?: boolean
+			moved?: boolean
+	  }
+	| {
+			kind: 'vector-segment-bend'
+			layerId: string
+			subPathId: string
+			segIndex: number
+			t: number
+			startLx: number
+			startLy: number
+			basePath: VectorPathSpec
+			moved: boolean
+	  }
+	| {
+			kind: 'vector-node-marquee'
+			layerId: string
+			startAx: number
+			startAy: number
+			additive: boolean
+			baseNodeIds: string[]
+	  }
 	| { kind: 'shape'; startAx: number; startAy: number }
+	| { kind: 'gradient'; startAx: number; startAy: number; gradKind: 'linear' | 'radial' | 'conic' }
 	| {
 			kind: 'crop'
 			handle: CropHandleKind
@@ -101,6 +218,41 @@ export type ViewportDragState =
 			startAy: number
 			origRect: CropRect
 			newDraw?: boolean
+	  }
+	| {
+			kind: 'brush-resize'
+			startClientX: number
+			startClientY: number
+			anchorSx: number
+			anchorSy: number
+			startSize: number
+			startHardness: number
+			target: 'brush' | 'smart-brush'
+			maxSize: number
+			color: string
+	  }
+	| {
+			kind: 'pixel-pencil'
+			layerId: string
+			canvas: HTMLCanvasElement
+			buf: import('../../../lib/pixelPipeline').RgbaBuffer
+			snapshot: Uint8ClampedArray
+			rawPoints: Array<[number, number]>
+			colorTuple: [number, number, number, number]
+			frameW: number | null
+	  }
+	| {
+			kind: 'retouch'
+			tool: 'heal' | 'tone-brush'
+			layerId: string
+			canvas: HTMLCanvasElement
+			buf: import('../../../lib/pixelPipeline').RgbaBuffer
+			sourceSnapshot: import('../../../lib/pixelPipeline').RgbaBuffer
+			lastLx: number
+			lastLy: number
+			cloneOffX: number
+			cloneOffY: number
+			hasCloneSource: boolean
 	  }
 
 export function createInitialViewportDraft(): ViewportDraft {
@@ -113,6 +265,7 @@ export function createInitialViewportDraft(): ViewportDraft {
 		liveMaskOverride: null,
 		liveRasterOverride: null,
 		draftShape: null,
+		draftGradient: null,
 		hoverLayer: null,
 		hoverHandle: null,
 		hoverLightId: null,
@@ -121,12 +274,22 @@ export function createInitialViewportDraft(): ViewportDraft {
 		draftGuide: null,
 		snapX: null,
 		snapY: null,
+		smartGuides: [],
+		spacingGuides: [],
 		hudText: null,
 		loupeHex: null,
 		marquee: null,
 		draftSelection: null,
+		polyDraft: null,
+		smartBrushPts: null,
+		smartObjectBox: null,
+		smartHoverSelection: null,
 		draftCrop: null,
 		hoverCropHandle: null,
+		brushResizePreview: null,
+		penDraft: null,
+		vectorSegmentHover: null,
+		nodeMarquee: null,
 		compareUnlit: false
 	}
 }
@@ -165,6 +328,24 @@ export function artToLayerPx(layer: Layer, ax: number, ay: number): { lx: number
 	return {
 		lx: (dx * cos + dy * sin) / sx + layer.width * 0.5,
 		ly: (-dx * sin + dy * cos) / sy + layer.height * 0.5
+	}
+}
+
+export function layerPxToArt(layer: Layer, lx: number, ly: number): { ax: number; ay: number } {
+	const absSx = Math.max(0.01, Math.abs(layer.scaleX))
+	const absSy = Math.max(0.01, Math.abs(layer.scaleY))
+	const cx = layer.x + layer.width * absSx * 0.5
+	const cy = layer.y + layer.height * absSy * 0.5
+	const rad = (layer.rotation * Math.PI) / 180
+	const cos = Math.cos(rad)
+	const sin = Math.sin(rad)
+	const sx = (layer.scaleX < 0 ? -1 : 1) * absSx
+	const sy = (layer.scaleY < 0 ? -1 : 1) * absSy
+	const rx = (lx - layer.width * 0.5) * sx
+	const ry = (ly - layer.height * 0.5) * sy
+	return {
+		ax: cx + rx * cos - ry * sin,
+		ay: cy + rx * sin + ry * cos
 	}
 }
 
@@ -249,7 +430,7 @@ export function cursorForCropHandle(handle: CropHandleKind | null): string {
 }
 
 export const MIN_VIEWPORT_ZOOM = 0.05
-export const MAX_VIEWPORT_ZOOM = 16
+export const MAX_VIEWPORT_ZOOM = 64
 
 export function clampViewportZoom(zoom: number): number {
 	if (!Number.isFinite(zoom)) return 1
@@ -354,10 +535,7 @@ export function isLightsVisible(
 	st: { activeTool: string; workspaceMode: string; inspectorTab: string },
 	doc: StudioDocument
 ): boolean {
-	return (
-		doc.relight.enabled &&
-		(st.activeTool === 'light' || st.workspaceMode === 'relight' || st.inspectorTab === 'relight')
-	)
+	return doc.relight.enabled && (st.activeTool === 'light' || st.inspectorTab === 'relight')
 }
 
 export function buildEffectiveDoc(baseDoc: StudioDocument, d: ViewportDraft): StudioDocument {

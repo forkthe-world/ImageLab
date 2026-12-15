@@ -7,6 +7,7 @@
 import { ArrowLeftRight, Clipboard, Sparkles, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { loadProjectContainerAsync } from '../../lib/containerClient'
+import { formatPsdImportToast, importPsdToDocument, isPsdFileName } from '../../lib/psdInterop'
 import {
 	CANVAS_FORMAT_TEMPLATES,
 	createCustomDocument,
@@ -40,7 +41,7 @@ const CATEGORIES: Array<{ id: CanvasCategory; label: string }> = [
 	{ id: 'social', label: 'Social' },
 	{ id: 'photo', label: 'Photo' },
 	{ id: 'print', label: 'Print' },
-	{ id: 'ai', label: 'NB3' }
+	{ id: 'ai', label: 'AI Ratios' }
 ]
 
 const BACKDROP_SWATCHES: Array<{ value: string; label: string; checker?: boolean }> = [
@@ -102,6 +103,20 @@ export function NewDocDialog() {
 					return
 				} catch (err) {
 					showToast(err instanceof Error ? err.message : t('openFailed'), 'error')
+				}
+				continue
+			}
+			if (isPsdFileName(file.name)) {
+				try {
+					const buf = new Uint8Array(await file.arrayBuffer())
+					const loaded = importPsdToDocument(buf, file.name)
+					addDocument(loaded)
+					const notice = formatPsdImportToast(file.name, loaded)
+					showToast(notice.message, notice.tone)
+					dialogRef.current?.close()
+					return
+				} catch (err) {
+					showToast(err instanceof Error ? err.message : 'Failed to open PSD file', 'error')
 				}
 				continue
 			}
@@ -242,7 +257,7 @@ export function NewDocDialog() {
 					void stageFiles(e.dataTransfer.files)
 				}
 			}}
-			className="w-[780px] max-w-[94vw]"
+			className="ds-dialog-wide w-[780px]"
 		>
 			{/* Header */}
 			<div className="border-border-subtle flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
@@ -362,9 +377,11 @@ export function NewDocDialog() {
 					{/* Right: Photoshop-Smart Spec Inspector */}
 					<div className="bg-panel border-border-subtle flex w-full shrink-0 flex-col justify-between gap-3 rounded border p-3 sm:w-64">
 						<div className="space-y-3">
-							<label className="block space-y-1">
+							<label htmlFor="newdoc-name" className="block space-y-1">
 								<span className="text-ink-muted text-[11px] font-medium">Name</span>
 								<input
+									id="newdoc-name"
+									name="documentName"
 									type="text"
 									autoFocus
 									value={name}
@@ -374,9 +391,11 @@ export function NewDocDialog() {
 							</label>
 
 							<div className="grid grid-cols-[1fr_1fr_auto] items-end gap-1.5">
-								<label className="space-y-1">
-									<span className="text-ink-muted text-[11px]">Width</span>
+								<label htmlFor="newdoc-width" className="space-y-1">
+									<span className="text-ink-muted text-[11px]">{t('exportWidth')}</span>
 									<input
+										id="newdoc-width"
+										name="documentWidth"
 										type="number"
 										min={1}
 										step={unit === 'px' ? 1 : 0.1}
@@ -388,9 +407,11 @@ export function NewDocDialog() {
 										className="font-mono-num bg-surface border-border-strong w-full rounded border px-2 py-1 text-xs"
 									/>
 								</label>
-								<label className="space-y-1">
-									<span className="text-ink-muted text-[11px]">Height</span>
+								<label htmlFor="newdoc-height" className="space-y-1">
+									<span className="text-ink-muted text-[11px]">{t('exportHeight')}</span>
 									<input
+										id="newdoc-height"
+										name="documentHeight"
 										type="number"
 										min={1}
 										step={unit === 'px' ? 1 : 0.1}
@@ -403,6 +424,8 @@ export function NewDocDialog() {
 									/>
 								</label>
 								<select
+									id="newdoc-unit"
+									name="documentUnit"
 									aria-label="Unit"
 									value={unit}
 									onChange={(e) => handleUnitChange(e.target.value as DocUnit)}
@@ -450,6 +473,8 @@ export function NewDocDialog() {
 								</div>
 								<div className="flex items-center gap-1.5">
 									<input
+										id="newdoc-dpi"
+										name="documentDpi"
 										type="number"
 										aria-label="Resolution PPI"
 										min={36}
@@ -484,6 +509,8 @@ export function NewDocDialog() {
 										/>
 									))}
 									<input
+										id="newdoc-bg-color"
+										name="documentBgColor"
 										type="color"
 										aria-label="Custom background color"
 										value={bg === 'transparent' ? '#f6f3ec' : bg}
@@ -548,6 +575,8 @@ export function NewDocDialog() {
 					</div>
 					<input
 						ref={folderInputRef}
+						id="newdoc-import-folder"
+						name="newdocImportFolder"
 						type="file"
 						multiple
 						{...({ webkitdirectory: '' } as Record<string, string>)}
@@ -562,8 +591,10 @@ export function NewDocDialog() {
 					/>
 					<input
 						ref={fileInputRef}
+						id="newdoc-import-file"
+						name="newdocImportFile"
 						type="file"
-						accept="image/*,.imagelab"
+						accept="image/*,.imagelab,.psd"
 						multiple
 						className="hidden"
 						onChange={(e) => {
@@ -606,9 +637,11 @@ export function NewDocDialog() {
 							<div className="bg-panel border-border-subtle flex flex-wrap items-center justify-between gap-3 rounded border p-3">
 								<div className="flex flex-wrap items-center gap-3">
 									{!(staged.length > 1 && multiMode === 'separate') && (
-										<label className="flex items-center gap-1.5">
+										<label htmlFor="newdoc-import-name" className="flex items-center gap-1.5">
 											<span className="text-ink-muted text-[11px]">Name</span>
 											<input
+												id="newdoc-import-name"
+												name="importDocumentName"
 												type="text"
 												value={importName}
 												onChange={(e) => setImportName(e.target.value)}

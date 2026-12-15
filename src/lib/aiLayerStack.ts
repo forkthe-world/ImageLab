@@ -111,4 +111,3 @@ export function buildDerivedAiFilterLayer(
 		...(params.aiMeta ? { aiMeta: params.aiMeta } : {})
 	}
 }
-

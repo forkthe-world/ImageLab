@@ -1,22 +1,165 @@
 // Tool Sub-Variants Registry & Pure Flyout Helpers
 // ------------------------------------------------
 // Description: Declarative registry of working sub-tool alternatives shown on ToolRail right-click
-// or long-press (Photoshop style), plus pure cycling & vertical viewport clamping helpers.
+// or long-press (Photoshop/Illustrator style), plus pure cycling & vertical viewport clamping helpers.
 
 import type { CropAspectPreset } from '../../lib/canvasCrop'
 import type {
 	BrushPresetId,
+	BrushTargetMode,
+	EraserMode,
+	FillToolMode,
+	HealToolMode,
+	LassoKind,
 	Light3D,
+	MarqueeKind,
+	PenToolMode,
 	SelectionShape,
+	SmartSelectKind,
+	ToneBrushMode,
 	ToolId,
-	VectorShapeKind,
-	WipeMode
+	VectorBooleanOp,
+	VectorShapeKind
 } from '../../lib/types'
 
-export const MARQUEE_SHAPES: ReadonlyArray<{ id: SelectionShape; label: string; short: string }> = [
-	{ id: 'rect', label: 'Rectangular Marquee', short: 'Rect' },
-	{ id: 'ellipse', label: 'Elliptical Marquee', short: 'Ellipse' },
-	{ id: 'lasso', label: 'Freehand Lasso', short: 'Lasso' }
+export const MARQUEE_KINDS: ReadonlyArray<{
+	id: MarqueeKind
+	label: string
+	short: string
+	icon: ToolSubIconId
+}> = [
+	{ id: 'rect', label: 'Rectangular Marquee', short: 'Rect', icon: 'marquee-rect' },
+	{ id: 'ellipse', label: 'Elliptical Marquee', short: 'Ellipse', icon: 'marquee-ellipse' }
+]
+
+export const LASSO_KINDS: ReadonlyArray<{
+	id: LassoKind
+	label: string
+	short: string
+	icon: ToolSubIconId
+}> = [
+	{ id: 'lasso', label: 'Freehand Lasso', short: 'Lasso', icon: 'marquee-lasso' },
+	{ id: 'poly-lasso', label: 'Polygonal Lasso', short: 'Poly', icon: 'marquee-poly-lasso' },
+	{
+		id: 'magnetic-lasso',
+		label: 'Magnetic Edge Lasso',
+		short: 'Magnetic',
+		icon: 'marquee-magnetic-lasso'
+	}
+]
+
+export const SMART_SELECT_KINDS: ReadonlyArray<{
+	id: SmartSelectKind
+	label: string
+	short: string
+	icon: ToolSubIconId
+}> = [
+	{
+		id: 'smart-object',
+		label: 'Smart Object (Neural)',
+		short: 'Object',
+		icon: 'marquee-smart-object'
+	},
+	{
+		id: 'smart-brush',
+		label: 'Quick Select Brush',
+		short: 'Brush',
+		icon: 'marquee-smart-brush'
+	},
+	{
+		id: 'smart-wand',
+		label: 'Smart Wand (CIELAB)',
+		short: 'Wand',
+		icon: 'marquee-smart-wand'
+	},
+	{
+		id: 'smart-range',
+		label: 'Color / Luma / 3D Range',
+		short: 'Range',
+		icon: 'marquee-smart-range'
+	}
+]
+
+export const MARQUEE_SHAPES: ReadonlyArray<{
+	id: Exclude<SelectionShape, 'mask'>
+	label: string
+	short: string
+	group: 'geometric' | 'lasso' | 'smart'
+	tool: 'marquee' | 'lasso' | 'smart-select'
+	hotkey: string
+}> = [
+	{
+		id: 'rect',
+		label: 'Rectangular Marquee',
+		short: 'Rect',
+		group: 'geometric',
+		tool: 'marquee',
+		hotkey: 'M'
+	},
+	{
+		id: 'ellipse',
+		label: 'Elliptical Marquee',
+		short: 'Ellipse',
+		group: 'geometric',
+		tool: 'marquee',
+		hotkey: 'Shift+M'
+	},
+	{
+		id: 'lasso',
+		label: 'Freehand Lasso',
+		short: 'Lasso',
+		group: 'lasso',
+		tool: 'lasso',
+		hotkey: 'L'
+	},
+	{
+		id: 'poly-lasso',
+		label: 'Polygonal Lasso',
+		short: 'Poly',
+		group: 'lasso',
+		tool: 'lasso',
+		hotkey: 'Shift+L'
+	},
+	{
+		id: 'magnetic-lasso',
+		label: 'Magnetic Edge Lasso',
+		short: 'Magnetic',
+		group: 'lasso',
+		tool: 'lasso',
+		hotkey: 'Shift+L'
+	},
+	{
+		id: 'smart-object',
+		label: 'Smart Object (Neural)',
+		short: 'Object',
+		group: 'smart',
+		tool: 'smart-select',
+		hotkey: 'W'
+	},
+	{
+		id: 'smart-brush',
+		label: 'Quick Select Brush',
+		short: 'Brush',
+		group: 'smart',
+		tool: 'smart-select',
+		hotkey: 'Shift+W'
+	},
+	{
+		id: 'smart-wand',
+		label: 'Smart Wand (CIELAB)',
+		short: 'Wand',
+		group: 'smart',
+		tool: 'smart-select',
+		hotkey: 'Shift+W'
+	},
+	{
+		id: 'smart-range',
+		label: 'Color / Luma / 3D Range',
+		short: 'Range',
+		group: 'smart',
+		tool: 'smart-select',
+		hotkey: 'Shift+W'
+	}
 ]
 
 export const BRUSH_PRESETS: ReadonlyArray<{ id: BrushPresetId; label: string }> = [
@@ -27,7 +170,50 @@ export const BRUSH_PRESETS: ReadonlyArray<{ id: BrushPresetId; label: string }> 
 	{ id: 'charcoal', label: 'Charcoal Brush' }
 ]
 
-export const SHAPE_KINDS: ReadonlyArray<{ id: VectorShapeKind; label: string }> = [
+export const ERASER_MODES: ReadonlyArray<{
+	id: EraserMode
+	label: string
+	short: string
+	icon: ToolSubIconId
+}> = [
+	{ id: 'pixel', label: 'Pixel Eraser (Alpha)', short: 'Pixels', icon: 'eraser-pixel' },
+	{ id: 'mask', label: 'Mask Eraser (Non-Destructive)', short: 'Mask', icon: 'mask-opacity' }
+]
+
+export const PEN_MODES: ReadonlyArray<{
+	id: PenToolMode
+	label: string
+	short: string
+	icon: ToolSubIconId
+}> = [
+	{ id: 'pen', label: 'Bezier Pen Tool', short: 'Pen', icon: 'pen-tool' },
+	{ id: 'curvature', label: 'Curvature Pen', short: 'Curve', icon: 'pen-curvature' },
+	{ id: 'add-anchor', label: 'Add Anchor Point (+)', short: '+ Node', icon: 'pen-add' },
+	{ id: 'delete-anchor', label: 'Delete Anchor Point (−)', short: '− Node', icon: 'pen-delete' },
+	{
+		id: 'convert-anchor',
+		label: 'Convert Anchor (Corner / Smooth)',
+		short: 'Convert',
+		icon: 'pen-convert'
+	}
+]
+
+export const VECTOR_BOOLEAN_OPS: ReadonlyArray<{
+	id: VectorBooleanOp
+	label: string
+	short: string
+	icon: ToolSubIconId
+}> = [
+	{ id: 'unite', label: 'Unite Shapes', short: 'Unite', icon: 'bool-unite' },
+	{ id: 'subtract', label: 'Subtract Front', short: 'Subtract', icon: 'bool-subtract' },
+	{ id: 'intersect', label: 'Intersect Shapes', short: 'Intersect', icon: 'bool-intersect' },
+	{ id: 'exclude', label: 'Exclude Overlap', short: 'Exclude', icon: 'bool-exclude' }
+]
+
+export const SHAPE_KINDS: ReadonlyArray<{
+	id: Exclude<VectorShapeKind, 'path'>
+	label: string
+}> = [
 	{ id: 'rect', label: 'Rectangle' },
 	{ id: 'rounded-rect', label: 'Rounded Rect' },
 	{ id: 'ellipse', label: 'Ellipse' },
@@ -36,6 +222,86 @@ export const SHAPE_KINDS: ReadonlyArray<{ id: VectorShapeKind; label: string }> 
 	{ id: 'line', label: 'Line' },
 	{ id: 'arrow', label: 'Arrow' }
 ]
+
+export const FILL_MODES: ReadonlyArray<{
+	id: FillToolMode
+	label: string
+	short: string
+	icon: ToolSubIconId
+}> = [
+	{ id: 'linear', label: 'Linear Gradient', short: 'Linear', icon: 'fill-linear' },
+	{ id: 'radial', label: 'Radial Gradient', short: 'Radial', icon: 'fill-radial' },
+	{ id: 'conic', label: 'Angular Gradient', short: 'Conic', icon: 'fill-conic' },
+	{ id: 'bucket', label: 'Paint Bucket', short: 'Bucket', icon: 'fill-bucket' }
+]
+
+export const HEAL_MODES: ReadonlyArray<{
+	id: HealToolMode
+	label: string
+	short: string
+	icon: ToolSubIconId
+}> = [
+	{ id: 'spot-heal', label: 'Spot Healing Brush ($0)', short: 'Spot Heal', icon: 'heal-spot' },
+	{ id: 'clone', label: 'Clone Stamp (Alt+Click)', short: 'Clone', icon: 'heal-clone' }
+]
+
+export const TONE_BRUSH_MODES: ReadonlyArray<{
+	id: ToneBrushMode
+	label: string
+	short: string
+	icon: ToolSubIconId
+}> = [
+	{ id: 'dodge', label: 'Dodge (Lighten)', short: 'Dodge', icon: 'tone-dodge' },
+	{ id: 'burn', label: 'Burn (Darken)', short: 'Burn', icon: 'tone-burn' },
+	{ id: 'sponge', label: 'Sponge (Saturation)', short: 'Sponge', icon: 'tone-sponge' }
+]
+
+export function cyclePixelPencilSize(current: 1 | 2): 1 | 2 {
+	return current === 1 ? 2 : 1
+}
+
+export function cycleHealMode(current: HealToolMode): HealToolMode {
+	return current === 'spot-heal' ? 'clone' : 'spot-heal'
+}
+
+export function cycleToneBrushMode(current: ToneBrushMode): ToneBrushMode {
+	const idx = TONE_BRUSH_MODES.findIndex((m) => m.id === current)
+	return TONE_BRUSH_MODES[(idx + 1) % TONE_BRUSH_MODES.length]!.id
+}
+
+export function cycleMarqueeKind(current: MarqueeKind): MarqueeKind {
+	const idx = MARQUEE_KINDS.findIndex((m) => m.id === current)
+	return MARQUEE_KINDS[(idx + 1) % MARQUEE_KINDS.length]!.id
+}
+
+export function cycleLassoKind(current: LassoKind): LassoKind {
+	const idx = LASSO_KINDS.findIndex((m) => m.id === current)
+	return LASSO_KINDS[(idx + 1) % LASSO_KINDS.length]!.id
+}
+
+export function cycleSmartSelectKind(current: SmartSelectKind): SmartSelectKind {
+	const idx = SMART_SELECT_KINDS.findIndex((m) => m.id === current)
+	return SMART_SELECT_KINDS[(idx + 1) % SMART_SELECT_KINDS.length]!.id
+}
+
+export function cycleEraserMode(current: EraserMode): EraserMode {
+	return current === 'pixel' ? 'mask' : 'pixel'
+}
+
+export function cyclePenMode(current: PenToolMode): PenToolMode {
+	const idx = PEN_MODES.findIndex((m) => m.id === current)
+	return PEN_MODES[(idx + 1) % PEN_MODES.length]!.id
+}
+
+export function cycleShapeKind(current: VectorShapeKind): Exclude<VectorShapeKind, 'path'> {
+	const idx = SHAPE_KINDS.findIndex((m) => m.id === current)
+	return SHAPE_KINDS[(idx + 1) % SHAPE_KINDS.length]!.id
+}
+
+export function cycleFillToolMode(current: FillToolMode): FillToolMode {
+	const idx = FILL_MODES.findIndex((m) => m.id === current)
+	return FILL_MODES[(idx + 1) % FILL_MODES.length]!.id
+}
 
 export function cycleMarqueeShape(current: SelectionShape): SelectionShape {
 	const idx = MARQUEE_SHAPES.findIndex((s) => s.id === current)
@@ -53,9 +319,98 @@ export function clampFlyoutTop(
 	return Math.round(Math.min(maxTop, Math.max(pad, anchorTop)))
 }
 
+export type ToolSubIconId =
+	| 'move'
+	| 'direct-select'
+	| 'center-layer'
+	| 'fit-canvas'
+	| 'marquee-rect'
+	| 'marquee-ellipse'
+	| 'marquee-lasso'
+	| 'marquee-poly-lasso'
+	| 'marquee-magnetic-lasso'
+	| 'marquee-smart-object'
+	| 'marquee-smart-brush'
+	| 'marquee-smart-wand'
+	| 'marquee-smart-range'
+	| 'select-subject'
+	| 'crop-free'
+	| 'ratio-square'
+	| 'ratio-portrait'
+	| 'ratio-landscape'
+	| 'crop-trim'
+	| 'canvas-resize'
+	| 'hand-pan'
+	| 'zoom-tool'
+	| 'zoom-in'
+	| 'zoom-out'
+	| 'zoom-100'
+	| 'brush-round'
+	| 'brush-calligraphy'
+	| 'brush-bristle'
+	| 'brush-spray'
+	| 'brush-charcoal'
+	| 'fill-linear'
+	| 'fill-radial'
+	| 'fill-conic'
+	| 'fill-bucket'
+	| 'mask-ai'
+	| 'mask-opacity'
+	| 'mask-invert'
+	| 'eraser-pixel'
+	| 'eraser-opacity'
+	| 'eraser-ai'
+	| 'doodle-ink'
+	| 'clear-overlay'
+	| 'pen-tool'
+	| 'pen-curvature'
+	| 'pen-add'
+	| 'pen-delete'
+	| 'pen-convert'
+	| 'bool-unite'
+	| 'bool-subtract'
+	| 'bool-intersect'
+	| 'bool-exclude'
+	| 'ai-guide'
+	| 'shape-rect'
+	| 'shape-rounded-rect'
+	| 'shape-ellipse'
+	| 'shape-polygon'
+	| 'shape-star'
+	| 'shape-line'
+	| 'shape-arrow'
+	| 'procedural-studio'
+	| 'pattern-studio'
+	| 'cutout-tool'
+	| 'ai-cutout'
+	| 'ai-explode'
+	| 'text-type'
+	| 'text-heading'
+	| 'light-point'
+	| 'light-directional'
+	| 'light-rim'
+	| 'light-add'
+	| 'eyedropper'
+	| 'swatch-brush'
+	| 'swatch-shape'
+	| 'copy'
+	| 'wipe-relight'
+	| 'wipe-history'
+	| 'wipe-toggle'
+	| 'pixel-1px'
+	| 'pixel-2px'
+	| 'pixel-mirror'
+	| 'heal-spot'
+	| 'heal-clone'
+	| 'tone-dodge'
+	| 'tone-burn'
+	| 'tone-sponge'
+
 export interface ToolFlyoutOption {
 	id: string
 	label: string
+	icon: ToolSubIconId
+	swatchColor?: string
 	hint?: string
 	active?: boolean
 	dividerBefore?: boolean
@@ -64,38 +419,58 @@ export interface ToolFlyoutOption {
 
 export interface ToolFlyoutContext {
 	activeTool: ToolId
-	marqueeShape: SelectionShape
+	marqueeKind: MarqueeKind
+	lassoKind: LassoKind
+	smartSelectKind: SmartSelectKind
 	cropAspect: CropAspectPreset
 	brushPreset: BrushPresetId
+	brushTargetMode: BrushTargetMode
+	eraserMode: EraserMode
+	penMode: PenToolMode
+	fillToolMode?: FillToolMode
+	pixelPencilSize?: 1 | 2
+	pixelMirrorX?: boolean
+	healMode?: HealToolMode
+	toneBrushMode?: ToneBrushMode
 	shapeKind: VectorShapeKind
-	selectedMaskMode?: 'opacity' | 'ai-edit'
 	hasMask: boolean
 	hasSelectedLayer: boolean
+	canConvertShapeToPath?: boolean
+	canApplyBoolean?: boolean
 	selectedLightKind?: Light3D['kind']
 	eyedropperHex: string | null
-	wipeEnabled: boolean
-	wipeMode: WipeMode
 	selectTool: (tool: ToolId) => void
-	setMarqueeShape: (shape: SelectionShape) => void
+	setMarqueeKind: (kind: MarqueeKind) => void
+	setLassoKind: (kind: LassoKind) => void
+	setSmartSelectKind: (kind: SmartSelectKind) => void
+	runSelectSubject?: () => void
 	setCropAspect: (aspect: CropAspectPreset) => void
 	trimCropToVisible: () => void
 	setBrushPreset: (preset: BrushPresetId) => void
+	setBrushTargetMode: (mode: BrushTargetMode) => void
+	setEraserMode: (mode: EraserMode) => void
+	setPenMode: (mode: PenToolMode) => void
+	setFillToolMode?: (mode: FillToolMode) => void
+	setPixelPencilSize?: (size: 1 | 2) => void
+	togglePixelMirrorX?: () => void
+	setHealMode?: (mode: HealToolMode) => void
+	setToneBrushMode?: (mode: ToneBrushMode) => void
 	setShapeKind: (kind: VectorShapeKind) => void
-	setSelectedMaskMode: (mode: 'opacity' | 'ai-edit') => void
+	convertSelectedToPath?: () => void
+	applyVectorBoolean?: (op: VectorBooleanOp) => void
+	openProceduralDialog?: () => void
+	openPatternDialog?: () => void
 	invertSelectedMask: () => void
-	clearDoodle: () => void
+	addAiGuideLayer?: () => void
 	centerSelected: () => void
 	fitSelected: () => void
 	openCropDialog: () => void
 	fitCanvas: () => void
 	zoomStep: (target: number, isAbsolute?: boolean) => void
-	runQuickAi: (action: 'cutout' | 'explode') => void
 	addHeadingText: () => void
 	setSelectedLightKind: (kind: Light3D['kind']) => void
 	addLight: () => void
 	applyEyedropperTo: (target: 'brush' | 'shape' | 'copy') => void
-	setWipeMode: (mode: WipeMode) => void
-	toggleWipe: () => void
 }
 
 export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): ToolFlyoutOption[] {
@@ -105,51 +480,134 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 				{
 					id: 'select-default',
 					label: 'Move & Transform',
+					icon: 'move',
 					hint: 'V',
 					active: ctx.activeTool === 'select',
 					onSelect: () => ctx.selectTool('select')
+				},
+				{
+					id: 'select-direct',
+					label: 'Direct Select (Vector Nodes)',
+					icon: 'direct-select',
+					hint: 'A',
+					active: ctx.activeTool === 'direct-select',
+					onSelect: () => ctx.selectTool('direct-select')
 				},
 				...(ctx.hasSelectedLayer
 					? [
 							{
 								id: 'select-center',
 								label: 'Center Layer',
+								icon: 'center-layer' as const,
 								dividerBefore: true,
 								onSelect: ctx.centerSelected
 							},
 							{
 								id: 'select-fit',
 								label: 'Fit Layer to Canvas',
+								icon: 'fit-canvas' as const,
 								onSelect: ctx.fitSelected
 							}
 						]
-					: []),
+					: [])
+			]
+
+		case 'direct-select':
+			return [
 				{
-					id: 'select-crop',
-					label: 'Crop Canvas',
-					hint: 'C',
-					dividerBefore: !ctx.hasSelectedLayer,
-					onSelect: () => ctx.selectTool('crop')
-				}
+					id: 'direct-nodes',
+					label: 'Direct Select (Nodes & Handles)',
+					icon: 'direct-select',
+					hint: 'A',
+					active: ctx.activeTool === 'direct-select',
+					onSelect: () => ctx.selectTool('direct-select')
+				},
+				{
+					id: 'direct-convert-anchor',
+					label: 'Convert Anchor (Corner / Smooth)',
+					icon: 'pen-convert',
+					onSelect: () => {
+						ctx.setPenMode('convert-anchor')
+						ctx.selectTool('pen')
+					}
+				},
+				...(ctx.canConvertShapeToPath && ctx.convertSelectedToPath
+					? [
+							{
+								id: 'direct-convert-shape',
+								label: 'Convert Shape to Bezier Path',
+								icon: 'pen-tool' as const,
+								dividerBefore: true,
+								onSelect: () => {
+									ctx.convertSelectedToPath?.()
+									ctx.selectTool('direct-select')
+								}
+							}
+						]
+					: [])
 			]
 
 		case 'marquee':
-			return MARQUEE_SHAPES.map((m, i) => ({
+			return MARQUEE_KINDS.map((m, i) => ({
 				id: `marquee-${m.id}`,
 				label: m.label,
+				icon: m.icon,
 				hint: i === 0 ? 'M' : 'Shift+M',
-				active: ctx.activeTool === 'marquee' && ctx.marqueeShape === m.id,
+				active: ctx.activeTool === 'marquee' && ctx.marqueeKind === m.id,
 				onSelect: () => {
-					ctx.setMarqueeShape(m.id)
+					ctx.setMarqueeKind(m.id)
 					ctx.selectTool('marquee')
 				}
 			}))
+
+		case 'lasso':
+			return LASSO_KINDS.map((m, i) => ({
+				id: `lasso-${m.id}`,
+				label: m.label,
+				icon: m.icon,
+				hint: i === 0 ? 'L' : 'Shift+L',
+				active: ctx.activeTool === 'lasso' && ctx.lassoKind === m.id,
+				onSelect: () => {
+					ctx.setLassoKind(m.id)
+					ctx.selectTool('lasso')
+				}
+			}))
+
+		case 'smart-select':
+			return [
+				...SMART_SELECT_KINDS.map((m, i) => ({
+					id: `smart-${m.id}`,
+					label: m.label,
+					icon: m.icon,
+					hint: i === 0 ? 'W' : 'Shift+W',
+					active: ctx.activeTool === 'smart-select' && ctx.smartSelectKind === m.id,
+					onSelect: () => {
+						ctx.setSmartSelectKind(m.id)
+						ctx.selectTool('smart-select')
+					}
+				})),
+				...(ctx.runSelectSubject
+					? [
+							{
+								id: 'smart-select-subject',
+								label: 'Select Subject (Local $0)',
+								icon: 'select-subject' as const,
+								dividerBefore: true,
+								onSelect: () => {
+									ctx.selectTool('smart-select')
+									ctx.runSelectSubject?.()
+								}
+							}
+						]
+					: [])
+			]
 
 		case 'crop':
 			return [
 				{
 					id: 'crop-free',
 					label: 'Free Crop',
+					icon: 'crop-free',
 					hint: 'C',
 					active: ctx.activeTool === 'crop' && ctx.cropAspect === 'free',
 					onSelect: () => {
@@ -160,6 +618,7 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 				{
 					id: 'crop-1-1',
 					label: 'Square (1:1)',
+					icon: 'ratio-square',
 					active: ctx.activeTool === 'crop' && ctx.cropAspect === '1:1',
 					onSelect: () => {
 						ctx.setCropAspect('1:1')
@@ -169,6 +628,7 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 				{
 					id: 'crop-4-5',
 					label: 'Portrait (4:5)',
+					icon: 'ratio-portrait',
 					active: ctx.activeTool === 'crop' && ctx.cropAspect === '4:5',
 					onSelect: () => {
 						ctx.setCropAspect('4:5')
@@ -178,6 +638,7 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 				{
 					id: 'crop-16-9',
 					label: 'Landscape (16:9)',
+					icon: 'ratio-landscape',
 					active: ctx.activeTool === 'crop' && ctx.cropAspect === '16:9',
 					onSelect: () => {
 						ctx.setCropAspect('16:9')
@@ -187,6 +648,7 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 				{
 					id: 'crop-trim',
 					label: 'Trim to Visible Layers',
+					icon: 'crop-trim',
 					dividerBefore: true,
 					onSelect: () => {
 						ctx.selectTool('crop')
@@ -196,109 +658,137 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 				{
 					id: 'crop-resize-dialog',
 					label: 'Resize Canvas Dialog…',
+					icon: 'canvas-resize',
 					onSelect: ctx.openCropDialog
 				}
 			]
 
-		case 'hand':
+		case 'pixel-pencil':
 			return [
 				{
-					id: 'hand-pan',
-					label: 'Hand Pan',
-					hint: 'H / Space',
-					active: ctx.activeTool === 'hand',
-					onSelect: () => ctx.selectTool('hand')
+					id: 'pixel-1px',
+					label: '1px Crisp Pixel Pencil',
+					icon: 'pixel-1px',
+					hint: 'N',
+					active: ctx.activeTool === 'pixel-pencil' && (ctx.pixelPencilSize ?? 1) === 1,
+					onSelect: () => {
+						ctx.setPixelPencilSize?.(1)
+						ctx.selectTool('pixel-pencil')
+					}
 				},
 				{
-					id: 'hand-fit',
-					label: 'Fit to Screen',
-					hint: 'Ctrl+0',
+					id: 'pixel-2px',
+					label: '2×2 Pixel Block Pencil',
+					icon: 'pixel-2px',
+					hint: 'Shift+N',
+					active: ctx.activeTool === 'pixel-pencil' && ctx.pixelPencilSize === 2,
+					onSelect: () => {
+						ctx.setPixelPencilSize?.(2)
+						ctx.selectTool('pixel-pencil')
+					}
+				},
+				{
+					id: 'pixel-mirror-x',
+					label: ctx.pixelMirrorX ? 'Mirror-X Symmetry: ON' : 'Toggle Mirror-X Symmetry',
+					icon: 'pixel-mirror',
 					dividerBefore: true,
-					onSelect: ctx.fitCanvas
-				},
-				{
-					id: 'hand-100',
-					label: 'Actual Pixels (100%)',
-					hint: 'Ctrl+1',
-					onSelect: () => ctx.zoomStep(1, true)
+					active: Boolean(ctx.pixelMirrorX),
+					onSelect: () => {
+						ctx.togglePixelMirrorX?.()
+						ctx.selectTool('pixel-pencil')
+					}
 				}
 			]
 
-		case 'zoom':
-			return [
-				{
-					id: 'zoom-tool',
-					label: 'Zoom Tool',
-					hint: 'Z',
-					active: ctx.activeTool === 'zoom',
-					onSelect: () => ctx.selectTool('zoom')
-				},
-				{
-					id: 'zoom-in',
-					label: 'Zoom In',
-					hint: 'Ctrl++',
-					dividerBefore: true,
-					onSelect: () => ctx.zoomStep(1.25)
-				},
-				{
-					id: 'zoom-out',
-					label: 'Zoom Out',
-					hint: 'Ctrl+-',
-					onSelect: () => ctx.zoomStep(0.8)
-				},
-				{
-					id: 'zoom-fit',
-					label: 'Fit to Screen',
-					hint: 'Ctrl+0',
-					onSelect: ctx.fitCanvas
-				},
-				{
-					id: 'zoom-100',
-					label: 'Actual Pixels (100%)',
-					hint: 'Ctrl+1',
-					onSelect: () => ctx.zoomStep(1, true)
-				}
-			]
-
-		case 'paint':
-			return BRUSH_PRESETS.map((p, i) => ({
-				id: `paint-${p.id}`,
-				label: p.label,
-				hint: i === 0 ? 'P' : undefined,
-				active: ctx.activeTool === 'paint' && ctx.brushPreset === p.id,
+		case 'heal':
+			return HEAL_MODES.map((m, i) => ({
+				id: `heal-${m.id}`,
+				label: m.label,
+				icon: m.icon,
+				hint: i === 0 ? 'J' : 'Shift+J',
+				active: ctx.activeTool === 'heal' && (ctx.healMode ?? 'spot-heal') === m.id,
 				onSelect: () => {
-					ctx.setBrushPreset(p.id)
-					ctx.selectTool('paint')
+					ctx.setHealMode?.(m.id)
+					ctx.selectTool('heal')
 				}
 			}))
 
-		case 'mask-brush':
+		case 'tone-brush':
+			return TONE_BRUSH_MODES.map((m, i) => ({
+				id: `tone-${m.id}`,
+				label: m.label,
+				icon: m.icon,
+				hint: i === 0 ? 'O' : 'Shift+O',
+				active: ctx.activeTool === 'tone-brush' && (ctx.toneBrushMode ?? 'dodge') === m.id,
+				onSelect: () => {
+					ctx.setToneBrushMode?.(m.id)
+					ctx.selectTool('tone-brush')
+				}
+			}))
+
+		case 'paint':
 			return [
-				{
-					id: 'mask-ai',
-					label: 'AI Edit Mask (Red)',
-					hint: 'B',
+				...BRUSH_PRESETS.map((p, i) => ({
+					id: `paint-${p.id}`,
+					label: p.label,
+					icon: `brush-${p.id}` as ToolSubIconId,
+					hint: i === 0 ? 'B' : undefined,
 					active:
-						ctx.activeTool === 'mask-brush' && (ctx.selectedMaskMode ?? 'ai-edit') === 'ai-edit',
+						ctx.activeTool === 'paint' &&
+						ctx.brushTargetMode === 'auto' &&
+						ctx.brushPreset === p.id,
 					onSelect: () => {
-						ctx.selectTool('mask-brush')
-						ctx.setSelectedMaskMode('ai-edit')
+						ctx.setBrushTargetMode('auto')
+						ctx.setBrushPreset(p.id)
+						ctx.selectTool('paint')
 					}
-				},
+				})),
 				{
-					id: 'mask-opacity',
-					label: 'Opacity Mask (Reveal)',
-					active: ctx.activeTool === 'mask-brush' && ctx.selectedMaskMode === 'opacity',
+					id: 'paint-ai-mask',
+					label: 'AI Edit Mask Brush (Red)',
+					icon: 'mask-ai',
+					dividerBefore: true,
+					active: ctx.activeTool === 'paint' && ctx.brushTargetMode === 'ai-mask',
 					onSelect: () => {
-						ctx.selectTool('mask-brush')
-						ctx.setSelectedMaskMode('opacity')
+						ctx.setBrushTargetMode('ai-mask')
+						ctx.selectTool('paint')
 					}
 				},
+				...(ctx.addAiGuideLayer
+					? [
+							{
+								id: 'paint-new-ai-guide',
+								label: 'New AI Guide Layer (No Export)',
+								icon: 'ai-guide' as const,
+								onSelect: () => {
+									ctx.addAiGuideLayer?.()
+									ctx.setBrushTargetMode('auto')
+									ctx.selectTool('paint')
+								}
+							}
+						]
+					: [])
+			]
+
+		case 'eraser':
+			return [
+				...ERASER_MODES.map((m, i) => ({
+					id: `eraser-${m.id}`,
+					label: m.label,
+					icon: m.icon,
+					hint: i === 0 ? 'E' : 'Shift+E',
+					active: ctx.activeTool === 'eraser' && ctx.eraserMode === m.id,
+					onSelect: () => {
+						ctx.setEraserMode(m.id)
+						ctx.selectTool('eraser')
+					}
+				})),
 				...(ctx.hasMask
 					? [
 							{
-								id: 'mask-invert',
-								label: 'Invert Mask',
+								id: 'eraser-mask-invert',
+								label: 'Invert Layer Mask',
+								icon: 'mask-invert' as const,
 								dividerBefore: true,
 								onSelect: ctx.invertSelectedMask
 							}
@@ -306,78 +796,77 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 					: [])
 			]
 
-		case 'mask-eraser':
-			return [
-				{
-					id: 'eraser-opacity',
-					label: 'Erase Layer (Opacity)',
-					hint: 'E',
-					active: ctx.activeTool === 'mask-eraser' && ctx.selectedMaskMode !== 'ai-edit',
-					onSelect: () => {
-						ctx.selectTool('mask-eraser')
-						ctx.setSelectedMaskMode('opacity')
-					}
-				},
-				{
-					id: 'eraser-ai',
-					label: 'Erase AI Mask Strokes',
-					active: ctx.activeTool === 'mask-eraser' && ctx.selectedMaskMode === 'ai-edit',
-					onSelect: () => {
-						ctx.selectTool('mask-eraser')
-						ctx.setSelectedMaskMode('ai-edit')
-					}
-				}
-			]
-
-		case 'doodle':
-			return [
-				{
-					id: 'doodle-ink',
-					label: 'Annotation Sketch Ink',
-					hint: 'D',
-					active: ctx.activeTool === 'doodle',
-					onSelect: () => ctx.selectTool('doodle')
-				},
-				{
-					id: 'doodle-clear',
-					label: 'Clear Doodle Overlay',
-					dividerBefore: true,
-					onSelect: ctx.clearDoodle
-				}
-			]
-
-		case 'shape':
-			return SHAPE_KINDS.map((s, i) => ({
-				id: `shape-${s.id}`,
-				label: s.label,
-				hint: i === 0 ? 'U' : undefined,
-				active: ctx.activeTool === 'shape' && ctx.shapeKind === s.id,
+		case 'fill':
+			return FILL_MODES.map((m, i) => ({
+				id: `fill-${m.id}`,
+				label: m.label,
+				icon: m.icon,
+				hint: i === 0 ? 'G' : 'Shift+G',
+				active: ctx.activeTool === 'fill' && (ctx.fillToolMode ?? 'linear') === m.id,
+				dividerBefore: m.id === 'bucket',
 				onSelect: () => {
-					ctx.setShapeKind(s.id)
-					ctx.selectTool('shape')
+					ctx.setFillToolMode?.(m.id)
+					ctx.selectTool('fill')
 				}
 			}))
 
-		case 'cutout':
-			return [
-				{
-					id: 'cutout-tool',
-					label: 'RGBA Cutout Tool',
-					hint: 'K',
-					active: ctx.activeTool === 'cutout',
-					onSelect: () => ctx.selectTool('cutout')
-				},
-				{
-					id: 'cutout-run',
-					label: 'Run Instant Cutout',
-					dividerBefore: true,
-					onSelect: () => ctx.runQuickAi('cutout')
-				},
-				{
-					id: 'explode-run',
-					label: 'Explode Scene (×3 Layers)',
-					onSelect: () => ctx.runQuickAi('explode')
+		case 'pen':
+			return PEN_MODES.map((m, i) => ({
+				id: `pen-${m.id}`,
+				label: m.label,
+				icon: m.icon,
+				hint: i === 0 ? 'P' : 'Shift+P',
+				dividerBefore: m.id === 'add-anchor',
+				active: ctx.activeTool === 'pen' && ctx.penMode === m.id,
+				onSelect: () => {
+					ctx.setPenMode(m.id)
+					ctx.selectTool('pen')
 				}
+			}))
+
+		case 'shape':
+			return [
+				...SHAPE_KINDS.map((s, i) => ({
+					id: `shape-${s.id}`,
+					label: s.label,
+					icon: `shape-${s.id}` as ToolSubIconId,
+					hint: i === 0 ? 'U' : 'Shift+U',
+					active: ctx.activeTool === 'shape' && ctx.shapeKind === s.id,
+					onSelect: () => {
+						ctx.setShapeKind(s.id)
+						ctx.selectTool('shape')
+					}
+				})),
+				...(ctx.canApplyBoolean && ctx.applyVectorBoolean
+					? VECTOR_BOOLEAN_OPS.map((op, idx) => ({
+							id: `shape-bool-${op.id}`,
+							label: `Pathfinder: ${op.label}`,
+							icon: op.icon,
+							dividerBefore: idx === 0,
+							onSelect: () => ctx.applyVectorBoolean?.(op.id)
+						}))
+					: []),
+				...(ctx.openProceduralDialog
+					? [
+							{
+								id: 'shape-procedural-studio',
+								label: 'Procedural Vector Studio…',
+								icon: 'procedural-studio' as const,
+								dividerBefore: true,
+								onSelect: ctx.openProceduralDialog
+							}
+						]
+					: []),
+				...(ctx.openPatternDialog
+					? [
+							{
+								id: 'shape-pattern-studio',
+								label: 'Pattern & Tile Studio…',
+								icon: 'pattern-studio' as const,
+								onSelect: ctx.openPatternDialog
+							}
+						]
+					: [])
 			]
 
 		case 'text':
@@ -385,6 +874,7 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 				{
 					id: 'text-tool',
 					label: 'Type Tool (Click Canvas)',
+					icon: 'text-type',
 					hint: 'T',
 					active: ctx.activeTool === 'text',
 					onSelect: () => ctx.selectTool('text')
@@ -392,6 +882,7 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 				{
 					id: 'text-add',
 					label: 'Add Heading Layer',
+					icon: 'text-heading',
 					dividerBefore: true,
 					onSelect: () => {
 						ctx.selectTool('text')
@@ -405,7 +896,8 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 				{
 					id: 'light-point',
 					label: 'Point Light',
-					hint: 'L',
+					icon: 'light-point',
+					hint: 'K',
 					active: ctx.activeTool === 'light' && ctx.selectedLightKind === 'point',
 					onSelect: () => {
 						ctx.selectTool('light')
@@ -415,6 +907,7 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 				{
 					id: 'light-directional',
 					label: 'Directional Light',
+					icon: 'light-directional',
 					active: ctx.activeTool === 'light' && ctx.selectedLightKind === 'directional',
 					onSelect: () => {
 						ctx.selectTool('light')
@@ -424,6 +917,7 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 				{
 					id: 'light-rim',
 					label: 'Rim Backlight',
+					icon: 'light-rim',
 					active: ctx.activeTool === 'light' && ctx.selectedLightKind === 'rim',
 					onSelect: () => {
 						ctx.selectTool('light')
@@ -433,6 +927,7 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 				{
 					id: 'light-add',
 					label: 'Add New 3D Light',
+					icon: 'light-add',
 					dividerBefore: true,
 					onSelect: () => {
 						ctx.selectTool('light')
@@ -446,6 +941,7 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 				{
 					id: 'eye-tool',
 					label: 'Color Sampler',
+					icon: 'eyedropper',
 					hint: 'I / Alt',
 					active: ctx.activeTool === 'eyedropper',
 					onSelect: () => ctx.selectTool('eyedropper')
@@ -455,51 +951,93 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 							{
 								id: 'eye-brush',
 								label: `Apply ${ctx.eyedropperHex} → Brush`,
+								icon: 'swatch-brush' as const,
+								swatchColor: ctx.eyedropperHex,
 								dividerBefore: true,
 								onSelect: () => ctx.applyEyedropperTo('brush')
 							},
 							{
 								id: 'eye-shape',
 								label: `Apply ${ctx.eyedropperHex} → Shape`,
+								icon: 'swatch-shape' as const,
+								swatchColor: ctx.eyedropperHex,
 								onSelect: () => ctx.applyEyedropperTo('shape')
 							},
 							{
 								id: 'eye-copy',
 								label: `Copy ${ctx.eyedropperHex}`,
+								icon: 'copy' as const,
 								onSelect: () => ctx.applyEyedropperTo('copy')
 							}
 						]
 					: [])
 			]
 
-		case 'wipe':
+		case 'hand':
 			return [
 				{
-					id: 'wipe-relight',
-					label: 'Compare: Relight 3D',
-					hint: 'W',
-					active: ctx.wipeEnabled && ctx.wipeMode === 'relight',
-					onSelect: () => {
-						ctx.setWipeMode('relight')
-						if (!ctx.wipeEnabled) ctx.toggleWipe()
-						ctx.selectTool('wipe')
-					}
+					id: 'hand-pan',
+					label: 'Hand Pan',
+					icon: 'hand-pan',
+					hint: 'H / Space',
+					active: ctx.activeTool === 'hand',
+					onSelect: () => ctx.selectTool('hand')
 				},
 				{
-					id: 'wipe-history',
-					label: 'Compare: History Step',
-					active: ctx.wipeEnabled && ctx.wipeMode === 'history',
-					onSelect: () => {
-						ctx.setWipeMode('history')
-						if (!ctx.wipeEnabled) ctx.toggleWipe()
-						ctx.selectTool('wipe')
-					}
-				},
-				{
-					id: 'wipe-toggle',
-					label: ctx.wipeEnabled ? 'Hide Split Wipe' : 'Show Split Wipe',
+					id: 'hand-fit',
+					label: 'Fit to Screen',
+					icon: 'fit-canvas',
+					hint: 'Ctrl+0',
 					dividerBefore: true,
-					onSelect: ctx.toggleWipe
+					onSelect: ctx.fitCanvas
+				},
+				{
+					id: 'hand-100',
+					label: 'Actual Pixels (100%)',
+					icon: 'zoom-100',
+					hint: 'Ctrl+1',
+					onSelect: () => ctx.zoomStep(1, true)
+				}
+			]
+
+		case 'zoom':
+			return [
+				{
+					id: 'zoom-tool',
+					label: 'Zoom Tool',
+					icon: 'zoom-tool',
+					hint: 'Z',
+					active: ctx.activeTool === 'zoom',
+					onSelect: () => ctx.selectTool('zoom')
+				},
+				{
+					id: 'zoom-in',
+					label: 'Zoom In',
+					icon: 'zoom-in',
+					hint: 'Ctrl++',
+					dividerBefore: true,
+					onSelect: () => ctx.zoomStep(1.25)
+				},
+				{
+					id: 'zoom-out',
+					label: 'Zoom Out',
+					icon: 'zoom-out',
+					hint: 'Ctrl+-',
+					onSelect: () => ctx.zoomStep(0.8)
+				},
+				{
+					id: 'zoom-fit',
+					label: 'Fit to Screen',
+					icon: 'fit-canvas',
+					hint: 'Ctrl+0',
+					onSelect: ctx.fitCanvas
+				},
+				{
+					id: 'zoom-100',
+					label: 'Actual Pixels (100%)',
+					icon: 'zoom-100',
+					hint: 'Ctrl+1',
+					onSelect: () => ctx.zoomStep(1, true)
 				}
 			]
 	}

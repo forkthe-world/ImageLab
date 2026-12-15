@@ -5,6 +5,15 @@
 
 import { stripFileExtension } from './documentFactory'
 import { detId } from './id'
+import {
+	isTauriRuntime,
+	joinNativePath,
+	pickShootFolderNative,
+	readNativeFileBinary,
+	scanShootFolderNative,
+	writeNativeFileBinary,
+	type NativeFileMeta
+} from './platform'
 import type { ColorAdjustments, PostFilterSettings, RelightSettings, StudioDocument } from './types'
 
 export type ShootFlag = 'none' | 'pick' | 'reject'
@@ -65,6 +74,7 @@ export interface ShootFileHandleLike {
 export interface ShootDirectoryHandleLike {
 	kind: 'directory'
 	name: string
+	nativeFolderPath?: string
 	values: () => AsyncIterable<ShootFileHandleLike | ShootDirectoryHandleLike>
 	getFileHandle: (name: string, opts?: { create?: boolean }) => Promise<ShootFileHandleLike>
 	queryPermission?: (desc: { mode: 'read' | 'readwrite' }) => Promise<string>
@@ -281,8 +291,68 @@ interface DirectoryPickerWindow extends Window {
 	}) => Promise<ShootDirectoryHandleLike>
 }
 
+function createTauriShootFileHandle(
+	filePath: string,
+	name: string,
+	mime: string,
+	lastModified = Date.now()
+): ShootFileHandleLike {
+	return {
+		kind: 'file',
+		name,
+		getFile: async () => {
+			const bytes = await readNativeFileBinary(filePath)
+			const copy = new Uint8Array(bytes.byteLength)
+			copy.set(bytes)
+			return new File([copy], name, { type: mime, lastModified })
+		},
+		createWritable: async () => {
+			let pending: Uint8Array = new Uint8Array(0)
+			return {
+				write: async (data) => {
+					if (data instanceof Uint8Array) {
+						pending = data
+					} else if (typeof data === 'string') {
+						pending = new TextEncoder().encode(data)
+					} else {
+						pending = new Uint8Array(await data.arrayBuffer())
+					}
+				},
+				close: async () => {
+					await writeNativeFileBinary(filePath, pending)
+				}
+			}
+		}
+	}
+}
+
+export function createTauriShootDirectoryHandle(
+	folderPath: string,
+	folderName: string
+): ShootDirectoryHandleLike {
+	return {
+		kind: 'directory',
+		name: folderName,
+		nativeFolderPath: folderPath,
+		async *values() {
+			const res = await scanShootFolderNative(folderPath)
+			for (const entry of [...res.photos, ...res.sidecars]) {
+				yield createTauriShootFileHandle(entry.path, entry.name, entry.mime, entry.lastModifiedMs)
+			}
+		},
+		getFileHandle: async (name) => {
+			const targetPath = joinNativePath(folderPath, name)
+			const mime = name.toLowerCase().endsWith('.imagelab')
+				? 'application/vnd.imagelab+zip'
+				: 'application/octet-stream'
+			return createTauriShootFileHandle(targetPath, name, mime)
+		}
+	}
+}
+
 export function isDirectoryPickerSupported(): boolean {
 	if (typeof window === 'undefined') return false
+	if (isTauriRuntime()) return true
 	return typeof (window as DirectoryPickerWindow).showDirectoryPicker === 'function'
 }
 
@@ -291,6 +361,14 @@ export async function pickShootDirectory(): Promise<{
 	writable: boolean
 } | null> {
 	if (typeof window === 'undefined') return null
+	if (isTauriRuntime()) {
+		const picked = await pickShootFolderNative()
+		if (!picked) return null
+		return {
+			handle: createTauriShootDirectoryHandle(picked.path, picked.name),
+			writable: true
+		}
+	}
 	const w = window as DirectoryPickerWindow
 	if (typeof w.showDirectoryPicker !== 'function') return null
 
@@ -311,6 +389,43 @@ export async function pickShootDirectory(): Promise<{
 export async function scanDirectoryHandle(
 	dirHandle: ShootDirectoryHandleLike
 ): Promise<ScannedShootEntry[]> {
+	if (dirHandle.nativeFolderPath) {
+		const scanned = await scanShootFolderNative(dirHandle.nativeFolderPath)
+		const sidecarByName = new Map<string, NativeFileMeta>()
+		for (const sc of scanned.sidecars) {
+			sidecarByName.set(sc.name.toLowerCase(), sc)
+		}
+		return scanned.photos.map((photo) => {
+			const sidecarFileName = getSidecarNameForPhoto(photo.name)
+			const sidecarMeta = sidecarByName.get(sidecarFileName.toLowerCase())
+			return {
+				id: photo.name,
+				name: photo.name,
+				baseName: stripFileExtension(photo.name),
+				relativePath: photo.name,
+				lastModified: photo.lastModifiedMs,
+				size: photo.size,
+				mime: photo.mime || 'image/jpeg',
+				hasSidecar: Boolean(sidecarMeta),
+				sidecarFileName,
+				fileHandle: createTauriShootFileHandle(
+					photo.path,
+					photo.name,
+					photo.mime || 'image/jpeg',
+					photo.lastModifiedMs
+				),
+				sidecarHandle: sidecarMeta
+					? createTauriShootFileHandle(
+							sidecarMeta.path,
+							sidecarMeta.name,
+							sidecarMeta.mime,
+							sidecarMeta.lastModifiedMs
+						)
+					: undefined
+			}
+		})
+	}
+
 	const sidecars = new Map<string, ShootFileHandleLike>()
 	const photos: Array<{ handle: ShootFileHandleLike; file: File }> = []
 

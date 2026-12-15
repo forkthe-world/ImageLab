@@ -4,7 +4,8 @@
 
 export type ProviderId = 'openrouter' | 'gemini-direct'
 
-export type ModelId = 'google/gemini-nano-banana-3' | 'google/gemini-nano-banana-2.1'
+export type ModelId =
+	'google/gemini-nano-banana-3' | 'google/gemini-nano-banana-2.1' | (string & {})
 
 export type ResolutionTier = '0.5K' | '1K' | '2K' | '4K' | '8K'
 
@@ -40,7 +41,7 @@ export type BlendMode =
 	| 'difference'
 	| 'exclusion'
 
-export type WorkspaceMode = 'compose' | 'generate' | 'relight' | 'inspect'
+export type WorkspaceMode = 'compose' | 'generate' | 'shoot' | 'layout'
 
 export type ViewChannel =
 	'composite' | 'alpha' | 'albedo' | 'normals' | 'depth' | 'mask' | 'segmentation'
@@ -53,29 +54,199 @@ export type AiInputSource = 'layer' | 'canvas'
 
 export type MaskMode = 'ai-edit' | 'opacity'
 
+export type LayerEditTarget = 'content' | 'mask'
+
 export type ToolId =
 	| 'select'
+	| 'direct-select'
 	| 'marquee'
+	| 'lasso'
+	| 'smart-select'
 	| 'crop'
-	| 'hand'
-	| 'zoom'
-	| 'mask-brush'
-	| 'mask-eraser'
+	| 'pixel-pencil'
+	| 'heal'
+	| 'tone-brush'
 	| 'paint'
+	| 'eraser'
+	| 'fill'
+	| 'pen'
 	| 'shape'
-	| 'doodle'
 	| 'text'
 	| 'light'
 	| 'eyedropper'
-	| 'wipe'
-	| 'cutout'
+	| 'hand'
+	| 'zoom'
+
+export type HealToolMode = 'spot-heal' | 'clone'
+
+export type ToneBrushMode = 'dodge' | 'burn' | 'sponge'
+
+export type ToneRange = 'shadows' | 'midtones' | 'highlights'
+
+export type GenerateStageMode = 'canvas' | 'batch' | 'pixel'
+
+export type BatchSweepMode = 'seed' | 'models'
+
+export type ShootStageMode = 'loupe' | 'grid' | 'compare'
+
+export type DomainProfileId =
+	'freeform' | 'pixel-16-cozy' | 'pixel-32-iso' | 'icon-pack' | 'sticker-pack'
+
+export interface PaletteRamp {
+	name: string
+	colors: string[]
+}
+
+export interface StyleContradiction {
+	aspect: string
+	issue: string
+	suggestedResolution: string
+}
+
+export interface StyleBible {
+	name: string
+	summary: string
+	pixelScaleHint: string
+	perspectiveRule: string
+	outlineStyle: 'tinted_dark' | 'pure_black' | 'none'
+	outlineColor: string
+	lightDirection: string
+	shadingRampLength: number
+	ditheringPolicy: string
+	antiAliasingAllowed: boolean
+	proportionNotes: string
+	simplificationRules: string[]
+	negativeRules: string[]
+	paletteRamps: PaletteRamp[]
+	flatPalette: string[]
+	contradictions: StyleContradiction[]
+}
+
+export type PixelDownsampleMethod = 'mode' | 'center' | 'median' | 'area'
+
+export type PixelDitherMode = 'none' | 'bayer2' | 'bayer4'
+
+export type PixelOutlineMode = 'tinted_dark' | 'pure_black' | 'none'
+
+export type PixelAlphaMode = 'binary' | 'soft'
+
+export interface PixelPostProcessParams {
+	targetW: number
+	targetH: number
+	cols: number
+	rows: number
+	removeBg: boolean
+	bgTolerance: number
+	alphaMode: PixelAlphaMode
+	defringeStrength: number
+	autoGridAlign: boolean
+	smartGridCuts: boolean
+	alignFrames: boolean
+	framePadding: number
+	downsampleMethod: PixelDownsampleMethod
+	cleanOrphans: boolean
+	cleanClusters: boolean
+	quantize: boolean
+	ditherMode: PixelDitherMode
+	outlineMode: PixelOutlineMode
+	outlineColor: string
+	groundShadow: boolean
+	shadowOpacity: number
+	seamlessTile: boolean
+	tileBlendWidth: number
+}
+
+export interface LayerPixelSpec {
+	rawSrcDataUrl: string
+	chromaKeyHex?: string
+	frameW: number
+	frameH: number
+	anchorX?: number
+	anchorY?: number
+	previewMode?: 'static' | 'strip' | 'tile'
+	previewFps?: number
+	params: PixelPostProcessParams
+}
+
+export interface BatchCandidate {
+	id: string
+	index: number
+	prompt: string
+	modelId: string
+	seed: number
+	status: 'pending' | 'running' | 'done' | 'error'
+	rawDataUrl?: string
+	processedDataUrl?: string
+	pixelSpec?: LayerPixelSpec
+	costUsd?: number
+	durationMs?: number
+	promotedLayerId?: string
+	error?: string
+}
+
+export interface OpenRouterModelInfo {
+	id: string
+	name: string
+	contextLength: number
+	inputModalities: string[]
+	outputModalities: string[]
+	promptPricePer1M: number
+	completionPricePer1M: number
+	imageOutputPrice?: number
+}
+
+export interface ToneCurvePoint {
+	x: number
+	y: number
+}
+
+export interface ToneCurveSet {
+	rgb: ToneCurvePoint[]
+	r: ToneCurvePoint[]
+	g: ToneCurvePoint[]
+	b: ToneCurvePoint[]
+}
+
+export type MarqueeKind = 'rect' | 'ellipse'
+
+export type LassoKind = 'lasso' | 'poly-lasso' | 'magnetic-lasso'
+
+export type SmartSelectKind = 'smart-object' | 'smart-brush' | 'smart-wand' | 'smart-range'
+
+export type BrushTargetMode = 'auto' | 'ai-mask'
+
+export type EraserMode = 'pixel' | 'mask'
+
+export type PenToolMode = 'pen' | 'curvature' | 'add-anchor' | 'delete-anchor' | 'convert-anchor'
+
+export type VectorBooleanOp = 'unite' | 'subtract' | 'intersect' | 'exclude'
 
 export interface SelectionPoint {
 	x: number
 	y: number
 }
 
-export type SelectionShape = 'rect' | 'ellipse' | 'lasso'
+export type SelectionShape =
+	| 'rect'
+	| 'ellipse'
+	| 'lasso'
+	| 'poly-lasso'
+	| 'magnetic-lasso'
+	| 'smart-wand'
+	| 'smart-brush'
+	| 'smart-object'
+	| 'smart-range'
+	| 'mask'
+
+export type SelectionBooleanOp = 'replace' | 'add' | 'subtract' | 'intersect'
+
+export type SmartRangeKind = 'color' | 'luminosity' | 'depth' | 'normal'
+
+export interface SmartObjectPin {
+	x: number
+	y: number
+	label: 1 | 0
+}
 
 export interface CanvasSelection {
 	shape: SelectionShape
@@ -84,37 +255,258 @@ export interface CanvasSelection {
 	width: number
 	height: number
 	points?: SelectionPoint[]
+	smoothed?: boolean
+	featherPx?: number
+	/** Soft 8-bit grayscale alpha PNG mapped to [x, y, width, height] in artboard space. */
+	maskDataUrl?: string
+	/** Pre-extracted closed marching-ants contour rings (supports multi-island + holes). */
+	contourRings?: SelectionPoint[][]
 }
 
 export type BrushPresetId = 'round' | 'calligraphy' | 'bristle' | 'spray' | 'charcoal'
 
 export type SymmetryMode = 'none' | 'vertical' | 'horizontal' | 'quad' | 'radial-6'
 
+export type CanvasWrapMode = 'off' | 'grid' | 'brick-row' | 'brick-col'
+
+export type PatternRepeatMode = 'grid' | 'brick-row' | 'brick-col' | 'mirror' | 'hex' | 'mandala'
+
+export interface ShapePatternFill {
+	tileDataUrl: string
+	patternId?: string
+	scale: number
+	rotationDeg: number
+}
+
+export interface ProceduralPaletteSpec {
+	name: string
+	background: string
+	colors: string[]
+}
+
+export interface ProceduralSvgSpec {
+	generatorId: string
+	seed: string
+	paletteId: string
+	customPalette?: ProceduralPaletteSpec
+	params: Record<string, unknown>
+	polish: {
+		grain: number
+		shadow: boolean
+		transparentBg: boolean
+	}
+	bleed?: number
+	/** Enable native seamless toroidal/periodic tiling (blob-creator v0.3.0+). */
+	tileable?: boolean
+	/** Render standard color artwork or monochrome elevation heightmap (v0.3.0+). */
+	outputMode?: 'color' | 'height'
+}
+
+export interface PatternLayerSpec {
+	sourceType: 'custom' | 'procedural' | 'tile-asset'
+	patternId?: string
+	tileDataUrl?: string
+	tileWidth?: number
+	tileHeight?: number
+	proceduralSpec?: ProceduralSvgSpec
+	repeatMode: PatternRepeatMode
+	tileScale: number
+	rotationDeg: number
+	tileRotationDeg: number
+	spacingX: number
+	spacingY: number
+	offsetX: number
+	offsetY: number
+	jitterPos: number
+	jitterRot: number
+	seed: string
+	backgroundColor?: string | null
+}
+
+export interface CustomPatternSwatch {
+	id: string
+	name: string
+	createdAt: number
+	width: number
+	height: number
+	tileDataUrl: string
+	sourceKind: 'layer' | 'selection' | 'canvas' | 'import' | 'procedural' | 'ai-seamless'
+	proceduralSpec?: ProceduralSvgSpec
+	tags?: string[]
+}
+
+export type VectorAnchorKind = 'corner' | 'smooth' | 'symmetric'
+
+export interface VectorAnchorNode {
+	id: string
+	x: number
+	y: number
+	/** Incoming control handle offset relative to (x, y); (0, 0) = straight corner. */
+	inX: number
+	inY: number
+	/** Outgoing control handle offset relative to (x, y); (0, 0) = straight corner. */
+	outX: number
+	outY: number
+	kind: VectorAnchorKind
+}
+
+export interface VectorSubPath {
+	id: string
+	closed: boolean
+	nodes: VectorAnchorNode[]
+}
+
+export interface VectorPathSpec {
+	subPaths: VectorSubPath[]
+	fillRule?: 'nonzero' | 'evenodd'
+	strokeLinecap?: 'butt' | 'round' | 'square'
+	strokeLinejoin?: 'miter' | 'round' | 'bevel'
+	strokeDasharray?: string
+}
+
 export type VectorShapeKind =
-	'rect' | 'rounded-rect' | 'ellipse' | 'polygon' | 'star' | 'line' | 'arrow'
+	'rect' | 'rounded-rect' | 'ellipse' | 'polygon' | 'star' | 'line' | 'arrow' | 'path'
 
 export interface VectorShapeSpec {
 	kind: VectorShapeKind
 	width: number
 	height: number
 	fillColor: string
+	fillOpacity?: number
 	fillColor2?: string
 	useGradient?: boolean
 	gradientAngle?: number
+	patternFill?: ShapePatternFill
 	strokeColor: string
 	strokeWidth: number
 	cornerRadius?: number
 	sides?: number
+	path?: VectorPathSpec
+}
+
+export type GradientKind = 'linear' | 'radial' | 'conic'
+
+export type FillToolMode = GradientKind | 'bucket'
+
+export interface GradientStop {
+	offset: number
+	color: string
+	opacity?: number
+}
+
+export interface GradientSpec {
+	kind: GradientKind
+	startX: number
+	startY: number
+	endX: number
+	endY: number
+	stops: GradientStop[]
+	reverse?: boolean
+	dither?: boolean
+}
+
+export interface LayerDropShadowFx {
+	enabled: boolean
+	color: string
+	opacity: number
+	offsetX: number
+	offsetY: number
+	blur: number
+	spread: number
+}
+
+export interface LayerOuterGlowFx {
+	enabled: boolean
+	color: string
+	opacity: number
+	blur: number
+	spread: number
+}
+
+export interface LayerStrokeFx {
+	enabled: boolean
+	color: string
+	opacity: number
+	width: number
+	position: 'outside' | 'center' | 'inside'
+}
+
+export interface LayerEffects {
+	blurRadius?: number
+	dropShadow?: LayerDropShadowFx
+	outerGlow?: LayerOuterGlowFx
+	stroke?: LayerStrokeFx
 }
 
 export type LayerModuleId =
-	'shape' | 'text' | 'tone' | 'darkroom' | 'wheels' | 'print-fx' | 'mask' | 'perception'
+	| 'shape'
+	| 'procedural'
+	| 'pattern'
+	| 'gradient'
+	| 'effects'
+	| 'text'
+	| 'tone'
+	| 'darkroom'
+	| 'wheels'
+	| 'print-fx'
+	| 'mask'
+	| 'perception'
 
 export type ActiveOpCardKind = LayerModuleId | 'paint' | 'light' | 'relight' | 'ai-op'
 
 export type InspectorTab = 'ai' | 'layer' | 'relight' | 'refs'
 
 export type LayerKind = 'raster' | 'text' | 'svg'
+
+export type LayerTypeFamily = 'raster' | 'vector' | 'text' | 'dynamic' | 'smart'
+
+export type LayerSubtype =
+	| 'raster'
+	| 'pixel-art'
+	| 'path'
+	| 'path-only'
+	| 'shape'
+	| 'svg'
+	| 'text'
+	| 'gradient'
+	| 'pattern'
+	| 'procedural'
+	| 'adjustment'
+	| 'smart'
+
+export type LayerPixelSampling = 'smooth' | 'nearest'
+
+export type LayerConvertTarget = 'raster' | 'vector' | 'pixel-art' | 'pattern'
+
+export type VectorizeMethod = 'silhouette' | 'multicolor' | 'ai-clean'
+
+export type PixelQuantizePaletteId = 'adaptive' | 'db32' | 'pico8' | 'gameboy' | 'endesga32'
+
+export type QuantizeDitherMode = 'none' | 'bayer4' | 'floyd-steinberg'
+
+export interface LayerConvertOptions {
+	target: LayerConvertTarget
+	outputMode?: 'replace' | 'duplicate'
+	// Rasterize options
+	rasterScale?: 1 | 2 | 4
+	bakeAdjustments?: boolean
+	// Vectorize options
+	vectorMethod?: VectorizeMethod
+	threshold?: number
+	invertThreshold?: boolean
+	colorCount?: number
+	smoothness?: number
+	cornerAngleDeg?: number
+	minAreaPx?: number
+	strokeOnly?: boolean
+	// Pixel-Art options
+	pixelSize?: number
+	paletteId?: PixelQuantizePaletteId
+	paletteColors?: number
+	ditherMode?: QuantizeDitherMode
+	// Pattern options
+	patternScale?: number
+}
 
 export type LayerColorTag = 'none' | 'copper' | 'amber' | 'sage' | 'slate' | 'crimson'
 
@@ -134,6 +526,7 @@ export interface ColorAdjustments {
 	shadowTint?: [number, number]
 	midtoneTint?: [number, number]
 	highlightTint?: [number, number]
+	curves?: ToneCurveSet
 }
 
 export interface PostFilterSettings {
@@ -238,12 +631,23 @@ export interface Layer {
 	maskMode?: MaskMode
 	maskInverted: boolean
 	maskFeather: number
+	maskDisabled?: boolean
+	maskDensity?: number
 	clippedToBelow?: boolean
 	alphaLock?: boolean
+	/** Per-layer texture sampling override (`smooth` bilinear vs `nearest` pixel-crisp). */
+	pixelSampling?: LayerPixelSampling
+	/** Non-exporting visual annotation layer sent to AI generation/edit as sketch guidance. */
+	isAiGuide?: boolean
 	colorTag?: LayerColorTag
 	groupId?: string
 	svgMarkup?: string
 	shapeSpec?: VectorShapeSpec
+	proceduralSpec?: ProceduralSvgSpec
+	patternSpec?: PatternLayerSpec
+	gradientSpec?: GradientSpec
+	pixelSpec?: LayerPixelSpec
+	effects?: LayerEffects
 	enabledModules?: LayerModuleId[]
 	textStyle?: TextLayerStyle
 	adjustments: ColorAdjustments
@@ -353,17 +757,176 @@ export type HistoryOpKind =
 	| 'text'
 	| 'import'
 
+export type ProceduralFeatureKind =
+	| 'base-canvas'
+	| 'layer-create'
+	| 'layer-delete'
+	| 'layer-reorder'
+	| 'transform'
+	| 'layer-style'
+	| 'vector-edit'
+	| 'procedural-edit'
+	| 'pattern-edit'
+	| 'gradient-edit'
+	| 'text-edit'
+	| 'raster-stroke'
+	| 'mask-edit'
+	| 'tone-grade'
+	| 'darkroom-grade'
+	| 'layer-fx'
+	| 'relight-3d'
+	| 'post-fx'
+	| 'pixel-pipeline'
+	| 'canvas-crop'
+	| 'ai-checkpoint'
+
+export interface ProceduralTransformDelta {
+	dx: number
+	dy: number
+	scaleXMul: number
+	scaleYMul: number
+	dRot: number
+	width?: number
+	height?: number
+}
+
+export interface ProceduralFeaturePayload {
+	/** Layers newly added by this feature (`layer-create` or `ai-checkpoint`) */
+	addedLayers?: Layer[]
+	/** Layer IDs deleted by this feature (`layer-delete`) */
+	removedLayerIds?: string[]
+	/** Explicit layer order (`layer-reorder` or multi-layer restructure) */
+	layerOrder?: string[]
+	/** Layers hidden non-destructively (e.g. AI derived layers hiding source) */
+	hiddenLayerIds?: string[]
+	/** Relative transform delta (`transform`) */
+	transformDelta?: ProceduralTransformDelta
+	/** Typed per-layer property patch (`layer-style`, `vector-edit`, `procedural-edit`, `pattern-edit`, `gradient-edit`, `text-edit`, `mask-edit`, `layer-fx`, `pixel-pipeline`, `raster-stroke`) */
+	layerPatch?: Partial<Layer>
+	/** Layer fields explicitly removed/unset */
+	layerUnset?: string[]
+	/** Partial `ColorAdjustments` patch (`tone-grade` or `darkroom-grade`) so Tone & Darkroom features compose cleanly without overwriting each other! */
+	adjustmentsPatch?: Partial<ColorAdjustments>
+	/** Document-wide 3D relighting / Depth FX (`relight-3d`) */
+	relight?: RelightSettings
+	depthFx?: DepthFxSettings
+	/** Document-wide print/film post-FX (`post-fx`) */
+	postFx?: PostFilterSettings | null
+	/** Layer groups patch */
+	groups?: LayerGroup[] | null
+	/** Non-destructive canvas crop/resize (`canvas-crop`) */
+	canvasSize?: {
+		width: number
+		height: number
+		aspectRatio: AspectRatio
+		backgroundColor?: string | 'transparent'
+		/** Offset applied to existing layers on crop, or scale factors on resize */
+		mode: 'crop' | 'resize' | 'background' | 'upscale'
+		cropX?: number
+		cropY?: number
+	}
+	/** Style Bible / Domain profile / Pixel Art mode changes */
+	domainProfile?: DomainProfileId | null
+	styleBible?: StyleBible | null
+	pixelArtMode?: boolean | null
+	/** Fallback multi-layer patches for multi-select ops (align, distribute, group edits, AI perception updates) */
+	multiLayerPatches?: Record<string, Partial<Layer>>
+	multiLayerUnset?: Record<string, string[]>
+}
+
+export interface ProceduralFeature {
+	id: string
+	kind: ProceduralFeatureKind
+	label: string
+	timestamp: string
+	iconKind: HistoryOpKind
+	targetLayerId?: string
+	createdLayerIds?: string[]
+	dependsOnLayerIds?: string[]
+	suppressed?: boolean
+	groupId?: string
+	stale?: boolean
+	coalesceKey?: string
+	mergeCount?: number
+	aiMeta?: {
+		action: AiActionKind
+		prompt: string
+		costUsd: number
+		model?: string
+		resolution?: ResolutionTier
+	}
+	payload: ProceduralFeaturePayload
+}
+
+export interface ProceduralFeatureGroup {
+	id: string
+	name: string
+	collapsed: boolean
+	colorTag?: LayerColorTag
+}
+
+export interface ProceduralTimelineState {
+	/** Base state prior to feature[0] */
+	baseSnapshot: DocumentContentSnapshot
+	features: ProceduralFeature[]
+	groups: ProceduralFeatureGroup[]
+	/** End-of-Timeline rollback cursor (`0..features.length`); features `>= rollbackIndex` are rolled back but preserved */
+	rollbackIndex: number
+	/** Active feature ID currently being edited in-place without truncating downstream features */
+	editingFeatureId?: string | null
+	/** True when rollbackIndex was moved ephemerally without committing a new undo step */
+	ephemeralRollback?: boolean
+}
+
+export interface DocumentSnapshot {
+	id: string
+	name: string
+	createdAt: string
+	snapshot: DocumentContentSnapshot
+	thumbDataUrl?: string
+	isInitial?: boolean
+}
+
 export interface DocumentContentSnapshot {
 	width: number
 	height: number
+	dpi?: number
 	aspectRatio: AspectRatio
 	backgroundColor: string | 'transparent'
 	layers: Layer[]
 	groups?: LayerGroup[]
+	guides?: CanvasGuide[]
 	postFx?: PostFilterSettings
+	domainProfile?: DomainProfileId
+	styleBible?: StyleBible
+	pixelArtMode?: boolean
 	selectedLayerId: string | null
 	relight: RelightSettings
 	depthFx: DepthFxSettings
+	timeline?: ProceduralTimelineState
+}
+
+export interface DocumentHistoryDelta {
+	width?: number
+	height?: number
+	dpi?: number | null
+	aspectRatio?: AspectRatio
+	backgroundColor?: string | 'transparent'
+	selectedLayerId?: string | null
+	groups?: LayerGroup[] | null
+	guides?: CanvasGuide[] | null
+	postFx?: PostFilterSettings | null
+	domainProfile?: DomainProfileId | null
+	styleBible?: StyleBible | null
+	pixelArtMode?: boolean | null
+	relight?: RelightSettings
+	depthFx?: DepthFxSettings
+	timeline?: ProceduralTimelineState | null
+	layerOrder?: string[]
+	addedLayers?: Layer[]
+	removedLayerIds?: string[]
+	patchedLayers?: Record<string, Partial<Layer>>
+	unsetLayerFields?: Record<string, string[]>
 }
 
 export interface HistoryOp {
@@ -374,7 +937,9 @@ export interface HistoryOp {
 	costUsd?: number
 	coalesceKey?: string
 	mergeCount?: number
-	snapshot: DocumentContentSnapshot
+	snapshot?: DocumentContentSnapshot
+	forward?: DocumentHistoryDelta
+	backward?: DocumentHistoryDelta
 }
 
 export interface CanvasGuide {
@@ -390,12 +955,16 @@ export interface StudioDocument {
 	schemaRevision?: string
 	width: number
 	height: number
+	dpi?: number
 	aspectRatio: AspectRatio
 	backgroundColor: string | 'transparent'
 	layers: Layer[]
 	groups?: LayerGroup[]
 	guides?: CanvasGuide[]
 	postFx?: PostFilterSettings
+	domainProfile?: DomainProfileId
+	styleBible?: StyleBible
+	pixelArtMode?: boolean
 	selectedLayerId: string | null
 	relight: RelightSettings
 	depthFx: DepthFxSettings
@@ -404,6 +973,8 @@ export interface StudioDocument {
 	conversation: ConversationTurn[]
 	history: HistoryOp[]
 	historyIndex: number
+	snapshots?: DocumentSnapshot[]
+	timeline?: ProceduralTimelineState
 	extensions?: Record<string, unknown>
 	containerExtras?: Record<string, Uint8Array>
 	modifiedAt: number
@@ -420,6 +991,7 @@ export interface ApiSettings {
 	defaultResolution: ResolutionTier
 	defaultEffort: ReasoningEffort
 	webSearchEnabled: boolean
+	spendConfirmThresholdUsd?: number
 	colorScheme: 'system' | 'light' | 'dark'
 	locale: 'en' | 'fr'
 }
@@ -477,6 +1049,7 @@ export interface AiRequest {
 	brandKit?: BrandKit
 	conversation?: ConversationTurn[]
 	continueConversation?: boolean
+	modelOverride?: string
 }
 
 export interface AiOutputImage {

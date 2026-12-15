@@ -355,13 +355,15 @@ export const createRelightSlice: StudioSliceCreator<RelightSlice> = (set) => ({
 			return { ...res, selectedLightId: nextSelected }
 		}),
 
-	updateDepthFx: (patch) =>
+	updateDepthFx: (patch, commit = false) =>
 		set((s) =>
-			updateActiveDoc(s, (doc) => ({
-				...doc,
-				depthFx: { ...doc.depthFx, ...patch },
-				modifiedAt: Date.now()
-			}))
+			updateActiveDoc(s, (doc) => {
+				const nextDoc = {
+					...doc,
+					depthFx: { ...doc.depthFx, ...patch },
+					modifiedAt: Date.now()
+				}
+				return commit ? pushDocHistory(nextDoc, 'Depth FX', 'relight') : nextDoc
+			})
 		)
 })
-

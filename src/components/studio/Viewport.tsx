@@ -6,32 +6,93 @@
 
 import { Loader2, Maximize2, Minus, Plus, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { resolvePressureScale } from '../../lib/brushGeometry'
-import { parseCropAspect, updateCropRectByHandle } from '../../lib/canvasCrop'
-import { loadProjectContainerAsync } from '../../lib/containerClient'
+import {
+	compensateLayerBrushSize,
+	computeAdaptiveBrushMax,
+	computeAdaptiveSmartBrushMax,
+	computeAltDragBrushPatch,
+	resolvePressureScale
+} from '../../lib/brushGeometry'
+import { colorHexToMaskGray } from '../../lib/maskOps'
+import { snapGradientEnd45 } from '../../lib/fillEngine'
+import { getHistoryStateAt } from '../../lib/historyDelta'
 import { useT } from '../../lib/i18n'
+import { makeId } from '../../lib/id'
 import { normalizeSelectedIds } from '../../lib/layerSelection'
-import { fileToDataUrl, measureImageDataUrl } from '../../lib/localFiles'
 import { formatUsd } from '../../lib/pricing'
-import { isDirectoryPickerSupported } from '../../lib/shootLibrary'
+import { buildRasterSelectionFromAlpha } from '../../lib/selectionMask'
 import {
 	clampSelectionToCanvas,
 	normalizeLassoSelection,
-	normalizeSelectionRect
+	normalizeSelectionRect,
+	renderSelectionAlphaCanvasAsync,
+	snapPointToLocalEdge,
+	snapSegmentAngle45
 } from '../../lib/selectionOps'
+import {
+	runNeuralSmartObjectSelection,
+	runSmartBrushSelection,
+	runSmartWandSelection
+} from '../../lib/smartSelect/engine'
+import {
+	cancelActiveNeuralRequests,
+	decodeSmartObjectInWorker,
+	NeuralCancelledError,
+	subscribeNeuralProgress
+} from '../../lib/smartSelect/neuralClient'
 import { getToolCssCursor } from '../../lib/toolCursors'
-import type { Layer } from '../../lib/types'
+import {
+	emitCameraMatchSync,
+	subscribeRemoteCameraMatch,
+	subscribeRemoteLiveDraft
+} from '../../lib/multiWindowController'
+import { hexToRgb } from '../../lib/oklabPalette'
+import {
+	bresenhamLine,
+	decodeDataUrlToRgba,
+	filterLCornerPixelPerfect,
+	type RgbaBuffer,
+	stampPixelBrush
+} from '../../lib/pixelPipeline'
+import { applyCloneStampDab, applySpotHealDab, applyToneBrushDab } from '../../lib/retouchEngine'
+import type {
+	Layer,
+	SelectionBooleanOp,
+	SmartObjectPin,
+	ToolId,
+	VectorAnchorNode,
+	VectorPathSpec,
+	ViewChannel
+} from '../../lib/types'
+import {
+	applyAnchorHandleDrag,
+	applyCurvatureAutoHandles,
+	bendCubicSegment,
+	collectVisibleHandleNodeIds,
+	convertShapeSpecToPath,
+	createCornerNode,
+	hitTestVectorPath,
+	insertAnchorOnSubPath,
+	reframeVectorPathBounds,
+	reverseSubPath,
+	toggleNodeAnchorKind
+} from '../../lib/vectorPath'
+import { buildVectorShapeSvgDataUrl } from '../../lib/vectorShapes'
 import { ImageLabCompositor, type InspectPixelSample } from '../../lib/webgl/compositor'
 import { StrokePaintEngine } from '../../lib/webgl/maskCanvas'
-import { useShootStore } from '../../store/shootStore'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
-import { ScopesPanel } from './ScopesPanel'
-import { AtelierIconImg } from './StudioIcons'
 import { drawViewportOverlay } from './viewport/drawViewportOverlay'
 import { FloatingOpCard } from './viewport/FloatingOpCard'
 import { InspectChannelBanner } from './viewport/InspectChannelBanner'
 import { SelectionFloatingPill } from './viewport/SelectionFloatingPill'
+import { hasToolQuickParams, ToolQuickPopover } from './viewport/ToolQuickPopover'
 import { ViewportContextMenu } from './viewport/ViewportContextMenu'
+import {
+	computeCropDrag,
+	computeLayerMoveDrag,
+	computeLayerResizeDrag,
+	computeLayerRotateDrag
+} from './viewport/viewportTransform'
 import {
 	artToLayerPx,
 	buildEffectiveDoc,
@@ -45,29 +106,79 @@ import {
 	getWorkspaceBgHex,
 	hitTestCropHandle,
 	isLightsVisible,
+	layerPxToArt,
 	RULER_PX,
 	type ViewportDraft,
 	type ViewportDragState
 } from './viewport/viewportGeometry'
 
-let activeCompositorRef: ImageLabCompositor | null = null
-let activeDoodleEngineRef: StrokePaintEngine | null = null
-let activeViewportZoomStepRef: ((targetZoom: number, isAbsolute?: boolean) => void) | null = null
+function isSelectionToolId(tool: ToolId): boolean {
+	return tool === 'marquee' || tool === 'lasso' || tool === 'smart-select'
+}
+
+export interface ViewportProps {
+	paneId?: string
+	docId?: string
+	isActivePane?: boolean
+	channelOverride?: ViewChannel | null
+	onFocusPane?: () => void
+	onZoomChange?: (zoom: number) => void
+}
+
+interface ViewportRegistryEntry {
+	paneId: string
+	docId: string
+	compositor: ImageLabCompositor | null
+	stepZoom: (targetZoom: number, isAbsolute?: boolean) => void
+	getCamera: () => { panX: number; panY: number; zoom: number }
+	setCamera: (patch: Partial<{ panX: number; panY: number; zoom: number }>) => void
+	fitView: () => void
+}
+
+const viewportRegistry = new Map<string, ViewportRegistryEntry>()
+
+function getActiveRegistryEntry(): ViewportRegistryEntry | null {
+	const activePaneId = useStudioStore.getState().viewportLayout.activePaneId
+	if (activePaneId && viewportRegistry.has(activePaneId)) {
+		return viewportRegistry.get(activePaneId)!
+	}
+	const first = viewportRegistry.values().next()
+	return first.done ? null : first.value
+}
 
 export function getActiveCompositor(): ImageLabCompositor | null {
-	return activeCompositorRef
+	return getActiveRegistryEntry()?.compositor ?? null
 }
 
 export function stepActiveViewportZoom(targetZoom: number, isAbsolute = false): void {
-	activeViewportZoomStepRef?.(targetZoom, isAbsolute)
+	getActiveRegistryEntry()?.stepZoom(targetZoom, isAbsolute)
 }
 
-export function exportActiveDoodleDataUrl(): string | undefined {
-	if (!activeDoodleEngineRef || !useStudioStore.getState().hasDoodleOverlay) return undefined
-	return activeDoodleEngineRef.exportDataUrl()
+export function getViewportZoomForPane(paneId: string): number | null {
+	return viewportRegistry.get(paneId)?.getCamera().zoom ?? null
 }
 
-export function Viewport() {
+export function matchViewportCameras(mode: 'zoom' | 'location' | 'all'): void {
+	const source = getActiveRegistryEntry()
+	if (!source) return
+	const cam = source.getCamera()
+	for (const entry of viewportRegistry.values()) {
+		if (entry.paneId === source.paneId) continue
+		if (mode === 'zoom') entry.setCamera({ zoom: cam.zoom })
+		else if (mode === 'location') entry.setCamera({ panX: cam.panX, panY: cam.panY })
+		else entry.setCamera({ panX: cam.panX, panY: cam.panY, zoom: cam.zoom })
+	}
+	emitCameraMatchSync(mode, cam)
+}
+
+export function Viewport({
+	paneId = 'pane-main',
+	docId,
+	isActivePane = true,
+	channelOverride = null,
+	onFocusPane,
+	onZoomChange
+}: ViewportProps = {}) {
 	const t = useT()
 	const containerRef = useRef<HTMLDivElement>(null)
 	const glCanvasRef = useRef<HTMLCanvasElement>(null)
@@ -75,21 +186,50 @@ export function Viewport() {
 	const compositorRef = useRef<ImageLabCompositor | null>(null)
 	const maskEngineRef = useRef<StrokePaintEngine | null>(null)
 	const paintEngineRef = useRef<StrokePaintEngine | null>(null)
-	const doodleEngineRef = useRef<StrokePaintEngine | null>(null)
+	const magneticSnapCacheRef = useRef<{
+		key: string
+		docId: string
+		rgba: Uint8ClampedArray
+		width: number
+		height: number
+		sx: number
+		sy: number
+	} | null>(null)
 
 	const camRef = useRef({ panX: 120, panY: 48, zoom: 0.65 })
+	const userAdjustedCamRef = useRef(false)
+	const lastFitBoxRef = useRef({ w: 0, h: 0 })
+	const [paneZoom, setPaneZoom] = useState(0.65)
+	const [contextLost, setContextLost] = useState(false)
+	const [layerDropHover, setLayerDropHover] = useState<string | null>(null)
 	const pointerArtRef = useRef<{ x: number; y: number; sx: number; sy: number } | null>(null)
 	const spaceHeldRef = useRef(false)
 	const shiftHeldRef = useRef(false)
 	const altHeldRef = useRef(false)
 	const lastCursorEmitRef = useRef(0)
+	const isActivePaneRef = useRef(isActivePane)
+	isActivePaneRef.current = isActivePane
+	const docIdPropRef = useRef(docId)
+	docIdPropRef.current = docId
+	const channelOverrideRef = useRef(channelOverride)
+	channelOverrideRef.current = channelOverride
+	const onFocusPaneRef = useRef(onFocusPane)
+	onFocusPaneRef.current = onFocusPane
+	const onZoomChangeRef = useRef(onZoomChange)
+	onZoomChangeRef.current = onZoomChange
+
+	const resolvePaneDoc = (st: ReturnType<typeof useStudioStore.getState>) =>
+		(docIdPropRef.current ? st.documents.find((d) => d.id === docIdPropRef.current) : undefined) ??
+		getActiveDocument(st)
 
 	// Imperative draft state for zero-rerender 60-120 FPS interactions
 	const draftRef = useRef<ViewportDraft>(createInitialViewportDraft())
 
 	const dragStateRef = useRef<ViewportDragState>(null)
 
-	const activeDoc = useStudioStore((s) => getActiveDocument(s))
+	const activeDoc = useStudioStore(
+		(s) => (docId ? s.documents.find((d) => d.id === docId) : undefined) ?? getActiveDocument(s)
+	)
 	const rawSelectedIds = useStudioStore((s) => s.selectedLayerIds)
 	const activeTool = useStudioStore((s) => s.activeTool)
 	const workspaceMode = useStudioStore((s) => s.workspaceMode)
@@ -102,6 +242,7 @@ export function Viewport() {
 	const wipeEnabled = useStudioStore((s) => s.wipeEnabled)
 	const wipeX = useStudioStore((s) => s.wipeX)
 	const wipeMode = useStudioStore((s) => s.wipeMode)
+	const compareSnapshotId = useStudioStore((s) => s.compareSnapshotId)
 	const selectedLightId = useStudioStore((s) => s.selectedLightId)
 	const pickingFocus = useStudioStore((s) => s.pickingFocus)
 	const setPickingFocus = useStudioStore((s) => s.setPickingFocus)
@@ -112,12 +253,33 @@ export function Viewport() {
 	const brushSize = useStudioStore((s) => s.brushSize)
 	const brushHardness = useStudioStore((s) => s.brushHardness)
 	const brushOpacity = useStudioStore((s) => s.brushOpacity)
+	const brushFlow = useStudioStore((s) => s.brushFlow)
+	const brushSmoothing = useStudioStore((s) => s.brushSmoothing)
+	const brushSpacing = useStudioStore((s) => s.brushSpacing)
 	const brushColor = useStudioStore((s) => s.brushColor)
+	const maskBrushColor = useStudioStore((s) => s.maskBrushColor)
+	const layerEditTarget = useStudioStore((s) => s.layerEditTarget)
+	const maskRubylithOverlay = useStudioStore((s) => s.maskRubylithOverlay)
+	const setLayerEditTarget = useStudioStore((s) => s.setLayerEditTarget)
 	const brushPreset = useStudioStore((s) => s.brushPreset)
+	const brushTargetMode = useStudioStore((s) => s.brushTargetMode)
+	const eraserMode = useStudioStore((s) => s.eraserMode)
+	const penMode = useStudioStore((s) => s.penMode)
+	const selectedNodeIds = useStudioStore((s) => s.selectedNodeIds)
 	const symmetryMode = useStudioStore((s) => s.symmetryMode)
-	const doodleColor = useStudioStore((s) => s.doodleColor)
 	const activeSelection = useStudioStore((s) => s.activeSelection)
 	const marqueeShape = useStudioStore((s) => s.marqueeShape)
+	const selectionBooleanOp = useStudioStore((s) => s.selectionBooleanOp)
+	const selectionOverlayTint = useStudioStore((s) => s.selectionOverlayTint)
+	const smartTolerance = useStudioStore((s) => s.smartTolerance)
+	const smartContiguous = useStudioStore((s) => s.smartContiguous)
+	const smartSampleAllLayers = useStudioStore((s) => s.smartSampleAllLayers)
+	const smartBrushSize = useStudioStore((s) => s.smartBrushSize)
+	const smartRangeKind = useStudioStore((s) => s.smartRangeKind)
+	const smartObjectPins = useStudioStore((s) => s.smartObjectPins)
+	const smartSelectBusy = useStudioStore((s) => s.smartSelectBusy)
+	const lassoSmoothing = useStudioStore((s) => s.lassoSmoothing)
+	const selectionFeather = useStudioStore((s) => s.selectionFeather)
 	const cropRect = useStudioStore((s) => s.cropRect)
 	const cropAspect = useStudioStore((s) => s.cropAspect)
 	const shapeKind = useStudioStore((s) => s.shapeKind)
@@ -125,29 +287,43 @@ export function Viewport() {
 	const shapeFill = useStudioStore((s) => s.shapeFill)
 	const shapeFill2 = useStudioStore((s) => s.shapeFill2)
 	const shapeUseGradient = useStudioStore((s) => s.shapeUseGradient)
+	const shapePatternFill = useStudioStore((s) => s.shapePatternFill)
 	const shapeStroke = useStudioStore((s) => s.shapeStroke)
 	const shapeStrokeWidth = useStudioStore((s) => s.shapeStrokeWidth)
-	const doodleClearSeq = useStudioStore((s) => s.doodleClearSeq)
+	const canvasWrapMode = useStudioStore((s) => s.canvasWrapMode)
+	const generateStageMode = useStudioStore((s) => s.generateStageMode)
+	const pixelPencilSize = useStudioStore((s) => s.pixelPencilSize)
+	const pixelPerfectMode = useStudioStore((s) => s.pixelPerfectMode)
+	const pixelMirrorX = useStudioStore((s) => s.pixelMirrorX)
+	const pixelGridVisible = useStudioStore((s) => s.pixelGridVisible)
+	const showClippingZebras = useStudioStore((s) => s.showClippingZebras)
+	const pickingWhiteBalance = useStudioStore((s) => s.pickingWhiteBalance)
+	const setPickingWhiteBalance = useStudioStore((s) => s.setPickingWhiteBalance)
+	const applyNeutralWhiteBalanceSample = useStudioStore((s) => s.applyNeutralWhiteBalanceSample)
+	const healMode = useStudioStore((s) => s.healMode)
+	const cloneSourcePt = useStudioStore((s) => s.cloneSourcePt)
+	const toneBrushMode = useStudioStore((s) => s.toneBrushMode)
+	const toneBrushRange = useStudioStore((s) => s.toneBrushRange)
+	const toneBrushStrength = useStudioStore((s) => s.toneBrushStrength)
+	const spongeSaturate = useStudioStore((s) => s.spongeSaturate)
+	const setRetouchOptions = useStudioStore((s) => s.setRetouchOptions)
 	const fitRequestSeq = useStudioStore((s) => s.fitRequestSeq)
-	const zoom = useStudioStore((s) => s.zoom)
-	const scopesOpen = useStudioStore((s) => s.scopesOpen)
 	const activeOpCard = useStudioStore((s) => s.activeOpCard)
 	const busyJob = useStudioStore((s) => s.busyJob)
 	const compositorBackend = useStudioStore((s) => s.compositorBackend)
 	const settings = useStudioStore((s) => s.settings)
 
 	const setZoom = useStudioStore((s) => s.setZoom)
-	const requestFitView = useStudioStore((s) => s.requestFitView)
 	const setCompositorBackend = useStudioStore((s) => s.setCompositorBackend)
 	const setCursorPos = useStudioStore((s) => s.setCursorPos)
 	const setSelectedLightId = useStudioStore((s) => s.setSelectedLightId)
 	const setWipeX = useStudioStore((s) => s.setWipeX)
-	const setHasDoodleOverlay = useStudioStore((s) => s.setHasDoodleOverlay)
 	const setEyedropperHex = useStudioStore((s) => s.setEyedropperHex)
 	const showToast = useStudioStore((s) => s.showToast)
 	const selectLayer = useStudioStore((s) => s.selectLayer)
 	const toggleLayerSelection = useStudioStore((s) => s.toggleLayerSelection)
 	const setSelectedLayerIds = useStudioStore((s) => s.setSelectedLayerIds)
+	const setSelectedNodeIds = useStudioStore((s) => s.setSelectedNodeIds)
 	const updateLayer = useStudioStore((s) => s.updateLayer)
 	const updateLayersBatch = useStudioStore((s) => s.updateLayersBatch)
 	const commitHistory = useStudioStore((s) => s.commitHistory)
@@ -156,31 +332,55 @@ export function Viewport() {
 	const addTextLayerAt = useStudioStore((s) => s.addTextLayerAt)
 	const addBlankPaintLayer = useStudioStore((s) => s.addBlankPaintLayer)
 	const addVectorShapeLayer = useStudioStore((s) => s.addVectorShapeLayer)
+	const updateVectorPathSpec = useStudioStore((s) => s.updateVectorPathSpec)
 	const stampVectorShapeOnLayer = useStudioStore((s) => s.stampVectorShapeOnLayer)
 	const rasterizeLayer = useStudioStore((s) => s.rasterizeLayer)
 	const updateTextStyle = useStudioStore((s) => s.updateTextStyle)
 	const addGuide = useStudioStore((s) => s.addGuide)
 	const updateGuide = useStudioStore((s) => s.updateGuide)
 	const removeGuide = useStudioStore((s) => s.removeGuide)
-	const setActiveSelection = useStudioStore((s) => s.setActiveSelection)
+	const commitCanvasSelection = useStudioStore((s) => s.commitCanvasSelection)
+	const setSmartObjectPins = useStudioStore((s) => s.setSmartObjectPins)
+	const setSmartSelectOptions = useStudioStore((s) => s.setSmartSelectOptions)
+	const setSmartSelectBusy = useStudioStore((s) => s.setSmartSelectBusy)
+	const applySmartRangeSelection = useStudioStore((s) => s.applySmartRangeSelection)
 	const setCropRect = useStudioStore((s) => s.setCropRect)
 	const applyActiveCrop = useStudioStore((s) => s.applyActiveCrop)
 	const setBrush = useStudioStore((s) => s.setBrush)
 	const setShapeOptions = useStudioStore((s) => s.setShapeOptions)
 	const abortActiveJob = useStudioStore((s) => s.abortActiveJob)
-	const setInspectorTab = useStudioStore((s) => s.setInspectorTab)
-	const setNewDocOpen = useStudioStore((s) => s.setNewDocOpen)
-	const addDocument = useStudioStore((s) => s.addDocument)
-	const addRasterLayer = useStudioStore((s) => s.addRasterLayer)
-	const emptyImportInputRef = useRef<HTMLInputElement>(null)
-	const emptyFolderInputRef = useRef<HTMLInputElement>(null)
-	const openFolderWithPicker = useShootStore((s) => s.openFolderWithPicker)
-	const openFolderFromFileList = useShootStore((s) => s.openFolderFromFileList)
 
 	const [elapsedSec, setElapsedSec] = useState(0)
+	const [smartElapsedSec, setSmartElapsedSec] = useState(0)
+	const smartBusyStartRef = useRef(0)
 	const [inspectSample, setInspectSample] = useState<InspectPixelSample | null>(null)
 	const lastInspectMsRef = useRef(0)
 	const pointerDownActiveRef = useRef(false)
+	const paintRafRef = useRef<number | null>(null)
+	const suppressNextContextMenuRef = useRef(false)
+	const lastStrokeAnchorRef = useRef<{
+		layerId: string
+		mode: 'mask' | 'erase-mask' | 'color' | 'erase-pixel'
+		lx: number
+		ly: number
+	} | null>(null)
+	const smartHoverRef = useRef<{
+		encodedKey: string | null
+		bufW: number
+		bufH: number
+		scaleX: number
+		scaleY: number
+		lastRunMs: number
+		inFlight: boolean
+	}>({
+		encodedKey: null,
+		bufW: 0,
+		bufH: 0,
+		scaleX: 1,
+		scaleY: 1,
+		lastRunMs: 0,
+		inFlight: false
+	})
 	const [inlineEdit, setInlineEdit] = useState<{
 		layerId: string
 		text: string
@@ -192,7 +392,11 @@ export function Viewport() {
 		color: string
 		fontFamily: string
 	} | null>(null)
-	const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
+	const [contextMenu, setContextMenu] = useState<{
+		x: number
+		y: number
+		kind: 'tool' | 'layer'
+	} | null>(null)
 	const [isDraggingOverlay, setIsDraggingOverlay] = useState(false)
 
 	useEffect(() => {
@@ -206,17 +410,59 @@ export function Viewport() {
 		return () => clearInterval(id)
 	}, [busyJob])
 
+	const isSmartBusy = Boolean(smartSelectBusy)
+	useEffect(() => {
+		if (!isSmartBusy) {
+			setSmartElapsedSec(0)
+			smartBusyStartRef.current = 0
+			updateCursorStyle()
+			drawOverlay()
+			return
+		}
+		smartBusyStartRef.current = Date.now()
+		updateCursorStyle()
+		let raf = 0
+		let lastTick = 0
+		const tick = (now: number) => {
+			if (now - lastTick >= 60) {
+				lastTick = now
+				setSmartElapsedSec((Date.now() - smartBusyStartRef.current) / 1000)
+				drawOverlay()
+			}
+			raf = requestAnimationFrame(tick)
+		}
+		raf = requestAnimationFrame(tick)
+		return () => cancelAnimationFrame(raf)
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [isSmartBusy])
+
+	const commitPaneZoom = (nextZoom: number) => {
+		setPaneZoom(nextZoom)
+		onZoomChangeRef.current?.(nextZoom)
+		if (isActivePaneRef.current) setZoom(nextZoom)
+	}
+
 	const pushSceneToCompositor = () => {
 		const st = useStudioStore.getState()
-		const baseDoc = getActiveDocument(st)
+		const baseDoc = resolvePaneDoc(st)
 		const effectiveDoc = buildEffectiveDoc(baseDoc, draftRef.current)
-		const prevOp =
-			baseDoc.historyIndex > 0
-				? baseDoc.history[baseDoc.historyIndex - 1]?.snapshot.layers
-				: undefined
+		const effectiveChannel = channelOverrideRef.current ?? st.viewChannel
+		let prevOp: typeof baseDoc.layers | undefined
+		if (st.wipeEnabled && st.wipeMode === 'history') {
+			if (st.compareSnapshotId) {
+				const matchedSnap = baseDoc.snapshots?.find((sn) => sn.id === st.compareSnapshotId)
+				if (matchedSnap) {
+					prevOp = matchedSnap.snapshot.layers
+				} else if (baseDoc.history.length > 0) {
+					prevOp = getHistoryStateAt(baseDoc, 0).layers
+				}
+			} else if (baseDoc.historyIndex > 0) {
+				prevOp = getHistoryStateAt(baseDoc, baseDoc.historyIndex - 1).layers
+			}
+		}
 
 		compositorRef.current?.updateScene(effectiveDoc, camRef.current, {
-			channel: st.viewChannel,
+			channel: effectiveChannel,
 			inspectSoloSelected: st.inspectSoloSelected,
 			depthColormap: st.depthColormap,
 			normalDiagOverlay: st.normalDiagOverlay,
@@ -226,9 +472,16 @@ export function Viewport() {
 			wipeMode: st.wipeMode,
 			historyPrevLayers: prevOp,
 			compareUnlit: draftRef.current.compareUnlit,
+			maskRubylithOverlay: st.maskRubylithOverlay,
 			liveMaskOverride: draftRef.current.liveMaskOverride,
 			liveRasterOverride: draftRef.current.liveRasterOverride,
-			workspaceBgHex: getWorkspaceBgHex(st.settings.colorScheme)
+			workspaceBgHex: getWorkspaceBgHex(st.settings.colorScheme),
+			wrapMode: st.canvasWrapMode,
+			showZebras: st.showClippingZebras,
+			pixelArtMode: Boolean(
+				effectiveDoc.pixelArtMode ||
+				(st.workspaceMode === 'generate' && st.generateStageMode === 'pixel')
+			)
 		})
 	}
 
@@ -275,27 +528,72 @@ export function Viewport() {
 			)
 			return
 		}
-		if (altHeldRef.current && (st.activeTool === 'paint' || st.activeTool === 'shape')) {
+		if (st.pickingWhiteBalance) {
 			overlay.style.cursor = 'crosshair'
 			return
 		}
 		if (
-			st.activeTool === 'mask-brush' ||
-			st.activeTool === 'mask-eraser' ||
+			altHeldRef.current &&
+			(st.activeTool === 'paint' ||
+				st.activeTool === 'pixel-pencil' ||
+				st.activeTool === 'heal' ||
+				st.activeTool === 'shape' ||
+				st.activeTool === 'fill')
+		) {
+			overlay.style.cursor = 'crosshair'
+			return
+		}
+		if (
 			st.activeTool === 'paint' ||
-			st.activeTool === 'doodle'
+			st.activeTool === 'eraser' ||
+			st.activeTool === 'heal' ||
+			st.activeTool === 'tone-brush' ||
+			(isSelectionToolId(st.activeTool) && st.marqueeShape === 'smart-brush')
 		) {
 			overlay.style.cursor = 'none'
 			return
 		}
+		if (isSelectionToolId(st.activeTool) && d.polyDraft?.nearStart) {
+			overlay.style.cursor = 'pointer'
+			return
+		}
+		if (st.activeTool === 'pen' && d.penDraft?.nearStart) {
+			overlay.style.cursor = 'pointer'
+			return
+		}
+		if ((st.activeTool === 'pen' || st.activeTool === 'direct-select') && d.vectorSegmentHover) {
+			if (d.vectorSegmentHover.kind === 'anchor') {
+				overlay.style.cursor = 'move'
+			} else if (d.vectorSegmentHover.kind === 'segment') {
+				overlay.style.cursor = 'grab'
+			} else {
+				overlay.style.cursor = 'pointer'
+			}
+			return
+		}
+		if (st.smartSelectBusy && isSelectionToolId(st.activeTool)) {
+			overlay.style.cursor = 'progress'
+			return
+		}
+		if (
+			isSelectionToolId(st.activeTool) &&
+			(st.marqueeShape === 'smart-wand' ||
+				st.marqueeShape === 'smart-object' ||
+				st.marqueeShape === 'smart-range')
+		) {
+			overlay.style.cursor = 'crosshair'
+			return
+		}
 		if (
 			st.activeTool === 'eyedropper' ||
-			st.activeTool === 'marquee' ||
+			st.activeTool === 'pixel-pencil' ||
+			isSelectionToolId(st.activeTool) ||
+			st.activeTool === 'pen' ||
+			st.activeTool === 'direct-select' ||
 			st.activeTool === 'shape' ||
+			st.activeTool === 'fill' ||
 			st.activeTool === 'text' ||
-			st.activeTool === 'cutout' ||
-			st.activeTool === 'light' ||
-			st.activeTool === 'wipe'
+			st.activeTool === 'light'
 		) {
 			overlay.style.cursor = getToolCssCursor(st.activeTool, 'default', updateCursorStyle)
 			return
@@ -307,7 +605,7 @@ export function Viewport() {
 			return
 		}
 		if (st.activeTool === 'select') {
-			const doc = buildEffectiveDoc(getActiveDocument(st), draftRef.current)
+			const doc = buildEffectiveDoc(resolvePaneDoc(st), draftRef.current)
 			const sel = doc.layers.find((l) => l.id === doc.selectedLayerId)
 			if (drag?.kind === 'resize') {
 				overlay.style.cursor = cursorForHandle(drag.handle, sel?.rotation ?? 0)
@@ -347,12 +645,107 @@ export function Viewport() {
 			draft: draftRef.current,
 			pointerArt: pointerArtRef.current,
 			isDragging: Boolean(dragStateRef.current),
-			doodleCanvas: doodleEngineRef.current?.canvas ?? null,
 			state: st,
-			baseDoc: getActiveDocument(st),
+			baseDoc: resolvePaneDoc(st),
 			colorScheme: st.settings.colorScheme,
 			onCursorIconReady: drawOverlay
 		})
+	}
+
+	const commitPenDraft = (closeLoop: boolean) => {
+		const pd = draftRef.current.penDraft
+		draftRef.current.penDraft = null
+		draftRef.current.hudText = null
+		if (!pd || pd.nodes.length < 2) {
+			updateCursorStyle()
+			drawOverlay()
+			return
+		}
+		const st = useStudioStore.getState()
+		let sub = {
+			id: pd.resume?.subPathId ?? makeId('sub'),
+			closed: closeLoop,
+			nodes: pd.nodes.map((n) => ({ ...n }))
+		}
+		if (st.penMode === 'curvature') {
+			sub = applyCurvatureAutoHandles(sub)
+		}
+
+		// Extending an existing open subpath on an existing vector layer
+		if (pd.resume) {
+			const doc = resolvePaneDoc(st)
+			const targetLayer = doc.layers.find((l) => l.id === pd.resume!.layerId)
+			if (targetLayer?.shapeSpec) {
+				const basePath: VectorPathSpec = targetLayer.shapeSpec.path
+					? structuredClone(targetLayer.shapeSpec.path)
+					: convertShapeSpecToPath(targetLayer.shapeSpec)
+				const mappedNodes = sub.nodes.map((n) => {
+					const aPt = artToLayerPx(targetLayer, n.x, n.y)
+					const inTip = artToLayerPx(targetLayer, n.x + n.inX, n.y + n.inY)
+					const outTip = artToLayerPx(targetLayer, n.x + n.outX, n.y + n.outY)
+					return {
+						...n,
+						x: aPt.lx,
+						y: aPt.ly,
+						inX: inTip.lx - aPt.lx,
+						inY: inTip.ly - aPt.ly,
+						outX: outTip.lx - aPt.lx,
+						outY: outTip.ly - aPt.ly
+					}
+				})
+				const nextPath: VectorPathSpec = {
+					...basePath,
+					subPaths: basePath.subPaths.map((sp) =>
+						sp.id === pd.resume!.subPathId ? { ...sp, closed: closeLoop, nodes: mappedNodes } : sp
+					)
+				}
+				const lastNode = mappedNodes[mappedNodes.length - 1]
+				if (lastNode) st.setSelectedNodeIds([lastNode.id])
+				st.updateVectorPathSpec(targetLayer.id, nextPath, {
+					reframe: true,
+					commit: true,
+					label: closeLoop ? 'Close Path' : 'Extend Path'
+				})
+				updateCursorStyle()
+				pushSceneToCompositor()
+				drawOverlay()
+				return
+			}
+		}
+
+		const isPathOnly = st.penOutputMode === 'path'
+		const strokeW = isPathOnly ? 0 : closeLoop ? st.shapeStrokeWidth : Math.max(2, st.shapeStrokeWidth)
+		const reframed = reframeVectorPathBounds({ subPaths: [sub] }, 0, 0, Math.max(1, strokeW))
+		st.addVectorPathLayer({
+			...(isPathOnly ? { name: 'Work Path' } : {}),
+			path: reframed.path,
+			x: reframed.x,
+			y: reframed.y,
+			width: reframed.width,
+			height: reframed.height,
+			fillColor: st.shapeFill,
+			fillOpacity: isPathOnly ? 0 : closeLoop ? 1 : 0,
+			strokeColor: st.shapeStroke,
+			strokeWidth: strokeW
+		})
+		updateCursorStyle()
+		pushSceneToCompositor()
+		drawOverlay()
+	}
+
+	const snapMagneticArtPoint = (ax: number, ay: number): { x: number; y: number } => {
+		const cache = magneticSnapCacheRef.current
+		const doc = resolvePaneDoc(useStudioStore.getState())
+		if (!cache || cache.docId !== doc.id) return { x: ax, y: ay }
+		const px = Math.max(0, Math.min(cache.width - 1, ax * cache.sx))
+		const py = Math.max(0, Math.min(cache.height - 1, ay * cache.sy))
+		const avgScale = (cache.sx + cache.sy) * 0.5
+		const rad = Math.max(2, Math.round(useStudioStore.getState().magneticSnapRadius * avgScale))
+		const snapped = snapPointToLocalEdge(cache.rgba, cache.width, cache.height, px, py, rad)
+		return {
+			x: snapped.x / cache.sx,
+			y: snapped.y / cache.sy
+		}
 	}
 
 	// Initialize WebGL2 compositor + resize observer
@@ -361,34 +754,99 @@ export function Viewport() {
 		const container = containerRef.current
 		if (!glCanvas || !container) return
 
-		const comp = new ImageLabCompositor(glCanvas, (b) => setCompositorBackend(b))
+		const comp = new ImageLabCompositor(
+			glCanvas,
+			(b) => setCompositorBackend(b),
+			(st) => setContextLost(st === 'lost')
+		)
 		compositorRef.current = comp
-		activeCompositorRef = comp
 
 		maskEngineRef.current = new StrokePaintEngine(activeDoc.width, activeDoc.height)
 		paintEngineRef.current = new StrokePaintEngine(activeDoc.width, activeDoc.height)
-		doodleEngineRef.current = new StrokePaintEngine(activeDoc.width, activeDoc.height)
-		activeDoodleEngineRef = doodleEngineRef.current
 
 		const syncSize = () => {
 			const dpr = window.devicePixelRatio || 1
-			const cw = Math.max(100, container.clientWidth)
-			const ch = Math.max(100, container.clientHeight)
+			const rect = container.getBoundingClientRect()
+			const cw = Math.max(100, rect.width || container.clientWidth)
+			const ch = Math.max(100, rect.height || container.clientHeight)
 			glCanvas.width = Math.round(cw * dpr)
 			glCanvas.height = Math.round(ch * dpr)
+			if (
+				!userAdjustedCamRef.current &&
+				(Math.abs(cw - lastFitBoxRef.current.w) > 4 || Math.abs(ch - lastFitBoxRef.current.h) > 4)
+			) {
+				fitPaneRef.current()
+				return
+			}
 			pushSceneToCompositor()
 			drawOverlay()
 		}
 
+		// Re-sync backing buffer when dragging across 1x / 2x HiDPI displays
+		let removeDprListener: (() => void) | undefined
+		const watchDpr = () => {
+			removeDprListener?.()
+			if (typeof window.matchMedia !== 'function') return
+			const mq = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`)
+			const onDprChange = () => {
+				syncSize()
+				watchDpr()
+			}
+			mq.addEventListener('change', onDprChange, { once: true })
+			removeDprListener = () => mq.removeEventListener('change', onDprChange)
+		}
+		watchDpr()
+
 		const ro = new ResizeObserver(syncSize)
 		ro.observe(container)
+		window.addEventListener('resize', syncSize)
 		syncSize()
 
+		const unsubDraft = subscribeRemoteLiveDraft((patch) => {
+			const curDoc = resolvePaneDoc(useStudioStore.getState())
+			if (!patch) {
+				if (Object.keys(draftRef.current.layerPatch).length > 0 && !dragStateRef.current) {
+					draftRef.current.layerPatch = {}
+					pushSceneToCompositor()
+					drawOverlay()
+				}
+				return
+			}
+			if (patch.docId !== curDoc.id || dragStateRef.current) return
+			draftRef.current.layerPatch[patch.layerId] = {
+				...(patch.x !== undefined ? { x: patch.x } : {}),
+				...(patch.y !== undefined ? { y: patch.y } : {}),
+				...(patch.width !== undefined ? { width: patch.width } : {}),
+				...(patch.height !== undefined ? { height: patch.height } : {}),
+				...(patch.scaleX !== undefined ? { scaleX: patch.scaleX } : {}),
+				...(patch.scaleY !== undefined ? { scaleY: patch.scaleY } : {}),
+				...(patch.rotation !== undefined ? { rotation: patch.rotation } : {}),
+				...(patch.opacity !== undefined ? { opacity: patch.opacity } : {}),
+				...(patch.blendMode !== undefined ? { blendMode: patch.blendMode } : {})
+			}
+			pushSceneToCompositor()
+			drawOverlay()
+		})
+
+		const unsubCam = subscribeRemoteCameraMatch((mode, cam) => {
+			userAdjustedCamRef.current = true
+			if (mode === 'zoom') camRef.current = { ...camRef.current, zoom: cam.zoom }
+			else if (mode === 'location')
+				camRef.current = { ...camRef.current, panX: cam.panX, panY: cam.panY }
+			else camRef.current = { panX: cam.panX, panY: cam.panY, zoom: cam.zoom }
+			commitPaneZoom(camRef.current.zoom)
+			pushSceneToCompositor()
+			drawOverlay()
+		})
+
 		return () => {
+			unsubDraft()
+			unsubCam()
+			removeDprListener?.()
 			ro.disconnect()
+			window.removeEventListener('resize', syncSize)
 			comp.dispose()
-			if (activeCompositorRef === comp) activeCompositorRef = null
-			activeDoodleEngineRef = null
+			compositorRef.current = null
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [])
@@ -410,11 +868,33 @@ export function Viewport() {
 		wipeEnabled,
 		wipeX,
 		wipeMode,
+		compareSnapshotId,
 		selectedLightId,
+		selectedNodeIds,
 		activeTool,
+		brushTargetMode,
+		eraserMode,
+		penMode,
+		marqueeShape,
+		selectionBooleanOp,
+		selectionOverlayTint,
+		smartBrushSize,
+		smartObjectPins,
 		cropRect,
 		workspaceMode,
 		inspectorTab,
+		layerEditTarget,
+		maskRubylithOverlay,
+		canvasWrapMode,
+		generateStageMode,
+		pixelPencilSize,
+		pixelMirrorX,
+		pixelGridVisible,
+		showClippingZebras,
+		pickingWhiteBalance,
+		healMode,
+		cloneSourcePt,
+		channelOverride,
 		settings.colorScheme
 	])
 
@@ -440,30 +920,227 @@ export function Viewport() {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [activeSelection])
 
-	// Clear doodle engine on demand
+	// Clear unclosed selection / pen drafts & warm hover state if tool, mode, or document changes
 	useEffect(() => {
-		if (!doodleEngineRef.current) return
-		doodleEngineRef.current.resize(activeDoc.width, activeDoc.height, false)
-		doodleEngineRef.current.clearTransparent()
-		drawOverlay()
+		let dirty = false
+		const isPolyOrMag =
+			isSelectionToolId(activeTool) &&
+			(marqueeShape === 'poly-lasso' || marqueeShape === 'magnetic-lasso')
+		if (!isPolyOrMag) {
+			if (draftRef.current.polyDraft) {
+				draftRef.current.polyDraft = null
+				draftRef.current.hudText = null
+				dirty = true
+			}
+		}
+		if (!isSelectionToolId(activeTool) || marqueeShape !== 'smart-object') {
+			if (draftRef.current.smartHoverSelection || draftRef.current.smartObjectBox) {
+				draftRef.current.smartHoverSelection = null
+				draftRef.current.smartObjectBox = null
+				dirty = true
+			}
+		}
+		if (!isSelectionToolId(activeTool) || marqueeShape !== 'smart-brush') {
+			if (draftRef.current.smartBrushPts) {
+				draftRef.current.smartBrushPts = null
+				dirty = true
+			}
+		}
+		if (activeTool !== 'pen' && draftRef.current.penDraft) {
+			if (draftRef.current.penDraft.nodes.length >= 2) {
+				commitPenDraft(false)
+			} else {
+				draftRef.current.penDraft = null
+				draftRef.current.hudText = null
+			}
+			dirty = true
+		}
+		if (activeTool !== 'pen' && activeTool !== 'direct-select') {
+			if (draftRef.current.vectorSegmentHover || draftRef.current.nodeMarquee) {
+				draftRef.current.vectorSegmentHover = null
+				draftRef.current.nodeMarquee = null
+				dirty = true
+			}
+		}
+		if (dirty) drawOverlay()
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [doodleClearSeq, activeDoc.id])
+	}, [activeTool, marqueeShape, activeDoc.id])
 
-	// Fit artboard inside visible area
+	// Warm lightweight RGBA composite snapshot for instant Sobel Magnetic Edge Lasso snapping
 	useEffect(() => {
+		if (!isSelectionToolId(activeTool) || marqueeShape !== 'magnetic-lasso') return
+		const cacheKey = `${activeDoc.id}:${activeDoc.historyIndex}:${activeDoc.width}x${activeDoc.height}`
+		if (magneticSnapCacheRef.current?.key === cacheKey) return
+		const comp = compositorRef.current
+		if (!comp) return
+		let cancelled = false
+		const img = new Image()
+		img.onload = () => {
+			if (cancelled) return
+			const maxDim = 1024
+			const scale = Math.min(1, maxDim / Math.max(1, activeDoc.width, activeDoc.height))
+			const cw = Math.max(4, Math.round(activeDoc.width * scale))
+			const ch = Math.max(4, Math.round(activeDoc.height * scale))
+			const c = document.createElement('canvas')
+			c.width = cw
+			c.height = ch
+			const cctx = c.getContext('2d')
+			if (!cctx) return
+			cctx.drawImage(img, 0, 0, cw, ch)
+			const imgData = cctx.getImageData(0, 0, cw, ch)
+			magneticSnapCacheRef.current = {
+				key: cacheKey,
+				docId: activeDoc.id,
+				rgba: imgData.data,
+				width: cw,
+				height: ch,
+				sx: cw / Math.max(1, activeDoc.width),
+				sy: ch / Math.max(1, activeDoc.height)
+			}
+		}
+		void comp.exportCanvasDataUrl(activeDoc, false).then((dataUrl) => {
+			if (!cancelled) img.src = dataUrl
+		})
+		return () => {
+			cancelled = true
+		}
+	}, [activeTool, marqueeShape, activeDoc])
+
+	useEffect(() => {
+		smartHoverRef.current.encodedKey = null
+	}, [activeDoc.id, activeDoc.selectedLayerId, smartSampleAllLayers])
+
+	// Capture-phase keyboard controls while sketching an in-progress Polygonal/Magnetic Lasso or Pen Path
+	useEffect(() => {
+		const onDraftKeyDown = (e: KeyboardEvent) => {
+			if (!isActivePaneRef.current) return
+			const tag = (document.activeElement as HTMLElement | null)?.tagName
+			if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+
+			const penDraft = draftRef.current.penDraft
+			if (penDraft) {
+				if (e.key === 'Escape' || e.key === 'Enter') {
+					e.preventDefault()
+					e.stopPropagation()
+					if (penDraft.nodes.length >= 2) {
+						commitPenDraft(false)
+					} else {
+						draftRef.current.penDraft = null
+						draftRef.current.hudText = null
+						updateCursorStyle()
+						drawOverlay()
+					}
+					return
+				}
+				if (e.key === 'Backspace' || e.key === 'Delete') {
+					e.preventDefault()
+					e.stopPropagation()
+					if (penDraft.nodes.length <= 1) {
+						draftRef.current.penDraft = null
+						draftRef.current.hudText = null
+					} else {
+						penDraft.nodes.pop()
+						penDraft.nearStart = false
+						draftRef.current.hudText = `Pen · ${penDraft.nodes.length} pts`
+					}
+					updateCursorStyle()
+					drawOverlay()
+					return
+				}
+			}
+
+			const pd = draftRef.current.polyDraft
+			if (!pd) return
+
+			if (e.key === 'Escape') {
+				e.preventDefault()
+				e.stopPropagation()
+				draftRef.current.polyDraft = null
+				draftRef.current.hudText = null
+				updateCursorStyle()
+				drawOverlay()
+			} else if (e.key === 'Enter') {
+				e.preventDefault()
+				e.stopPropagation()
+				if (pd.points.length >= 3) {
+					const st = useStudioStore.getState()
+					const doc = resolvePaneDoc(st)
+					const shape = st.marqueeShape === 'magnetic-lasso' ? 'magnetic-lasso' : 'poly-lasso'
+					const norm = normalizeLassoSelection(pd.points, {
+						shape,
+						featherPx: st.selectionFeather
+					})
+					const clamped = norm ? clampSelectionToCanvas(norm, doc.width, doc.height) : null
+					void st.commitCanvasSelection(clamped)
+				}
+				draftRef.current.polyDraft = null
+				draftRef.current.hudText = null
+				updateCursorStyle()
+				drawOverlay()
+			} else if (e.key === 'Backspace' || e.key === 'Delete') {
+				e.preventDefault()
+				e.stopPropagation()
+				if (pd.points.length <= 1) {
+					draftRef.current.polyDraft = null
+					draftRef.current.hudText = null
+				} else {
+					pd.points.pop()
+					pd.nearStart = false
+					const prefix =
+						useStudioStore.getState().marqueeShape === 'magnetic-lasso' ? 'Magnetic' : 'Poly'
+					draftRef.current.hudText = `${prefix} · ${pd.points.length} pts`
+				}
+				updateCursorStyle()
+				drawOverlay()
+			}
+		}
+		window.addEventListener('keydown', onDraftKeyDown, true)
+		return () => window.removeEventListener('keydown', onDraftKeyDown, true)
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [])
+
+	const fitPaneToArtboard = () => {
 		const container = containerRef.current
 		if (!container) return
-		const availW = Math.max(240, container.clientWidth - 80)
-		const availH = Math.max(240, container.clientHeight - 70)
-		const nextZoom = Math.min(1.5, Math.min(availW / activeDoc.width, availH / activeDoc.height))
-		const panX = (container.clientWidth - activeDoc.width * nextZoom) * 0.5
-		const panY = (container.clientHeight - activeDoc.height * nextZoom) * 0.5
+		const cw = container.clientWidth
+		const ch = container.clientHeight
+		if (cw < 40 || ch < 40) return
+		const doc = resolvePaneDoc(useStudioStore.getState())
+		const availW = Math.max(180, cw - 72)
+		const availH = Math.max(160, ch - 64)
+		const rawFit = Math.min(availW / doc.width, availH / doc.height)
+		const isSmallSprite = doc.width <= 128 && doc.height <= 128
+		const nextZoom =
+			rawFit >= 2 && (isSmallSprite || doc.pixelArtMode)
+				? Math.min(isSmallSprite ? 28 : 12, Math.max(1, Math.floor(rawFit * 0.86)))
+				: Math.min(1.5, rawFit)
+		const panX = (cw - doc.width * nextZoom) * 0.5
+		const panY = (ch - doc.height * nextZoom) * 0.5
+		userAdjustedCamRef.current = false
+		lastFitBoxRef.current = { w: cw, h: ch }
 		camRef.current = { panX, panY, zoom: nextZoom }
-		setZoom(nextZoom)
+		commitPaneZoom(nextZoom)
 		pushSceneToCompositor()
 		drawOverlay()
+	}
+
+	const fitPaneRef = useRef(fitPaneToArtboard)
+	fitPaneRef.current = fitPaneToArtboard
+
+	// Fit artboard on doc change (always) or fitRequestSeq (active pane only)
+	const prevFitSeqRef = useRef(fitRequestSeq)
+	useEffect(() => {
+		const seqChanged = prevFitSeqRef.current !== fitRequestSeq
+		prevFitSeqRef.current = fitRequestSeq
+		if (seqChanged && !isActivePaneRef.current) return
+		fitPaneRef.current()
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [fitRequestSeq, activeDoc.id])
+
+	// Sync bottom status bar zoom whenever this pane becomes active
+	useEffect(() => {
+		if (isActivePane) setZoom(camRef.current.zoom)
+	}, [isActivePane, setZoom])
 
 	// Modifier key listeners (Space, Shift, Alt) to keep cursors live
 	useEffect(() => {
@@ -487,6 +1164,9 @@ export function Viewport() {
 			}
 			if (e.key === 'Escape' && useStudioStore.getState().pickingFocus) {
 				setPickingFocus(false)
+			}
+			if (e.key === 'Escape' && useStudioStore.getState().pickingWhiteBalance) {
+				setPickingWhiteBalance(false)
 			}
 			if (e.key === 'Escape' && useStudioStore.getState().segPickAction) {
 				setSegPickAction(null)
@@ -540,6 +1220,10 @@ export function Viewport() {
 		window.addEventListener('keyup', up)
 		window.addEventListener('blur', resetHeld)
 		return () => {
+			if (paintRafRef.current !== null) {
+				window.cancelAnimationFrame(paintRafRef.current)
+				paintRafRef.current = null
+			}
 			window.removeEventListener('keydown', down)
 			window.removeEventListener('keyup', up)
 			window.removeEventListener('blur', resetHeld)
@@ -572,11 +1256,76 @@ export function Viewport() {
 		})
 	}
 
+	const cancelPendingPaintFlush = () => {
+		if (paintRafRef.current !== null) {
+			window.cancelAnimationFrame(paintRafRef.current)
+			paintRafRef.current = null
+		}
+	}
+
+	const schedulePaintFlush = (pushCompositor: boolean) => {
+		if (paintRafRef.current !== null) return
+		paintRafRef.current = window.requestAnimationFrame(() => {
+			paintRafRef.current = null
+			if (pushCompositor) pushSceneToCompositor()
+			drawOverlay()
+		})
+	}
+
 	const handlePointerDown = async (e: React.PointerEvent<HTMLCanvasElement>) => {
+		if (!isActivePaneRef.current) {
+			onFocusPaneRef.current?.()
+		}
 		setContextMenu(null)
+		const { sx, sy, ax, ay } = screenToArt(e.clientX, e.clientY)
+		const isBrushAdjustable =
+			activeTool === 'paint' ||
+			activeTool === 'eraser' ||
+			activeTool === 'heal' ||
+			activeTool === 'tone-brush' ||
+			(isSelectionToolId(activeTool) && marqueeShape === 'smart-brush')
+		const isAltBrushResize =
+			isBrushAdjustable &&
+			((e.button === 2 && e.altKey) || (e.button === 0 && e.altKey && e.ctrlKey))
+
+		if (isAltBrushResize) {
+			e.preventDefault()
+			if (e.button === 2) suppressNextContextMenuRef.current = true
+			e.currentTarget.setPointerCapture(e.pointerId)
+			const isSmart = isSelectionToolId(activeTool) && marqueeShape === 'smart-brush'
+			const startSz = isSmart ? smartBrushSize : brushSize
+			const maxSz = isSmart
+				? computeAdaptiveSmartBrushMax(activeDoc.width, activeDoc.height)
+				: computeAdaptiveBrushMax(activeDoc.width, activeDoc.height)
+			dragStateRef.current = {
+				kind: 'brush-resize',
+				startClientX: e.clientX,
+				startClientY: e.clientY,
+				anchorSx: sx,
+				anchorSy: sy,
+				startSize: startSz,
+				startHardness: brushHardness,
+				target: isSmart ? 'smart-brush' : 'brush',
+				maxSize: maxSz,
+				color: brushColor
+			}
+			draftRef.current.brushResizePreview = {
+				sx,
+				sy,
+				size: startSz,
+				hardness: brushHardness,
+				color: brushColor,
+				isSmartBrush: isSmart
+			}
+			draftRef.current.hudText = isSmart
+				? `${Math.round(startSz)} px`
+				: `${Math.round(startSz)} px · ${Math.round(brushHardness * 100)}% Hard`
+			drawOverlay()
+			return
+		}
+
 		if (e.button === 2) return
 		pointerDownActiveRef.current = true
-		const { sx, sy, ax, ay } = screenToArt(e.clientX, e.clientY)
 		if (pickingFocus) {
 			const sampled = compositorRef.current?.sampleWorldDepth(activeDoc, ax, ay)
 			if (sampled !== null && sampled !== undefined) {
@@ -585,6 +1334,19 @@ export function Viewport() {
 				showToast(`${t('focusPicked')} (${sampled.toFixed(2)})`, 'success')
 			}
 			setPickingFocus(false)
+			pointerDownActiveRef.current = false
+			return
+		}
+		if (pickingWhiteBalance) {
+			const hex = compositorRef.current?.samplePixelHex(sx, sy)
+			const targetSel =
+				activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId) ??
+				activeDoc.layers[activeDoc.layers.length - 1]
+			if (hex && targetSel) {
+				applyNeutralWhiteBalanceSample(targetSel.id, hex)
+			} else {
+				setPickingWhiteBalance(false)
+			}
 			pointerDownActiveRef.current = false
 			return
 		}
@@ -642,8 +1404,9 @@ export function Viewport() {
 		if (activeTool === 'zoom') {
 			const factor = e.altKey ? 0.8 : 1.25
 			const nextZoom = clampViewportZoom(camRef.current.zoom * factor)
+			userAdjustedCamRef.current = true
 			camRef.current = { panX: sx - ax * nextZoom, panY: sy - ay * nextZoom, zoom: nextZoom }
-			setZoom(nextZoom)
+			commitPaneZoom(nextZoom)
 			pushSceneToCompositor()
 			drawOverlay()
 			return
@@ -667,25 +1430,166 @@ export function Viewport() {
 			return
 		}
 
-		if (activeTool === 'marquee') {
+		if (isSelectionToolId(activeTool)) {
+			const resolveOp = (
+				ev: { shiftKey: boolean; altKey: boolean },
+				baseOp: SelectionBooleanOp
+			): SelectionBooleanOp => {
+				if (ev.shiftKey && ev.altKey) return 'intersect'
+				if (ev.shiftKey) return 'add'
+				if (ev.altKey) return 'subtract'
+				return baseOp
+			}
+
+			if (marqueeShape === 'smart-wand') {
+				const op = resolveOp(e, selectionBooleanOp)
+				const selLayer = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId) ?? null
+				const nextSel = await runSmartWandSelection(activeDoc, selLayer, ax, ay, {
+					tolerance: smartTolerance,
+					contiguous: smartContiguous,
+					sampleAllLayers: smartSampleAllLayers,
+					featherPx: selectionFeather,
+					compositor: compositorRef.current
+				})
+				if (!nextSel) {
+					showToast('No matching pixels at cursor', 'info')
+				} else {
+					await commitCanvasSelection(nextSel, op)
+				}
+				pointerDownActiveRef.current = false
+				return
+			}
+
+			if (marqueeShape === 'smart-range') {
+				const op = resolveOp(e, selectionBooleanOp)
+				await applySmartRangeSelection(compositorRef.current, {
+					kind: smartRangeKind,
+					seedArtX: ax,
+					seedArtY: ay,
+					booleanOp: op
+				})
+				pointerDownActiveRef.current = false
+				return
+			}
+
+			if (marqueeShape === 'smart-brush') {
+				const baseOp: SelectionBooleanOp =
+					selectionBooleanOp === 'replace' && activeSelection ? 'add' : selectionBooleanOp
+				const op = resolveOp(e, baseOp)
+				const startPt = { x: ax, y: ay }
+				dragStateRef.current = {
+					kind: 'smart-brush',
+					points: [startPt],
+					booleanOp: op
+				}
+				draftRef.current.smartBrushPts = [startPt]
+				draftRef.current.hudText =
+					op === 'subtract'
+						? 'Smart Brush (−)'
+						: op === 'intersect'
+							? 'Smart Brush (∩)'
+							: 'Smart Brush (+)'
+				drawOverlay()
+				return
+			}
+
+			if (marqueeShape === 'smart-object') {
+				if (useStudioStore.getState().smartSelectBusy) {
+					pointerDownActiveRef.current = false
+					return
+				}
+				dragStateRef.current = {
+					kind: 'smart-object-box',
+					startAx: ax,
+					startAy: ay,
+					dragged: false,
+					isNegative: e.altKey || selectionBooleanOp === 'subtract',
+					isAdditive: e.shiftKey || selectionBooleanOp === 'add'
+				}
+				draftRef.current.smartHoverSelection = null
+				draftRef.current.hudText =
+					e.altKey || selectionBooleanOp === 'subtract'
+						? 'Smart Object · Exclude (−)'
+						: 'Smart Object · Click or drag box'
+				drawOverlay()
+				return
+			}
+
+			if (marqueeShape === 'poly-lasso' || marqueeShape === 'magnetic-lasso') {
+				const isMagnetic = marqueeShape === 'magnetic-lasso'
+				const pd = draftRef.current.polyDraft
+				const last = pd?.points[pd.points.length - 1]
+				const rawPt =
+					e.shiftKey && last ? snapSegmentAngle45(last, { x: ax, y: ay }) : { x: ax, y: ay }
+				const pt = isMagnetic ? snapMagneticArtPoint(rawPt.x, rawPt.y) : rawPt
+
+				if (pd && pd.points.length >= 3) {
+					const startSx = camRef.current.panX + pd.points[0]!.x * camRef.current.zoom
+					const startSy = camRef.current.panY + pd.points[0]!.y * camRef.current.zoom
+					if (Math.hypot(sx - startSx, sy - startSy) <= 11) {
+						const norm = normalizeLassoSelection(pd.points, {
+							shape: isMagnetic ? 'magnetic-lasso' : 'poly-lasso',
+							featherPx: selectionFeather
+						})
+						const clamped = norm
+							? clampSelectionToCanvas(norm, activeDoc.width, activeDoc.height)
+							: null
+						draftRef.current.polyDraft = null
+						draftRef.current.hudText = null
+						void commitCanvasSelection(clamped)
+						updateCursorStyle()
+						drawOverlay()
+						return
+					}
+				}
+
+				let nextPoly = pd
+				if (!nextPoly) {
+					nextPoly = { points: [pt], cursor: pt, nearStart: false }
+					draftRef.current.polyDraft = nextPoly
+				} else if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 1) {
+					nextPoly.points.push(pt)
+					nextPoly.cursor = pt
+					nextPoly.nearStart = false
+				}
+				draftRef.current.hudText = `${isMagnetic ? 'Magnetic' : 'Poly'} · ${nextPoly.points.length} pts`
+				dragStateRef.current = {
+					kind: 'poly-lasso-seg',
+					startAx: pt.x,
+					startAy: pt.y,
+					dragged: false
+				}
+				updateCursorStyle()
+				drawOverlay()
+				return
+			}
 			if (marqueeShape === 'lasso') {
+				const op = resolveOp(e, selectionBooleanOp)
 				const startPt = { x: ax, y: ay }
 				dragStateRef.current = {
 					kind: 'pixel-marquee',
 					startAx: ax,
 					startAy: ay,
-					points: [startPt]
+					points: [startPt],
+					booleanOp: op
 				}
 				draftRef.current.draftSelection = {
 					shape: 'lasso',
-					x: Math.round(ax),
-					y: Math.round(ay),
+					x: Math.floor(ax),
+					y: Math.floor(ay),
 					width: 1,
 					height: 1,
-					points: [startPt]
+					points: [startPt],
+					smoothed: lassoSmoothing > 0
 				}
 			} else {
-				dragStateRef.current = { kind: 'pixel-marquee', startAx: ax, startAy: ay }
+				const op = activeSelection ? resolveOp(e, selectionBooleanOp) : selectionBooleanOp
+				dragStateRef.current = {
+					kind: 'pixel-marquee',
+					startAx: ax,
+					startAy: ay,
+					booleanOp: op
+				}
 				draftRef.current.draftSelection = {
 					shape: marqueeShape,
 					x: Math.round(ax),
@@ -731,6 +1635,38 @@ export function Viewport() {
 			return
 		}
 
+		if (activeTool === 'fill') {
+			const st = useStudioStore.getState()
+			if (e.altKey) {
+				const hex = compositorRef.current?.samplePixelHex(sx, sy)
+				if (hex) {
+					setBrush({ color: hex })
+					setEyedropperHex(hex)
+					showToast(`Sampled ${hex}`, 'info')
+				}
+				return
+			}
+			if (st.fillToolMode === 'bucket') {
+				void st.applyFloodFillAt(ax, ay)
+				return
+			}
+			dragStateRef.current = {
+				kind: 'gradient',
+				startAx: ax,
+				startAy: ay,
+				gradKind: st.fillToolMode
+			}
+			draftRef.current.draftGradient = {
+				x0: ax,
+				y0: ay,
+				x1: ax,
+				y1: ay,
+				kind: st.fillToolMode
+			}
+			drawOverlay()
+			return
+		}
+
 		if (activeTool === 'shape') {
 			if (e.altKey) {
 				const hex = compositorRef.current?.samplePixelHex(sx, sy)
@@ -757,12 +1693,13 @@ export function Viewport() {
 			}
 		}
 
-		// Hit-test 3D light gizmos (skip while actively using brush/eraser/paint/doodle)
+		// Hit-test 3D light gizmos (skip while actively using brush or eraser)
 		const isPaintingTool =
-			activeTool === 'mask-brush' ||
-			activeTool === 'mask-eraser' ||
 			activeTool === 'paint' ||
-			activeTool === 'doodle'
+			activeTool === 'eraser' ||
+			activeTool === 'pixel-pencil' ||
+			activeTool === 'heal' ||
+			activeTool === 'tone-brush'
 		if (!isPaintingTool && isLightsVisible(useStudioStore.getState(), activeDoc)) {
 			for (const l of activeDoc.relight.lights) {
 				if (!l.enabled) continue
@@ -783,88 +1720,923 @@ export function Viewport() {
 			}
 		}
 
-		// Mask brush / eraser / doodle (live canvas override, zero toDataURL per frame!)
 		const selLayer = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId)
-		if ((activeTool === 'mask-brush' || activeTool === 'mask-eraser') && selLayer) {
-			if (selLayer.locked) {
-				showToast(`"${selLayer.name}" is locked`, 'info')
+
+		// Illustrator Cubic Bézier Pen Tool (P)
+		if (activeTool === 'pen') {
+			const d = draftRef.current
+			const isEditSubMode =
+				!d.penDraft &&
+				(penMode === 'add-anchor' || penMode === 'delete-anchor' || penMode === 'convert-anchor')
+
+			if (isEditSubMode) {
+				if (!selLayer || selLayer.kind !== 'svg' || !selLayer.shapeSpec) {
+					showToast('Select a vector layer first', 'info')
+					return
+				}
+				if (selLayer.locked) {
+					showToast(`"${selLayer.name}" is locked`, 'info')
+					return
+				}
+				const basePath: VectorPathSpec = selLayer.shapeSpec.path
+					? structuredClone(selLayer.shapeSpec.path)
+					: convertShapeSpecToPath(selLayer.shapeSpec)
+				const { lx, ly } = artToLayerPx(selLayer, ax, ay)
+				const minScale = Math.max(
+					0.1,
+					Math.min(Math.abs(selLayer.scaleX || 1), Math.abs(selLayer.scaleY || 1))
+				)
+				const tol = 10 / Math.max(0.1, camRef.current.zoom * minScale)
+				const visHandles = collectVisibleHandleNodeIds(basePath, selectedNodeIds)
+				const hit = hitTestVectorPath(basePath, lx, ly, tol, visHandles)
+				if (!hit) return
+
+				if (penMode === 'add-anchor' && hit.kind === 'segment') {
+					let insertedId = ''
+					const nextPath: VectorPathSpec = {
+						...basePath,
+						subPaths: basePath.subPaths.map((sub) => {
+							if (sub.id !== hit.subPathId) return sub
+							const res = insertAnchorOnSubPath(sub, hit.segIndex, hit.t)
+							insertedId = res.insertedNodeId
+							return res.subPath
+						})
+					}
+					if (insertedId) setSelectedNodeIds([insertedId])
+					updateVectorPathSpec(selLayer.id, nextPath, {
+						reframe: true,
+						commit: true,
+						label: 'Add Anchor'
+					})
+					d.vectorSegmentHover = null
+					drawOverlay()
+					return
+				}
+
+				if (penMode === 'delete-anchor' && hit.kind === 'anchor') {
+					const nextSubs = basePath.subPaths
+						.map((sub) =>
+							sub.id === hit.subPathId
+								? { ...sub, nodes: sub.nodes.filter((n) => n.id !== hit.nodeId) }
+								: sub
+						)
+						.filter((sub) => sub.nodes.length >= 2)
+					if (nextSubs.length === 0) {
+						showToast('Path needs at least 2 anchor points', 'info')
+						return
+					}
+					setSelectedNodeIds(selectedNodeIds.filter((id) => id !== hit.nodeId))
+					updateVectorPathSpec(
+						selLayer.id,
+						{ ...basePath, subPaths: nextSubs },
+						{ reframe: true, commit: true, label: 'Delete Anchor' }
+					)
+					d.vectorSegmentHover = null
+					drawOverlay()
+					return
+				}
+
+				if (penMode === 'convert-anchor') {
+					if (hit.kind === 'handle') {
+						setSelectedNodeIds([hit.nodeId])
+						dragStateRef.current = {
+							kind: 'vector-handle-drag',
+							layerId: selLayer.id,
+							subPathId: hit.subPathId,
+							nodeId: hit.nodeId,
+							which: hit.which,
+							basePath,
+							moved: false
+						}
+						return
+					}
+					if (hit.kind === 'anchor') {
+						setSelectedNodeIds([hit.nodeId])
+						dragStateRef.current = {
+							kind: 'vector-handle-drag',
+							layerId: selLayer.id,
+							subPathId: hit.subPathId,
+							nodeId: hit.nodeId,
+							which: 'out',
+							basePath,
+							pullFromAnchor: true,
+							moved: false
+						}
+						drawOverlay()
+						return
+					}
+				}
 				return
 			}
-			if (selLayer.alphaLock && selLayer.maskMode === 'opacity') {
-				showToast(`"${selLayer.name}" has Alpha Lock enabled`, 'info')
+
+			// Seamless Pen Reselection & Handle Editing on existing vector paths (when not mid-draft)
+			if (!d.penDraft) {
+				let targetVec: Layer | null =
+					selLayer && selLayer.kind === 'svg' && selLayer.shapeSpec && !selLayer.locked
+						? selLayer
+						: null
+				const hitTolFor = (layer: Layer) => {
+					const minScale = Math.max(
+						0.1,
+						Math.min(Math.abs(layer.scaleX || 1), Math.abs(layer.scaleY || 1))
+					)
+					return 10 / Math.max(0.1, camRef.current.zoom * minScale)
+				}
+				const tryHitLayer = (layer: Layer, selIdsForHandles: readonly string[]) => {
+					const bp: VectorPathSpec = layer.shapeSpec!.path
+						? structuredClone(layer.shapeSpec!.path)
+						: convertShapeSpecToPath(layer.shapeSpec!)
+					const loc = artToLayerPx(layer, ax, ay)
+					const vis = collectVisibleHandleNodeIds(bp, selIdsForHandles)
+					const h = hitTestVectorPath(bp, loc.lx, loc.ly, hitTolFor(layer), vis)
+					return { basePath: bp, localPt: loc, hit: h }
+				}
+
+				let res = targetVec ? tryHitLayer(targetVec, selectedNodeIds) : null
+
+				// Ctrl/Cmd+Click can also pick any unselected vector layer under the cursor
+				if ((!res || !res.hit) && (e.ctrlKey || e.metaKey)) {
+					const picked = compositorRef.current?.hitTestLayerAt(activeDoc, ax, ay) ?? null
+					if (picked && picked.kind === 'svg' && picked.shapeSpec && !picked.locked) {
+						if (picked.id !== targetVec?.id) {
+							selectLayer(picked.id)
+							setSelectedNodeIds([])
+						}
+						targetVec = picked
+						res = tryHitLayer(picked, [])
+					}
+				}
+
+				if (targetVec && res?.hit) {
+					const { basePath, localPt, hit } = res
+					if (hit.kind === 'handle') {
+						setSelectedNodeIds([hit.nodeId])
+						dragStateRef.current = {
+							kind: 'vector-handle-drag',
+							layerId: targetVec.id,
+							subPathId: hit.subPathId,
+							nodeId: hit.nodeId,
+							which: hit.which,
+							basePath,
+							moved: false
+						}
+						drawOverlay()
+						return
+					}
+
+					if (hit.kind === 'anchor') {
+						// Alt+Click toggles Corner/Smooth; Alt+Drag pulls fresh symmetric handles from the anchor
+						if (e.altKey) {
+							setSelectedNodeIds([hit.nodeId])
+							dragStateRef.current = {
+								kind: 'vector-handle-drag',
+								layerId: targetVec.id,
+								subPathId: hit.subPathId,
+								nodeId: hit.nodeId,
+								which: 'out',
+								basePath,
+								pullFromAnchor: true,
+								moved: false
+							}
+							drawOverlay()
+							return
+						}
+
+						// Clicking an open path endpoint (without Ctrl/Shift) resumes extending that open subpath
+						if (
+							!e.ctrlKey &&
+							!e.metaKey &&
+							!e.shiftKey &&
+							(hit.isFirstOfOpen || hit.isLastOfOpen)
+						) {
+							const origSub = basePath.subPaths.find((s) => s.id === hit.subPathId)
+							if (origSub && origSub.nodes.length >= 2) {
+								const orderedSub = hit.isFirstOfOpen ? reverseSubPath(origSub) : origSub
+								const artNodes = orderedSub.nodes.map((n) => {
+									const aPt = layerPxToArt(targetVec!, n.x, n.y)
+									const inTip = layerPxToArt(targetVec!, n.x + n.inX, n.y + n.inY)
+									const outTip = layerPxToArt(targetVec!, n.x + n.outX, n.y + n.outY)
+									return {
+										...n,
+										x: aPt.ax,
+										y: aPt.ay,
+										inX: inTip.ax - aPt.ax,
+										inY: inTip.ay - aPt.ay,
+										outX: outTip.ax - aPt.ax,
+										outY: outTip.ay - aPt.ay
+									}
+								})
+								const tail = artNodes[artNodes.length - 1]!
+								d.penDraft = {
+									nodes: artNodes,
+									cursor: { x: tail.x, y: tail.y },
+									nearStart: false,
+									resume: { layerId: targetVec.id, subPathId: origSub.id }
+								}
+								setSelectedNodeIds([tail.id])
+								d.hudText = `Extend Path · ${artNodes.length} pts`
+								updateCursorStyle()
+								drawOverlay()
+								return
+							}
+						}
+
+						// Reselect existing anchor point (reveals handles & allows immediate dragging!)
+						let nextSelected: string[]
+						if (e.shiftKey) {
+							nextSelected = selectedNodeIds.includes(hit.nodeId)
+								? selectedNodeIds.filter((id) => id !== hit.nodeId)
+								: [...selectedNodeIds, hit.nodeId]
+						} else if (selectedNodeIds.includes(hit.nodeId)) {
+							nextSelected = selectedNodeIds
+						} else {
+							nextSelected = [hit.nodeId]
+						}
+						setSelectedNodeIds(nextSelected)
+						const origPositions: Record<string, { x: number; y: number }> = {}
+						const nextSet = new Set(nextSelected)
+						for (const sub of basePath.subPaths) {
+							for (const node of sub.nodes) {
+								if (nextSet.has(node.id)) {
+									origPositions[node.id] = { x: node.x, y: node.y }
+								}
+							}
+						}
+						dragStateRef.current = {
+							kind: 'vector-node-move',
+							layerId: targetVec.id,
+							startLx: localPt.lx,
+							startLy: localPt.ly,
+							basePath,
+							origPositions,
+							moved: false
+						}
+						drawOverlay()
+						return
+					}
+
+					if (hit.kind === 'segment') {
+						if (e.altKey) {
+							let insertedId = ''
+							const nextPath: VectorPathSpec = {
+								...basePath,
+								subPaths: basePath.subPaths.map((sub) => {
+									if (sub.id !== hit.subPathId) return sub
+									const ins = insertAnchorOnSubPath(sub, hit.segIndex, hit.t)
+									insertedId = ins.insertedNodeId
+									return ins.subPath
+								})
+							}
+							if (insertedId) setSelectedNodeIds([insertedId])
+							updateVectorPathSpec(targetVec.id, nextPath, {
+								reframe: true,
+								commit: true,
+								label: 'Add Anchor'
+							})
+							drawOverlay()
+							return
+						}
+						if (e.ctrlKey || e.metaKey) {
+							const sub = basePath.subPaths.find((s) => s.id === hit.subPathId)
+							if (sub && sub.nodes.length >= 2) {
+								const a = sub.nodes[hit.segIndex]!
+								const b = sub.nodes[(hit.segIndex + 1) % sub.nodes.length]!
+								setSelectedNodeIds([a.id, b.id])
+								dragStateRef.current = {
+									kind: 'vector-segment-bend',
+									layerId: targetVec.id,
+									subPathId: hit.subPathId,
+									segIndex: hit.segIndex,
+									t: hit.t,
+									startLx: localPt.lx,
+									startLy: localPt.ly,
+									basePath,
+									moved: false
+								}
+								drawOverlay()
+								return
+							}
+						}
+					}
+				}
+			}
+
+			// Pen / Curvature path sketching
+			if (!d.penDraft && selectedNodeIds.length > 0) {
+				setSelectedNodeIds([])
+			}
+			if (d.penDraft && d.penDraft.nodes.length >= 2) {
+				const first = d.penDraft.nodes[0]!
+				const firstSx = camRef.current.panX + first.x * camRef.current.zoom
+				const firstSy = camRef.current.panY + first.y * camRef.current.zoom
+				if (Math.hypot(sx - firstSx, sy - firstSy) <= 11) {
+					commitPenDraft(true)
+					return
+				}
+			}
+
+			const lastNode = d.penDraft?.nodes[d.penDraft.nodes.length - 1]
+			const pt =
+				e.shiftKey && lastNode
+					? snapSegmentAngle45({ x: lastNode.x, y: lastNode.y }, { x: ax, y: ay })
+					: { x: ax, y: ay }
+			const newNode: VectorAnchorNode = {
+				...createCornerNode(pt.x, pt.y),
+				kind: penMode === 'curvature' ? 'smooth' : 'corner'
+			}
+			if (!d.penDraft) {
+				d.penDraft = { nodes: [newNode], cursor: pt, nearStart: false }
+			} else {
+				d.penDraft.nodes.push(newNode)
+				d.penDraft.cursor = pt
+				d.penDraft.nearStart = false
+			}
+
+			if (penMode === 'curvature') {
+				const solved = applyCurvatureAutoHandles({
+					id: 'draft',
+					closed: false,
+					nodes: d.penDraft.nodes
+				})
+				d.penDraft.nodes = solved.nodes
+			} else {
+				dragStateRef.current = {
+					kind: 'pen-new-node',
+					nodeIndex: d.penDraft.nodes.length - 1,
+					startAx: pt.x,
+					startAy: pt.y
+				}
+			}
+			d.hudText = `Pen · ${d.penDraft.nodes.length} pts`
+			updateCursorStyle()
+			drawOverlay()
+			return
+		}
+
+		// Illustrator Direct Select / Node Editor (A)
+		if (activeTool === 'direct-select') {
+			let vecLayer: Layer | null =
+				selLayer && selLayer.kind === 'svg' && selLayer.shapeSpec ? selLayer : null
+			const hitToleranceFor = (layer: Layer) => {
+				const minScale = Math.max(
+					0.1,
+					Math.min(Math.abs(layer.scaleX || 1), Math.abs(layer.scaleY || 1))
+				)
+				return 10 / Math.max(0.1, camRef.current.zoom * minScale)
+			}
+
+			let basePath: VectorPathSpec | null = vecLayer?.shapeSpec
+				? vecLayer.shapeSpec.path
+					? structuredClone(vecLayer.shapeSpec.path)
+					: convertShapeSpecToPath(vecLayer.shapeSpec)
+				: null
+			const visHandles = basePath
+				? collectVisibleHandleNodeIds(basePath, selectedNodeIds)
+				: undefined
+			let localPt = vecLayer ? artToLayerPx(vecLayer, ax, ay) : null
+			let hit =
+				vecLayer && basePath && localPt
+					? hitTestVectorPath(
+							basePath,
+							localPt.lx,
+							localPt.ly,
+							hitToleranceFor(vecLayer),
+							visHandles
+						)
+					: null
+
+			if (!hit) {
+				const hitLayer = compositorRef.current?.hitTestLayerAt(activeDoc, ax, ay) ?? null
+				if (hitLayer && hitLayer.kind === 'svg' && hitLayer.shapeSpec) {
+					if (hitLayer.id !== vecLayer?.id) {
+						selectLayer(hitLayer.id)
+						setSelectedNodeIds([])
+					}
+					vecLayer = hitLayer
+					basePath = hitLayer.shapeSpec.path
+						? structuredClone(hitLayer.shapeSpec.path)
+						: convertShapeSpecToPath(hitLayer.shapeSpec)
+					localPt = artToLayerPx(hitLayer, ax, ay)
+					hit = hitTestVectorPath(
+						basePath,
+						localPt.lx,
+						localPt.ly,
+						hitToleranceFor(hitLayer),
+						collectVisibleHandleNodeIds(basePath, [])
+					)
+				}
+			}
+
+			if (vecLayer && vecLayer.locked) {
+				showToast(`"${vecLayer.name}" is locked`, 'info')
 				return
 			}
-			const isEraser = activeTool === 'mask-eraser'
-			const eng = maskEngineRef.current!
-			eng.resize(selLayer.width, selLayer.height, false)
-			if (selLayer.maskDataUrl) {
-				await eng.loadMaskDataUrl(selLayer.maskDataUrl)
+
+			if (vecLayer && basePath && localPt && hit) {
+				if (hit.kind === 'handle') {
+					setSelectedNodeIds([hit.nodeId])
+					dragStateRef.current = {
+						kind: 'vector-handle-drag',
+						layerId: vecLayer.id,
+						subPathId: hit.subPathId,
+						nodeId: hit.nodeId,
+						which: hit.which,
+						basePath,
+						moved: false
+					}
+					drawOverlay()
+					return
+				}
+
+				if (hit.kind === 'anchor') {
+					if (e.altKey) {
+						setSelectedNodeIds([hit.nodeId])
+						dragStateRef.current = {
+							kind: 'vector-handle-drag',
+							layerId: vecLayer.id,
+							subPathId: hit.subPathId,
+							nodeId: hit.nodeId,
+							which: 'out',
+							basePath,
+							pullFromAnchor: true,
+							moved: false
+						}
+						drawOverlay()
+						return
+					}
+					let nextSelected: string[]
+					if (e.shiftKey) {
+						nextSelected = selectedNodeIds.includes(hit.nodeId)
+							? selectedNodeIds.filter((id) => id !== hit.nodeId)
+							: [...selectedNodeIds, hit.nodeId]
+					} else if (selectedNodeIds.includes(hit.nodeId)) {
+						nextSelected = selectedNodeIds
+					} else {
+						nextSelected = [hit.nodeId]
+					}
+					setSelectedNodeIds(nextSelected)
+					const origPositions: Record<string, { x: number; y: number }> = {}
+					const nextSet = new Set(nextSelected)
+					for (const sub of basePath.subPaths) {
+						for (const node of sub.nodes) {
+							if (nextSet.has(node.id)) {
+								origPositions[node.id] = { x: node.x, y: node.y }
+							}
+						}
+					}
+					dragStateRef.current = {
+						kind: 'vector-node-move',
+						layerId: vecLayer.id,
+						startLx: localPt.lx,
+						startLy: localPt.ly,
+						basePath,
+						origPositions,
+						moved: false
+					}
+					drawOverlay()
+					return
+				}
+
+				if (hit.kind === 'segment') {
+					const sub = basePath.subPaths.find((s) => s.id === hit.subPathId)
+					if (sub && sub.nodes.length >= 2) {
+						const a = sub.nodes[hit.segIndex]!
+						const b = sub.nodes[(hit.segIndex + 1) % sub.nodes.length]!
+						const segIds = [a.id, b.id]
+						setSelectedNodeIds(segIds)
+						if (e.shiftKey) {
+							dragStateRef.current = {
+								kind: 'vector-node-move',
+								layerId: vecLayer.id,
+								startLx: localPt.lx,
+								startLy: localPt.ly,
+								basePath,
+								origPositions: {
+									[a.id]: { x: a.x, y: a.y },
+									[b.id]: { x: b.x, y: b.y }
+								},
+								moved: false
+							}
+						} else {
+							dragStateRef.current = {
+								kind: 'vector-segment-bend',
+								layerId: vecLayer.id,
+								subPathId: hit.subPathId,
+								segIndex: hit.segIndex,
+								t: hit.t,
+								startLx: localPt.lx,
+								startLy: localPt.ly,
+								basePath,
+								moved: false
+							}
+						}
+						drawOverlay()
+						return
+					}
+				}
 			}
 
-			let nextMaskMode = selLayer.maskMode ?? 'ai-edit'
-			if (
-				isEraser &&
-				(!selLayer.maskDataUrl ||
-					!selLayer.maskMode ||
-					(selLayer.maskMode === 'ai-edit' && eng.isMaskBlank()))
-			) {
-				eng.fillWhite()
-				nextMaskMode = 'opacity'
-			} else if (!selLayer.maskDataUrl) {
-				if (nextMaskMode === 'opacity') eng.fillWhite()
-				else eng.fillBlack()
+			if (vecLayer) {
+				dragStateRef.current = {
+					kind: 'vector-node-marquee',
+					layerId: vecLayer.id,
+					startAx: ax,
+					startAy: ay,
+					additive: e.shiftKey,
+					baseNodeIds: selectedNodeIds
+				}
+				draftRef.current.nodeMarquee = { x0: ax, y0: ay, x1: ax, y1: ay }
+				drawOverlay()
+				return
+			}
+			if (!e.shiftKey && selectedNodeIds.length > 0) {
+				setSelectedNodeIds([])
+			}
+			return
+		}
+
+		// Real Pixel Alpha Eraser & Non-Destructive Layer Mask Eraser (E)
+		// Integer Pixel Pencil (N) — 1x1 / 2x2 Bresenham + Aseprite L-Corner + Frame Mirror-X
+		if (activeTool === 'pixel-pencil') {
+			if (e.altKey) {
+				const hex = compositorRef.current?.samplePixelHex(sx, sy)
+				if (hex) {
+					setBrush({ color: hex })
+					setEyedropperHex(hex)
+					showToast(`Sampled ${hex}`, 'info')
+				}
+				pointerDownActiveRef.current = false
+				return
 			}
 
-			if (selLayer.maskMode !== nextMaskMode) {
-				updateLayer(selLayer.id, { maskMode: nextMaskMode })
+			let targetLayer: Layer | null = selLayer ?? null
+			if (targetLayer?.locked) {
+				showToast(`"${targetLayer.name}" is locked`, 'info')
+				return
+			}
+			if (targetLayer && targetLayer.kind !== 'raster') {
+				const origName = targetLayer.name
+				targetLayer = await rasterizeLayer(targetLayer.id, false)
+				if (targetLayer) {
+					showToast(`Rasterized "${origName}" · Ctrl+Z to undo`, 'info')
+				}
+			} else if (!targetLayer) {
+				const newId = addBlankPaintLayer()
+				targetLayer =
+					getActiveDocument(useStudioStore.getState()).layers.find((l) => l.id === newId) ?? null
+			}
+			if (!targetLayer) return
+
+			let buf: RgbaBuffer
+			if (targetLayer.srcDataUrl) {
+				try {
+					buf = await decodeDataUrlToRgba(targetLayer.srcDataUrl)
+				} catch {
+					buf = {
+						width: targetLayer.width,
+						height: targetLayer.height,
+						data: new Uint8ClampedArray(targetLayer.width * targetLayer.height * 4)
+					}
+				}
+			} else {
+				buf = {
+					width: targetLayer.width,
+					height: targetLayer.height,
+					data: new Uint8ClampedArray(targetLayer.width * targetLayer.height * 4)
+				}
 			}
 
-			const { lx, ly } = artToLayerPx(selLayer, ax, ay)
-			eng.beginStroke(lx, ly, {
-				size: brushSize,
-				hardness: brushHardness,
-				opacity: brushOpacity,
-				color: '#ffffff',
-				erase: isEraser,
-				eraseToBlack: true
-			})
+			const pCanvas = document.createElement('canvas')
+			pCanvas.width = buf.width
+			pCanvas.height = buf.height
+			const pCtx = pCanvas.getContext('2d')!
+			const snapshot = new Uint8ClampedArray(buf.data)
+
+			const { lx, ly } = artToLayerPx(targetLayer, ax, ay)
+			const ix = Math.floor(lx)
+			const iy = Math.floor(ly)
+			const isErase = e.ctrlKey || e.metaKey
+			const [cr, cg, cb] = hexToRgb(brushColor)
+			const colorTuple: [number, number, number, number] = isErase
+				? [0, 0, 0, 0]
+				: [cr, cg, cb, 255]
+			const frameW = targetLayer.pixelSpec?.frameW ?? null
+
+			stampPixelBrush(buf, ix, iy, colorTuple, pixelPencilSize, pixelMirrorX, frameW)
+			const flushBuf = new Uint8ClampedArray(buf.data.length)
+			flushBuf.set(buf.data)
+			pCtx.putImageData(new ImageData(flushBuf, buf.width, buf.height), 0, 0)
 
 			if (!pointerDownActiveRef.current) {
-				eng.endStroke()
-				draftRef.current.liveMaskOverride = null
+				draftRef.current.liveRasterOverride = null
 				updateLayer(
-					selLayer.id,
-					{ maskDataUrl: eng.exportDataUrl() },
+					targetLayer.id,
+					{ srcDataUrl: pCanvas.toDataURL('image/png') },
 					true,
-					isEraser ? 'Erase Mask' : 'Paint Mask'
+					'Pixel Pencil'
 				)
 				pushSceneToCompositor()
 				drawOverlay()
 				return
 			}
 
-			draftRef.current.liveMaskOverride = { layerId: selLayer.id, canvas: eng.canvas }
+			draftRef.current.liveRasterOverride = { layerId: targetLayer.id, canvas: pCanvas }
 			dragStateRef.current = {
-				kind: 'paint',
-				mode: isEraser ? 'erase' : 'mask',
-				layerId: selLayer.id
+				kind: 'pixel-pencil',
+				layerId: targetLayer.id,
+				canvas: pCanvas,
+				buf,
+				snapshot,
+				rawPoints: [[ix, iy]],
+				colorTuple,
+				frameW
 			}
 			pushSceneToCompositor()
 			drawOverlay()
 			return
 		}
 
-		if (activeTool === 'doodle') {
-			const deng = doodleEngineRef.current!
-			deng.resize(activeDoc.width, activeDoc.height, true)
-			deng.beginStroke(ax, ay, {
-				size: Math.max(6, brushSize * 0.35),
-				hardness: 0.9,
-				opacity: 0.95,
-				color: doodleColor
-			})
-			setHasDoodleOverlay(true)
-			dragStateRef.current = { kind: 'paint', mode: 'doodle', layerId: selLayer?.id ?? '' }
+		// Local $0 Photographic Retouch Tools: Spot Heal & Clone Stamp (J), Dodge / Burn / Sponge (O)
+		if (activeTool === 'heal' || activeTool === 'tone-brush') {
+			if (activeTool === 'heal' && healMode === 'clone' && e.altKey) {
+				setRetouchOptions({ cloneSourcePt: { x: ax, y: ay } })
+				showToast(`Clone source set (${Math.round(ax)}, ${Math.round(ay)})`, 'info')
+				pointerDownActiveRef.current = false
+				drawOverlay()
+				return
+			}
+			if (!selLayer) return
+			if (selLayer.locked) {
+				showToast(`"${selLayer.name}" is locked`, 'info')
+				return
+			}
+			if (activeTool === 'heal' && healMode === 'clone' && !cloneSourcePt) {
+				showToast('Alt+Click on the photo first to set Clone Stamp source', 'info')
+				pointerDownActiveRef.current = false
+				return
+			}
+
+			let targetLayer: Layer | null = selLayer
+			if (targetLayer.kind !== 'raster') {
+				const origName = targetLayer.name
+				targetLayer = await rasterizeLayer(targetLayer.id, false)
+				if (targetLayer) {
+					showToast(`Rasterized "${origName}" · Ctrl+Z to undo`, 'info')
+				}
+			}
+			if (!targetLayer || !targetLayer.srcDataUrl) return
+
+			const buf = await decodeDataUrlToRgba(targetLayer.srcDataUrl)
+			const sourceSnapshot: RgbaBuffer = {
+				width: buf.width,
+				height: buf.height,
+				data: new Uint8ClampedArray(buf.data)
+			}
+			const rCanvas = document.createElement('canvas')
+			rCanvas.width = buf.width
+			rCanvas.height = buf.height
+			const rCtx = rCanvas.getContext('2d')!
+
+			const { lx, ly } = artToLayerPx(targetLayer, ax, ay)
+			const compRadius = Math.max(
+				1.5,
+				compensateLayerBrushSize(brushSize, targetLayer.scaleX, targetLayer.scaleY) * 0.5
+			)
+			let cloneOffX = 0
+			let cloneOffY = 0
+			if (activeTool === 'heal' && healMode === 'clone' && cloneSourcePt) {
+				const srcLocal = artToLayerPx(targetLayer, cloneSourcePt.x, cloneSourcePt.y)
+				cloneOffX = srcLocal.lx - lx
+				cloneOffY = srcLocal.ly - ly
+			}
+
+			if (activeTool === 'heal') {
+				if (healMode === 'clone') {
+					applyCloneStampDab(
+						buf,
+						sourceSnapshot,
+						lx,
+						ly,
+						lx + cloneOffX,
+						ly + cloneOffY,
+						compRadius,
+						brushHardness,
+						brushOpacity
+					)
+				} else {
+					applySpotHealDab(buf, lx, ly, compRadius, brushHardness)
+				}
+			} else {
+				applyToneBrushDab(
+					buf,
+					lx,
+					ly,
+					compRadius,
+					toneBrushMode,
+					toneBrushRange,
+					toneBrushStrength,
+					brushHardness,
+					spongeSaturate
+				)
+			}
+
+			const flushCopy = new Uint8ClampedArray(buf.data.length)
+			flushCopy.set(buf.data)
+			rCtx.putImageData(new ImageData(flushCopy, buf.width, buf.height), 0, 0)
+
+			if (!pointerDownActiveRef.current) {
+				draftRef.current.liveRasterOverride = null
+				const opLabel =
+					activeTool === 'heal'
+						? healMode === 'clone'
+							? 'Clone Stamp'
+							: 'Spot Heal'
+						: 'Dodge & Burn'
+				updateLayer(targetLayer.id, { srcDataUrl: rCanvas.toDataURL('image/png') }, true, opLabel)
+				pushSceneToCompositor()
+				drawOverlay()
+				return
+			}
+
+			draftRef.current.liveRasterOverride = { layerId: targetLayer.id, canvas: rCanvas }
+			dragStateRef.current = {
+				kind: 'retouch',
+				tool: activeTool,
+				layerId: targetLayer.id,
+				canvas: rCanvas,
+				buf,
+				sourceSnapshot,
+				lastLx: lx,
+				lastLy: ly,
+				cloneOffX,
+				cloneOffY,
+				hasCloneSource: Boolean(cloneSourcePt)
+			}
+			pushSceneToCompositor()
+			drawOverlay()
+			return
+		}
+
+		if (activeTool === 'eraser') {
+			if (!selLayer) return
+			if (selLayer.locked) {
+				showToast(`"${selLayer.name}" is locked`, 'info')
+				return
+			}
+			const useMaskEraser =
+				eraserMode === 'mask' || (layerEditTarget === 'mask' && Boolean(selLayer.maskDataUrl))
+
+			if (useMaskEraser) {
+				const eng = maskEngineRef.current!
+				eng.resize(selLayer.width, selLayer.height, false)
+				if (selLayer.maskDataUrl) {
+					await eng.loadMaskDataUrl(selLayer.maskDataUrl)
+				}
+				let nextMaskMode = selLayer.maskMode ?? 'opacity'
+				if (
+					!selLayer.maskDataUrl ||
+					!selLayer.maskMode ||
+					(selLayer.maskMode === 'ai-edit' && eng.isMaskBlank())
+				) {
+					eng.fillWhite()
+					nextMaskMode = 'opacity'
+				}
+				if (selLayer.maskMode !== nextMaskMode) {
+					updateLayer(selLayer.id, { maskMode: nextMaskMode })
+				}
+				setLayerEditTarget('mask', selLayer.id)
+
+				const { lx, ly } = artToLayerPx(selLayer, ax, ay)
+				const pScale = resolvePressureScale(e.pressure, e.pointerType)
+				const maskEraseOpts = {
+					size: compensateLayerBrushSize(brushSize * pScale, selLayer.scaleX, selLayer.scaleY),
+					hardness: brushHardness,
+					opacity: brushOpacity,
+					flow: brushFlow,
+					smoothing: brushSmoothing,
+					spacing: brushSpacing,
+					color: '#ffffff',
+					erase: true,
+					eraseToBlack: true,
+					preset: brushPreset,
+					symmetry: symmetryMode,
+					wrapMode: canvasWrapMode
+				}
+				const anchor = lastStrokeAnchorRef.current
+				if (
+					e.shiftKey &&
+					anchor &&
+					anchor.layerId === selLayer.id &&
+					anchor.mode === 'erase-mask'
+				) {
+					eng.beginLineStroke(anchor.lx, anchor.ly, lx, ly, maskEraseOpts)
+				} else {
+					eng.beginStroke(lx, ly, maskEraseOpts)
+				}
+				lastStrokeAnchorRef.current = { layerId: selLayer.id, mode: 'erase-mask', lx, ly }
+
+				if (!pointerDownActiveRef.current) {
+					eng.endStroke()
+					draftRef.current.liveMaskOverride = null
+					updateLayer(
+						selLayer.id,
+						{ maskDataUrl: eng.exportDataUrl(), maskMode: nextMaskMode },
+						true,
+						'Erase Mask'
+					)
+					setLayerEditTarget('mask', selLayer.id)
+					pushSceneToCompositor()
+					drawOverlay()
+					return
+				}
+
+				draftRef.current.liveMaskOverride = { layerId: selLayer.id, canvas: eng.canvas }
+				dragStateRef.current = {
+					kind: 'paint',
+					mode: 'erase-mask',
+					layerId: selLayer.id,
+					maskColor: '#ffffff',
+					useBrushPreset: true
+				}
+				pushSceneToCompositor()
+				drawOverlay()
+				return
+			}
+
+			// Destructive destination-out Pixel Alpha Eraser
+			let targetLayer: Layer | null = selLayer
+			if (targetLayer.kind !== 'raster') {
+				const origName = targetLayer.name
+				targetLayer = await rasterizeLayer(targetLayer.id, false)
+				if (targetLayer) {
+					showToast(`Rasterized "${origName}" · Ctrl+Z to undo`, 'info')
+				}
+			}
+			if (!targetLayer) return
+
+			const peng = paintEngineRef.current!
+			peng.resize(targetLayer.width, targetLayer.height, false)
+			if (targetLayer.srcDataUrl) {
+				await peng.loadDataUrl(targetLayer.srcDataUrl)
+			} else {
+				peng.clearTransparent()
+			}
+			const clipCanvas = activeSelection
+				? await renderSelectionAlphaCanvasAsync(
+						targetLayer.width,
+						targetLayer.height,
+						activeSelection,
+						targetLayer
+					)
+				: null
+			peng.attachSelectionMask(clipCanvas)
+
+			const { lx, ly } = artToLayerPx(targetLayer, ax, ay)
+			const pScale = resolvePressureScale(e.pressure, e.pointerType)
+			const erasePixelOpts = {
+				size: compensateLayerBrushSize(brushSize * pScale, targetLayer.scaleX, targetLayer.scaleY),
+				hardness: brushHardness,
+				opacity: brushOpacity,
+				flow: brushFlow,
+				smoothing: brushSmoothing,
+				spacing: brushSpacing,
+				color: '#000000',
+				erase: true,
+				eraseToBlack: false,
+				preset: brushPreset,
+				symmetry: symmetryMode,
+				wrapMode: canvasWrapMode
+			}
+			const anchor = lastStrokeAnchorRef.current
+			if (
+				e.shiftKey &&
+				anchor &&
+				anchor.layerId === targetLayer.id &&
+				anchor.mode === 'erase-pixel'
+			) {
+				peng.beginLineStroke(anchor.lx, anchor.ly, lx, ly, erasePixelOpts)
+			} else {
+				peng.beginStroke(lx, ly, erasePixelOpts)
+			}
+			lastStrokeAnchorRef.current = { layerId: targetLayer.id, mode: 'erase-pixel', lx, ly }
+
+			if (!pointerDownActiveRef.current) {
+				peng.endStroke()
+				peng.attachSelectionMask(null)
+				draftRef.current.liveRasterOverride = null
+				updateLayer(targetLayer.id, { srcDataUrl: peng.exportDataUrl() }, true, 'Erase Pixels')
+				pushSceneToCompositor()
+				drawOverlay()
+				return
+			}
+
+			draftRef.current.liveRasterOverride = { layerId: targetLayer.id, canvas: peng.canvas }
+			dragStateRef.current = {
+				kind: 'paint',
+				mode: 'erase-pixel',
+				layerId: targetLayer.id
+			}
+			pushSceneToCompositor()
 			drawOverlay()
 			return
 		}
@@ -873,12 +2645,141 @@ export function Viewport() {
 			if (e.altKey) {
 				const hex = compositorRef.current?.samplePixelHex(sx, sy)
 				if (hex) {
-					setBrush({ color: hex })
-					setEyedropperHex(hex)
-					showToast(`Sampled ${hex}`, 'info')
+					if (layerEditTarget === 'mask' && selLayer?.maskDataUrl) {
+						const gHex = colorHexToMaskGray(hex)
+						setBrush({ maskColor: gHex })
+						setEyedropperHex(gHex)
+						showToast(`Sampled mask gray ${gHex}`, 'info')
+					} else {
+						setBrush({ color: hex })
+						setEyedropperHex(hex)
+						showToast(`Sampled ${hex}`, 'info')
+					}
 				}
 				return
 			}
+
+			// Target Mode 1: Dedicated AI Inpaint Mask (paints white on black 'ai-edit' mask)
+			if (brushTargetMode === 'ai-mask' && selLayer) {
+				if (selLayer.locked) {
+					showToast(`"${selLayer.name}" is locked`, 'info')
+					return
+				}
+				const eng = maskEngineRef.current!
+				eng.resize(selLayer.width, selLayer.height, false)
+				if (selLayer.maskDataUrl && selLayer.maskMode === 'ai-edit') {
+					await eng.loadMaskDataUrl(selLayer.maskDataUrl)
+				} else {
+					eng.fillBlack()
+				}
+				if (selLayer.maskMode !== 'ai-edit') {
+					updateLayer(selLayer.id, { maskMode: 'ai-edit' })
+				}
+				setLayerEditTarget('mask', selLayer.id)
+
+				const { lx, ly } = artToLayerPx(selLayer, ax, ay)
+				const pScale = resolvePressureScale(e.pressure, e.pointerType)
+				const aiMaskOpts = {
+					size: compensateLayerBrushSize(brushSize * pScale, selLayer.scaleX, selLayer.scaleY),
+					hardness: brushHardness,
+					opacity: brushOpacity,
+					flow: brushFlow,
+					smoothing: brushSmoothing,
+					spacing: brushSpacing,
+					color: '#ffffff',
+					preset: brushPreset,
+					symmetry: symmetryMode,
+					wrapMode: canvasWrapMode
+				}
+				const anchor = lastStrokeAnchorRef.current
+				if (e.shiftKey && anchor && anchor.layerId === selLayer.id && anchor.mode === 'mask') {
+					eng.beginLineStroke(anchor.lx, anchor.ly, lx, ly, aiMaskOpts)
+				} else {
+					eng.beginStroke(lx, ly, aiMaskOpts)
+				}
+				lastStrokeAnchorRef.current = { layerId: selLayer.id, mode: 'mask', lx, ly }
+				if (!pointerDownActiveRef.current) {
+					eng.endStroke()
+					draftRef.current.liveMaskOverride = null
+					updateLayer(
+						selLayer.id,
+						{ maskDataUrl: eng.exportDataUrl(), maskMode: 'ai-edit' },
+						true,
+						'Paint AI Mask'
+					)
+					pushSceneToCompositor()
+					drawOverlay()
+					return
+				}
+				draftRef.current.liveMaskOverride = { layerId: selLayer.id, canvas: eng.canvas }
+				dragStateRef.current = {
+					kind: 'paint',
+					mode: 'mask',
+					layerId: selLayer.id,
+					maskColor: '#ffffff',
+					useBrushPreset: true
+				}
+				pushSceneToCompositor()
+				drawOverlay()
+				return
+			}
+
+			// Target Mode 2: Photoshop-style mask targeting (when layer mask thumbnail is active)
+			if (layerEditTarget === 'mask' && selLayer?.maskDataUrl) {
+				if (selLayer.locked) {
+					showToast(`"${selLayer.name}" is locked`, 'info')
+					return
+				}
+				if (selLayer.maskDisabled) {
+					showToast('Mask is disabled — Shift+Click mask thumbnail to preview', 'info')
+				}
+				const eng = maskEngineRef.current!
+				eng.resize(selLayer.width, selLayer.height, false)
+				await eng.loadMaskDataUrl(selLayer.maskDataUrl)
+				const strokeMaskColor = colorHexToMaskGray(maskBrushColor)
+				const { lx, ly } = artToLayerPx(selLayer, ax, ay)
+				const pScale = resolvePressureScale(e.pressure, e.pointerType)
+				const paintMaskOpts = {
+					size: compensateLayerBrushSize(brushSize * pScale, selLayer.scaleX, selLayer.scaleY),
+					hardness: brushHardness,
+					opacity: brushOpacity,
+					flow: brushFlow,
+					smoothing: brushSmoothing,
+					spacing: brushSpacing,
+					color: strokeMaskColor,
+					preset: brushPreset,
+					symmetry: symmetryMode,
+					wrapMode: canvasWrapMode
+				}
+				const anchor = lastStrokeAnchorRef.current
+				if (e.shiftKey && anchor && anchor.layerId === selLayer.id && anchor.mode === 'mask') {
+					eng.beginLineStroke(anchor.lx, anchor.ly, lx, ly, paintMaskOpts)
+				} else {
+					eng.beginStroke(lx, ly, paintMaskOpts)
+				}
+				lastStrokeAnchorRef.current = { layerId: selLayer.id, mode: 'mask', lx, ly }
+				if (!pointerDownActiveRef.current) {
+					eng.endStroke()
+					draftRef.current.liveMaskOverride = null
+					updateLayer(selLayer.id, { maskDataUrl: eng.exportDataUrl() }, true, 'Paint Layer Mask')
+					pushSceneToCompositor()
+					drawOverlay()
+					return
+				}
+				draftRef.current.liveMaskOverride = { layerId: selLayer.id, canvas: eng.canvas }
+				dragStateRef.current = {
+					kind: 'paint',
+					mode: 'mask',
+					layerId: selLayer.id,
+					maskColor: strokeMaskColor,
+					useBrushPreset: true
+				}
+				pushSceneToCompositor()
+				drawOverlay()
+				return
+			}
+
+			// Target Mode 3: Layer pixel content (including non-exporting AI Guide layers)
 			let targetLayer: Layer | null = selLayer ?? null
 			if (targetLayer?.locked) {
 				showToast(`"${targetLayer.name}" is locked`, 'info')
@@ -904,21 +2805,42 @@ export function Viewport() {
 			} else {
 				peng.clearTransparent()
 			}
+			const clipCanvas = activeSelection
+				? await renderSelectionAlphaCanvasAsync(
+						targetLayer.width,
+						targetLayer.height,
+						activeSelection,
+						targetLayer
+					)
+				: null
+			peng.attachSelectionMask(clipCanvas)
 
 			const { lx, ly } = artToLayerPx(targetLayer, ax, ay)
 			const pScale = resolvePressureScale(e.pressure, e.pointerType)
-			peng.beginStroke(lx, ly, {
-				size: brushSize * pScale,
+			const colorStrokeOpts = {
+				size: compensateLayerBrushSize(brushSize * pScale, targetLayer.scaleX, targetLayer.scaleY),
 				hardness: brushHardness,
 				opacity: brushOpacity,
+				flow: brushFlow,
+				smoothing: brushSmoothing,
+				spacing: brushSpacing,
 				color: brushColor,
 				preset: brushPreset,
 				symmetry: symmetryMode,
-				alphaLock: targetLayer.alphaLock
-			})
+				alphaLock: targetLayer.alphaLock,
+				wrapMode: canvasWrapMode
+			}
+			const anchor = lastStrokeAnchorRef.current
+			if (e.shiftKey && anchor && anchor.layerId === targetLayer.id && anchor.mode === 'color') {
+				peng.beginLineStroke(anchor.lx, anchor.ly, lx, ly, colorStrokeOpts)
+			} else {
+				peng.beginStroke(lx, ly, colorStrokeOpts)
+			}
+			lastStrokeAnchorRef.current = { layerId: targetLayer.id, mode: 'color', lx, ly }
 
 			if (!pointerDownActiveRef.current) {
 				peng.endStroke()
+				peng.attachSelectionMask(null)
 				draftRef.current.liveRasterOverride = null
 				updateLayer(targetLayer.id, { srcDataUrl: peng.exportDataUrl() }, true, 'Paint Stroke')
 				pushSceneToCompositor()
@@ -1096,10 +3018,11 @@ export function Viewport() {
 			d.hoverLightId = null
 			const isPaintingHover =
 				activeTool === 'crop' ||
-				activeTool === 'mask-brush' ||
-				activeTool === 'mask-eraser' ||
 				activeTool === 'paint' ||
-				activeTool === 'doodle'
+				activeTool === 'eraser' ||
+				activeTool === 'pixel-pencil' ||
+				activeTool === 'heal' ||
+				activeTool === 'tone-brush'
 			if (!isPaintingHover && isLightsVisible(useStudioStore.getState(), activeDoc)) {
 				for (const l of activeDoc.relight.lights) {
 					if (!l.enabled) continue
@@ -1132,6 +3055,184 @@ export function Viewport() {
 					? hitTestCropHandle(cropRect, sx, sy, camRef.current)
 					: null
 
+			if (
+				isSelectionToolId(activeTool) &&
+				(marqueeShape === 'poly-lasso' || marqueeShape === 'magnetic-lasso') &&
+				d.polyDraft
+			) {
+				const isMagnetic = marqueeShape === 'magnetic-lasso'
+				const pts = d.polyDraft.points
+				const last = pts[pts.length - 1]
+				const rawCursor =
+					e.shiftKey && last ? snapSegmentAngle45(last, { x: ax, y: ay }) : { x: ax, y: ay }
+				const nextCursor = isMagnetic ? snapMagneticArtPoint(rawCursor.x, rawCursor.y) : rawCursor
+				let nearStart = false
+				if (pts.length >= 3) {
+					const startSx = camRef.current.panX + pts[0]!.x * camRef.current.zoom
+					const startSy = camRef.current.panY + pts[0]!.y * camRef.current.zoom
+					nearStart = Math.hypot(sx - startSx, sy - startSy) <= 11
+				}
+				d.polyDraft.cursor = nextCursor
+				d.polyDraft.nearStart = nearStart
+				d.hudText = nearStart
+					? 'Click to close loop'
+					: `${isMagnetic ? 'Magnetic' : 'Poly'} · ${pts.length} pts`
+			}
+
+			if (activeTool === 'pen' && d.penDraft) {
+				const nodes = d.penDraft.nodes
+				const last = nodes[nodes.length - 1]
+				const nextCursor =
+					e.shiftKey && last
+						? snapSegmentAngle45({ x: last.x, y: last.y }, { x: ax, y: ay })
+						: { x: ax, y: ay }
+				let nearStart = false
+				if (nodes.length >= 2) {
+					const startSx = camRef.current.panX + nodes[0]!.x * camRef.current.zoom
+					const startSy = camRef.current.panY + nodes[0]!.y * camRef.current.zoom
+					nearStart = Math.hypot(sx - startSx, sy - startSy) <= 11
+				}
+				d.penDraft.cursor = nextCursor
+				d.penDraft.nearStart = nearStart
+				d.hudText = nearStart ? 'Click to close path' : `Pen · ${nodes.length} pts`
+			}
+
+			d.vectorSegmentHover = null
+			if ((activeTool === 'pen' && !d.penDraft) || activeTool === 'direct-select') {
+				const vecSel = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId)
+				if (vecSel && vecSel.kind === 'svg' && vecSel.shapeSpec && !vecSel.locked) {
+					const basePath = vecSel.shapeSpec.path ?? convertShapeSpecToPath(vecSel.shapeSpec)
+					const { lx, ly } = artToLayerPx(vecSel, ax, ay)
+					const minScale = Math.max(
+						0.1,
+						Math.min(Math.abs(vecSel.scaleX || 1), Math.abs(vecSel.scaleY || 1))
+					)
+					const tol = 10 / Math.max(0.1, camRef.current.zoom * minScale)
+					const visHandles = collectVisibleHandleNodeIds(basePath, selectedNodeIds)
+					const hit = hitTestVectorPath(basePath, lx, ly, tol, visHandles)
+					if (hit) {
+						if (activeTool === 'direct-select') {
+							if (hit.kind === 'handle' || hit.kind === 'anchor') {
+								const node = basePath.subPaths
+									.find((s) => s.id === hit.subPathId)
+									?.nodes.find((n) => n.id === hit.nodeId)
+								if (node) {
+									const ptX =
+										hit.kind === 'handle'
+											? node.x + (hit.which === 'out' ? node.outX : node.inX)
+											: node.x
+									const ptY =
+										hit.kind === 'handle'
+											? node.y + (hit.which === 'out' ? node.outY : node.inY)
+											: node.y
+									const art = layerPxToArt(vecSel, ptX, ptY)
+									d.vectorSegmentHover = { ax: art.ax, ay: art.ay, kind: hit.kind }
+								}
+							} else if (hit.kind === 'segment') {
+								const art = layerPxToArt(vecSel, hit.x, hit.y)
+								d.vectorSegmentHover = { ax: art.ax, ay: art.ay, kind: 'segment' }
+							}
+						} else if (penMode === 'add-anchor' && hit.kind === 'segment') {
+							const art = layerPxToArt(vecSel, hit.x, hit.y)
+							d.vectorSegmentHover = { ax: art.ax, ay: art.ay, kind: 'add' }
+						} else if (
+							(penMode === 'delete-anchor' || penMode === 'convert-anchor') &&
+							(hit.kind === 'anchor' || (penMode === 'convert-anchor' && hit.kind === 'handle'))
+						) {
+							const node = basePath.subPaths
+								.find((s) => s.id === hit.subPathId)
+								?.nodes.find((n) => n.id === hit.nodeId)
+							if (node) {
+								const ptX =
+									hit.kind === 'handle'
+										? node.x + (hit.which === 'out' ? node.outX : node.inX)
+										: node.x
+								const ptY =
+									hit.kind === 'handle'
+										? node.y + (hit.which === 'out' ? node.outY : node.inY)
+										: node.y
+								const art = layerPxToArt(vecSel, ptX, ptY)
+								d.vectorSegmentHover = {
+									ax: art.ax,
+									ay: art.ay,
+									kind:
+										penMode === 'delete-anchor'
+											? 'delete'
+											: hit.kind === 'handle'
+												? 'handle'
+												: 'convert'
+								}
+							}
+						} else if (hit.kind === 'handle' || hit.kind === 'anchor') {
+							const node = basePath.subPaths
+								.find((s) => s.id === hit.subPathId)
+								?.nodes.find((n) => n.id === hit.nodeId)
+							if (node) {
+								const ptX =
+									hit.kind === 'handle'
+										? node.x + (hit.which === 'out' ? node.outX : node.inX)
+										: node.x
+								const ptY =
+									hit.kind === 'handle'
+										? node.y + (hit.which === 'out' ? node.outY : node.inY)
+										: node.y
+								const art = layerPxToArt(vecSel, ptX, ptY)
+								d.vectorSegmentHover = { ax: art.ax, ay: art.ay, kind: hit.kind }
+							}
+						} else if (hit.kind === 'segment' && (e.altKey || e.ctrlKey || e.metaKey)) {
+							const art = layerPxToArt(vecSel, hit.x, hit.y)
+							d.vectorSegmentHover = {
+								ax: art.ax,
+								ay: art.ay,
+								kind: e.altKey ? 'add' : 'segment'
+							}
+						}
+					}
+				}
+			}
+
+			if (isSelectionToolId(activeTool) && marqueeShape === 'smart-object') {
+				const sh = smartHoverRef.current
+				const inBounds = ax >= 0 && ay >= 0 && ax <= activeDoc.width && ay <= activeDoc.height
+				if (!inBounds || useStudioStore.getState().smartSelectBusy) {
+					d.smartHoverSelection = null
+				} else if (sh.encodedKey && !sh.inFlight && now - sh.lastRunMs > 90) {
+					sh.inFlight = true
+					sh.lastRunMs = now
+					const key = sh.encodedKey
+					const bx = Math.max(0, Math.min(sh.bufW - 1, ax / sh.scaleX))
+					const by = Math.max(0, Math.min(sh.bufH - 1, ay / sh.scaleY))
+					const docW = activeDoc.width
+					const docH = activeDoc.height
+					void decodeSmartObjectInWorker(key, [[bx, by]], [1])
+						.then((res) => {
+							const curSt = useStudioStore.getState()
+							if (
+								!isSelectionToolId(curSt.activeTool) ||
+								curSt.marqueeShape !== 'smart-object' ||
+								dragStateRef.current ||
+								smartHoverRef.current.encodedKey !== key
+							) {
+								return
+							}
+							draftRef.current.smartHoverSelection = buildRasterSelectionFromAlpha(
+								res.alpha,
+								res.width,
+								res.height,
+								docW,
+								docH
+							)
+							drawOverlay()
+						})
+						.catch(() => {
+							// Keep hover silent if worker cache was invalidated
+						})
+						.finally(() => {
+							smartHoverRef.current.inFlight = false
+						})
+				}
+			}
+
 			d.hoverHandle = null
 			d.hoverLayer = null
 			if (activeTool === 'select') {
@@ -1157,7 +3258,41 @@ export function Viewport() {
 		}
 
 		// Active drags (imperative, zero Zustand writes per frame!)
+		if (drag.kind === 'brush-resize') {
+			const dx = e.clientX - drag.startClientX
+			const dy = e.clientY - drag.startClientY
+			const minSz = drag.target === 'smart-brush' ? 4 : 1
+			const next = computeAltDragBrushPatch(
+				drag.startSize,
+				drag.startHardness,
+				dx,
+				dy,
+				drag.maxSize,
+				minSz
+			)
+			if (drag.target === 'smart-brush') {
+				setSmartSelectOptions({ brushSize: next.size })
+			} else {
+				setBrush({ size: next.size, hardness: next.hardness })
+			}
+			d.brushResizePreview = {
+				sx: drag.anchorSx,
+				sy: drag.anchorSy,
+				size: next.size,
+				hardness: next.hardness,
+				color: drag.color,
+				isSmartBrush: drag.target === 'smart-brush'
+			}
+			d.hudText =
+				drag.target === 'smart-brush'
+					? `${next.size} px`
+					: `${next.size} px · ${Math.round(next.hardness * 100)}% Hard`
+			drawOverlay()
+			return
+		}
+
 		if (drag.kind === 'pan') {
+			userAdjustedCamRef.current = true
 			camRef.current.panX = drag.origPanX + (sx - drag.startX)
 			camRef.current.panY = drag.origPanY + (sy - drag.startY)
 			pushSceneToCompositor()
@@ -1204,77 +3339,26 @@ export function Viewport() {
 			const primaryItem = drag.items[0]
 			const layer = primaryItem ? activeDoc.layers.find((l) => l.id === primaryItem.id) : undefined
 			if (!primaryItem || !layer) return
-			const rawDx = Math.round(ax - drag.startX)
-			const rawDy = Math.round(ay - drag.startY)
-			if (Math.hypot(rawDx, rawDy) >= 2) drag.moved = true
-
-			let nextX = primaryItem.origX + rawDx
-			let nextY = primaryItem.origY + rawDy
-			const lw = layer.width * Math.abs(layer.scaleX)
-			const lh = layer.height * Math.abs(layer.scaleY)
-			const thresh = 6 / Math.max(0.2, camRef.current.zoom)
-			d.snapX = null
-			d.snapY = null
-
-			if (!e.altKey) {
-				if (Math.abs(nextX) < thresh) {
-					nextX = 0
-					d.snapX = 0
-				} else if (Math.abs(nextX + lw * 0.5 - activeDoc.width * 0.5) < thresh) {
-					nextX = Math.round(activeDoc.width * 0.5 - lw * 0.5)
-					d.snapX = activeDoc.width * 0.5
-				} else if (Math.abs(nextX + lw - activeDoc.width) < thresh) {
-					nextX = Math.round(activeDoc.width - lw)
-					d.snapX = activeDoc.width
-				}
-
-				if (Math.abs(nextY) < thresh) {
-					nextY = 0
-					d.snapY = 0
-				} else if (Math.abs(nextY + lh * 0.5 - activeDoc.height * 0.5) < thresh) {
-					nextY = Math.round(activeDoc.height * 0.5 - lh * 0.5)
-					d.snapY = activeDoc.height * 0.5
-				} else if (Math.abs(nextY + lh - activeDoc.height) < thresh) {
-					nextY = Math.round(activeDoc.height - lh)
-					d.snapY = activeDoc.height
-				}
-
-				for (const g of activeDoc.guides ?? []) {
-					if (g.axis === 'x' && d.snapX === null) {
-						if (Math.abs(nextX - g.pos) < thresh) {
-							nextX = Math.round(g.pos)
-							d.snapX = g.pos
-						} else if (Math.abs(nextX + lw * 0.5 - g.pos) < thresh) {
-							nextX = Math.round(g.pos - lw * 0.5)
-							d.snapX = g.pos
-						} else if (Math.abs(nextX + lw - g.pos) < thresh) {
-							nextX = Math.round(g.pos - lw)
-							d.snapX = g.pos
-						}
-					} else if (g.axis === 'y' && d.snapY === null) {
-						if (Math.abs(nextY - g.pos) < thresh) {
-							nextY = Math.round(g.pos)
-							d.snapY = g.pos
-						} else if (Math.abs(nextY + lh * 0.5 - g.pos) < thresh) {
-							nextY = Math.round(g.pos - lh * 0.5)
-							d.snapY = g.pos
-						} else if (Math.abs(nextY + lh - g.pos) < thresh) {
-							nextY = Math.round(g.pos - lh)
-							d.snapY = g.pos
-						}
-					}
-				}
-			}
-
-			const snapDx = nextX - primaryItem.origX
-			const snapDy = nextY - primaryItem.origY
-			for (const item of drag.items) {
-				d.layerPatch[item.id] = { x: item.origX + snapDx, y: item.origY + snapDy }
-			}
-			d.hudText =
-				drag.items.length > 1
-					? `ΔX:${snapDx} ΔY:${snapDy} (${drag.items.length})`
-					: `X:${nextX} Y:${nextY}`
+			const res = computeLayerMoveDrag({
+				items: drag.items,
+				primaryLayer: layer,
+				allLayers: activeDoc.layers,
+				rawDx: Math.round(ax - drag.startX),
+				rawDy: Math.round(ay - drag.startY),
+				docWidth: activeDoc.width,
+				docHeight: activeDoc.height,
+				guides: activeDoc.guides ?? [],
+				zoom: camRef.current.zoom,
+				altKey: e.altKey,
+				snapEnabled: useStudioStore.getState().snapEnabled
+			})
+			if (res.moved) drag.moved = true
+			d.snapX = res.snapX
+			d.snapY = res.snapY
+			d.smartGuides = res.smartGuides
+			d.spacingGuides = res.spacingGuides
+			Object.assign(d.layerPatch, res.patches)
+			d.hudText = res.hudText
 			pushSceneToCompositor()
 			drawOverlay()
 			return
@@ -1286,12 +3370,246 @@ export function Viewport() {
 			return
 		}
 
+		if (drag.kind === 'smart-brush') {
+			const coalesced =
+				typeof e.nativeEvent.getCoalescedEvents === 'function'
+					? e.nativeEvent.getCoalescedEvents()
+					: []
+			const rawEvents = coalesced.length > 0 ? coalesced : [e.nativeEvent]
+			const minStep = Math.max(2, smartBrushSize * 0.16)
+			for (const ev of rawEvents) {
+				const mapped = screenToArt(ev.clientX, ev.clientY)
+				const last = drag.points[drag.points.length - 1]
+				if (!last || Math.hypot(mapped.ax - last.x, mapped.ay - last.y) >= minStep) {
+					drag.points.push({ x: mapped.ax, y: mapped.ay })
+				}
+			}
+			d.smartBrushPts = drag.points
+			drawOverlay()
+			return
+		}
+
+		if (drag.kind === 'smart-object-box') {
+			const dragThresh = 8 / Math.max(0.25, camRef.current.zoom)
+			if (drag.dragged || Math.hypot(ax - drag.startAx, ay - drag.startAy) >= dragThresh) {
+				drag.dragged = true
+				d.smartObjectBox = { x0: drag.startAx, y0: drag.startAy, x1: ax, y1: ay }
+				const bw = Math.round(Math.abs(ax - drag.startAx))
+				const bh = Math.round(Math.abs(ay - drag.startAy))
+				d.hudText = `Object Box · ${bw} × ${bh} px`
+				drawOverlay()
+			}
+			return
+		}
+
+		if (drag.kind === 'poly-lasso-seg') {
+			const pd = d.polyDraft
+			if (!pd) return
+			const isMagnetic = marqueeShape === 'magnetic-lasso'
+			const dragThresh = 5 / Math.max(0.25, camRef.current.zoom)
+			if (drag.dragged || Math.hypot(ax - drag.startAx, ay - drag.startAy) >= dragThresh) {
+				drag.dragged = true
+				const coalesced =
+					typeof e.nativeEvent.getCoalescedEvents === 'function'
+						? e.nativeEvent.getCoalescedEvents()
+						: []
+				const rawEvents = coalesced.length > 0 ? coalesced : [e.nativeEvent]
+				const minStep = isMagnetic
+					? Math.max(4, 7 / Math.max(0.35, camRef.current.zoom))
+					: 1.4 / Math.max(0.25, camRef.current.zoom)
+				for (const ev of rawEvents) {
+					const mapped = screenToArt(ev.clientX, ev.clientY)
+					const last = pd.points[pd.points.length - 1]
+					if (!last || Math.hypot(mapped.ax - last.x, mapped.ay - last.y) >= minStep) {
+						const pt = isMagnetic
+							? snapMagneticArtPoint(mapped.ax, mapped.ay)
+							: { x: mapped.ax, y: mapped.ay }
+						pd.points.push(pt)
+					}
+				}
+				let nearStart = false
+				if (pd.points.length >= 5) {
+					const startSx = camRef.current.panX + pd.points[0]!.x * camRef.current.zoom
+					const startSy = camRef.current.panY + pd.points[0]!.y * camRef.current.zoom
+					nearStart = Math.hypot(sx - startSx, sy - startSy) <= 11
+				}
+				pd.cursor = isMagnetic ? snapMagneticArtPoint(ax, ay) : { x: ax, y: ay }
+				pd.nearStart = nearStart
+				d.hudText = nearStart
+					? 'Release to close loop'
+					: `${isMagnetic ? 'Magnetic' : 'Poly'} · ${pd.points.length} pts`
+				drawOverlay()
+			}
+			return
+		}
+
+		if (drag.kind === 'pen-new-node') {
+			const pd = d.penDraft
+			const node = pd?.nodes[drag.nodeIndex]
+			if (!pd || !node) return
+			const target = e.shiftKey
+				? snapSegmentAngle45({ x: drag.startAx, y: drag.startAy }, { x: ax, y: ay })
+				: { x: ax, y: ay }
+			const dx = target.x - drag.startAx
+			const dy = target.y - drag.startAy
+			if (Math.hypot(dx, dy) >= 2 / Math.max(0.25, camRef.current.zoom)) {
+				node.outX = dx
+				node.outY = dy
+				if (e.altKey) {
+					node.kind = 'corner'
+				} else {
+					node.kind = 'symmetric'
+					node.inX = -dx
+					node.inY = -dy
+				}
+				pd.cursor = { x: target.x, y: target.y }
+				d.hudText = `Handle · ${Math.round(Math.hypot(dx, dy))} px`
+				drawOverlay()
+			}
+			return
+		}
+
+		if (drag.kind === 'vector-node-move') {
+			const layer = activeDoc.layers.find((l) => l.id === drag.layerId)
+			if (!layer || !layer.shapeSpec) return
+			const { lx, ly } = artToLayerPx(layer, ax, ay)
+			let dlx = lx - drag.startLx
+			let dly = ly - drag.startLy
+			if (e.shiftKey) {
+				if (Math.abs(dlx) >= Math.abs(dly)) dly = 0
+				else dlx = 0
+			}
+			if (Math.hypot(dlx, dly) >= 0.4) drag.moved = true
+			const nextPath: VectorPathSpec = {
+				...drag.basePath,
+				subPaths: drag.basePath.subPaths.map((sub) => ({
+					...sub,
+					nodes: sub.nodes.map((node) => {
+						const orig = drag.origPositions[node.id]
+						if (!orig) return node
+						return { ...node, x: orig.x + dlx, y: orig.y + dly }
+					})
+				}))
+			}
+			const nextSpec = { ...layer.shapeSpec, kind: 'path' as const, path: nextPath }
+			d.layerPatch[layer.id] = {
+				shapeSpec: nextSpec,
+				srcDataUrl: buildVectorShapeSvgDataUrl(nextSpec)
+			}
+			d.hudText = `Δ ${Math.round(dlx)}, ${Math.round(dly)} px`
+			pushSceneToCompositor()
+			drawOverlay()
+			return
+		}
+
+		if (drag.kind === 'vector-handle-drag') {
+			const layer = activeDoc.layers.find((l) => l.id === drag.layerId)
+			if (!layer || !layer.shapeSpec) return
+			const { lx, ly } = artToLayerPx(layer, ax, ay)
+			let handleLen = 0
+			let handleDeg = 0
+			const nextPath: VectorPathSpec = {
+				...drag.basePath,
+				subPaths: drag.basePath.subPaths.map((sub) => {
+					if (sub.id !== drag.subPathId) return sub
+					return {
+						...sub,
+						nodes: sub.nodes.map((node) => {
+							if (node.id !== drag.nodeId) return node
+							let targetX = lx
+							let targetY = ly
+							if (e.shiftKey) {
+								const snapped = snapSegmentAngle45({ x: node.x, y: node.y }, { x: lx, y: ly })
+								targetX = snapped.x
+								targetY = snapped.y
+							}
+							const rx = targetX - node.x
+							const ry = targetY - node.y
+							handleLen = Math.hypot(rx, ry)
+							handleDeg = Math.round((Math.atan2(ry, rx) * 180) / Math.PI)
+							if (handleLen >= 2.5 / Math.max(0.25, camRef.current.zoom)) {
+								drag.moved = true
+							}
+							if (drag.pullFromAnchor) {
+								if (!drag.moved) return node
+								return {
+									...node,
+									kind: 'symmetric',
+									outX: rx,
+									outY: ry,
+									inX: -rx,
+									inY: -ry
+								}
+							}
+							drag.moved = true
+							return applyAnchorHandleDrag(node, drag.which, rx, ry, e.altKey)
+						})
+					}
+				})
+			}
+			const nextSpec = { ...layer.shapeSpec, kind: 'path' as const, path: nextPath }
+			d.layerPatch[layer.id] = {
+				shapeSpec: nextSpec,
+				srcDataUrl: buildVectorShapeSvgDataUrl(nextSpec)
+			}
+			d.hudText = `${drag.which === 'in' ? 'In' : 'Out'} · ${Math.round(handleLen)} px · ${handleDeg}°`
+			pushSceneToCompositor()
+			drawOverlay()
+			return
+		}
+
+		if (drag.kind === 'vector-segment-bend') {
+			const layer = activeDoc.layers.find((l) => l.id === drag.layerId)
+			if (!layer || !layer.shapeSpec) return
+			const { lx, ly } = artToLayerPx(layer, ax, ay)
+			const dlx = lx - drag.startLx
+			const dly = ly - drag.startLy
+			if (Math.hypot(dlx, dly) >= 0.6) drag.moved = true
+			const nextPath: VectorPathSpec = {
+				...drag.basePath,
+				subPaths: drag.basePath.subPaths.map((sub) => {
+					if (sub.id !== drag.subPathId || sub.nodes.length < 2) return sub
+					const nextIdx = (drag.segIndex + 1) % sub.nodes.length
+					const a = sub.nodes[drag.segIndex]!
+					const b = sub.nodes[nextIdx]!
+					const bent = bendCubicSegment(a, b, drag.t, dlx, dly)
+					const nextNodes = [...sub.nodes]
+					nextNodes[drag.segIndex] = bent.a
+					nextNodes[nextIdx] = bent.b
+					return { ...sub, nodes: nextNodes }
+				})
+			}
+			const nextSpec = { ...layer.shapeSpec, kind: 'path' as const, path: nextPath }
+			d.layerPatch[layer.id] = {
+				shapeSpec: nextSpec,
+				srcDataUrl: buildVectorShapeSvgDataUrl(nextSpec)
+			}
+			d.hudText = `Bend · ${Math.round(dlx)}, ${Math.round(dly)} px`
+			pushSceneToCompositor()
+			drawOverlay()
+			return
+		}
+
+		if (drag.kind === 'vector-node-marquee') {
+			d.nodeMarquee = { x0: drag.startAx, y0: drag.startAy, x1: ax, y1: ay }
+			drawOverlay()
+			return
+		}
+
 		if (drag.kind === 'pixel-marquee') {
 			if (drag.points) {
-				const last = drag.points[drag.points.length - 1]
-				const minStep = 2 / Math.max(0.25, camRef.current.zoom)
-				if (!last || Math.hypot(ax - last.x, ay - last.y) >= minStep) {
-					drag.points.push({ x: ax, y: ay })
+				const coalesced =
+					typeof e.nativeEvent.getCoalescedEvents === 'function'
+						? e.nativeEvent.getCoalescedEvents()
+						: []
+				const rawEvents = coalesced.length > 0 ? coalesced : [e.nativeEvent]
+				const minStep = 1.25 / Math.max(0.25, camRef.current.zoom)
+				for (const ev of rawEvents) {
+					const mapped = screenToArt(ev.clientX, ev.clientY)
+					const last = drag.points[drag.points.length - 1]
+					if (!last || Math.hypot(mapped.ax - last.x, mapped.ay - last.y) >= minStep) {
+						drag.points.push({ x: mapped.ax, y: mapped.ay })
+					}
 				}
 				let minX = Infinity
 				let minY = Infinity
@@ -1305,11 +3623,12 @@ export function Viewport() {
 				}
 				d.draftSelection = {
 					shape: 'lasso',
-					x: Math.round(minX),
-					y: Math.round(minY),
-					width: Math.max(1, Math.round(maxX - minX)),
-					height: Math.max(1, Math.round(maxY - minY)),
-					points: drag.points
+					x: Math.floor(minX),
+					y: Math.floor(minY),
+					width: Math.max(1, Math.ceil(maxX) - Math.floor(minX)),
+					height: Math.max(1, Math.ceil(maxY) - Math.floor(minY)),
+					points: drag.points,
+					smoothed: lassoSmoothing > 0
 				}
 				d.hudText = `Lasso · ${drag.points.length} pts`
 			} else {
@@ -1329,114 +3648,82 @@ export function Viewport() {
 		}
 
 		if (drag.kind === 'crop') {
-			const dx = ax - drag.startAx
-			const dy = ay - drag.startAy
-			const presetRatio = parseCropAspect(cropAspect)
-			if (drag.newDraw) {
-				if (Math.hypot(dx, dy) < 8) {
-					d.draftCrop = null
-					d.hudText = null
-				} else {
-					const lockedRatio = presetRatio ?? (e.shiftKey ? 1 : null)
-					let spanW = Math.max(64, Math.min(16384, Math.abs(dx)))
-					let spanH = Math.max(64, Math.min(16384, Math.abs(dy)))
-					if (lockedRatio && lockedRatio > 0) {
-						if (Math.abs(dx) >= Math.abs(dy)) {
-							spanH = Math.max(64, Math.min(16384, spanW / lockedRatio))
-							spanW = Math.max(64, Math.min(16384, spanH * lockedRatio))
-						} else {
-							spanW = Math.max(64, Math.min(16384, spanH * lockedRatio))
-							spanH = Math.max(64, Math.min(16384, spanW / lockedRatio))
-						}
-					}
-					const x = dx < 0 ? drag.startAx - spanW : drag.startAx
-					const y = dy < 0 ? drag.startAy - spanH : drag.startAy
-					const next = {
-						x: Math.round(x),
-						y: Math.round(y),
-						width: Math.round(spanW),
-						height: Math.round(spanH)
-					}
-					d.draftCrop = next
-					d.hudText = `${next.width} × ${next.height} px`
-				}
-			} else {
-				const lockedRatio =
-					presetRatio ??
-					(e.shiftKey && drag.origRect.height > 0 ? drag.origRect.width / drag.origRect.height : null)
-				const next = updateCropRectByHandle(drag.origRect, drag.handle, dx, dy, lockedRatio)
-				d.draftCrop = next
-				d.hudText =
-					drag.handle === 'move'
-						? `X:${next.x} Y:${next.y} · ${next.width} × ${next.height} px`
-						: `${next.width} × ${next.height} px`
-			}
+			const res = computeCropDrag({
+				origRect: drag.origRect,
+				handle: drag.handle,
+				newDraw: Boolean(drag.newDraw),
+				startAx: drag.startAx,
+				startAy: drag.startAy,
+				ax,
+				ay,
+				cropAspect,
+				shiftKey: e.shiftKey
+			})
+			d.draftCrop = res.draftCrop
+			d.hudText = res.hudText
 			drawOverlay()
 			return
 		}
 
 		if (drag.kind === 'resize') {
-			const ol = drag.origLayer
-			const rad = (ol.rotation * Math.PI) / 180
-			const cos = Math.cos(-rad)
-			const sin = Math.sin(-rad)
-			const dx = ax - drag.startAx
-			const dy = ay - drag.startAy
-			const ldx = dx * cos - dy * sin
-			const ldy = dx * sin + dy * cos
-
-			const origW = ol.width * Math.abs(ol.scaleX)
-			const origH = ol.height * Math.abs(ol.scaleY)
-			let newW = origW
-			let newH = origH
-			let shiftX = 0
-			let shiftY = 0
-			const mult = e.altKey ? 2 : 1
-
-			if (drag.handle.includes('e')) newW = Math.max(16, origW + ldx * mult)
-			if (drag.handle.includes('w')) {
-				newW = Math.max(16, origW - ldx * mult)
-				if (!e.altKey) shiftX = origW - newW
-			}
-			if (drag.handle.includes('s')) newH = Math.max(16, origH + ldy * mult)
-			if (drag.handle.includes('n')) {
-				newH = Math.max(16, origH - ldy * mult)
-				if (!e.altKey) shiftY = origH - newH
-			}
-
-			if (e.shiftKey && origW > 0 && origH > 0) {
-				const ratio = Math.max(newW / origW, newH / origH)
-				newW = Math.max(16, origW * ratio)
-				newH = Math.max(16, origH * ratio)
-				if (drag.handle.includes('w') && !e.altKey) shiftX = origW - newW
-				if (drag.handle.includes('n') && !e.altKey) shiftY = origH - newH
-			}
-
-			const sgnX = ol.scaleX < 0 ? -1 : 1
-			const sgnY = ol.scaleY < 0 ? -1 : 1
-			const nextX = e.altKey ? ol.x + (origW - newW) * 0.5 : ol.x + shiftX
-			const nextY = e.altKey ? ol.y + (origH - newH) * 0.5 : ol.y + shiftY
-
-			d.layerPatch[drag.layerId] = {
-				x: Math.round(nextX),
-				y: Math.round(nextY),
-				scaleX: sgnX * (newW / ol.width),
-				scaleY: sgnY * (newH / ol.height)
-			}
-			d.hudText = `${Math.round(newW)} × ${Math.round(newH)} px`
+			const res = computeLayerResizeDrag({
+				origLayer: drag.origLayer,
+				allLayers: activeDoc.layers,
+				handle: drag.handle,
+				ax,
+				ay,
+				startAx: drag.startAx,
+				startAy: drag.startAy,
+				docWidth: activeDoc.width,
+				docHeight: activeDoc.height,
+				guides: activeDoc.guides ?? [],
+				zoom: camRef.current.zoom,
+				shiftKey: e.shiftKey,
+				altKey: e.altKey,
+				snapEnabled: useStudioStore.getState().snapEnabled
+			})
+			d.layerPatch[drag.layerId] = res.patch
+			d.smartGuides = res.smartGuides
+			d.spacingGuides = []
+			d.hudText = res.hudText
 			pushSceneToCompositor()
 			drawOverlay()
 			return
 		}
 
 		if (drag.kind === 'rotate') {
-			const curAngle = Math.atan2(ay - drag.cy, ax - drag.cx)
-			let deg = drag.origRot + ((curAngle - drag.startAngle) * 180) / Math.PI
-			if (e.shiftKey) deg = Math.round(deg / 15) * 15
-			deg = Math.round(deg)
-			d.layerPatch[drag.layerId] = { rotation: deg }
-			d.hudText = `${deg}°`
+			const res = computeLayerRotateDrag({
+				origRot: drag.origRot,
+				cx: drag.cx,
+				cy: drag.cy,
+				startAngle: drag.startAngle,
+				ax,
+				ay,
+				shiftKey: e.shiftKey
+			})
+			d.layerPatch[drag.layerId] = { rotation: res.rotation }
+			d.hudText = res.hudText
 			pushSceneToCompositor()
+			drawOverlay()
+			return
+		}
+
+		if (drag.kind === 'gradient') {
+			const end = e.shiftKey
+				? snapGradientEnd45(drag.startAx, drag.startAy, ax, ay)
+				: { x: ax, y: ay }
+			d.draftGradient = {
+				x0: drag.startAx,
+				y0: drag.startAy,
+				x1: end.x,
+				y1: end.y,
+				kind: drag.gradKind
+			}
+			const dist = Math.round(Math.hypot(end.x - drag.startAx, end.y - drag.startAy))
+			const angleDeg = Math.round(
+				(Math.atan2(end.y - drag.startAy, end.x - drag.startAx) * 180) / Math.PI
+			)
+			d.hudText = `${drag.gradKind} · ${angleDeg}° · ${dist}px`
 			drawOverlay()
 			return
 		}
@@ -1455,61 +3742,220 @@ export function Viewport() {
 			return
 		}
 
+		if (drag.kind === 'pixel-pencil') {
+			const layer = activeDoc.layers.find((l) => l.id === drag.layerId)
+			if (!layer) return
+			const coalesced =
+				typeof e.nativeEvent.getCoalescedEvents === 'function'
+					? e.nativeEvent.getCoalescedEvents()
+					: []
+			const events = coalesced.length > 0 ? coalesced : [e.nativeEvent]
+			let added = false
+			for (const ev of events) {
+				const pt = screenToArt(ev.clientX, ev.clientY)
+				const { lx, ly } = artToLayerPx(layer, pt.ax, pt.ay)
+				const ix = Math.floor(lx)
+				const iy = Math.floor(ly)
+				const prev = drag.rawPoints[drag.rawPoints.length - 1]!
+				if (ix === prev[0] && iy === prev[1]) continue
+				const line = bresenhamLine(prev[0], prev[1], ix, iy)
+				for (let i = 1; i < line.length; i++) {
+					drag.rawPoints.push(line[i]!)
+					if (!(pixelPerfectMode && pixelPencilSize === 1)) {
+						stampPixelBrush(
+							drag.buf,
+							line[i]![0],
+							line[i]![1],
+							drag.colorTuple,
+							pixelPencilSize,
+							pixelMirrorX,
+							drag.frameW
+						)
+					}
+					added = true
+				}
+			}
+			if (added) {
+				if (pixelPerfectMode && pixelPencilSize === 1) {
+					drag.buf.data.set(drag.snapshot)
+					const filtered = filterLCornerPixelPerfect(drag.rawPoints)
+					for (const [px, py] of filtered) {
+						stampPixelBrush(drag.buf, px, py, drag.colorTuple, 1, pixelMirrorX, drag.frameW)
+					}
+				}
+				const pCtx = drag.canvas.getContext('2d')
+				if (pCtx) {
+					const flushCopy = new Uint8ClampedArray(drag.buf.data.length)
+					flushCopy.set(drag.buf.data)
+					pCtx.putImageData(new ImageData(flushCopy, drag.buf.width, drag.buf.height), 0, 0)
+				}
+				schedulePaintFlush(true)
+			}
+			return
+		}
+
+		if (drag.kind === 'retouch') {
+			const layer = activeDoc.layers.find((l) => l.id === drag.layerId)
+			if (!layer) return
+			const coalesced =
+				typeof e.nativeEvent.getCoalescedEvents === 'function'
+					? e.nativeEvent.getCoalescedEvents()
+					: []
+			const events = coalesced.length > 0 ? coalesced : [e.nativeEvent]
+			const compRadius = Math.max(
+				1.5,
+				compensateLayerBrushSize(brushSize, layer.scaleX, layer.scaleY) * 0.5
+			)
+			const stepDist = Math.max(1.5, compRadius * (drag.tool === 'heal' ? 0.42 : 0.28))
+			let touched = false
+			for (const ev of events) {
+				const pt = screenToArt(ev.clientX, ev.clientY)
+				const { lx, ly } = artToLayerPx(layer, pt.ax, pt.ay)
+				const dist = Math.hypot(lx - drag.lastLx, ly - drag.lastLy)
+				if (dist < stepDist) continue
+				const steps = Math.max(1, Math.floor(dist / stepDist))
+				for (let s = 1; s <= steps; s++) {
+					const tFrac = s / steps
+					const sxPt = drag.lastLx + (lx - drag.lastLx) * tFrac
+					const syPt = drag.lastLy + (ly - drag.lastLy) * tFrac
+					if (drag.tool === 'heal') {
+						if (healMode === 'clone') {
+							applyCloneStampDab(
+								drag.buf,
+								drag.sourceSnapshot,
+								sxPt,
+								syPt,
+								sxPt + drag.cloneOffX,
+								syPt + drag.cloneOffY,
+								compRadius,
+								brushHardness,
+								brushOpacity
+							)
+						} else {
+							applySpotHealDab(drag.buf, sxPt, syPt, compRadius, brushHardness)
+						}
+					} else {
+						applyToneBrushDab(
+							drag.buf,
+							sxPt,
+							syPt,
+							compRadius,
+							toneBrushMode,
+							toneBrushRange,
+							toneBrushStrength,
+							brushHardness,
+							spongeSaturate
+						)
+					}
+					touched = true
+				}
+				drag.lastLx = lx
+				drag.lastLy = ly
+			}
+			if (touched) {
+				const rCtx = drag.canvas.getContext('2d')
+				if (rCtx) {
+					const flushCopy = new Uint8ClampedArray(drag.buf.data.length)
+					flushCopy.set(drag.buf.data)
+					rCtx.putImageData(new ImageData(flushCopy, drag.buf.width, drag.buf.height), 0, 0)
+				}
+				schedulePaintFlush(true)
+			}
+			return
+		}
+
 		if (drag.kind === 'paint') {
-			if (drag.mode === 'doodle') {
-				doodleEngineRef.current?.moveStroke(ax, ay, {
-					size: Math.max(6, brushSize * 0.35),
-					hardness: 0.9,
-					opacity: 0.95,
-					color: doodleColor
-				})
-				drawOverlay()
-			} else if (drag.mode === 'color') {
+			const coalesced =
+				typeof e.nativeEvent.getCoalescedEvents === 'function'
+					? e.nativeEvent.getCoalescedEvents()
+					: []
+			const events = coalesced.length > 0 ? coalesced : [e.nativeEvent]
+
+			if (drag.mode === 'color' || drag.mode === 'erase-pixel') {
 				const layer = activeDoc.layers.find((l) => l.id === drag.layerId)
-				if (!layer || !paintEngineRef.current) return
-				const { lx, ly } = artToLayerPx(layer, ax, ay)
-				const pScale = resolvePressureScale(e.pressure, e.pointerType)
-				paintEngineRef.current.moveStroke(lx, ly, {
-					size: brushSize * pScale,
-					hardness: brushHardness,
-					opacity: brushOpacity,
-					color: brushColor,
-					preset: brushPreset,
-					symmetry: symmetryMode,
-					alphaLock: layer.alphaLock
-				})
-				pushSceneToCompositor()
-				drawOverlay()
+				const peng = paintEngineRef.current
+				if (!layer || !peng) return
+				const isErase = drag.mode === 'erase-pixel'
+				for (const ev of events) {
+					const pt = screenToArt(ev.clientX, ev.clientY)
+					const { lx, ly } = artToLayerPx(layer, pt.ax, pt.ay)
+					const pScale = resolvePressureScale(ev.pressure, ev.pointerType)
+					peng.moveStroke(lx, ly, {
+						size: compensateLayerBrushSize(brushSize * pScale, layer.scaleX, layer.scaleY),
+						hardness: brushHardness,
+						opacity: brushOpacity,
+						flow: brushFlow,
+						smoothing: brushSmoothing,
+						spacing: brushSpacing,
+						color: isErase ? '#000000' : brushColor,
+						erase: isErase,
+						eraseToBlack: false,
+						preset: brushPreset,
+						symmetry: symmetryMode,
+						alphaLock: isErase ? false : layer.alphaLock,
+						wrapMode: canvasWrapMode
+					})
+					lastStrokeAnchorRef.current = {
+						layerId: layer.id,
+						mode: isErase ? 'erase-pixel' : 'color',
+						lx,
+						ly
+					}
+				}
+				schedulePaintFlush(true)
 			} else {
 				const layer = activeDoc.layers.find((l) => l.id === drag.layerId)
-				if (!layer || !maskEngineRef.current) return
-				const { lx, ly } = artToLayerPx(layer, ax, ay)
-				maskEngineRef.current.moveStroke(lx, ly, {
-					size: brushSize,
-					hardness: brushHardness,
-					opacity: brushOpacity,
-					color: '#ffffff',
-					erase: drag.mode === 'erase',
-					eraseToBlack: true
-				})
-				pushSceneToCompositor()
-				drawOverlay()
+				const meng = maskEngineRef.current
+				if (!layer || !meng) return
+				const isEraseMask = drag.mode === 'erase-mask'
+				for (const ev of events) {
+					const pt = screenToArt(ev.clientX, ev.clientY)
+					const { lx, ly } = artToLayerPx(layer, pt.ax, pt.ay)
+					const pScale = drag.useBrushPreset ? resolvePressureScale(ev.pressure, ev.pointerType) : 1
+					meng.moveStroke(lx, ly, {
+						size: compensateLayerBrushSize(brushSize * pScale, layer.scaleX, layer.scaleY),
+						hardness: brushHardness,
+						opacity: brushOpacity,
+						flow: brushFlow,
+						smoothing: brushSmoothing,
+						spacing: brushSpacing,
+						color: drag.maskColor ?? '#ffffff',
+						erase: isEraseMask,
+						eraseToBlack: true,
+						...(drag.useBrushPreset
+							? { preset: brushPreset, symmetry: symmetryMode, wrapMode: canvasWrapMode }
+							: {})
+					})
+					lastStrokeAnchorRef.current = {
+						layerId: layer.id,
+						mode: isEraseMask ? 'erase-mask' : 'mask',
+						lx,
+						ly
+					}
+				}
+				schedulePaintFlush(true)
 			}
 		}
 	}
 
-	const handlePointerUp = () => {
+	const handlePointerUp = (e?: React.PointerEvent<HTMLCanvasElement>) => {
 		pointerDownActiveRef.current = false
 		setIsDraggingOverlay(false)
 		const drag = dragStateRef.current
 		dragStateRef.current = null
 		const d = draftRef.current
 		const shapeBox = d.draftShape
+		const gradLine = d.draftGradient
 		d.snapX = null
 		d.snapY = null
+		d.smartGuides = []
+		d.spacingGuides = []
 		d.hudText = null
 		d.draftGuide = null
 		d.draftShape = null
+		d.draftGradient = null
+		d.brushResizePreview = null
+		cancelPendingPaintFlush()
 
 		if (!drag) return
 
@@ -1534,14 +3980,41 @@ export function Viewport() {
 					delete d.layerPatch[item.id]
 				}
 			}
-			if (!drag.moved && drag.collapseOnClickId) {
-				selectLayer(drag.collapseOnClickId)
-			} else if (Object.keys(patches).length > 0) {
-				updateLayersBatch(
-					patches,
-					true,
-					drag.items.length > 1 ? `Move ${drag.items.length} Layers` : 'Move Layer'
-				)
+
+			// Cross-document Move-tool drop onto a neighboring tiled document pane
+			let droppedCrossDoc = false
+			if (drag.moved && drag.items.length > 0 && e) {
+				const paneEls = Array.from(document.querySelectorAll<HTMLElement>('[data-viewport-doc-id]'))
+				for (const el of paneEls) {
+					const targetDocId = el.dataset.viewportDocId
+					if (!targetDocId || targetDocId === activeDoc.id) continue
+					const r = el.getBoundingClientRect()
+					if (
+						e.clientX >= r.left &&
+						e.clientX <= r.right &&
+						e.clientY >= r.top &&
+						e.clientY <= r.bottom
+					) {
+						const st = useStudioStore.getState()
+						for (const item of drag.items) {
+							st.copyLayerToDocument(activeDoc.id, item.id, targetDocId)
+						}
+						droppedCrossDoc = true
+						break
+					}
+				}
+			}
+
+			if (!droppedCrossDoc) {
+				if (!drag.moved && drag.collapseOnClickId) {
+					selectLayer(drag.collapseOnClickId)
+				} else if (Object.keys(patches).length > 0) {
+					updateLayersBatch(
+						patches,
+						true,
+						drag.items.length > 1 ? `Move ${drag.items.length} Layers` : 'Move Layer'
+					)
+				}
 			}
 		} else if (drag.kind === 'marquee') {
 			const m = d.marquee
@@ -1564,14 +4037,208 @@ export function Viewport() {
 					setSelectedLayerIds(nextIds)
 				}
 			}
+		} else if (drag.kind === 'poly-lasso-seg') {
+			const pd = d.polyDraft
+			const isMagnetic = marqueeShape === 'magnetic-lasso'
+			if (pd && drag.dragged && pd.nearStart && pd.points.length >= 5) {
+				const norm = normalizeLassoSelection(pd.points, {
+					shape: isMagnetic ? 'magnetic-lasso' : 'poly-lasso',
+					featherPx: selectionFeather
+				})
+				const clamped = norm
+					? clampSelectionToCanvas(norm, activeDoc.width, activeDoc.height)
+					: null
+				d.polyDraft = null
+				void commitCanvasSelection(clamped)
+			} else if (pd) {
+				d.hudText = `${isMagnetic ? 'Magnetic' : 'Poly'} · ${pd.points.length} pts`
+			}
+		} else if (drag.kind === 'pen-new-node') {
+			if (d.penDraft) {
+				d.hudText = `Pen · ${d.penDraft.nodes.length} pts`
+			}
+		} else if (drag.kind === 'vector-node-move') {
+			const patchedPath = d.layerPatch[drag.layerId]?.shapeSpec?.path
+			delete d.layerPatch[drag.layerId]
+			if (drag.moved && patchedPath) {
+				updateVectorPathSpec(drag.layerId, patchedPath, {
+					reframe: true,
+					commit: true,
+					label: 'Move Anchor'
+				})
+			}
+			pushSceneToCompositor()
+		} else if (drag.kind === 'vector-handle-drag') {
+			const patchedPath = d.layerPatch[drag.layerId]?.shapeSpec?.path
+			delete d.layerPatch[drag.layerId]
+			if (drag.pullFromAnchor && !drag.moved) {
+				const toggledPath: VectorPathSpec = {
+					...drag.basePath,
+					subPaths: drag.basePath.subPaths.map((sub) =>
+						sub.id === drag.subPathId ? toggleNodeAnchorKind(sub, drag.nodeId) : sub
+					)
+				}
+				updateVectorPathSpec(drag.layerId, toggledPath, {
+					reframe: true,
+					commit: true,
+					label: 'Convert Anchor'
+				})
+			} else if (patchedPath) {
+				updateVectorPathSpec(drag.layerId, patchedPath, {
+					reframe: true,
+					commit: true,
+					label: drag.pullFromAnchor ? 'Pull Smooth Handles' : 'Adjust Bezier Handle'
+				})
+			}
+			pushSceneToCompositor()
+		} else if (drag.kind === 'vector-segment-bend') {
+			const patchedPath = d.layerPatch[drag.layerId]?.shapeSpec?.path
+			delete d.layerPatch[drag.layerId]
+			if (drag.moved && patchedPath) {
+				updateVectorPathSpec(drag.layerId, patchedPath, {
+					reframe: true,
+					commit: true,
+					label: 'Bend Curve'
+				})
+			}
+			pushSceneToCompositor()
+		} else if (drag.kind === 'vector-node-marquee') {
+			const nm = d.nodeMarquee
+			d.nodeMarquee = null
+			const layer = activeDoc.layers.find((l) => l.id === drag.layerId)
+			if (nm && layer?.shapeSpec) {
+				const basePath = layer.shapeSpec.path ?? convertShapeSpecToPath(layer.shapeSpec)
+				const minX = Math.min(nm.x0, nm.x1)
+				const maxX = Math.max(nm.x0, nm.x1)
+				const minY = Math.min(nm.y0, nm.y1)
+				const maxY = Math.max(nm.y0, nm.y1)
+				const hits: string[] = []
+				if (Math.hypot(nm.x1 - nm.x0, nm.y1 - nm.y0) > 3 / Math.max(0.25, camRef.current.zoom)) {
+					for (const sub of basePath.subPaths) {
+						for (const node of sub.nodes) {
+							const art = layerPxToArt(layer, node.x, node.y)
+							if (art.ax >= minX && art.ax <= maxX && art.ay >= minY && art.ay <= maxY) {
+								hits.push(node.id)
+							}
+						}
+					}
+				}
+				const nextIds = drag.additive ? Array.from(new Set([...drag.baseNodeIds, ...hits])) : hits
+				setSelectedNodeIds(nextIds)
+			}
+		} else if (drag.kind === 'smart-brush') {
+			d.smartBrushPts = null
+			const selLayer = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId) ?? null
+			const strokePts = drag.points
+			const op = drag.booleanOp
+			void runSmartBrushSelection(activeDoc, selLayer, strokePts, smartBrushSize * 0.5, {
+				tolerance: smartTolerance,
+				sampleAllLayers: smartSampleAllLayers,
+				featherPx: selectionFeather,
+				compositor: compositorRef.current
+			}).then((sel) => {
+				if (sel) void commitCanvasSelection(sel, op)
+			})
+		} else if (drag.kind === 'smart-object-box') {
+			const box = drag.dragged ? d.smartObjectBox : null
+			d.smartObjectBox = null
+			const selLayer = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId) ?? null
+			const existingPins = useStudioStore.getState().smartObjectPins
+			let nextPins: SmartObjectPin[] = []
+			if (box) {
+				nextPins = drag.isAdditive ? [...existingPins] : []
+			} else {
+				const pin: SmartObjectPin = {
+					x: drag.startAx,
+					y: drag.startAy,
+					label: drag.isNegative ? 0 : 1
+				}
+				nextPins =
+					(drag.isNegative || drag.isAdditive) && existingPins.length > 0
+						? [...existingPins, pin]
+						: [pin]
+			}
+			setSmartObjectPins(nextPins)
+			const wasWarm = Boolean(smartHoverRef.current.encodedKey)
+			const unsub = subscribeNeuralProgress((ev) => {
+				if (ev.role !== 'smart-object') return
+				setSmartSelectBusy({
+					label:
+						ev.stageLabel ??
+						(ev.status === 'progress'
+							? `Downloading EdgeTAM (${Math.round(ev.progress)}%)…`
+							: 'Encoding image locally…'),
+					progress: ev.progress
+				})
+			})
+			setSmartSelectBusy({
+				label: wasWarm ? 'Decoding Smart Object…' : 'Starting Local Smart Object ($0)…',
+				progress: wasWarm ? 100 : 0
+			})
+			const targetDocId = activeDoc.id
+			void runNeuralSmartObjectSelection(activeDoc, selLayer, nextPins, {
+				...(box ? { box } : {}),
+				sampleAllLayers: smartSampleAllLayers,
+				featherPx: selectionFeather,
+				refineEdges: true,
+				compositor: compositorRef.current
+			})
+				.then(async (res) => {
+					if (useStudioStore.getState().activeDocId !== targetDocId) return
+					if (res.sampleMeta && res.backend !== 'tier0-fallback') {
+						smartHoverRef.current = {
+							encodedKey: res.sampleMeta.imageKey,
+							bufW: res.sampleMeta.bufW,
+							bufH: res.sampleMeta.bufH,
+							scaleX: res.sampleMeta.scaleX,
+							scaleY: res.sampleMeta.scaleY,
+							lastRunMs: 0,
+							inFlight: false
+						}
+					}
+					if (!res.selection) {
+						showToast('Could not detect an object at this point', 'info')
+						return
+					}
+					const commitOp: SelectionBooleanOp =
+						box && drag.isAdditive ? 'add' : box && drag.isNegative ? 'subtract' : 'replace'
+					await commitCanvasSelection(res.selection, commitOp)
+					if (res.backend === 'tier0-fallback') {
+						showToast('Smart Object (Instant CIELAB fallback)', 'info')
+					} else if (!wasWarm) {
+						showToast(
+							`Smart Object ready ($0 · ${res.backend.toUpperCase()}) · Hover to preview objects`,
+							'success'
+						)
+					}
+				})
+				.catch((err) => {
+					if (err instanceof NeuralCancelledError) {
+						showToast('Smart Object cancelled', 'info')
+						return
+					}
+					showToast(err instanceof Error ? err.message : 'Smart Object selection failed', 'error')
+				})
+				.finally(() => {
+					unsub()
+					setSmartSelectBusy(null)
+				})
 		} else if (drag.kind === 'pixel-marquee') {
 			const draftSel = d.draftSelection
 			d.draftSelection = null
-			const normalized = drag.points ? normalizeLassoSelection(drag.points) : draftSel
+			const normalized = drag.points
+				? normalizeLassoSelection(drag.points, {
+						shape: 'lasso',
+						smoothing: lassoSmoothing,
+						featherPx: selectionFeather
+					})
+				: draftSel
+					? { ...draftSel, featherPx: selectionFeather > 0 ? selectionFeather : undefined }
+					: null
 			const clamped = normalized
 				? clampSelectionToCanvas(normalized, activeDoc.width, activeDoc.height)
 				: null
-			setActiveSelection(clamped)
+			void commitCanvasSelection(clamped, drag.booleanOp)
 		} else if (drag.kind === 'crop') {
 			const nextCrop = d.draftCrop
 			d.draftCrop = null
@@ -1595,6 +4262,18 @@ export function Viewport() {
 			const patch = d.lightPatch[drag.lightId]
 			delete d.lightPatch[drag.lightId]
 			updateLight(drag.lightId, patch, true)
+		} else if (drag.kind === 'gradient') {
+			const g = gradLine ?? {
+				x0: drag.startAx,
+				y0: drag.startAy,
+				x1: drag.startAx + 200,
+				y1: drag.startAy,
+				kind: drag.gradKind
+			}
+			const dist = Math.hypot(g.x1 - g.x0, g.y1 - g.y0)
+			if (dist >= 6) {
+				void useStudioStore.getState().applyGradientDrag(g.x0, g.y0, g.x1, g.y1)
+			}
 		} else if (drag.kind === 'shape') {
 			const box = shapeBox ?? {
 				x0: drag.startAx,
@@ -1619,6 +4298,7 @@ export function Viewport() {
 				fillColor: shapeFill,
 				fillColor2: shapeFill2,
 				useGradient: shapeUseGradient,
+				...(shapePatternFill ? { patternFill: shapePatternFill } : {}),
 				strokeColor: shapeStroke,
 				strokeWidth: shapeStrokeWidth,
 				x: Math.round(x),
@@ -1630,15 +4310,25 @@ export function Viewport() {
 			} else {
 				addVectorShapeLayer(shapePayload)
 			}
-		} else if (drag.kind === 'paint' && drag.mode === 'color' && paintEngineRef.current) {
+		} else if (
+			drag.kind === 'paint' &&
+			(drag.mode === 'color' || drag.mode === 'erase-pixel') &&
+			paintEngineRef.current
+		) {
 			paintEngineRef.current.endStroke()
+			paintEngineRef.current.attachSelectionMask(null)
 			d.liveRasterOverride = null
 			const srcDataUrl = paintEngineRef.current.exportDataUrl()
-			updateLayer(drag.layerId, { srcDataUrl }, true, 'Paint Stroke')
+			updateLayer(
+				drag.layerId,
+				{ srcDataUrl },
+				true,
+				drag.mode === 'erase-pixel' ? 'Erase Pixels' : 'Paint Stroke'
+			)
 			pushSceneToCompositor()
 		} else if (
 			drag.kind === 'paint' &&
-			(drag.mode === 'mask' || drag.mode === 'erase') &&
+			(drag.mode === 'mask' || drag.mode === 'erase-mask') &&
 			maskEngineRef.current
 		) {
 			maskEngineRef.current.endStroke()
@@ -1648,8 +4338,24 @@ export function Viewport() {
 				drag.layerId,
 				{ maskDataUrl: dataUrl },
 				true,
-				drag.mode === 'erase' ? 'Erase Mask' : 'Paint Mask'
+				drag.mode === 'erase-mask' ? 'Erase Mask' : 'Paint Mask'
 			)
+			setLayerEditTarget('mask', drag.layerId)
+		} else if (drag.kind === 'pixel-pencil') {
+			d.liveRasterOverride = null
+			updateLayer(
+				drag.layerId,
+				{ srcDataUrl: drag.canvas.toDataURL('image/png') },
+				true,
+				'Pixel Pencil'
+			)
+			pushSceneToCompositor()
+		} else if (drag.kind === 'retouch') {
+			d.liveRasterOverride = null
+			const opLabel =
+				drag.tool === 'heal' ? (healMode === 'clone' ? 'Clone Stamp' : 'Spot Heal') : 'Dodge & Burn'
+			updateLayer(drag.layerId, { srcDataUrl: drag.canvas.toDataURL('image/png') }, true, opLabel)
+			pushSceneToCompositor()
 		}
 
 		updateCursorStyle()
@@ -1658,6 +4364,89 @@ export function Viewport() {
 
 	const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
 		const { ax, ay } = screenToArt(e.clientX, e.clientY)
+		if (activeTool === 'pen' && draftRef.current.penDraft) {
+			commitPenDraft(false)
+			return
+		}
+		if (activeTool === 'direct-select' || (activeTool === 'pen' && !draftRef.current.penDraft)) {
+			const vecSel = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId)
+			if (vecSel && vecSel.kind === 'svg' && vecSel.shapeSpec && !vecSel.locked) {
+				const basePath: VectorPathSpec = vecSel.shapeSpec.path
+					? structuredClone(vecSel.shapeSpec.path)
+					: convertShapeSpecToPath(vecSel.shapeSpec)
+				const { lx, ly } = artToLayerPx(vecSel, ax, ay)
+				const minScale = Math.max(
+					0.1,
+					Math.min(Math.abs(vecSel.scaleX || 1), Math.abs(vecSel.scaleY || 1))
+				)
+				const tol = 10 / Math.max(0.1, camRef.current.zoom * minScale)
+				const hit = hitTestVectorPath(
+					basePath,
+					lx,
+					ly,
+					tol,
+					collectVisibleHandleNodeIds(basePath, selectedNodeIds)
+				)
+				if (hit?.kind === 'anchor') {
+					const nextPath: VectorPathSpec = {
+						...basePath,
+						subPaths: basePath.subPaths.map((sub) =>
+							sub.id === hit.subPathId ? toggleNodeAnchorKind(sub, hit.nodeId) : sub
+						)
+					}
+					setSelectedNodeIds([hit.nodeId])
+					updateVectorPathSpec(vecSel.id, nextPath, {
+						reframe: true,
+						commit: true,
+						label: 'Convert Anchor'
+					})
+					drawOverlay()
+					return
+				}
+				if (hit?.kind === 'segment') {
+					let insertedId = ''
+					const nextPath: VectorPathSpec = {
+						...basePath,
+						subPaths: basePath.subPaths.map((sub) => {
+							if (sub.id !== hit.subPathId) return sub
+							const res = insertAnchorOnSubPath(sub, hit.segIndex, hit.t)
+							insertedId = res.insertedNodeId
+							return res.subPath
+						})
+					}
+					if (insertedId) setSelectedNodeIds([insertedId])
+					updateVectorPathSpec(vecSel.id, nextPath, {
+						reframe: true,
+						commit: true,
+						label: 'Add Anchor'
+					})
+					drawOverlay()
+					return
+				}
+			}
+		}
+		if (
+			isSelectionToolId(activeTool) &&
+			(marqueeShape === 'poly-lasso' || marqueeShape === 'magnetic-lasso') &&
+			draftRef.current.polyDraft
+		) {
+			const pd = draftRef.current.polyDraft
+			if (pd.points.length >= 3) {
+				const norm = normalizeLassoSelection(pd.points, {
+					shape: marqueeShape === 'magnetic-lasso' ? 'magnetic-lasso' : 'poly-lasso',
+					featherPx: selectionFeather
+				})
+				const clamped = norm
+					? clampSelectionToCanvas(norm, activeDoc.width, activeDoc.height)
+					: null
+				draftRef.current.polyDraft = null
+				draftRef.current.hudText = null
+				void commitCanvasSelection(clamped)
+				updateCursorStyle()
+				drawOverlay()
+			}
+			return
+		}
 		if (activeTool === 'crop' && cropRect) {
 			if (
 				ax >= cropRect.x &&
@@ -1679,6 +4468,9 @@ export function Viewport() {
 			if (hit && hit.kind === 'text') {
 				selectLayer(hit.id)
 				openInlineTextForLayer(hit)
+			} else if (hit && hit.kind === 'svg' && hit.shapeSpec) {
+				selectLayer(hit.id)
+				useStudioStore.getState().setActiveTool('direct-select')
 			}
 		}
 	}
@@ -1697,8 +4489,9 @@ export function Viewport() {
 		}
 		const factor = computeWheelZoomFactor(e.deltaY, e.ctrlKey || e.metaKey)
 		const nextZoom = clampViewportZoom(camRef.current.zoom * factor)
+		userAdjustedCamRef.current = true
 		camRef.current = { panX: sx - ax * nextZoom, panY: sy - ay * nextZoom, zoom: nextZoom }
-		setZoom(nextZoom)
+		commitPaneZoom(nextZoom)
 		pushSceneToCompositor()
 		drawOverlay()
 	}
@@ -1711,8 +4504,9 @@ export function Viewport() {
 		const ax = (cx - camRef.current.panX) / camRef.current.zoom
 		const ay = (cy - camRef.current.panY) / camRef.current.zoom
 		const nextZoom = clampViewportZoom(isAbsolute ? targetZoom : camRef.current.zoom * targetZoom)
+		userAdjustedCamRef.current = true
 		camRef.current = { panX: cx - ax * nextZoom, panY: cy - ay * nextZoom, zoom: nextZoom }
-		setZoom(nextZoom)
+		commitPaneZoom(nextZoom)
 		pushSceneToCompositor()
 		drawOverlay()
 	}
@@ -1725,13 +4519,38 @@ export function Viewport() {
 		if (!overlay) return
 		const onWheel = (e: WheelEvent) => wheelHandlerRef.current(e)
 		overlay.addEventListener('wheel', onWheel, { passive: false })
-		activeViewportZoomStepRef = (targetZoom, isAbsolute) =>
-			stepZoomRef.current(targetZoom, isAbsolute)
+
+		const entry: ViewportRegistryEntry = {
+			paneId,
+			docId: activeDoc.id,
+			get compositor() {
+				return compositorRef.current
+			},
+			stepZoom: (targetZoom, isAbsolute) => stepZoomRef.current(targetZoom, isAbsolute),
+			getCamera: () => ({ ...camRef.current }),
+			setCamera: (patch) => {
+				userAdjustedCamRef.current = true
+				camRef.current = {
+					panX: patch.panX ?? camRef.current.panX,
+					panY: patch.panY ?? camRef.current.panY,
+					zoom: patch.zoom !== undefined ? clampViewportZoom(patch.zoom) : camRef.current.zoom
+				}
+				commitPaneZoom(camRef.current.zoom)
+				pushSceneToCompositor()
+				drawOverlay()
+			},
+			fitView: () => fitPaneRef.current()
+		}
+		viewportRegistry.set(paneId, entry)
+
 		return () => {
 			overlay.removeEventListener('wheel', onWheel)
-			activeViewportZoomStepRef = null
+			if (viewportRegistry.get(paneId) === entry) {
+				viewportRegistry.delete(paneId)
+			}
 		}
-	}, [])
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [paneId, activeDoc.id])
 
 	const selectedLayer = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId)
 	const selectedIds = normalizeSelectedIds(
@@ -1741,11 +4560,52 @@ export function Viewport() {
 	)
 	const multiSelected = selectedIds.length > 1
 
+	const isCrossDocLayerDrag = (dt: DataTransfer | null): boolean => {
+		if (!dt) return false
+		return Array.from(dt.types).includes('application/x-imagelab-layer')
+	}
+
 	return (
 		<div
 			ref={containerRef}
+			data-viewport-pane={paneId}
+			data-viewport-doc-id={activeDoc.id}
+			onDragOver={(e) => {
+				if (!isCrossDocLayerDrag(e.dataTransfer)) return
+				e.preventDefault()
+				e.stopPropagation()
+				e.dataTransfer.dropEffect = 'copy'
+				if (!layerDropHover) setLayerDropHover(`Drop to copy layer into "${activeDoc.name}"`)
+			}}
+			onDragLeave={(e) => {
+				if (e.relatedTarget && e.currentTarget.contains(e.relatedTarget as Node)) return
+				setLayerDropHover(null)
+			}}
+			onDrop={(e) => {
+				if (!isCrossDocLayerDrag(e.dataTransfer)) return
+				e.preventDefault()
+				e.stopPropagation()
+				setLayerDropHover(null)
+				const layerId = e.dataTransfer.getData('application/x-imagelab-layer')
+				const sourceDocId =
+					e.dataTransfer.getData('application/x-imagelab-source-doc') ||
+					useStudioStore.getState().activeDocId
+				if (!layerId || !sourceDocId || sourceDocId === activeDoc.id) return
+				const pt = screenToArt(e.clientX, e.clientY)
+				useStudioStore
+					.getState()
+					.copyLayerToDocument(sourceDocId, layerId, activeDoc.id, pt.ax, pt.ay)
+				onFocusPaneRef.current?.()
+			}}
 			className="bg-well relative h-full w-full flex-1 overflow-hidden select-none"
 		>
+			{layerDropHover && (
+				<div className="bg-accent/15 border-accent pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded border-2 border-dashed">
+					<span className="bg-accent text-on-accent rounded px-2.5 py-1 text-xs font-semibold shadow">
+						+ {layerDropHover}
+					</span>
+				</div>
+			)}
 			<canvas ref={glCanvasRef} className="block h-full w-full" />
 			<canvas
 				ref={overlayRef}
@@ -1754,25 +4614,42 @@ export function Viewport() {
 						? { cursor: 'crosshair' }
 						: undefined
 				}
-				className="absolute inset-0 h-full w-full touch-none"
+				tabIndex={0}
+				aria-label="Studio viewport canvas"
+				className="absolute inset-0 h-full w-full touch-none outline-none"
 				onPointerDown={(e) => void handlePointerDown(e)}
 				onPointerMove={handlePointerMove}
 				onPointerUp={handlePointerUp}
 				onPointerCancel={handlePointerUp}
 				onPointerLeave={() => {
 					if (viewChannel !== 'composite') setInspectSample(null)
+					if (draftRef.current.smartHoverSelection) {
+						draftRef.current.smartHoverSelection = null
+						drawOverlay()
+					}
 				}}
 				onDoubleClick={handleDoubleClick}
 				onContextMenu={(e) => {
 					e.preventDefault()
+					if (suppressNextContextMenuRef.current) {
+						suppressNextContextMenuRef.current = false
+						return
+					}
 					const rect = containerRef.current!.getBoundingClientRect()
-					setContextMenu({ x: e.clientX - rect.left, y: e.clientY - rect.top })
+					setContextMenu({
+						x: e.clientX - rect.left,
+						y: e.clientY - rect.top,
+						kind: hasToolQuickParams(activeTool) ? 'tool' : 'layer'
+					})
 				}}
 			/>
 
 			{/* Inline Live Text Editor Overlay */}
 			{inlineEdit && (
 				<textarea
+					id="viewport-inline-text"
+					name="inlineTextContent"
+					aria-label="Edit text layer"
 					autoFocus
 					value={inlineEdit.text}
 					onChange={(e) => {
@@ -1803,8 +4680,21 @@ export function Viewport() {
 				/>
 			)}
 
-			{/* Canvas Right-Click Context Menu */}
-			{contextMenu && (
+			{/* Per-Tool Quick Parameter Helper OR Layer Context Menu */}
+			{contextMenu && contextMenu.kind === 'tool' && (
+				<ToolQuickPopover
+					pos={contextMenu}
+					containerWidth={containerRef.current?.clientWidth ?? 400}
+					containerHeight={containerRef.current?.clientHeight ?? 400}
+					activeDoc={activeDoc}
+					selectedLayer={selectedLayer}
+					onSwitchToLayerMenu={() =>
+						setContextMenu((prev) => (prev ? { ...prev, kind: 'layer' } : null))
+					}
+					onClose={() => setContextMenu(null)}
+				/>
+			)}
+			{contextMenu && contextMenu.kind === 'layer' && (
 				<ViewportContextMenu
 					contextMenu={contextMenu}
 					containerWidth={containerRef.current?.clientWidth ?? 400}
@@ -1816,101 +4706,6 @@ export function Viewport() {
 					compositorRef={compositorRef}
 					onClose={() => setContextMenu(null)}
 				/>
-			)}
-
-			{/* Empty canvas starter card */}
-			{activeDoc.layers.length === 0 && !busyJob && (
-				<div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-					<div className="floating-panel pointer-events-auto max-w-md p-4 text-center">
-						<p className="text-ink-muted mb-3 text-xs">{t('emptyCanvasHint')}</p>
-						<div className="flex flex-wrap justify-center gap-2">
-							<button
-								type="button"
-								onClick={() => emptyImportInputRef.current?.click()}
-								className="ds-btn ds-btn-secondary h-7 gap-1.5 px-2.5 text-xs"
-							>
-								<AtelierIconImg name="image-plus" className="h-3.5 w-3.5" />
-								<span>{t('importImage')}</span>
-							</button>
-							<button
-								type="button"
-								onClick={() => {
-									if (isDirectoryPickerSupported()) {
-										void openFolderWithPicker()
-									} else {
-										emptyFolderInputRef.current?.click()
-									}
-								}}
-								className="ds-btn ds-btn-secondary h-7 gap-1.5 px-2.5 text-xs"
-							>
-								<AtelierIconImg name="folder-plus" className="h-3.5 w-3.5" />
-								<span>{t('openShootFolder')}</span>
-							</button>
-							<button
-								type="button"
-								onClick={() => setNewDocOpen(true)}
-								className="ds-btn ds-btn-secondary h-7 gap-1.5 px-2.5 text-xs"
-							>
-								<AtelierIconImg name="create" className="h-3.5 w-3.5" />
-								<span>{t('newProject')}</span>
-							</button>
-							<button
-								type="button"
-								onClick={() => setInspectorTab('ai')}
-								className="ds-btn ds-btn-primary h-7 gap-1.5 px-3 text-xs"
-							>
-								<AtelierIconImg name="generate" className="h-3.5 w-3.5" />
-								<span>{t('modeGenerate')}</span>
-							</button>
-						</div>
-						<input
-							ref={emptyFolderInputRef}
-							type="file"
-							multiple
-							{...({ webkitdirectory: '' } as Record<string, string>)}
-							className="hidden"
-							onChange={(e) => {
-								if (e.target.files?.length) void openFolderFromFileList(e.target.files)
-								e.target.value = ''
-							}}
-						/>
-						<input
-							ref={emptyImportInputRef}
-							type="file"
-							accept="image/*,.imagelab"
-							multiple
-							className="hidden"
-							onChange={(e) => {
-								const files = e.target.files
-								if (!files || files.length === 0) return
-								void (async () => {
-									for (const file of Array.from(files)) {
-										if (file.name.toLowerCase().endsWith('.imagelab')) {
-											try {
-												const buf = new Uint8Array(await file.arrayBuffer())
-												const loaded = await loadProjectContainerAsync(buf)
-												loaded.sourceFileName = file.name
-												addDocument(loaded)
-											} catch (err) {
-												showToast(err instanceof Error ? err.message : t('openFailed'), 'error')
-											}
-										} else if (file.type.startsWith('image/')) {
-											const dataUrl = await fileToDataUrl(file)
-											const dims = await measureImageDataUrl(dataUrl)
-											addRasterLayer({
-												name: file.name,
-												srcDataUrl: dataUrl,
-												width: dims.width,
-												height: dims.height
-											})
-										}
-									}
-								})()
-								e.target.value = ''
-							}}
-						/>
-					</div>
-				</div>
 			)}
 
 			{/* Floating Channel Inspection Banner */}
@@ -1925,8 +4720,18 @@ export function Viewport() {
 				/>
 			)}
 
+			{/* WebGL2 Context-Lost Recovery Banner */}
+			{contextLost && (
+				<div
+					role="alert"
+					className="floating-panel border-accent text-accent-ink absolute top-8 left-1/2 z-30 -translate-x-1/2 border px-3 py-1 text-[11px] font-medium"
+				>
+					{t('webglContextLostBanner')}
+				</div>
+			)}
+
 			{/* Canvas2D Fallback Notice */}
-			{compositorBackend === 'canvas2d' && (
+			{!contextLost && compositorBackend === 'canvas2d' && (
 				<div className="floating-panel border-amber/50 text-amber absolute top-8 left-1/2 -translate-x-1/2 border px-3 py-1 text-[11px] font-medium">
 					{t('canvas2dBanner')}
 				</div>
@@ -1944,6 +4749,53 @@ export function Viewport() {
 					>
 						<X className="h-3 w-3" aria-hidden="true" />
 					</button>
+				</div>
+			)}
+
+			{/* Busy Local / Semantic Smart Selection Progress Pill */}
+			{smartSelectBusy && !busyJob && (
+				<div
+					role="status"
+					aria-live="polite"
+					className="floating-panel border-accent/60 absolute top-8 left-1/2 z-20 flex min-w-[300px] -translate-x-1/2 flex-col gap-1.5 border px-3 py-2 text-xs"
+				>
+					<div className="flex items-center justify-between gap-3">
+						<div className="flex min-w-0 items-center gap-2">
+							<Loader2
+								className="text-accent h-3.5 w-3.5 shrink-0 animate-spin"
+								aria-hidden="true"
+							/>
+							<span className="truncate font-medium">{smartSelectBusy.label}</span>
+						</div>
+						<div className="flex shrink-0 items-center gap-2">
+							<span className="font-mono-num text-ink-muted text-[11px]">
+								{smartElapsedSec.toFixed(1)}s
+							</span>
+							<button
+								type="button"
+								onClick={() => {
+									cancelActiveNeuralRequests()
+									setSmartSelectBusy(null)
+								}}
+								className="text-danger hover:bg-hover flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px]"
+							>
+								<X className="h-3 w-3" aria-hidden="true" />
+								<span>{t('cancelJob')}</span>
+							</button>
+						</div>
+					</div>
+					<div className="bg-well h-1 w-full overflow-hidden rounded-full">
+						{typeof smartSelectBusy.progress === 'number' &&
+						smartSelectBusy.progress > 0 &&
+						smartSelectBusy.progress < 100 ? (
+							<div
+								className="bg-accent h-full rounded-full transition-[width] duration-150"
+								style={{ width: `${Math.min(100, Math.max(4, smartSelectBusy.progress))}%` }}
+							/>
+						) : (
+							<div className="bg-accent/80 h-full w-2/5 animate-pulse rounded-full" />
+						)}
+					</div>
 				</div>
 			)}
 
@@ -1965,8 +4817,9 @@ export function Viewport() {
 				</div>
 			)}
 
-			{/* Contextual Floating Selection Pill (static beneath single selected layer) */}
-			{activeTool === 'select' &&
+			{/* Contextual Floating Selection Pill (active pane only) */}
+			{isActivePane &&
+				activeTool === 'select' &&
 				selectedIds.length === 1 &&
 				selectedLayer &&
 				selectedLayer.visible &&
@@ -1983,10 +4836,8 @@ export function Viewport() {
 					/>
 				)}
 
-			{scopesOpen && <ScopesPanel compositorRef={compositorRef} />}
-
-			{/* Fusion 360-style Floating Operation Parameter Card */}
-			{activeOpCard && !isDraggingOverlay && !busyJob && (
+			{/* Fusion 360-style Floating Operation Parameter Card (active pane only) */}
+			{isActivePane && activeOpCard && !isDraggingOverlay && !busyJob && (
 				<FloatingOpCard
 					activeDoc={activeDoc}
 					selectedLayer={selectedLayer}
@@ -2005,7 +4856,7 @@ export function Viewport() {
 				>
 					<Minus className="h-3 w-3" aria-hidden="true" />
 				</button>
-				<span className="font-mono-num w-11 text-center">{Math.round(zoom * 100)}%</span>
+				<span className="font-mono-num w-11 text-center">{Math.round(paneZoom * 100)}%</span>
 				<button
 					type="button"
 					aria-label="Zoom in"
@@ -2023,7 +4874,7 @@ export function Viewport() {
 				</button>
 				<button
 					type="button"
-					onClick={requestFitView}
+					onClick={() => fitPaneRef.current()}
 					className="hover:bg-hover border-border-subtle ml-0.5 flex items-center gap-1 rounded border px-1.5 py-0.5"
 				>
 					<Maximize2 className="h-3 w-3" aria-hidden="true" />
@@ -2032,11 +4883,11 @@ export function Viewport() {
 				<button
 					type="button"
 					aria-pressed={activeDoc.depthFx.parallaxEnabled}
-					onClick={() =>
-						useStudioStore
-							.getState()
-							.updateDepthFx({ parallaxEnabled: !activeDoc.depthFx.parallaxEnabled })
-					}
+					onClick={() => {
+						const st = useStudioStore.getState()
+						st.updateDepthFx({ parallaxEnabled: !activeDoc.depthFx.parallaxEnabled })
+						st.commitHistory('Toggle 2.5D Parallax', 'relight')
+					}}
 					className={`ml-0.5 rounded px-1.5 py-0.5 ${
 						activeDoc.depthFx.parallaxEnabled
 							? 'bg-accent-soft text-accent'

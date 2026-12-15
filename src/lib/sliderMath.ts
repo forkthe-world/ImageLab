@@ -10,6 +10,34 @@ export function clampSliderValue(val: number, min: number, max: number, step?: n
 	return Number(Math.min(max, Math.max(min, snapped)).toFixed(precision))
 }
 
+/**
+ * Maps a domain slider value [min, max] into a normalized [0, 1] track position using
+ * a perceptual power curve (curve > 1 devotes more track length to fine small values).
+ */
+export function sliderValueToRatio(value: number, min: number, max: number, curve = 1): number {
+	const span = max - min
+	if (span <= 0) return 0
+	const linear = Math.min(1, Math.max(0, (value - min) / span))
+	if (!Number.isFinite(curve) || curve <= 0 || curve === 1) return linear
+	return Math.pow(linear, 1 / curve)
+}
+
+/**
+ * Inverse of sliderValueToRatio: maps a normalized [0, 1] track position back into
+ * the domain range [min, max], snapped to step.
+ */
+export function sliderRatioToValue(
+	ratio: number,
+	min: number,
+	max: number,
+	curve = 1,
+	step?: number
+): number {
+	const r = Math.min(1, Math.max(0, ratio))
+	const curved = !Number.isFinite(curve) || curve <= 0 || curve === 1 ? r : Math.pow(r, curve)
+	return clampSliderValue(min + (max - min) * curved, min, max, step)
+}
+
 export function formatSliderReadout(
 	value: number,
 	options: {
@@ -48,4 +76,3 @@ export function parseSliderInput(
 	const unscaled = scale !== 0 ? parsed / scale : parsed
 	return clampSliderValue(unscaled, options.min, options.max, options.step)
 }
-

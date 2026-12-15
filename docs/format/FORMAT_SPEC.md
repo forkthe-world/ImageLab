@@ -29,4 +29,3 @@ project.imagelab
 2. **Content-Addressed Deduplication:** Identical binary assets (e.g., shared 3D normal/depth maps copied across layers) share one `sha256-<hash16>` archive entry, reducing `.imagelab` file sizes dramatically. Backward compatibility with legacy `assets/<layerId>.png` paths is preserved on read.
 3. **Minor Revisions & Forward Migrations:** `manifest.minReaderVersion` gates breaking major bumps (`formatVersion`), while `schemaRevision` (`"1.2"`) tracks additive fields. Older v1 archives missing newer optional fields are normalized safely on open by `validateAndNormalizeProjectV1`.
 4. **Future-Proof Extension Namespaces:** Both `project.json` and individual `layers[]` support an `extensions` object (`print`, `capture`, `vector`, `brushes`, `filters`) plus unknown ZIP entries (`containerExtras`) so future Capture One, Illustrator, and InDesign features round-trip losslessly.
-

@@ -164,8 +164,8 @@ export function createBlankDocument(
 		references: [],
 		brandKit: {
 			swatches: [
-				{ id: 'sw-1', name: 'Cobalt', hex: '#2563eb' },
-				{ id: 'sw-2', name: 'Amber', hex: '#f59e0b' },
+				{ id: 'sw-1', name: 'Copper', hex: '#c4681e' },
+				{ id: 'sw-2', name: 'Ochre', hex: '#d99b52' },
 				{ id: 'sw-3', name: 'Ecru Paper', hex: '#f6f3ec' }
 			],
 			fonts: ['DM Serif Display', 'Libre Baskerville', 'Raleway', 'Source Code Pro']

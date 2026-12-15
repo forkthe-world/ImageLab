@@ -29,7 +29,10 @@ export function toggleSelectionId(
 ): { ids: string[]; primaryId: string | null } {
 	const normalized = normalizeSelectedIds(allIds, currentIds, primaryId)
 	if (!allIds.includes(targetId)) {
-		return { ids: normalized, primaryId: normalized.includes(primaryId ?? '') ? primaryId : (normalized[0] ?? null) }
+		return {
+			ids: normalized,
+			primaryId: normalized.includes(primaryId ?? '') ? primaryId : (normalized[0] ?? null)
+		}
 	}
 	if (normalized.includes(targetId)) {
 		if (normalized.length <= 1) {
@@ -107,4 +110,3 @@ export function stepLayerBlockOrder<T extends { id: string }>(
 	}
 	return moved ? next : layers
 }
-

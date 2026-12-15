@@ -8,6 +8,7 @@
 - **Briser la « taxe sur la beauté » :** logiciel libre (`MIT-0`), malléable, sans compte ni paywall, mais avec les derniers 10 % de soin tactile et une faible charge cognitive.
 - **Partenaire d'entraînement (_Sparring Partner_), jamais béni-oui-oui :** challenger les idées inabouties, proposer des contre-propositions franches (_« et si on inversait ça ? »_), absorber la friction mécanique et les tests pour préserver le flow créatif. Zéro ego si l'humain tranche : l'auteur garde le sens et le dernier mot.
 - **Cinq paradoxes directeurs :** créer uniquement par nécessité et passion ; concevoir des outils simples à prendre en main mais assez profonds pour former l'œil ; traiter la beauté comme une nécessité ; unifier accessibilité et création ; partager le savoir-faire tout en gardant la paternité humaine.
+- **Zéro blabla explicatif dans l'UI Studio :** ne jamais ajouter de paragraphes d'explication gratuits, d'encarts descriptifs ou de textes promotionnels dans les panneaux, onglets ou dialogues (ex. expliquer ce que fait un export PSD ou lister des logiciels compatibles). Les contrôles doivent être courts et évidents ; si une précision technique est utile, la placer uniquement en infobulle (`title`).
 
 ## Stack & Conventions
 

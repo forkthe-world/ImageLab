@@ -38,9 +38,8 @@ Authoritative specification for ImageLab's visual language, W3C tokens, studio-d
 5. **Craft & Beauty Principle (_Open Labs_):**
    - _Treat beauty as a necessity, not a luxury:_ Polish is clarity, visual rhythm, and respect for the maker's attention—breaking the historical "tax on beauty" in open-source software without decorative clutter.
    - _Make accessibility and creation one and the same:_ High-contrast typography, unmistakable focus rings, and ergonomic hit targets remove friction for newcomers and masters alike.
-5. **Craft & Beauty Principle (*Open Labs*):**
-   - *Treat beauty as a necessity, not a luxury:* Polish is clarity, visual rhythm, and respect for the maker's attention—breaking the historical "tax on beauty" in open-source software without decorative clutter.
-   - *Make accessibility and creation one and the same:* High-contrast typography, unmistakable focus rings, and ergonomic hit targets remove friction for newcomers and masters alike.
+6. **Zero Gratuitous Explainer Copy:**
+   - Never add unsolicited explanatory paragraphs, info cards, or marketing/compatibility blurbs inside studio panels, tabs, or dialogs (e.g., explaining what a PSD export is or describing how a checkbox works in multi-line prose). Keep UI copy strictly to terse technical labels; reserve secondary technical hints for hover `title` tooltips.
 
 ---
 

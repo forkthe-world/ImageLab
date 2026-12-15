@@ -47,6 +47,7 @@ uniform sampler2D uMetallicTex;
 uniform sampler2D uAoTex;
 uniform sampler2D uEmissiveTex;
 uniform sampler2D uClipBaseTex;
+uniform sampler2D uCurveLutTex;
 
 uniform vec2 uArtboardSize;
 uniform float uArtboardAspect;
@@ -59,6 +60,10 @@ uniform int uBlendMode;
 uniform int uHasMask;
 uniform int uMaskMode;
 uniform int uMaskInverted;
+uniform float uMaskFeather;
+uniform float uMaskDensity;
+uniform int uMaskDisabled;
+uniform int uMaskRubylith;
 uniform int uHasNormal;
 uniform int uHasDepth;
 uniform int uHasSeg;
@@ -86,6 +91,7 @@ uniform float uDehaze;
 uniform vec2 uShadowTint;
 uniform vec2 uMidtoneTint;
 uniform vec2 uHighlightTint;
+uniform int uHasCurveLut;
 
 // 2.5D parallax
 uniform float uParallaxEnabled;
@@ -398,11 +404,55 @@ vec3 adjustColor(vec3 col, vec2 uv) {
 	col = applyWheelShift(col, uMidtoneTint, max(0.0, 4.0 * cL * (1.0 - cL)));
 	col = applyWheelShift(col, uHighlightTint, smoothstep(0.45, 1.0, cL));
 
+	if (uHasCurveLut == 1) {
+		vec3 c01 = clamp(col, 0.0, 1.0);
+		const float lutScale = 255.0 / 256.0;
+		const float lutBias = 0.5 / 256.0;
+		col.r = texture(uCurveLutTex, vec2(c01.r * lutScale + lutBias, 0.5)).r;
+		col.g = texture(uCurveLutTex, vec2(c01.g * lutScale + lutBias, 0.5)).g;
+		col.b = texture(uCurveLutTex, vec2(c01.b * lutScale + lutBias, 0.5)).b;
+	}
+
 	if (uVignette > 0.001) {
 		float d = length(uv - 0.5) * 1.4142;
 		col *= 1.0 - smoothstep(0.35, 1.1, d) * uVignette;
 	}
 	return clamp(col, 0.0, 1.0);
+}
+
+const vec2 MASK_VOGEL[12] = vec2[12](
+	vec2(0.204, 0.000), vec2(-0.264, 0.240), vec2(0.037, -0.456), vec2(0.334, 0.429),
+	vec2(-0.611, -0.124), vec2(0.528, -0.452), vec2(-0.125, 0.742), vec2(-0.488, -0.643),
+	vec2(0.855, 0.102), vec2(-0.722, 0.567), vec2(0.188, -0.950), vec2(0.575, 0.835)
+);
+
+float sampleMaskValue(vec2 uv) {
+	vec4 c = texture(uMaskTex, uv);
+	float raw = c.r * c.a;
+	if (uMaskFeather > 0.1) {
+		vec2 radUv = uLayerTexelSize * clamp(uMaskFeather, 0.0, 48.0);
+		float acc = raw * 1.6;
+		float wSum = 1.6;
+		for (int i = 0; i < 12; i++) {
+			vec2 sUv = clamp(uv + MASK_VOGEL[i] * radUv, vec2(0.0), vec2(1.0));
+			vec4 ms = texture(uMaskTex, sUv);
+			float rLen = length(MASK_VOGEL[i]);
+			float w = exp(-2.2 * rLen * rLen);
+			acc += (ms.r * ms.a) * w;
+			wSum += w;
+		}
+		raw = acc / wSum;
+	}
+	if (uMaskInverted == 1) raw = 1.0 - raw;
+	return mix(1.0, clamp(raw, 0.0, 1.0), clamp(uMaskDensity, 0.0, 1.0));
+}
+
+vec4 porterDuffOver(vec4 bg, vec3 srcRgb, float srcA) {
+	float outA = srcA + bg.a * (1.0 - srcA);
+	vec3 outRgb = outA > 1e-5
+		? (srcRgb * srcA + bg.rgb * bg.a * (1.0 - srcA)) / outA
+		: vec3(0.0);
+	return vec4(outRgb, outA);
 }
 
 void main() {
@@ -435,19 +485,19 @@ void main() {
 		}
 	}
 
-	vec4 src = texture(uLayerTex, layerUv);
-	float effMask = 0.0;
+	// Color layer textures are uploaded premultiplied so GPU bilinear/mipmap filtering is dark-fringe-free
+	vec4 srcRaw = texture(uLayerTex, layerUv);
+	vec4 src = vec4(srcRaw.a > 1e-4 ? clamp(srcRaw.rgb / srcRaw.a, 0.0, 1.0) : vec3(0.0), srcRaw.a);
+	float effMask = 1.0;
 	if (uHasMask == 1) {
-		vec4 maskSample = texture(uMaskTex, layerUv);
-		effMask = maskSample.r * maskSample.a;
-		if (uMaskInverted == 1) effMask = 1.0 - effMask;
+		effMask = sampleMaskValue(layerUv);
 	}
 
 	// Clean Channel Inspection Modes (bypass color grading, 3D relighting, and blend modes)
 	if (uInspectChannel != 0) {
 		if (uInspectChannel == 1) {
 			float a = src.a * uOpacity;
-			if (uHasMask == 1 && uMaskMode == 0) a *= effMask;
+			if (uHasMask == 1 && uMaskMode == 0 && uMaskDisabled == 0) a *= effMask;
 			if (uInspectSolo == 1) {
 				fragColor = vec4(vec3(a), 1.0);
 				return;
@@ -493,7 +543,7 @@ void main() {
 				fragColor = bg;
 				return;
 			}
-			fragColor = vec4(mix(bg.rgb, inspRgb, outA), outA + bg.a * (1.0 - outA));
+			fragColor = porterDuffOver(bg, inspRgb, outA);
 			return;
 		}
 
@@ -512,7 +562,7 @@ void main() {
 				inspRgb = mix(src.rgb, mapRgb, uInspectOpacity);
 			}
 			float outA = src.a;
-			fragColor = vec4(mix(bg.rgb, inspRgb, outA), outA + bg.a * (1.0 - outA));
+			fragColor = porterDuffOver(bg, inspRgb, outA);
 			return;
 		}
 
@@ -521,17 +571,18 @@ void main() {
 				fragColor = bg;
 				return;
 			}
-			vec3 inspRgb = uMaskMode == 1
-				? mix(src.rgb, vec3(0.95, 0.22, 0.24), effMask * 0.65)
-				: mix(vec3(0.90, 0.18, 0.22), src.rgb, effMask);
-			float outA = uMaskMode == 1
-				? max(src.a, effMask * 0.65)
-				: max(src.a, (1.0 - effMask) * 0.48);
+			if (uMaskMode == 0) {
+				// Photoshop-style crisp grayscale solo mask view (white = revealed, black = hidden)
+				fragColor = vec4(vec3(effMask), 1.0);
+				return;
+			}
+			vec3 inspRgb = mix(src.rgb, vec3(0.95, 0.22, 0.24), effMask * 0.65);
+			float outA = max(src.a, effMask * 0.65);
 			if (outA <= 0.001) {
 				fragColor = bg;
 				return;
 			}
-			fragColor = vec4(mix(bg.rgb, inspRgb, outA), outA + bg.a * (1.0 - outA));
+			fragColor = porterDuffOver(bg, inspRgb, outA);
 			return;
 		}
 
@@ -547,7 +598,7 @@ void main() {
 					return;
 				}
 				vec3 dimRgb = src.rgb * 0.45;
-				fragColor = vec4(mix(bg.rgb, dimRgb, src.a), src.a + bg.a * (1.0 - src.a));
+				fragColor = porterDuffOver(bg, dimRgb, src.a);
 				return;
 			}
 			vec4 seg = texture(uSegTex, sUv);
@@ -557,7 +608,7 @@ void main() {
 				return;
 			}
 			vec3 inspRgb = src.a > 0.001 ? mix(src.rgb, seg.rgb, uInspectOpacity) : seg.rgb;
-			fragColor = vec4(mix(bg.rgb, inspRgb, outA), outA + bg.a * (1.0 - outA));
+			fragColor = porterDuffOver(bg, inspRgb, outA);
 			return;
 		}
 
@@ -575,13 +626,13 @@ void main() {
 				mapRgb = linearToSrgb(applyGpuDelight(srgbToLinear(src.rgb), layerUv, prevStrength));
 			}
 			vec3 inspRgb = mix(src.rgb, mapRgb, uInspectOpacity);
-			fragColor = vec4(mix(bg.rgb, inspRgb, src.a), src.a + bg.a * (1.0 - src.a));
+			fragColor = porterDuffOver(bg, inspRgb, src.a);
 			return;
 		}
 	}
 
 	float alpha = src.a * uOpacity;
-	if (uHasMask == 1 && uMaskMode == 0) {
+	if (uHasMask == 1 && uMaskMode == 0 && uMaskDisabled == 0) {
 		alpha *= effMask;
 	}
 	if (uHasClipBase == 1) {
@@ -593,15 +644,21 @@ void main() {
 		}
 	}
 
+	float rubylithOverlayA = 0.0;
+	if (uMaskRubylith == 1 && uHasMask == 1 && uMaskDisabled == 0) {
+		rubylithOverlayA = uMaskMode == 1 ? effMask * 0.44 : (1.0 - effMask) * 0.44;
+	}
+
 	if (alpha <= 0.001) {
+		if (rubylithOverlayA > 0.001) {
+			fragColor = porterDuffOver(bg, vec3(0.88, 0.16, 0.18), rubylithOverlayA);
+			return;
+		}
 		fragColor = bg;
 		return;
 	}
 
 	vec3 rgb = adjustColor(src.rgb, layerUv);
-	if (uHasMask == 1 && uMaskMode == 1 && effMask > 0.01) {
-		rgb = mix(rgb, vec3(0.95, 0.20, 0.25), effMask * 0.48);
-	}
 
 	// 3D Cook-Torrance GGX PBR Relighting (or Sobel depth bump fallback) in linear space
 	if (uRelightEnabled > 0.5 && (uHasNormal == 1 || (uHasDepth == 1 && uBumpFromDepth == 1))) {
@@ -816,10 +873,14 @@ void main() {
 	}
 
 	vec3 blended = applyBlend(bg.rgb, rgb, uBlendMode);
-	vec3 finalRgb = mix(bg.rgb, blended, alpha);
-	float finalA = alpha + bg.a * (1.0 - alpha);
+	vec3 srcComp = mix(rgb, blended, bg.a);
+	vec4 outCol = porterDuffOver(bg, srcComp, alpha);
 
-	fragColor = vec4(finalRgb, finalA);
+	if (rubylithOverlayA > 0.001) {
+		outCol = porterDuffOver(outCol, vec3(0.88, 0.16, 0.18), rubylithOverlayA);
+	}
+
+	fragColor = outCol;
 }
 `
 
@@ -838,6 +899,8 @@ uniform float uOccOpacity;
 uniform int uOccHasMask;
 uniform int uOccMaskMode;
 uniform int uOccMaskInverted;
+uniform float uOccMaskDensity;
+uniform int uOccMaskDisabled;
 uniform float uParallaxEnabled;
 uniform vec2 uParallaxOffset;
 uniform float uOccZDepth;
@@ -858,10 +921,11 @@ float sampleOccAlpha(vec2 artUv) {
 		return 0.0;
 	}
 	float a = texture(uOccTex, uv).a * uOccOpacity;
-	if (uOccHasMask == 1 && uOccMaskMode == 0) {
+	if (uOccHasMask == 1 && uOccMaskMode == 0 && uOccMaskDisabled == 0) {
 		vec4 ms = texture(uOccMaskTex, uv);
 		float em = ms.r * ms.a;
 		if (uOccMaskInverted == 1) em = 1.0 - em;
+		em = mix(1.0, em, clamp(uOccMaskDensity, 0.0, 1.0));
 		a *= em;
 	}
 	return clamp(a, 0.0, 1.0);
@@ -933,6 +997,8 @@ uniform float uOpacity;
 uniform int uHasMask;
 uniform int uMaskMode;
 uniform int uMaskInverted;
+uniform float uMaskDensity;
+uniform int uMaskDisabled;
 uniform int uHasDepth;
 uniform vec4 uDepthUvXform;
 uniform float uLayerZDepth;
@@ -952,10 +1018,11 @@ void main() {
 	}
 
 	float a = texture(uLayerTex, layerUv).a * uOpacity;
-	if (uHasMask == 1 && uMaskMode == 0) {
+	if (uHasMask == 1 && uMaskMode == 0 && uMaskDisabled == 0) {
 		vec4 ms = texture(uMaskTex, layerUv);
 		float em = ms.r * ms.a;
 		if (uMaskInverted == 1) em = 1.0 - em;
+		em = mix(1.0, em, clamp(uMaskDensity, 0.0, 1.0));
 		a *= em;
 	}
 	if (a <= 0.02) {
@@ -1025,6 +1092,8 @@ uniform float uHalftoneScale;
 uniform float uRisograph;
 uniform float uPaperEmboss;
 uniform float uBloom;
+uniform int uOutputPremult;
+uniform int uShowZebras;
 
 // 16-tap Vogel disk offsets
 const vec2 VOGEL[16] = vec2[16](
@@ -1067,7 +1136,9 @@ float sampleAlignedDepth(vec2 topUv) {
 
 void main() {
 	if (uWipeEnabled > 0.5 && vTopUv.x < uWipeX) {
-		fragColor = texture(uRawTex, vFboUv);
+		vec4 rawOut = texture(uRawTex, vFboUv);
+		if (uOutputPremult == 1) rawOut.rgb *= rawOut.a;
+		fragColor = rawOut;
 		return;
 	}
 
@@ -1081,7 +1152,8 @@ void main() {
 			float radiusPx = coc * uMaxBlurPx;
 			if (radiusPx > 0.5) {
 				vec2 pxScale = radiusPx / max(uResolution, vec2(1.0));
-				vec4 acc = base;
+				vec3 accRgb = base.rgb * base.a;
+				float accA = base.a;
 				float wSum = 1.0;
 				for (int i = 0; i < 16; i++) {
 					vec2 sampleUv = clamp(vFboUv + vec2(VOGEL[i].x, -VOGEL[i].y) * pxScale, vec2(0.0), vec2(1.0));
@@ -1090,11 +1162,14 @@ void main() {
 					float sDepth = sampleAlignedDepth(sampleTopUv);
 					float sCoc = clamp(abs(sDepth - uFocusDepth) * uAperture * 2.2, 0.0, 1.0);
 					float fgGate = sDepth > d + 0.04 ? sCoc : 1.0;
-					float w = fgGate * (0.25 + 0.75 * sCoc) * (0.4 + 0.6 * s.a);
-					acc += s * w;
+					float w = fgGate * (0.25 + 0.75 * sCoc);
+					accRgb += s.rgb * s.a * w;
+					accA += s.a * w;
 					wSum += w;
 				}
-				base = acc / wSum;
+				float outA = clamp(accA / max(wSum, 1e-5), 0.0, 1.0);
+				vec3 outRgb = accA > 1e-4 ? clamp(accRgb / accA, 0.0, 1.0) : vec3(0.0);
+				base = vec4(outRgb, outA);
 			}
 		}
 
@@ -1186,6 +1261,21 @@ void main() {
 	float triDither = (n1 + n2 - 1.0) * (0.5 / 255.0);
 	base.rgb = clamp(base.rgb + vec3(triDither) * base.a, 0.0, 1.0);
 
+	// Highlight & Shadow Clipping Zebras (screen preview only, excluded from straight-alpha exports)
+	if (uShowZebras == 1 && uOutputPremult == 1 && base.a > 0.1) {
+		float peak = max(base.r, max(base.g, base.b));
+		if (peak >= 0.992) {
+			float stripe = mod(floor((gl_FragCoord.x + gl_FragCoord.y) / 5.0), 2.0);
+			base.rgb = mix(vec3(0.88, 0.20, 0.16), vec3(0.99, 0.96, 0.92), stripe);
+		} else if (peak <= 0.008) {
+			float stripe = mod(floor((gl_FragCoord.x - gl_FragCoord.y) / 5.0), 2.0);
+			base.rgb = mix(vec3(0.77, 0.41, 0.12), vec3(0.12, 0.10, 0.09), stripe);
+		}
+	}
+
+	if (uOutputPremult == 1) {
+		base.rgb *= base.a;
+	}
 	fragColor = base;
 }
 `
@@ -1204,12 +1294,59 @@ uniform float uZoom;
 uniform vec3 uWorkspaceBg;
 uniform float uHasBgColor;
 uniform vec3 uBgColor;
+uniform int uWrapMode;
+uniform int uPixelArtMode;
+
+// Samples premultiplied artboard FBO cleanly across all zoom levels:
+// <= 100%: trilinear mipmap / linear filtering (zero shimmer)
+// > 100%: analytical sharp-texel anti-aliasing (or pure GL_NEAREST in Pixel Art mode)
+vec4 sampleArtboard(vec2 artUv) {
+	if (uPixelArtMode == 1) {
+		return texture(uFinalTex, vec2(artUv.x, 1.0 - artUv.y));
+	}
+	vec2 fboSize = vec2(textureSize(uFinalTex, 0));
+	float pxPerTexel = uZoom * (uArtboardPx.x / max(fboSize.x, 1.0));
+	if (pxPerTexel <= 1.05) {
+		return texture(uFinalTex, vec2(artUv.x, 1.0 - artUv.y));
+	}
+	vec2 texelPos = artUv * fboSize;
+	vec2 p = texelPos - 0.5;
+	vec2 i = floor(p);
+	vec2 f = p - i;
+	vec2 aa = clamp((f - 0.5) * pxPerTexel + 0.5, 0.0, 1.0);
+	vec2 halfTexel = 0.5 / max(fboSize, vec2(1.0));
+	vec2 sharpUv = clamp((i + 0.5 + aa) / max(fboSize, vec2(1.0)), halfTexel, 1.0 - halfTexel);
+	return texture(uFinalTex, vec2(sharpUv.x, 1.0 - sharpUv.y));
+}
 
 void main() {
 	vec2 screenPx = vTopUv * uViewportPx;
 	vec2 artPx = (screenPx - uPanPx) / uZoom;
 
-	if (artPx.x < 0.0 || artPx.y < 0.0 || artPx.x > uArtboardPx.x || artPx.y > uArtboardPx.y) {
+	// Crisp 10px screen-space transparency checkerboard
+	vec2 cell = floor(screenPx / 10.0);
+	float checker = mod(cell.x + cell.y, 2.0);
+	vec3 checkCol = mix(vec3(0.84, 0.84, 0.84), vec3(0.94, 0.94, 0.94), checker);
+	vec3 artBg = uHasBgColor > 0.5 ? uBgColor : checkCol;
+
+	bool outside =
+		artPx.x < 0.0 || artPx.y < 0.0 || artPx.x > uArtboardPx.x || artPx.y > uArtboardPx.y;
+
+	if (outside) {
+		if (uWrapMode > 0) {
+			vec2 rawUv = artPx / uArtboardPx;
+			vec2 tileIdx = floor(rawUv);
+			vec2 wUv = fract(rawUv);
+			if (uWrapMode == 2 && mod(abs(tileIdx.y), 2.0) > 0.5) {
+				wUv.x = fract(wUv.x + 0.5);
+			} else if (uWrapMode == 3 && mod(abs(tileIdx.x), 2.0) > 0.5) {
+				wUv.y = fract(wUv.y + 0.5);
+			}
+			vec4 ghost = sampleArtboard(wUv);
+			vec3 ghostRgb = ghost.rgb + artBg * (1.0 - ghost.a);
+			fragColor = vec4(mix(uWorkspaceBg, ghostRgb, 0.82), 1.0);
+			return;
+		}
 		// Subtle drop shadow around artboard
 		vec2 clamped = clamp(artPx, vec2(0.0), uArtboardPx);
 		float d = length((artPx - clamped) * uZoom);
@@ -1218,15 +1355,196 @@ void main() {
 		return;
 	}
 
-	// Crisp 12px screen-space transparency checkerboard
-	vec2 cell = floor(screenPx / 10.0);
-	float checker = mod(cell.x + cell.y, 2.0);
-	vec3 checkCol = mix(vec3(0.84, 0.84, 0.84), vec3(0.94, 0.94, 0.94), checker);
-	vec3 artBg = uHasBgColor > 0.5 ? uBgColor : checkCol;
-
 	vec2 artUv = artPx / uArtboardPx;
-	vec4 comp = texture(uFinalTex, vec2(artUv.x, 1.0 - artUv.y));
-	vec3 outRgb = mix(artBg, comp.rgb, comp.a);
+	vec4 comp = sampleArtboard(artUv);
+	vec3 outRgb = comp.rgb + artBg * (1.0 - comp.a);
 	fragColor = vec4(outRgb, 1.0);
+}
+`
+
+export const FX_BLUR_FRAG = `#version 300 es
+precision highp float;
+
+in vec2 vFboUv;
+out vec4 fragColor;
+
+uniform sampler2D uSrcTex;
+uniform vec2 uTexelDir;
+uniform float uRadiusPx;
+
+void main() {
+	float r = clamp(uRadiusPx, 0.0, 96.0);
+	if (r < 0.15) {
+		fragColor = texture(uSrcTex, vFboUv);
+		return;
+	}
+	float sigma = max(0.5, r * 0.45);
+	float inv2s2 = 0.5 / (sigma * sigma);
+	float stepPx = r / 8.0;
+
+	vec3 rgbAccum = vec3(0.0);
+	float aAccum = 0.0;
+	float wSum = 0.0;
+	for (int i = -8; i <= 8; i++) {
+		float fi = float(i);
+		float d = fi * stepPx;
+		float w = exp(-d * d * inv2s2);
+		vec2 uv = vFboUv + uTexelDir * d;
+		vec4 s = (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0)
+			? vec4(0.0)
+			: texture(uSrcTex, uv);
+		rgbAccum += s.rgb * s.a * w;
+		aAccum += s.a * w;
+		wSum += w;
+	}
+	float outA = clamp(aAccum / max(wSum, 1e-5), 0.0, 1.0);
+	vec3 outRgb = outA > 1e-4 ? (rgbAccum / max(aAccum, 1e-4)) : vec3(0.0);
+	fragColor = vec4(outRgb, outA);
+}
+`
+
+export const FX_STYLE_FRAG = `#version 300 es
+precision highp float;
+
+in vec2 vFboUv;
+out vec4 fragColor;
+
+uniform sampler2D uBackdrop;
+uniform sampler2D uSrcTex;
+uniform int uMode; // 0 = tinted alpha halo (drop shadow / outer glow), 1 = layer + stroke + blend
+uniform vec2 uOffsetUv;
+uniform vec3 uTintColor;
+uniform float uTintOpacity;
+uniform float uSpread;
+uniform int uScreenBlend;
+uniform int uStrokeEnabled;
+uniform float uStrokeWidthPx;
+uniform int uStrokePos; // 0 = outside, 1 = center, 2 = inside
+uniform vec3 uStrokeColor;
+uniform float uStrokeOpacity;
+uniform vec2 uFboTexelSize;
+uniform int uBlendMode;
+uniform float uOpacity;
+
+float blendOverlayCh(float b, float s) {
+	return b < 0.5 ? (2.0 * b * s) : (1.0 - 2.0 * (1.0 - b) * (1.0 - s));
+}
+
+float blendSoftLightCh(float b, float s) {
+	return s < 0.5
+		? b - (1.0 - 2.0 * s) * b * (1.0 - b)
+		: b + (2.0 * s - 1.0) * (sqrt(max(b, 0.0)) - b);
+}
+
+vec3 applyFxBlend(vec3 b, vec3 s, int mode) {
+	if (mode == 1) return b * s;
+	if (mode == 2) return 1.0 - (1.0 - b) * (1.0 - s);
+	if (mode == 3) return vec3(blendOverlayCh(b.r, s.r), blendOverlayCh(b.g, s.g), blendOverlayCh(b.b, s.b));
+	if (mode == 4) return min(b, s);
+	if (mode == 5) return max(b, s);
+	if (mode == 6) return clamp(b / max(1.0 - s, vec3(0.001)), 0.0, 1.0);
+	if (mode == 7) return 1.0 - clamp((1.0 - b) / max(s, vec3(0.001)), 0.0, 1.0);
+	if (mode == 8) return vec3(blendOverlayCh(s.r, b.r), blendOverlayCh(s.g, b.g), blendOverlayCh(s.b, b.b));
+	if (mode == 9) return vec3(blendSoftLightCh(b.r, s.r), blendSoftLightCh(b.g, s.g), blendSoftLightCh(b.b, s.b));
+	if (mode == 10) return abs(b - s);
+	if (mode == 11) return b + s - 2.0 * b * s;
+	return s;
+}
+
+float sampleAlphaClamped(vec2 uv) {
+	if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 0.0;
+	return texture(uSrcTex, uv).a;
+}
+
+void main() {
+	vec4 bg = texture(uBackdrop, vFboUv);
+
+	if (uMode == 0) {
+		vec2 suv = vFboUv + uOffsetUv;
+		float rawA = sampleAlphaClamped(suv);
+		float sp = clamp(uSpread, 0.0, 0.92);
+		float shapedA = sp > 0.001 ? clamp(rawA / max(1.0 - sp, 0.08), 0.0, 1.0) : rawA;
+		float a = clamp(shapedA * uTintOpacity * uOpacity, 0.0, 1.0);
+		if (a <= 0.001) {
+			fragColor = bg;
+			return;
+		}
+		vec3 col = uScreenBlend == 1
+			? mix(uTintColor, 1.0 - (1.0 - bg.rgb) * (1.0 - uTintColor), bg.a)
+			: uTintColor;
+		float finalA = a + bg.a * (1.0 - a);
+		vec3 finalRgb = finalA > 1e-5
+			? (col * a + bg.rgb * bg.a * (1.0 - a)) / finalA
+			: vec3(0.0);
+		fragColor = vec4(finalRgb, finalA);
+		return;
+	}
+
+	vec4 src = texture(uSrcTex, vFboUv);
+	vec3 layerRgb = src.rgb;
+	float layerA = src.a;
+
+	if (uStrokeEnabled == 1 && uStrokeWidthPx > 0.1 && uStrokeOpacity > 0.001) {
+		float sw = clamp(uStrokeWidthPx, 0.25, 48.0);
+		float maxA = layerA;
+		float minA = layerA;
+		float rOuter = uStrokePos == 0 ? sw : (uStrokePos == 1 ? sw * 0.5 : 0.0);
+		float rInner = uStrokePos == 2 ? sw : (uStrokePos == 1 ? sw * 0.5 : 0.0);
+
+		for (int i = 0; i < 16; i++) {
+			float ang = float(i) * 0.39269908; // 2*PI / 16
+			vec2 dir = vec2(cos(ang), sin(ang)) * uFboTexelSize;
+			if (rOuter > 0.05) {
+				maxA = max(maxA, sampleAlphaClamped(vFboUv + dir * rOuter));
+				if (rOuter > 3.0) {
+					maxA = max(maxA, sampleAlphaClamped(vFboUv + dir * (rOuter * 0.55)));
+				}
+			}
+			if (rInner > 0.05) {
+				minA = min(minA, sampleAlphaClamped(vFboUv + dir * rInner));
+				if (rInner > 3.0) {
+					minA = min(minA, sampleAlphaClamped(vFboUv + dir * (rInner * 0.55)));
+				}
+			}
+		}
+
+		float strokeCov = 0.0;
+		if (uStrokePos == 0) {
+			strokeCov = clamp(maxA - layerA, 0.0, 1.0);
+		} else if (uStrokePos == 2) {
+			strokeCov = clamp(layerA * (1.0 - minA), 0.0, 1.0);
+		} else {
+			strokeCov = clamp(max(maxA - layerA, layerA * (1.0 - minA)), 0.0, 1.0);
+		}
+		float stA = strokeCov * uStrokeOpacity;
+		if (uStrokePos == 0) {
+			// Stroke sits cleanly around/behind translucent fringes
+			float combA = layerA + stA * (1.0 - layerA);
+			if (combA > 1e-4) {
+				layerRgb = (layerRgb * layerA + uStrokeColor * stA * (1.0 - layerA)) / combA;
+			}
+			layerA = combA;
+		} else {
+			// Center / Inside stroke paints over the layer interior edge
+			float combA = stA + layerA * (1.0 - stA);
+			if (combA > 1e-4) {
+				layerRgb = (uStrokeColor * stA + layerRgb * layerA * (1.0 - stA)) / combA;
+			}
+			layerA = combA;
+		}
+	}
+
+	float alpha = clamp(layerA * uOpacity, 0.0, 1.0);
+	if (alpha <= 0.001) {
+		fragColor = bg;
+		return;
+	}
+	vec3 blended = applyFxBlend(bg.rgb, layerRgb, uBlendMode);
+	vec3 srcComp = mix(layerRgb, blended, bg.a);
+	float finalA = alpha + bg.a * (1.0 - alpha);
+	vec3 finalRgb = finalA > 1e-5
+		? (srcComp * alpha + bg.rgb * bg.a * (1.0 - alpha)) / finalA
+		: vec3(0.0);
+	fragColor = vec4(finalRgb, finalA);
 }
 `

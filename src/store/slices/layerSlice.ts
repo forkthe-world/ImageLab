@@ -2,6 +2,7 @@ import { applyCanvasCrop, applyCanvasResize } from '../../lib/canvasCrop'
 import { DEFAULT_ADJUSTMENTS, DEFAULT_POST_FX } from '../../lib/demoProjects'
 import { makeId } from '../../lib/id'
 import { computeAlignedLayerPatches, computeDistributedLayerPatches } from '../../lib/layerAlign'
+import { computeLayerConversion, type LayerConversionResult } from '../../lib/layerConvert'
 import {
 	buildRasterizedLayerRecord,
 	mergeLayersToRaster,
@@ -15,18 +16,73 @@ import {
 	stepLayerBlockOrder,
 	toggleSelectionId
 } from '../../lib/layerSelection'
+import {
+	bakeOpacityMaskIntoImageDataUrl,
+	createSolidMaskDataUrl,
+	extractSelectionFromMaskDataUrl
+} from '../../lib/maskOps'
 import { pickClosestAspectRatio } from '../../lib/perceptionAlign'
-import type { Layer, StudioDocument, VectorShapeSpec } from '../../lib/types'
+import {
+	buildSelectionMaskDataUrl,
+	buildSelectionMaskDataUrlAsync,
+	clampSelectionToCanvas
+} from '../../lib/selectionOps'
+import type { Layer, StudioDocument, VectorBooleanOp, VectorShapeSpec } from '../../lib/types'
+import { computeLayersVectorBoolean } from '../../lib/vectorBoolean'
+import { convertShapeSpecToPath, reframeVectorPathBounds } from '../../lib/vectorPath'
 import { buildVectorShapeSvg } from '../../lib/vectorShapes'
 import { getActiveDocument, pushDocHistory, updateActiveDoc } from '../studioHelpers'
 import type { StudioSliceCreator, StudioState } from '../studioTypes'
 
+export function cloneLayerForDocument(
+	srcLayer: Layer,
+	dstDoc: StudioDocument,
+	targetX?: number,
+	targetY?: number
+): { clone: Layer; nextDst: StudioDocument } {
+	const clone: Layer = structuredClone(srcLayer)
+	clone.id = makeId('layer')
+	delete clone.groupId
+	const bw = clone.width * Math.abs(clone.scaleX || 1)
+	const bh = clone.height * Math.abs(clone.scaleY || 1)
+	if (typeof targetX === 'number' && Number.isFinite(targetX)) {
+		clone.x = Math.round(targetX - bw * 0.5)
+	} else {
+		clone.x = Math.round((dstDoc.width - bw) * 0.5)
+	}
+	if (typeof targetY === 'number' && Number.isFinite(targetY)) {
+		clone.y = Math.round(targetY - bh * 0.5)
+	} else {
+		clone.y = Math.round((dstDoc.height - bh) * 0.5)
+	}
+	const nextDst = pushDocHistory(
+		{
+			...dstDoc,
+			layers: [...dstDoc.layers, clone],
+			selectedLayerId: clone.id,
+			modifiedAt: Date.now()
+		},
+		`Copy "${srcLayer.name}"`,
+		'layer'
+	)
+	return { clone, nextDst }
+}
+
 export type LayerSlice = Pick<
 	StudioState,
 	| 'addBlankPaintLayer'
+	| 'addAiGuideLayer'
+	| 'toggleLayerAiGuide'
 	| 'addVectorShapeLayer'
+	| 'addVectorPathLayer'
+	| 'updateVectorPathSpec'
+	| 'convertLayerShapeToPath'
+	| 'applyVectorBoolean'
 	| 'stampVectorShapeOnLayer'
 	| 'rasterizeLayer'
+	| 'convertLayerType'
+	| 'applyLayerConversionResult'
+	| 'setLayerSampling'
 	| 'addLayerModule'
 	| 'removeLayerModule'
 	| 'updateVectorShapeSpec'
@@ -45,6 +101,7 @@ export type LayerSlice = Pick<
 	| 'deleteLayers'
 	| 'duplicateLayer'
 	| 'duplicateLayers'
+	| 'copyLayerToDocument'
 	| 'soloLayer'
 	| 'flipLayer'
 	| 'flipLayers'
@@ -80,9 +137,31 @@ export type LayerSlice = Pick<
 	| 'moveLayersOrder'
 	| 'reorderLayerByIndex'
 	| 'reorderLayersToTarget'
+	| 'addLayerMask'
+	| 'toggleLayerMaskDisabled'
+	| 'fillLayerMask'
+	| 'applyLayerMask'
+	| 'loadMaskAsSelection'
 	| 'clearLayerMask'
 	| 'invertLayerMask'
 >
+
+export function nextPaintLayerName(layers: ReadonlyArray<Pick<Layer, 'name'>>): string {
+	let maxNum = 0
+	for (const layer of layers) {
+		const trimmed = layer.name.trim()
+		if (trimmed === 'Paint Layer') {
+			maxNum = Math.max(maxNum, 1)
+			continue
+		}
+		const m = /^Paint Layer\s+(\d+)$/i.exec(trimmed)
+		if (m) {
+			const n = Number.parseInt(m[1]!, 10)
+			if (Number.isFinite(n) && n > maxNum) maxNum = n
+		}
+	}
+	return `Paint Layer ${maxNum + 1}`
+}
 
 export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 	addBlankPaintLayer: () => {
@@ -91,7 +170,7 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 			updateActiveDoc(s, (doc) => {
 				const layer: Layer = {
 					id,
-					name: 'Paint Layer',
+					name: nextPaintLayerName(doc.layers),
 					kind: 'raster',
 					visible: true,
 					locked: false,
@@ -143,7 +222,8 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 			polygon: 'Polygon',
 			star: 'Star',
 			line: 'Line',
-			arrow: 'Arrow'
+			arrow: 'Arrow',
+			path: 'Vector Path'
 		}
 		set((s) => ({
 			...updateActiveDoc(s, (doc) => {
@@ -184,19 +264,362 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 		return id
 	},
 
+	addAiGuideLayer: () => {
+		let targetId = ''
+		set((s) => {
+			const doc = getActiveDocument(s)
+			const existing = doc.layers.find((l) => l.isAiGuide)
+			if (existing) {
+				targetId = existing.id
+				return {
+					...updateActiveDoc(s, (d) => ({
+						...d,
+						selectedLayerId: existing.id,
+						layers: d.layers.map((l) =>
+							l.id === existing.id ? { ...l, visible: true, locked: false } : l
+						),
+						modifiedAt: Date.now()
+					})),
+					selectedLayerIds: [existing.id],
+					layerEditTarget: 'content',
+					activeTool: 'paint',
+					brushColor: '#e58e45',
+					toast: {
+						id: Date.now(),
+						message: `Active on "${existing.name}" (excluded from exports, guides AI)`,
+						tone: 'info'
+					}
+				}
+			}
+			targetId = makeId('guide')
+			const guideCount = doc.layers.filter((l) => l.isAiGuide).length
+			const name = guideCount === 0 ? 'AI Guide' : `AI Guide ${guideCount + 1}`
+			return {
+				...updateActiveDoc(s, (d) => {
+					const layer: Layer = {
+						id: targetId,
+						name,
+						kind: 'raster',
+						visible: true,
+						locked: false,
+						opacity: 0.92,
+						blendMode: 'normal',
+						x: 0,
+						y: 0,
+						width: d.width,
+						height: d.height,
+						scaleX: 1,
+						scaleY: 1,
+						rotation: 0,
+						zDepth: 0.95,
+						isAiGuide: true,
+						colorTag: 'amber',
+						maskInverted: false,
+						maskFeather: 0,
+						adjustments: { ...DEFAULT_ADJUSTMENTS },
+						perception: {}
+					}
+					return pushDocHistory(
+						{ ...d, layers: [...d.layers, layer], selectedLayerId: targetId },
+						'Add AI Guide Layer',
+						'layer'
+					)
+				}),
+				selectedLayerIds: [targetId],
+				layerEditTarget: 'content',
+				activeTool: 'paint',
+				brushColor: '#e58e45',
+				toast: {
+					id: Date.now(),
+					message: 'Created AI Guide layer (draw arrows, shapes, or text — excluded from exports)',
+					tone: 'info'
+				}
+			}
+		})
+		return targetId
+	},
+
+	toggleLayerAiGuide: (layerId) =>
+		set((s) =>
+			updateActiveDoc(s, (doc) => {
+				const target = doc.layers.find((l) => l.id === layerId)
+				if (!target) return doc
+				const nextGuide = !target.isAiGuide
+				const nextDoc: StudioDocument = {
+					...doc,
+					layers: doc.layers.map((l) =>
+						l.id === layerId
+							? {
+									...l,
+									isAiGuide: nextGuide || undefined,
+									colorTag:
+										nextGuide && (!l.colorTag || l.colorTag === 'none') ? 'amber' : l.colorTag
+								}
+							: l
+					),
+					modifiedAt: Date.now()
+				}
+				return pushDocHistory(nextDoc, nextGuide ? 'Mark as AI Guide' : 'Unmark AI Guide', 'layer')
+			})
+		),
+
+	addVectorPathLayer: (params) => {
+		const id = makeId('path')
+		const reframed = reframeVectorPathBounds(params.path, params.x, params.y, params.strokeWidth)
+		const shapeSpec: VectorShapeSpec = {
+			kind: 'path',
+			width: reframed.width,
+			height: reframed.height,
+			fillColor: params.fillColor,
+			fillOpacity: params.fillOpacity,
+			strokeColor: params.strokeColor,
+			strokeWidth: params.strokeWidth,
+			path: reframed.path
+		}
+		const svgMarkup = buildVectorShapeSvg(shapeSpec)
+		set((s) => ({
+			...updateActiveDoc(s, (doc) => {
+				const pathNum = doc.layers.filter((l) => l.shapeSpec?.kind === 'path').length + 1
+				const layer: Layer = {
+					id,
+					name: params.name ?? `Path ${pathNum}`,
+					kind: 'svg',
+					visible: true,
+					locked: false,
+					opacity: 1,
+					blendMode: 'normal',
+					x: reframed.x,
+					y: reframed.y,
+					width: reframed.width,
+					height: reframed.height,
+					scaleX: 1,
+					scaleY: 1,
+					rotation: 0,
+					zDepth: 0.5,
+					svgMarkup,
+					shapeSpec,
+					enabledModules: ['shape'],
+					maskInverted: false,
+					maskFeather: 0,
+					adjustments: { ...DEFAULT_ADJUSTMENTS },
+					perception: {}
+				}
+				return pushDocHistory(
+					{ ...doc, layers: [...doc.layers, layer], selectedLayerId: id },
+					'Draw Vector Path',
+					'layer'
+				)
+			}),
+			selectedLayerIds: [id],
+			focusedLayerModule: 'shape'
+		}))
+		return id
+	},
+
+	updateVectorPathSpec: (layerId, path, opts) =>
+		set((s) => {
+			const doc = getActiveDocument(s)
+			const existing = doc.layers.find((l) => l.id === layerId)
+			if (!existing?.shapeSpec) return {}
+			const cur = existing.shapeSpec
+			const shouldReframe = opts?.reframe !== false
+			const reframed = shouldReframe
+				? reframeVectorPathBounds(path, existing.x, existing.y, cur.strokeWidth)
+				: {
+						path,
+						x: existing.x,
+						y: existing.y,
+						width: cur.width,
+						height: cur.height
+					}
+			const nextSpec: VectorShapeSpec = {
+				...cur,
+				kind: 'path',
+				width: reframed.width,
+				height: reframed.height,
+				path: reframed.path
+			}
+			const svgMarkup = buildVectorShapeSvg(nextSpec)
+			return updateActiveDoc(s, (d) => {
+				const nextDoc: StudioDocument = {
+					...d,
+					layers: d.layers.map((l) =>
+						l.id === layerId
+							? {
+									...l,
+									x: reframed.x,
+									y: reframed.y,
+									width: reframed.width,
+									height: reframed.height,
+									shapeSpec: nextSpec,
+									svgMarkup
+								}
+							: l
+					),
+					modifiedAt: Date.now()
+				}
+				return opts?.commit
+					? pushDocHistory(nextDoc, opts.label ?? 'Edit Vector Nodes', 'layer')
+					: nextDoc
+			})
+		}),
+
+	convertLayerShapeToPath: (layerId) => {
+		let converted = false
+		set((s) => {
+			const doc = getActiveDocument(s)
+			const existing = doc.layers.find((l) => l.id === layerId)
+			if (!existing?.shapeSpec) return {}
+			if (existing.shapeSpec.kind === 'path' && existing.shapeSpec.path) {
+				converted = true
+				return {}
+			}
+			const path = convertShapeSpecToPath(existing.shapeSpec)
+			const nextSpec: VectorShapeSpec = {
+				...existing.shapeSpec,
+				kind: 'path',
+				path
+			}
+			converted = true
+			return updateActiveDoc(s, (d) =>
+				pushDocHistory(
+					{
+						...d,
+						layers: d.layers.map((l) =>
+							l.id === layerId
+								? { ...l, shapeSpec: nextSpec, svgMarkup: buildVectorShapeSvg(nextSpec) }
+								: l
+						),
+						modifiedAt: Date.now()
+					},
+					'Convert to Vector Path',
+					'layer'
+				)
+			)
+		})
+		return converted
+	},
+
+	applyVectorBoolean: (op, explicitLayerIds) => {
+		let createdId: string | null = null
+		set((s) => {
+			const doc = getActiveDocument(s)
+			const targetIds = new Set(
+				explicitLayerIds && explicitLayerIds.length >= 2
+					? explicitLayerIds
+					: normalizeSelectedIds(
+							doc.layers.map((l) => l.id),
+							s.selectedLayerIds,
+							doc.selectedLayerId
+						)
+			)
+			const ordered = doc.layers.filter((l) => targetIds.has(l.id) && Boolean(l.shapeSpec))
+			if (ordered.length < 2) {
+				return {
+					toast: {
+						id: Date.now(),
+						message: 'Select at least 2 vector shape/path layers for Pathfinder booleans',
+						tone: 'info'
+					}
+				}
+			}
+			const baseStyle = ordered[0]!.shapeSpec!
+			const res = computeLayersVectorBoolean(ordered, op, baseStyle.strokeWidth)
+			if (!res) {
+				return {
+					toast: {
+						id: Date.now(),
+						message: 'Boolean result is empty (shapes do not overlap for this operation)',
+						tone: 'info'
+					}
+				}
+			}
+
+			const id = makeId('bool')
+			createdId = id
+			const shapeSpec: VectorShapeSpec = {
+				...baseStyle,
+				kind: 'path',
+				width: res.width,
+				height: res.height,
+				path: res.path
+			}
+			const opNames: Record<VectorBooleanOp, string> = {
+				unite: 'Unite',
+				subtract: 'Subtract',
+				intersect: 'Intersect',
+				exclude: 'Exclude'
+			}
+			const mergedLayer: Layer = {
+				...ordered[ordered.length - 1]!,
+				id,
+				name: `${opNames[op]} Path`,
+				kind: 'svg',
+				x: res.x,
+				y: res.y,
+				width: res.width,
+				height: res.height,
+				scaleX: 1,
+				scaleY: 1,
+				rotation: 0,
+				shapeSpec,
+				svgMarkup: buildVectorShapeSvg(shapeSpec)
+			}
+
+			const removeIds = new Set(ordered.map((l) => l.id))
+			const insertAt = doc.layers.findIndex((l) => l.id === ordered[ordered.length - 1]!.id)
+			const kept: Layer[] = []
+			let inserted = false
+			for (let i = 0; i < doc.layers.length; i++) {
+				if (i === insertAt && !inserted) {
+					kept.push(mergedLayer)
+					inserted = true
+				}
+				if (!removeIds.has(doc.layers[i]!.id)) {
+					kept.push(doc.layers[i]!)
+				}
+			}
+			if (!inserted) kept.push(mergedLayer)
+
+			return {
+				...updateActiveDoc(s, (d) =>
+					pushDocHistory(
+						{
+							...d,
+							layers: kept,
+							selectedLayerId: id,
+							modifiedAt: Date.now()
+						},
+						`Pathfinder: ${opNames[op]}`,
+						'layer'
+					)
+				),
+				selectedLayerIds: [id],
+				selectedNodeIds: []
+			}
+		})
+		return createdId
+	},
+
 	addLayerModule: (layerId, mod) =>
 		set((s) => ({
-			...updateActiveDoc(s, (doc) => ({
-				...doc,
-				selectedLayerId: layerId,
-				layers: doc.layers.map((l) => {
+			...updateActiveDoc(s, (doc) => {
+				let changed = false
+				const layers = doc.layers.map((l) => {
 					if (l.id !== layerId) return l
 					const cur = l.enabledModules ?? []
 					if (cur.includes(mod)) return l
+					changed = true
 					return { ...l, enabledModules: [...cur, mod] }
-				}),
-				modifiedAt: Date.now()
-			})),
+				})
+				const nextDoc = {
+					...doc,
+					selectedLayerId: layerId,
+					layers,
+					modifiedAt: Date.now()
+				}
+				return changed ? pushDocHistory(nextDoc, `Enable ${mod}`, 'layer') : nextDoc
+			}),
 			rightPanelOpen: true,
 			inspectorTab: 'layer',
 			focusedLayerModule: mod
@@ -241,7 +664,8 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 						...l,
 						enabledModules: nextModules,
 						adjustments: nextAdj,
-						...(mod === 'mask' ? { maskDataUrl: undefined, maskFeather: 0 } : {})
+						...(mod === 'mask' ? { maskDataUrl: undefined, maskFeather: 0 } : {}),
+						...(mod === 'effects' ? { effects: undefined } : {})
 					}
 				})
 				const nextDoc: StudioDocument = {
@@ -272,9 +696,12 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 				cur.width === nextSpec.width &&
 				cur.height === nextSpec.height &&
 				cur.fillColor === nextSpec.fillColor &&
+				cur.fillOpacity === nextSpec.fillOpacity &&
 				cur.fillColor2 === nextSpec.fillColor2 &&
 				cur.useGradient === nextSpec.useGradient &&
 				cur.gradientAngle === nextSpec.gradientAngle &&
+				JSON.stringify(cur.patternFill ?? null) === JSON.stringify(nextSpec.patternFill ?? null) &&
+				JSON.stringify(cur.path ?? null) === JSON.stringify(nextSpec.path ?? null) &&
 				cur.strokeColor === nextSpec.strokeColor &&
 				cur.strokeWidth === nextSpec.strokeWidth &&
 				cur.cornerRadius === nextSpec.cornerRadius &&
@@ -301,10 +728,20 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 		}),
 
 	selectLayer: (id) =>
-		set((s) => ({
-			...updateActiveDoc(s, (doc) => ({ ...doc, selectedLayerId: id })),
-			selectedLayerIds: id ? [id] : []
-		})),
+		set((s) => {
+			const curDoc = getActiveDocument(s)
+			const switchedLayer = curDoc.selectedLayerId !== id
+			const nextLayer = id ? curDoc.layers.find((l) => l.id === id) : null
+			const nextTarget = !switchedLayer && nextLayer?.maskDataUrl ? s.layerEditTarget : 'content'
+			return {
+				...updateActiveDoc(s, (doc) => ({ ...doc, selectedLayerId: id })),
+				selectedLayerIds: id ? [id] : [],
+				layerEditTarget: nextTarget,
+				...(s.viewChannel === 'mask' && !nextLayer?.maskDataUrl
+					? { viewChannel: 'composite' as const }
+					: {})
+			}
+		}),
 
 	toggleLayerSelection: (id) =>
 		set((s) => {
@@ -582,6 +1019,32 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 			return copiedIds.length > 0 ? { ...nextDocs, selectedLayerIds: copiedIds } : nextDocs
 		}),
 
+	copyLayerToDocument: (sourceDocId, layerId, targetDocId, targetX, targetY) => {
+		let createdId: string | null = null
+		set((s) => {
+			if (sourceDocId === targetDocId) return {}
+			const srcDoc = s.documents.find((d) => d.id === sourceDocId)
+			const dstDoc = s.documents.find((d) => d.id === targetDocId)
+			if (!srcDoc || !dstDoc) return {}
+			const srcLayer = srcDoc.layers.find((l) => l.id === layerId)
+			if (!srcLayer) return {}
+
+			const { clone, nextDst } = cloneLayerForDocument(srcLayer, dstDoc, targetX, targetY)
+			createdId = clone.id
+			return {
+				documents: s.documents.map((d) => (d.id === targetDocId ? nextDst : d)),
+				activeDocId: targetDocId,
+				selectedLayerIds: [clone.id],
+				toast: {
+					id: Date.now(),
+					message: `Copied "${srcLayer.name}" to ${dstDoc.name}`,
+					tone: 'success'
+				}
+			}
+		})
+		return createdId
+	},
+
 	addTextLayerAt: (x, y, text = 'IMAGELAB') => {
 		const id = makeId('text')
 		set((s) =>
@@ -642,11 +1105,12 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 					...l,
 					visible: othersVisible ? l.id === id : true
 				}))
-				return pushDocHistory(
-					{ ...doc, layers: nextLayers, selectedLayerId: id },
-					'Solo Layer',
-					'layer'
-				)
+				return {
+					...doc,
+					layers: nextLayers,
+					selectedLayerId: id,
+					modifiedAt: Date.now()
+				}
 			})
 		),
 
@@ -1070,6 +1534,110 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 			)
 		}),
 
+	setLayerSampling: (layerId, sampling) =>
+		set((s) =>
+			updateActiveDoc(s, (doc) =>
+				pushDocHistory(
+					{
+						...doc,
+						layers: doc.layers.map((l) =>
+							l.id === layerId ? { ...l, pixelSampling: sampling } : l
+						)
+					},
+					sampling === 'nearest' ? 'Pixel-Crisp Sampling' : 'Smooth Sampling',
+					'layer'
+				)
+			)
+		),
+
+	applyLayerConversionResult: (layerId, result, outputMode = 'replace') => {
+		const st = get()
+		const doc = getActiveDocument(st)
+		const idx = doc.layers.findIndex((l) => l.id === layerId)
+		if (idx < 0 || result.layers.length === 0) return false
+		const sourceLayer = doc.layers[idx]!
+		const groupId = result.layers.length > 1 ? makeId('grp') : sourceLayer.groupId
+		const nextLayersToInsert: Layer[] = result.layers.map((l, i) => ({
+			...l,
+			id:
+				outputMode === 'replace' && i === 0 && result.layers.length === 1
+					? sourceLayer.id
+					: makeId('layer'),
+			...(groupId ? { groupId } : {})
+		}))
+		const primaryId = nextLayersToInsert[nextLayersToInsert.length - 1]!.id
+		const insertedIds = nextLayersToInsert.map((l) => l.id)
+
+		set((cur) => ({
+			...updateActiveDoc(cur, (d) => {
+				const curIdx = d.layers.findIndex((l) => l.id === layerId)
+				if (curIdx < 0) return d
+				const updatedLayers =
+					outputMode === 'replace'
+						? [...d.layers.slice(0, curIdx), ...nextLayersToInsert, ...d.layers.slice(curIdx + 1)]
+						: [
+								...d.layers.slice(0, curIdx + 1),
+								...nextLayersToInsert,
+								...d.layers.slice(curIdx + 1)
+							]
+				const nextGroups =
+					result.layers.length > 1 && groupId
+						? [
+								...(d.groups ?? []),
+								{
+									id: groupId,
+									name: result.groupName ?? `${sourceLayer.name} (Converted)`,
+									visible: true,
+									locked: false,
+									opacity: 1,
+									collapsed: false
+								}
+							]
+						: d.groups
+				return pushDocHistory(
+					{
+						...d,
+						layers: updatedLayers,
+						...(nextGroups ? { groups: nextGroups } : {}),
+						selectedLayerId: primaryId
+					},
+					result.historyLabel,
+					'layer'
+				)
+			}),
+			selectedLayerIds: insertedIds,
+			selectedNodeIds: [],
+			...(result.aiCostUsd
+				? { sessionSpendUsd: Number((cur.sessionSpendUsd + result.aiCostUsd).toFixed(4)) }
+				: {}),
+			toast: { id: Date.now(), message: result.summary, tone: 'success' }
+		}))
+		return true
+	},
+
+	convertLayerType: async (layerId, options) => {
+		const st = get()
+		const doc = getActiveDocument(st)
+		const layer = doc.layers.find((l) => l.id === layerId)
+		if (!layer) return false
+		if (layer.locked) {
+			st.showToast(`"${layer.name}" is locked`, 'info')
+			return false
+		}
+		try {
+			const res: LayerConversionResult = await computeLayerConversion(
+				layer,
+				options,
+				{ width: doc.width, height: doc.height },
+				st.settings
+			)
+			return get().applyLayerConversionResult(layerId, res, options.outputMode ?? 'replace')
+		} catch (err) {
+			get().showToast(err instanceof Error ? err.message : 'Layer conversion failed', 'error')
+			return false
+		}
+	},
+
 	toggleLayerClip: (layerId) =>
 		set((s) => {
 			const doc = getActiveDocument(s)
@@ -1117,11 +1685,17 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 	addGuide: (axis, pos) => {
 		const id = makeId('guide')
 		set((s) =>
-			updateActiveDoc(s, (doc) => ({
-				...doc,
-				guides: [...(doc.guides ?? []), { id, axis, pos: Math.round(pos) }],
-				modifiedAt: Date.now()
-			}))
+			updateActiveDoc(s, (doc) =>
+				pushDocHistory(
+					{
+						...doc,
+						guides: [...(doc.guides ?? []), { id, axis, pos: Math.round(pos) }],
+						modifiedAt: Date.now()
+					},
+					'Add Guide',
+					'layer'
+				)
+			)
 		)
 		return id
 	},
@@ -1137,20 +1711,34 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 
 	removeGuide: (id) =>
 		set((s) =>
-			updateActiveDoc(s, (doc) => ({
-				...doc,
-				guides: (doc.guides ?? []).filter((g) => g.id !== id),
-				modifiedAt: Date.now()
-			}))
+			updateActiveDoc(s, (doc) =>
+				pushDocHistory(
+					{
+						...doc,
+						guides: (doc.guides ?? []).filter((g) => g.id !== id),
+						modifiedAt: Date.now()
+					},
+					'Remove Guide',
+					'layer'
+				)
+			)
 		),
 
 	clearGuides: () =>
 		set((s) =>
-			updateActiveDoc(s, (doc) => ({
-				...doc,
-				guides: [],
-				modifiedAt: Date.now()
-			}))
+			updateActiveDoc(s, (doc) =>
+				(doc.guides?.length ?? 0) === 0
+					? doc
+					: pushDocHistory(
+							{
+								...doc,
+								guides: [],
+								modifiedAt: Date.now()
+							},
+							'Clear Guides',
+							'layer'
+						)
+			)
 		),
 
 	cropDocumentCanvas: (rect) =>
@@ -1327,9 +1915,243 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 			})
 		),
 
+	addLayerMask: (id, init = 'reveal') => {
+		const st = get()
+		const doc = getActiveDocument(st)
+		const target = doc.layers.find((l) => l.id === id)
+		if (!target) return
+		if (target.locked) {
+			st.showToast(`"${target.name}" is locked`, 'info')
+			return
+		}
+		const useSelection = init === 'selection' && Boolean(st.activeSelection)
+		const applyCreatedMask = (maskDataUrl: string | null) => {
+			if (!maskDataUrl) return
+			const isHideAll = init === 'hide'
+			set((s) => ({
+				...updateActiveDoc(s, (d) =>
+					pushDocHistory(
+						{
+							...d,
+							selectedLayerId: id,
+							layers: d.layers.map((l) =>
+								l.id === id
+									? {
+											...l,
+											maskDataUrl,
+											maskMode: 'opacity' as const,
+											maskInverted: false,
+											maskDisabled: false,
+											maskDensity: 1,
+											maskFeather: 0
+										}
+									: l
+							)
+						},
+						useSelection
+							? 'Selection → Layer Mask'
+							: isHideAll
+								? 'Add Mask (Hide All)'
+								: 'Add Layer Mask',
+						'mask'
+					)
+				),
+				selectedLayerIds: [id],
+				layerEditTarget: 'mask',
+				focusedLayerModule: 'mask',
+				maskBrushColor: isHideAll ? '#ffffff' : '#000000',
+				maskBrushSecondaryColor: isHideAll ? '#000000' : '#ffffff',
+				...(useSelection ? { activeSelection: null, smartObjectPins: [] } : {}),
+				toast: {
+					id: Date.now(),
+					message: useSelection
+						? 'Created layer mask from selection · Paint black to hide, white to reveal (X swaps)'
+						: isHideAll
+							? 'Added black layer mask (Hide All) · Paint white to reveal'
+							: 'Added layer mask (Reveal All) · Paint black to hide, X swaps B/W',
+					tone: 'success'
+				}
+			}))
+		}
+
+		if (useSelection && st.activeSelection?.maskDataUrl) {
+			void buildSelectionMaskDataUrlAsync(st.activeSelection, target).then(applyCreatedMask)
+			return
+		}
+		const maskDataUrl =
+			useSelection && st.activeSelection
+				? buildSelectionMaskDataUrl(st.activeSelection, target)
+				: createSolidMaskDataUrl(target.width, target.height, init === 'hide' ? 'black' : 'white')
+		applyCreatedMask(maskDataUrl)
+	},
+
+	toggleLayerMaskDisabled: (id) =>
+		set((s) => {
+			const curDoc = getActiveDocument(s)
+			const target = curDoc.layers.find((l) => l.id === id)
+			if (!target?.maskDataUrl) return s
+			const nextDisabled = !target.maskDisabled
+			return {
+				...updateActiveDoc(s, (doc) =>
+					pushDocHistory(
+						{
+							...doc,
+							layers: doc.layers.map((l) =>
+								l.id === id ? { ...l, maskDisabled: nextDisabled } : l
+							)
+						},
+						nextDisabled ? 'Disable Layer Mask' : 'Enable Layer Mask',
+						'mask'
+					)
+				),
+				toast: {
+					id: Date.now(),
+					message: nextDisabled
+						? 'Layer mask disabled (Shift+Click to re-enable)'
+						: 'Layer mask enabled',
+					tone: 'info'
+				}
+			}
+		}),
+
+	fillLayerMask: (id, fill) => {
+		const st = get()
+		const doc = getActiveDocument(st)
+		const target = doc.layers.find((l) => l.id === id)
+		if (!target) return
+		if (target.locked) {
+			st.showToast(`"${target.name}" is locked`, 'info')
+			return
+		}
+		const maskDataUrl = createSolidMaskDataUrl(target.width, target.height, fill)
+		if (!maskDataUrl) return
+		set((s) => ({
+			...updateActiveDoc(s, (d) =>
+				pushDocHistory(
+					{
+						...d,
+						layers: d.layers.map((l) =>
+							l.id === id
+								? {
+										...l,
+										maskDataUrl,
+										maskMode: l.maskMode ?? 'opacity',
+										maskInverted: false,
+										maskDisabled: false
+									}
+								: l
+						)
+					},
+					fill === 'white' ? 'Mask Reveal All' : 'Mask Hide All',
+					'mask'
+				)
+			),
+			toast: {
+				id: Date.now(),
+				message:
+					fill === 'white' ? 'Mask filled white (Reveal All)' : 'Mask filled black (Hide All)',
+				tone: 'info'
+			}
+		}))
+	},
+
+	applyLayerMask: async (id) => {
+		const st = get()
+		const doc = getActiveDocument(st)
+		const target = doc.layers.find((l) => l.id === id)
+		if (!target?.maskDataUrl) return
+		if (target.locked) {
+			st.showToast(`"${target.name}" is locked`, 'info')
+			return
+		}
+		if (target.maskMode === 'ai-edit') {
+			st.showToast('Switch mask to Opacity Mask before applying to layer alpha', 'info')
+			return
+		}
+		if (target.maskDisabled) {
+			st.showToast('Enable layer mask before applying it', 'info')
+			return
+		}
+		let working = target
+		if (target.kind !== 'raster') {
+			const rendered = await rasterizeLayerToDataUrl(target)
+			if (!rendered) return
+			working = buildRasterizedLayerRecord(
+				target,
+				rendered.dataUrl,
+				rendered.width,
+				rendered.height
+			)
+		}
+		if (!working.srcDataUrl) return
+		const bakedUrl = await bakeOpacityMaskIntoImageDataUrl(
+			working.srcDataUrl,
+			target.maskDataUrl,
+			working.width,
+			working.height,
+			{
+				inverted: target.maskInverted,
+				featherPx: target.maskFeather,
+				density: target.maskDensity
+			}
+		)
+		if (!bakedUrl) return
+		const finalLayer: Layer = {
+			...working,
+			srcDataUrl: bakedUrl,
+			maskDataUrl: undefined,
+			maskMode: undefined,
+			maskInverted: false,
+			maskFeather: 0,
+			maskDisabled: undefined,
+			maskDensity: undefined
+		}
+		set((s) => ({
+			...updateActiveDoc(s, (d) =>
+				pushDocHistory(
+					{
+						...d,
+						layers: d.layers.map((l) => (l.id === id ? finalLayer : l))
+					},
+					'Apply Layer Mask',
+					'mask'
+				)
+			),
+			layerEditTarget: 'content',
+			maskRubylithOverlay: false,
+			...(s.viewChannel === 'mask' ? { viewChannel: 'composite' as const } : {}),
+			toast: {
+				id: Date.now(),
+				message: `Applied mask to "${target.name}" · Ctrl+Z to undo`,
+				tone: 'success'
+			}
+		}))
+	},
+
+	loadMaskAsSelection: async (id) => {
+		const st = get()
+		const doc = getActiveDocument(st)
+		const target = doc.layers.find((l) => l.id === id)
+		if (!target?.maskDataUrl) return
+		const rawSel = await extractSelectionFromMaskDataUrl(target)
+		const clamped = rawSel ? clampSelectionToCanvas(rawSel, doc.width, doc.height) : null
+		if (!clamped) {
+			st.showToast('Mask has no revealed area to select', 'info')
+			return
+		}
+		set({
+			activeSelection: clamped,
+			toast: {
+				id: Date.now(),
+				message: `Loaded mask from "${target.name}" as selection`,
+				tone: 'info'
+			}
+		})
+	},
+
 	clearLayerMask: (id) =>
-		set((s) =>
-			updateActiveDoc(s, (doc) => {
+		set((s) => ({
+			...updateActiveDoc(s, (doc) => {
 				const nextDoc = {
 					...doc,
 					layers: doc.layers.map((l) =>
@@ -1339,14 +2161,19 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 									maskDataUrl: undefined,
 									maskMode: undefined,
 									maskInverted: false,
-									maskFeather: 0
+									maskFeather: 0,
+									maskDisabled: undefined,
+									maskDensity: undefined
 								}
 							: l
 					)
 				}
-				return pushDocHistory(nextDoc, 'Clear Mask', 'mask')
-			})
-		),
+				return pushDocHistory(nextDoc, 'Delete Mask', 'mask')
+			}),
+			layerEditTarget: 'content',
+			maskRubylithOverlay: false,
+			...(s.viewChannel === 'mask' ? { viewChannel: 'composite' as const } : {})
+		})),
 
 	invertLayerMask: (id) =>
 		set((s) =>

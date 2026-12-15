@@ -416,4 +416,3 @@ export function sliceGridRgba(rgba, width, height, cols, rows, insetPx = 4) {
 
 	return cells
 }
-

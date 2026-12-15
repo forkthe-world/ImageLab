@@ -1,6 +1,18 @@
-import { computeHistoryCoalesceKey, pushCoalescedHistory } from '../lib/historyCoalesce'
+import {
+	commitDeltaHistory,
+	ensureInitialSnapshot,
+	materializeHistoryState,
+	snapshotFromDoc
+} from '../lib/historyDelta'
 import { makeId } from '../lib/id'
 import { normalizeSelectedIds } from '../lib/layerSelection'
+import {
+	createInitialTimelineFromSnapshot,
+	deriveProceduralFeatureFromTransition,
+	evaluateProceduralTimeline,
+	patchFeatureInPlaceFromTransition,
+	recordFeatureAtRollback
+} from '../lib/proceduralTimeline'
 import type {
 	ApiSettings,
 	DocumentContentSnapshot,
@@ -12,7 +24,7 @@ import type { StudioState } from './studioTypes'
 const SETTINGS_STORAGE_KEY = 'imagelab_settings_v1'
 const SETTINGS_SESSION_KEY = 'imagelab_session_keys_v1'
 const COLOR_SCHEME_KEY = 'imagelab-color-scheme'
-export const MAX_HISTORY = 30
+export const MAX_HISTORY = 80
 
 export const DEFAULT_SETTINGS: ApiSettings = {
 	provider: 'openrouter',
@@ -23,6 +35,7 @@ export const DEFAULT_SETTINGS: ApiSettings = {
 	defaultResolution: '1K',
 	defaultEffort: 'minimal',
 	webSearchEnabled: false,
+	spendConfirmThresholdUsd: 0.25,
 	colorScheme: 'light',
 	locale: 'en'
 }
@@ -96,60 +109,131 @@ export function applyColorSchemeMeta(scheme: 'system' | 'light' | 'dark'): void 
 }
 
 export function makeSnapshot(doc: StudioDocument): DocumentContentSnapshot {
-	return {
-		width: doc.width,
-		height: doc.height,
-		aspectRatio: doc.aspectRatio,
-		backgroundColor: doc.backgroundColor,
-		layers: structuredClone(doc.layers),
-		groups: doc.groups ? structuredClone(doc.groups) : undefined,
-		postFx: doc.postFx ? { ...doc.postFx } : undefined,
-		selectedLayerId: doc.selectedLayerId,
-		relight: structuredClone(doc.relight),
-		depthFx: structuredClone(doc.depthFx)
-	}
+	return snapshotFromDoc(doc)
 }
 
 export function pushDocHistory(
 	doc: StudioDocument,
 	label: string,
 	kind: HistoryOpKind,
-	costUsd?: number
+	costUsd?: number,
+	opts?: { skipTimelineCapture?: boolean }
 ): StudioDocument {
-	const coalesceKey = computeHistoryCoalesceKey(kind, label, doc.selectedLayerId, costUsd)
-	const nextOp = {
-		id: makeId('op'),
-		label,
-		kind,
-		timestamp: new Date().toISOString(),
-		costUsd,
-		coalesceKey,
-		mergeCount: 1,
-		snapshot: makeSnapshot(doc)
+	const rawNextSnap = snapshotFromDoc(doc)
+	const prevCommittedSnap =
+		doc.history.length > 0 && doc.historyIndex >= 0
+			? materializeHistoryState(doc.history, -1, doc.historyIndex, rawNextSnap)
+			: rawNextSnap
+
+	const snapshots = ensureInitialSnapshot(doc.snapshots, prevCommittedSnap)
+	let finalDoc: StudioDocument = { ...doc, snapshots }
+	let historyLabel = label
+
+	if (!opts?.skipTimelineCapture) {
+		const baseTimeline = doc.timeline ?? createInitialTimelineFromSnapshot(prevCommittedSnap)
+		const prevCanvasSnap = baseTimeline.ephemeralRollback
+			? evaluateProceduralTimeline(baseTimeline)
+			: prevCommittedSnap
+		const nowIso = new Date().toISOString()
+
+		if (baseTimeline.editingFeatureId) {
+			const patched = patchFeatureInPlaceFromTransition(
+				baseTimeline,
+				baseTimeline.editingFeatureId,
+				prevCanvasSnap,
+				rawNextSnap,
+				{
+					label,
+					kind,
+					selectedLayerId: rawNextSnap.selectedLayerId,
+					costUsd,
+					timestamp: nowIso
+				}
+			)
+			if (patched.appliedInPlace) {
+				const replayed = evaluateProceduralTimeline(patched.timeline)
+				const editedFeat = patched.timeline.features.find(
+					(f) => f.id === baseTimeline.editingFeatureId
+				)
+				historyLabel = editedFeat ? `Edit Feature: ${editedFeat.label}` : label
+				finalDoc = {
+					...finalDoc,
+					...replayed,
+					timeline: patched.timeline
+				}
+			} else {
+				// Structural unrelated edit automatically exits In-Place Feature Edit Mode and records normally
+				const exitedTimeline = { ...baseTimeline, editingFeatureId: null }
+				const feat = deriveProceduralFeatureFromTransition(prevCanvasSnap, rawNextSnap, {
+					label,
+					kind,
+					selectedLayerId: rawNextSnap.selectedLayerId,
+					costUsd,
+					timestamp: nowIso
+				})
+				const nextTimeline = feat
+					? recordFeatureAtRollback(exitedTimeline, feat)
+					: { ...exitedTimeline, ephemeralRollback: false }
+				finalDoc = { ...finalDoc, timeline: nextTimeline }
+			}
+		} else {
+			const feat = deriveProceduralFeatureFromTransition(prevCanvasSnap, rawNextSnap, {
+				label,
+				kind,
+				selectedLayerId: rawNextSnap.selectedLayerId,
+				costUsd,
+				timestamp: nowIso
+			})
+			const nextTimeline = feat
+				? recordFeatureAtRollback(baseTimeline, feat)
+				: { ...baseTimeline, ephemeralRollback: false }
+			finalDoc = { ...finalDoc, timeline: nextTimeline }
+		}
+	} else if (finalDoc.timeline) {
+		finalDoc = {
+			...finalDoc,
+			timeline: { ...finalDoc.timeline, ephemeralRollback: false }
+		}
 	}
-	const { history, historyIndex } = pushCoalescedHistory(
-		doc.history,
-		doc.historyIndex,
-		nextOp,
+
+	const { history, historyIndex } = commitDeltaHistory(
+		finalDoc.history,
+		finalDoc.historyIndex,
+		snapshotFromDoc(finalDoc),
+		{
+			id: makeId('op'),
+			label: historyLabel,
+			kind,
+			timestamp: new Date().toISOString(),
+			costUsd
+		},
 		MAX_HISTORY
 	)
 	return {
-		...doc,
+		...finalDoc,
 		history,
 		historyIndex,
 		modifiedAt: Date.now()
 	}
 }
 
-export function updateActiveDoc(
+export function updateDocById(
 	state: StudioState,
+	docId: string,
 	updater: (doc: StudioDocument) => StudioDocument
 ): Partial<StudioState> {
-	const idx = state.documents.findIndex((d) => d.id === state.activeDocId)
+	const idx = state.documents.findIndex((d) => d.id === docId)
 	if (idx < 0) return {}
 	const next = [...state.documents]
 	next[idx] = updater(next[idx])
 	return { documents: next }
+}
+
+export function updateActiveDoc(
+	state: StudioState,
+	updater: (doc: StudioDocument) => StudioDocument
+): Partial<StudioState> {
+	return updateDocById(state, state.activeDocId, updater)
 }
 
 export function getActiveDocument(state: StudioState): StudioDocument {
@@ -164,4 +248,3 @@ export function getSelectedLayerIds(state: StudioState): string[] {
 		doc.selectedLayerId
 	)
 }
-

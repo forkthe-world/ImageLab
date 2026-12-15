@@ -16,4 +16,3 @@ export function useT(): (key: I18nKey) => string {
 	const locale = useStudioStore((s) => s.settings.locale)
 	return (key: I18nKey) => translate(locale, key)
 }
-

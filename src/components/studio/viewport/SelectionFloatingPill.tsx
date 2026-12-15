@@ -31,6 +31,8 @@ export function SelectionFloatingPill({
 	const autoAlignLayerToReference = useStudioStore((s) => s.autoAlignLayerToReference)
 	const centerLayer = useStudioStore((s) => s.centerLayer)
 	const duplicateLayer = useStudioStore((s) => s.duplicateLayer)
+	const convertLayerShapeToPath = useStudioStore((s) => s.convertLayerShapeToPath)
+	const setActiveTool = useStudioStore((s) => s.setActiveTool)
 
 	const { w: lw, h: lh, cx, cy } = getLayerGeometry(selectedLayer)
 	if (lw * cam.zoom < 24 || lh * cam.zoom < 16) return null
@@ -142,6 +144,20 @@ export function SelectionFloatingPill({
 				</>
 			) : (
 				<>
+					{selectedLayer.kind === 'svg' && selectedLayer.shapeSpec && (
+						<button
+							type="button"
+							onClick={() => {
+								if (selectedLayer.shapeSpec?.kind !== 'path') {
+									convertLayerShapeToPath(selectedLayer.id)
+								}
+								setActiveTool('direct-select')
+							}}
+							className="text-accent hover:bg-hover rounded px-1.5 py-0.5 font-medium"
+						>
+							Edit Nodes (A)
+						</button>
+					)}
 					<button
 						type="button"
 						onClick={() => flipLayer(selectedLayer.id, 'h')}

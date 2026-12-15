@@ -3,6 +3,7 @@
 // Description: Pure TypeScript mirror of GPU HDR tone recovery (Highlights/Shadows/Whites/Blacks),
 // Dehaze, and 3-Way Color Balance Wheels for deterministic grading & testing.
 
+import { evaluateToneCurveRgb, TONE_CURVE_PRESETS } from './toneCurve'
 import type { ColorAdjustments } from './types'
 
 function clamp01(v: number): number {
@@ -96,6 +97,82 @@ export function evaluateDarkroomRgb(
 	out = applyWheelShift(out, adj.midtoneTint, wMid)
 	out = applyWheelShift(out, adj.highlightTint, wHigh)
 
+	if (adj.curves) {
+		out = evaluateToneCurveRgb([clamp01(out[0]), clamp01(out[1]), clamp01(out[2])], adj.curves)
+	}
+
 	return [clamp01(out[0]), clamp01(out[1]), clamp01(out[2])]
 }
 
+export interface CuratedDarkroomPreset {
+	id: string
+	label: string
+	adjustments: Partial<ColorAdjustments>
+}
+
+export const CURATED_DARKROOM_PRESETS: readonly CuratedDarkroomPreset[] = [
+	{
+		id: 'clean-editorial',
+		label: 'Clean Editorial',
+		adjustments: {
+			exposure: 0.08,
+			contrast: 0.06,
+			highlights: -0.18,
+			shadows: 0.14,
+			whites: 0.08,
+			blacks: -0.04,
+			clarity: 0.12,
+			saturation: 0.04,
+			temperature: 0.04,
+			tint: 0,
+			curves: structuredClone(TONE_CURVE_PRESETS['soft-s'].curves)
+		}
+	},
+	{
+		id: 'warm-portra',
+		label: 'Warm Portra',
+		adjustments: {
+			exposure: 0.12,
+			contrast: -0.04,
+			highlights: -0.24,
+			shadows: 0.22,
+			temperature: 0.18,
+			tint: 0.04,
+			saturation: 0.08,
+			shadowTint: [-0.08, 0.04],
+			highlightTint: [0.16, 0.06],
+			curves: structuredClone(TONE_CURVE_PRESETS['soft-s'].curves)
+		}
+	},
+	{
+		id: 'matte-analog',
+		label: 'Matte Analog',
+		adjustments: {
+			exposure: 0.04,
+			contrast: -0.06,
+			highlights: -0.2,
+			shadows: 0.18,
+			dehaze: -0.05,
+			saturation: -0.08,
+			temperature: 0.08,
+			curves: structuredClone(TONE_CURVE_PRESETS['matte-film'].curves)
+		}
+	},
+	{
+		id: 'crisp-mono',
+		label: 'Crisp Monochrome',
+		adjustments: {
+			exposure: 0.06,
+			contrast: 0.18,
+			highlights: -0.15,
+			shadows: 0.08,
+			whites: 0.12,
+			blacks: -0.1,
+			clarity: 0.24,
+			saturation: -1,
+			temperature: 0,
+			tint: 0,
+			curves: structuredClone(TONE_CURVE_PRESETS['high-contrast'].curves)
+		}
+	}
+]

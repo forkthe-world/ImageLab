@@ -15,22 +15,32 @@ import {
 	AlignVerticalSpaceAround,
 	Eye,
 	FolderPlus,
+	Grid,
 	Pin,
 	Plus,
 	RefreshCw,
+	Save,
 	Sparkles,
 	X
 } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { DEFAULT_ADJUSTMENTS, DEFAULT_POST_FX } from '../../../lib/demoProjects'
 import { useT } from '../../../lib/i18n'
+import { getLayerTypeInfo, getQuickConvertActions } from '../../../lib/layerClassification'
 import { inferActiveLayerModules, LAYER_MODULE_CATALOG } from '../../../lib/layerModules'
 import { normalizeSelectedIds } from '../../../lib/layerSelection'
+import { buildStarterProceduralSwatches } from '../../../lib/patternLibrary'
 import { estimateRequestCost, formatUsd } from '../../../lib/pricing'
+import { getProceduralGenerator } from '../../../lib/proceduralSvg'
 import type { LayerModuleId, VectorShapeKind } from '../../../lib/types'
 import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
 import { ColorWheelControl } from '../ColorWheelControl'
+import { PatternControls } from '../PatternControls'
+import { ProceduralControls } from '../ProceduralControls'
 import { StudioSlider } from '../StudioSlider'
+import { GradientControls } from './GradientControls'
+import { LayerFxControls } from './LayerFxControls'
+import { ToneCurveEditor } from './ToneCurveEditor'
 
 export function LayerInspectorTab() {
 	const t = useT()
@@ -44,9 +54,30 @@ export function LayerInspectorTab() {
 	const updateLayer = useStudioStore((s) => s.updateLayer)
 	const updateLayerAdjustments = useStudioStore((s) => s.updateLayerAdjustments)
 	const updateTextStyle = useStudioStore((s) => s.updateTextStyle)
+	const updateLayerEffects = useStudioStore((s) => s.updateLayerEffects)
 	const updateVectorShapeSpec = useStudioStore((s) => s.updateVectorShapeSpec)
+	const updateProceduralLayerSpec = useStudioStore((s) => s.updateProceduralLayerSpec)
+	const updatePatternLayerSpec = useStudioStore((s) => s.updatePatternLayerSpec)
+	const generateProceduralRelightMaps = useStudioStore((s) => s.generateProceduralRelightMaps)
+	const addProceduralSetLayers = useStudioStore((s) => s.addProceduralSetLayers)
+	const savePatternFromActiveLayer = useStudioStore((s) => s.savePatternFromActiveLayer)
+	const setPatternDialogOpen = useStudioStore((s) => s.setPatternDialogOpen)
+	const rasterizeLayer = useStudioStore((s) => s.rasterizeLayer)
+	const openConvertLayerDialog = useStudioStore((s) => s.openConvertLayerDialog)
+	const convertLayerType = useStudioStore((s) => s.convertLayerType)
+	const setLayerSampling = useStudioStore((s) => s.setLayerSampling)
+	const toggleLayerClip = useStudioStore((s) => s.toggleLayerClip)
+	const toggleLayerAlphaLock = useStudioStore((s) => s.toggleLayerAlphaLock)
+	const toggleLayerAiGuide = useStudioStore((s) => s.toggleLayerAiGuide)
+	const customPatterns = useStudioStore((s) => s.customPatterns)
 	const clearLayerMask = useStudioStore((s) => s.clearLayerMask)
 	const invertLayerMask = useStudioStore((s) => s.invertLayerMask)
+	const toggleLayerMaskDisabled = useStudioStore((s) => s.toggleLayerMaskDisabled)
+	const fillLayerMask = useStudioStore((s) => s.fillLayerMask)
+	const applyLayerMask = useStudioStore((s) => s.applyLayerMask)
+	const loadMaskAsSelection = useStudioStore((s) => s.loadMaskAsSelection)
+	const maskRubylithOverlay = useStudioStore((s) => s.maskRubylithOverlay)
+	const toggleMaskRubylithOverlay = useStudioStore((s) => s.toggleMaskRubylithOverlay)
 	const commitHistory = useStudioStore((s) => s.commitHistory)
 	const setViewChannel = useStudioStore((s) => s.setViewChannel)
 	const toggleInspectChannel = useStudioStore((s) => s.toggleInspectChannel)
@@ -64,6 +95,11 @@ export function LayerInspectorTab() {
 	const groupSelectedLayers = useStudioStore((s) => s.groupSelectedLayers)
 
 	const [addMenuOpen, setAddMenuOpen] = useState(false)
+	const starterSwatches = useMemo(() => buildStarterProceduralSwatches(), [])
+	const allSwatches = useMemo(
+		() => [...customPatterns, ...starterSwatches],
+		[customPatterns, starterSwatches]
+	)
 
 	const selectedLayer = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId)
 	const selectedIds = normalizeSelectedIds(
@@ -141,6 +177,11 @@ export function LayerInspectorTab() {
 
 	const activeModules = inferActiveLayerModules(selectedLayer, activeDoc.postFx)
 	const availableToAdd = LAYER_MODULE_CATALOG.filter((m) => !activeModules.includes(m.id))
+	const layerTypeInfo = getLayerTypeInfo(selectedLayer)
+	const quickConverts = getQuickConvertActions(selectedLayer)
+	const isNearestSampling =
+		selectedLayer.pixelSampling === 'nearest' ||
+		(selectedLayer.pixelSampling !== 'smooth' && Boolean(selectedLayer.pixelSpec))
 
 	const cardClass = (mod: LayerModuleId) =>
 		`bg-surface space-y-2 rounded border p-2 transition-colors ${
@@ -193,6 +234,111 @@ export function LayerInspectorTab() {
 
 	return (
 		<div className="space-y-2.5">
+			{/* Layer Type Pill, 1-Click Quick Converts & Orthogonal Traits */}
+			<div className="bg-surface border-border-subtle space-y-2 rounded border p-2 text-[11px]">
+				<div className="flex items-center justify-between gap-1.5">
+					<div className="flex min-w-0 items-center gap-1.5">
+						<span className="bg-accent-soft border-accent/40 text-accent rounded border px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase">
+							{layerTypeInfo.shortBadge}
+						</span>
+						<span className="truncate font-medium">{layerTypeInfo.label}</span>
+					</div>
+					<button
+						type="button"
+						disabled={selectedLayer.locked}
+						onClick={() => openConvertLayerDialog(selectedLayer.id)}
+						title="Convert layer type with Simple ($0) or Advanced / AI options"
+						className="border-border-subtle bg-panel hover:bg-hover h-6 shrink-0 rounded border px-2 text-[10.5px] font-medium disabled:opacity-40"
+					>
+						Convert…
+					</button>
+				</div>
+
+				{quickConverts.length > 0 && (
+					<div className="flex flex-wrap gap-1">
+						{quickConverts.map((act) => (
+							<button
+								key={act.target}
+								type="button"
+								disabled={selectedLayer.locked}
+								title={act.label}
+								onClick={() =>
+									void convertLayerType(selectedLayer.id, {
+										target: act.target,
+										outputMode: 'replace'
+									})
+								}
+								className="border-border-subtle bg-well hover:bg-hover h-5 rounded border px-1.5 text-[10px] disabled:opacity-40"
+							>
+								→ {act.shortLabel}
+							</button>
+						))}
+					</div>
+				)}
+
+				<div className="border-border-subtle flex flex-wrap items-center gap-1 border-t pt-1.5">
+					<div className="ds-segmented" role="group" aria-label="Texture sampling">
+						<button
+							type="button"
+							aria-pressed={!isNearestSampling}
+							title="Smooth bilinear sampling"
+							onClick={() => setLayerSampling(selectedLayer.id, 'smooth')}
+							className="ds-segmented-btn h-5 px-1.5 text-[9.5px]"
+						>
+							Smooth
+						</button>
+						<button
+							type="button"
+							aria-pressed={isNearestSampling}
+							title="Pixel-crisp nearest-neighbor sampling"
+							onClick={() => setLayerSampling(selectedLayer.id, 'nearest')}
+							className="ds-segmented-btn h-5 px-1.5 text-[9.5px]"
+						>
+							Crisp
+						</button>
+					</div>
+					<button
+						type="button"
+						aria-pressed={Boolean(selectedLayer.isAiGuide)}
+						title="Non-exporting AI Sketch Guide"
+						onClick={() => toggleLayerAiGuide(selectedLayer.id)}
+						className={`h-5 rounded border px-1.5 text-[9.5px] ${
+							selectedLayer.isAiGuide
+								? 'bg-accent-soft border-accent text-accent font-medium'
+								: 'border-border-subtle hover:bg-hover text-ink-muted'
+						}`}
+					>
+						Guide
+					</button>
+					<button
+						type="button"
+						aria-pressed={Boolean(selectedLayer.clippedToBelow)}
+						title="Clip to layer below"
+						onClick={() => toggleLayerClip(selectedLayer.id)}
+						className={`h-5 rounded border px-1.5 text-[9.5px] ${
+							selectedLayer.clippedToBelow
+								? 'bg-accent-soft border-accent text-accent font-medium'
+								: 'border-border-subtle hover:bg-hover text-ink-muted'
+						}`}
+					>
+						Clip
+					</button>
+					<button
+						type="button"
+						aria-pressed={Boolean(selectedLayer.alphaLock)}
+						title="Lock transparent pixels"
+						onClick={() => toggleLayerAlphaLock(selectedLayer.id)}
+						className={`h-5 rounded border px-1.5 text-[9.5px] ${
+							selectedLayer.alphaLock
+								? 'bg-accent-soft border-accent text-accent font-medium'
+								: 'border-border-subtle hover:bg-hover text-ink-muted'
+						}`}
+					>
+						α Lock
+					</button>
+				</div>
+			</div>
+
 			{/* Core Transform */}
 			<div>
 				<h3 className="text-ink-muted mb-1.5 text-[10px] font-semibold uppercase">
@@ -416,6 +562,111 @@ export function LayerInspectorTab() {
 				</div>
 			)}
 
+			{/* Live Procedural Vector Module (blob-creator) */}
+			{activeModules.includes('procedural') && selectedLayer.proceduralSpec && (
+				<div className={cardClass('procedural')}>
+					{renderHeader('procedural', t('proceduralParameters'))}
+					<ProceduralControls
+						spec={selectedLayer.proceduralSpec}
+						brandKit={activeDoc.brandKit}
+						showGeneratorSelect
+						compact
+						onChange={(patch, commit) => updateProceduralLayerSpec(selectedLayer.id, patch, commit)}
+					/>
+					<div className="border-border-subtle flex flex-wrap gap-1.5 border-t pt-2">
+						{getProceduralGenerator(selectedLayer.proceduralSpec.generatorId).supportsHeightMap && (
+							<button
+								type="button"
+								title="Generate $0 instant 3D Normals & Depth maps from native heightmap"
+								onClick={() => void generateProceduralRelightMaps(selectedLayer.id)}
+								className="ds-btn ds-btn-secondary h-6 w-full justify-center gap-1 px-2 text-[10.5px]"
+							>
+								<Sparkles className="text-accent h-3 w-3" aria-hidden="true" />
+								<span>$0 3D Relight Maps (Normals + Depth)</span>
+							</button>
+						)}
+						<button
+							type="button"
+							onClick={() => void savePatternFromActiveLayer()}
+							className="ds-btn ds-btn-secondary h-6 flex-1 justify-center gap-1 px-2 text-[10.5px]"
+						>
+							<Save className="h-3 w-3" aria-hidden="true" />
+							<span>Save Motif</span>
+						</button>
+						<button
+							type="button"
+							onClick={() => addProceduralSetLayers(selectedLayer.proceduralSpec!, 4, 'balanced')}
+							className="ds-btn ds-btn-secondary h-6 flex-1 justify-center gap-1 px-2 text-[10.5px]"
+						>
+							<Sparkles className="text-accent h-3 w-3" aria-hidden="true" />
+							<span>4× Set</span>
+						</button>
+					</div>
+				</div>
+			)}
+
+			{/* Live Pattern Fill Module */}
+			{activeModules.includes('pattern') && selectedLayer.patternSpec && (
+				<div className={cardClass('pattern')}>
+					{renderHeader('pattern', t('patternParameters'))}
+					<PatternControls
+						spec={selectedLayer.patternSpec}
+						swatches={allSwatches}
+						compact
+						onChange={(patch, commit) => updatePatternLayerSpec(selectedLayer.id, patch, commit)}
+					/>
+					<div className="border-border-subtle flex flex-wrap gap-1.5 border-t pt-2">
+						{selectedLayer.patternSpec.proceduralSpec &&
+							getProceduralGenerator(selectedLayer.patternSpec.proceduralSpec.generatorId)
+								.supportsHeightMap && (
+								<button
+									type="button"
+									title="Generate $0 instant tiled 3D Normals & Depth maps"
+									onClick={() => void generateProceduralRelightMaps(selectedLayer.id)}
+									className="ds-btn ds-btn-secondary h-6 w-full justify-center gap-1 px-2 text-[10.5px]"
+								>
+									<Sparkles className="text-accent h-3 w-3" aria-hidden="true" />
+									<span>$0 3D Relight Maps (Tiled)</span>
+								</button>
+							)}
+						<button
+							type="button"
+							onClick={() => setPatternDialogOpen(true)}
+							className="ds-btn ds-btn-secondary h-6 flex-1 justify-center gap-1 px-2 text-[10.5px]"
+						>
+							<Grid className="h-3 w-3" aria-hidden="true" />
+							<span>Studio…</span>
+						</button>
+						<button
+							type="button"
+							onClick={() => void rasterizeLayer(selectedLayer.id, true)}
+							className="ds-btn ds-btn-secondary h-6 flex-1 justify-center px-2 text-[10.5px]"
+						>
+							{t('rasterizeLayer')}
+						</button>
+					</div>
+				</div>
+			)}
+
+			{/* Live Gradient Fill Module */}
+			{activeModules.includes('gradient') && selectedLayer.gradientSpec && (
+				<div className={cardClass('gradient')}>
+					{renderHeader('gradient', 'Gradient Fill')}
+					<GradientControls layer={selectedLayer} />
+				</div>
+			)}
+
+			{/* Non-Destructive Live Layer FX Module (Blur, Drop Shadow, Outer Glow, Stroke) */}
+			{activeModules.includes('effects') && (
+				<div className={cardClass('effects')}>
+					{renderHeader('effects', 'Layer FX', {
+						removable: true,
+						onReset: () => updateLayerEffects(selectedLayer.id, undefined, true)
+					})}
+					<LayerFxControls layer={selectedLayer} />
+				</div>
+			)}
+
 			{/* Live Text Module */}
 			{activeModules.includes('text') &&
 				selectedLayer.kind === 'text' &&
@@ -520,7 +771,15 @@ export function LayerInspectorTab() {
 						onReset: () =>
 							updateLayerAdjustments(
 								selectedLayer.id,
-								{ highlights: 0, shadows: 0, whites: 0, blacks: 0, clarity: 0, dehaze: 0 },
+								{
+									highlights: 0,
+									shadows: 0,
+									whites: 0,
+									blacks: 0,
+									clarity: 0,
+									dehaze: 0,
+									curves: undefined
+								},
 								true
 							)
 					})}
@@ -548,6 +807,15 @@ export function LayerInspectorTab() {
 							readoutClassName="font-mono-num w-9 text-right"
 						/>
 					))}
+					<div className="border-border-subtle border-t pt-2">
+						<ToneCurveEditor
+							curves={selectedLayer.adjustments.curves}
+							onChange={(nextCurves) =>
+								updateLayerAdjustments(selectedLayer.id, { curves: nextCurves }, false)
+							}
+							onCommit={() => commitHistory('Tone Curve', 'layer')}
+						/>
+					</div>
 				</div>
 			)}
 
@@ -630,34 +898,140 @@ export function LayerInspectorTab() {
 			{activeModules.includes('mask') && selectedLayer.maskDataUrl && (
 				<div className={cardClass('mask')}>
 					{renderHeader('mask', t('maskControls'), { removable: true })}
+					<div className="ds-segmented grid w-full grid-cols-2">
+						<button
+							type="button"
+							aria-pressed={selectedLayer.maskMode !== 'ai-edit'}
+							onClick={() =>
+								updateLayer(selectedLayer.id, { maskMode: 'opacity' }, true, 'Mask Mode')
+							}
+							className="ds-segmented-btn justify-center text-[10.5px]"
+						>
+							{t('maskModeOpacity')}
+						</button>
+						<button
+							type="button"
+							aria-pressed={selectedLayer.maskMode === 'ai-edit'}
+							onClick={() =>
+								updateLayer(selectedLayer.id, { maskMode: 'ai-edit' }, true, 'Mask Mode')
+							}
+							className="ds-segmented-btn justify-center text-[10.5px]"
+						>
+							{t('maskModeAi')}
+						</button>
+					</div>
+					<StudioSlider
+						label={t('maskDensity')}
+						value={selectedLayer.maskDensity ?? 1}
+						defaultValue={1}
+						min={0}
+						max={1}
+						step={0.01}
+						displayScale={100}
+						decimals={0}
+						unit="%"
+						onChange={(v) => updateLayer(selectedLayer.id, { maskDensity: v })}
+						onCommit={() => commitHistory('Mask Density', 'mask')}
+						labelClassName="text-ink-muted w-16 truncate"
+						readoutClassName="font-mono-num w-9 text-right"
+					/>
 					<StudioSlider
 						label={t('feather')}
 						value={selectedLayer.maskFeather}
 						defaultValue={0}
 						min={0}
-						max={24}
-						step={1}
-						decimals={0}
+						max={40}
+						step={0.5}
+						decimals={1}
 						unit="px"
 						onChange={(v) => updateLayer(selectedLayer.id, { maskFeather: v })}
 						onCommit={() => commitHistory('Mask Feather', 'mask')}
 						labelClassName="text-ink-muted w-16 truncate"
 						readoutClassName="font-mono-num w-9 text-right"
 					/>
-					<div className="flex gap-2">
+					<div className="grid grid-cols-2 gap-1.5">
 						<button
 							type="button"
 							onClick={() => invertLayerMask(selectedLayer.id)}
-							className="border-border-subtle flex-1 rounded border py-1 text-[11px]"
+							title={`${t('invertMask')} (Ctrl+I)`}
+							className="ds-btn ds-btn-secondary justify-center py-1 text-[10.5px]"
 						>
 							{t('invertMask')}
 						</button>
 						<button
 							type="button"
-							onClick={() => clearLayerMask(selectedLayer.id)}
-							className="border-border-subtle text-danger flex-1 rounded border py-1 text-[11px]"
+							aria-pressed={Boolean(selectedLayer.maskDisabled)}
+							onClick={() => toggleLayerMaskDisabled(selectedLayer.id)}
+							title="Shift+Click mask thumbnail"
+							className={`ds-btn ds-btn-secondary justify-center py-1 text-[10.5px] ${
+								selectedLayer.maskDisabled ? 'border-danger text-danger' : ''
+							}`}
 						>
-							{t('clearMask')}
+							{selectedLayer.maskDisabled ? t('enableMask') : t('disableMask')}
+						</button>
+						<button
+							type="button"
+							aria-pressed={maskRubylithOverlay}
+							onClick={toggleMaskRubylithOverlay}
+							title="Press \ to toggle Rubylith overlay"
+							className={`ds-btn ds-btn-secondary justify-center py-1 text-[10.5px] ${
+								maskRubylithOverlay ? 'border-accent bg-accent-soft text-accent' : ''
+							}`}
+						>
+							Rubylith (\)
+						</button>
+						<button
+							type="button"
+							aria-pressed={viewChannel === 'mask'}
+							onClick={() => toggleInspectChannel('mask', selectedLayer.id)}
+							title="Alt+Click mask thumbnail"
+							className={`ds-btn ds-btn-secondary justify-center py-1 text-[10.5px] ${
+								viewChannel === 'mask' ? 'border-accent bg-accent-soft text-accent' : ''
+							}`}
+						>
+							{t('soloMaskView')}
+						</button>
+					</div>
+					<div className="grid grid-cols-3 gap-1">
+						<button
+							type="button"
+							onClick={() => fillLayerMask(selectedLayer.id, 'white')}
+							className="border-border-subtle hover:bg-hover rounded border py-1 text-[10px]"
+						>
+							Reveal All
+						</button>
+						<button
+							type="button"
+							onClick={() => fillLayerMask(selectedLayer.id, 'black')}
+							className="border-border-subtle hover:bg-hover rounded border py-1 text-[10px]"
+						>
+							Hide All
+						</button>
+						<button
+							type="button"
+							onClick={() => void loadMaskAsSelection(selectedLayer.id)}
+							title="Ctrl+Click mask thumbnail"
+							className="border-border-subtle hover:bg-hover rounded border py-1 text-[10px]"
+						>
+							To Select
+						</button>
+					</div>
+					<div className="flex gap-1.5 pt-0.5">
+						{selectedLayer.maskMode !== 'ai-edit' && !selectedLayer.maskDisabled && (
+							<button
+								type="button"
+								onClick={() => void applyLayerMask(selectedLayer.id)}
+								className="ds-btn ds-btn-secondary flex-1 justify-center py-1 text-[10.5px]"
+							>
+								{t('applyMask')}
+							</button>
+						)}
+						<button
+							type="button"
+							onClick={() => clearLayerMask(selectedLayer.id)}
+							className="ds-btn ds-btn-secondary text-danger flex-1 justify-center py-1 text-[10.5px]"
+						>
+							{t('deleteMask')}
 						</button>
 					</div>
 				</div>

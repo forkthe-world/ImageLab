@@ -27,6 +27,7 @@ ImageLab is a local-first, web-native AI-native & geometry-aware layered image s
 
 - **2D Coordinate System:** Top-left artboard pixel origin (`+X` right, `+Y` down). WebGL2 FBO textures and uploaded `HTMLImageElement` / `Canvas2D` sources must align pixel-for-pixel without unintended Y-inversion.
 - **Zero Purple Invariant & Unified Accent (Light Default):** Never use purple/violet in the studio chrome, light/dark themes, icons, or accents. Light mode (`Atelier Papier Écru`, `#f9f6f1` / `#f4efe8`) is the default color scheme; dark mode (`Atelier Darkroom Espresso`) uses warm roasted umber greys (`#130f0c` / `#201815`). Both modes share a single unified Burnished Copper accent (`#c4681e`), reserving `--ds-danger` strictly for destructive/error states.
+- **Zero Gratuitous Explainer Copy in Studio UI:** Never insert unsolicited prose paragraphs, explanatory cards, or compatibility blurbs inside panels, dialogs, or tabs. Keep studio controls terse and self-evident; use `title` tooltips only when a short technical hint is genuinely helpful.
 - **BYOK Security & Sanitization:**
   - Never hardcode, commit, or log API keys (`sk-or-v1-...`, `AIza...`). Keys live strictly in browser `localStorage` (entered via Settings) or user-local `.env.local` (gitignored).
   - Always sanitize external or AI-returned SVG markup (`src/lib/svgParser.ts`) before rendering or extracting layers.

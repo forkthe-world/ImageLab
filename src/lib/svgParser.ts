@@ -3,7 +3,8 @@
 // Description: Strips active/unsafe SVG constructs and extracts editable text & raster layers.
 
 import { makeId } from './id'
-import type { ColorAdjustments, Layer } from './types'
+import type { ColorAdjustments, Layer, StudioDocument } from './types'
+import { buildVectorShapeSvg } from './vectorShapes'
 
 const DEFAULT_ADJUSTMENTS: ColorAdjustments = {
 	exposure: 0,
@@ -14,22 +15,133 @@ const DEFAULT_ADJUSTMENTS: ColorAdjustments = {
 	vignette: 0
 }
 
+const DANGEROUS_SVG_TAGS = [
+	'script',
+	'iframe',
+	'object',
+	'embed',
+	'foreignObject',
+	'style',
+	'animate',
+	'animateTransform',
+	'animateMotion',
+	'set'
+] as const
+
+const DANGEROUS_SVG_TAG_SET = new Set(DANGEROUS_SVG_TAGS.map((t) => t.toLowerCase()))
+
+function decodeXmlEntitiesForCheck(val: string): string {
+	return val
+		.replace(/&#x([0-9a-f]+);?/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16) || 0))
+		.replace(/&#(\d+);?/g, (_, dec: string) => String.fromCodePoint(parseInt(dec, 10) || 0))
+		.replace(/&colon;/gi, ':')
+		.replace(/&tab;/gi, '\t')
+		.replace(/&newline;/gi, '\n')
+}
+
+function isSafeSvgHref(rawVal: string, tagName?: string): boolean {
+	const decoded = decodeXmlEntitiesForCheck(rawVal).replace(/[\u0000-\u0020]+/g, '')
+	if (!decoded) return false
+	if (decoded.startsWith('#')) return true
+	const lower = decoded.toLowerCase()
+	if (
+		lower.startsWith('javascript:') ||
+		lower.startsWith('vbscript:') ||
+		lower.startsWith('data:text/html') ||
+		lower.startsWith('data:image/svg+xml')
+	) {
+		return false
+	}
+	if (tagName?.toLowerCase() === 'use') {
+		return false
+	}
+	// Only permit safe embedded raster data URLs on <image>; strip external http(s) / protocol-relative URLs
+	if (/^data:image\/(?:png|jpeg|jpg|webp|gif|avif|bmp);base64,/i.test(decoded)) {
+		return true
+	}
+	return false
+}
+
 export function sanitizeSvgMarkup(rawSvg: string): string {
 	let out = rawSvg.trim()
-	// Strip dangerous container tags and their contents
-	const dangerousTags = ['script', 'iframe', 'object', 'embed', 'foreignObject']
-	for (const tag of dangerousTags) {
-		const pairRe = new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}>`, 'gi')
+	// 1. Regex defense-in-depth (also runs in SSR / Node where DOMParser is unavailable)
+	for (const tag of DANGEROUS_SVG_TAGS) {
+		const pairRe = new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}\\s*>`, 'gi')
 		const selfRe = new RegExp(`<${tag}\\b[^>]*\\/?>`, 'gi')
 		out = out.replace(pairRe, '').replace(selfRe, '')
 	}
-	// Strip inline event handlers (onload=, onclick=, etc.)
-	out = out.replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-	// Strip javascript: or vbscript: URIs in href / xlink:href / src
+	// Strip inline event handlers including slash-separated forms (<svg/onload=...>)
+	out = out.replace(/(?:[\s/])+on[a-z0-9_-]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s/>]+)/gi, ' ')
+	// Strip CSS url(...) and expression(...) inside inline style attributes
+	out = out.replace(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi, (full, d?: string, s?: string) => {
+		const val = d ?? s ?? ''
+		if (/(?:url|expression|@import)\s*\(/i.test(decodeXmlEntitiesForCheck(val))) {
+			return ''
+		}
+		return full
+	})
+	// Sanitize href / xlink:href / src attributes
 	out = out.replace(
-		/(\b(?:xlink:)?(?:href|src)\s*=\s*)(?:"\s*(?:javascript|vbscript):[^"]*"|'\s*(?:javascript|vbscript):[^']*')/gi,
-		'$1"#"'
+		/(<([a-z0-9:_-]+)\b[^>]*?)(\b(?:xlink:)?(?:href|src)\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi,
+		(_full, lead: string, tag: string, attrPrefix: string, d?: string, s?: string) => {
+			const val = d ?? s ?? ''
+			return isSafeSvgHref(val, tag) ? `${lead}${attrPrefix}"${val}"` : `${lead}${attrPrefix}"#"`
+		}
 	)
+	// Strip any remaining unsafe href/xlink:href/src attributes that appear later in the same tag
+	out = out.replace(
+		/(\b(?:xlink:)?(?:href|src)\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi,
+		(_full, attrPrefix: string, d?: string, s?: string) => {
+			const val = d ?? s ?? ''
+			return isSafeSvgHref(val) ? `${attrPrefix}"${val}"` : `${attrPrefix}"#"`
+		}
+	)
+
+	// 2. Real XML DOM sanitization pass in browsers (eliminates parser-differential bypasses)
+	if (typeof DOMParser !== 'undefined' && typeof XMLSerializer !== 'undefined') {
+		try {
+			const parser = new DOMParser()
+			const doc = parser.parseFromString(out, 'image/svg+xml')
+			const hasParseErr = doc.getElementsByTagName('parsererror').length > 0
+			if (!hasParseErr && doc.documentElement) {
+				const walk = (el: Element) => {
+					const children = Array.from(el.children)
+					for (const child of children) {
+						const local = (child.localName || child.tagName).toLowerCase()
+						if (DANGEROUS_SVG_TAG_SET.has(local)) {
+							child.remove()
+							continue
+						}
+						for (const attr of Array.from(child.attributes)) {
+							const name = attr.name.toLowerCase()
+							if (name.startsWith('on')) {
+								child.removeAttribute(attr.name)
+							} else if (
+								name === 'style' &&
+								/(?:url|expression|@import)\s*\(/i.test(decodeXmlEntitiesForCheck(attr.value))
+							) {
+								child.removeAttribute(attr.name)
+							} else if (name === 'href' || name === 'xlink:href' || name === 'src') {
+								if (!isSafeSvgHref(attr.value, local)) {
+									child.removeAttribute(attr.name)
+								}
+							}
+						}
+						walk(child)
+					}
+				}
+				for (const attr of Array.from(doc.documentElement.attributes)) {
+					if (attr.name.toLowerCase().startsWith('on')) {
+						doc.documentElement.removeAttribute(attr.name)
+					}
+				}
+				walk(doc.documentElement)
+				return new XMLSerializer().serializeToString(doc.documentElement)
+			}
+		} catch {
+			// Fall back to hardened regex result
+		}
+	}
 	return out
 }
 
@@ -49,7 +161,10 @@ export function extractEditableSvgLayers(
 	let vbW = canvasW
 	let vbH = canvasH
 	if (vbMatch) {
-		const nums = vbMatch[1].trim().split(/[\s,]+/).map(Number)
+		const nums = vbMatch[1]
+			.trim()
+			.split(/[\s,]+/)
+			.map(Number)
 		if (nums.length === 4 && nums[2] > 0 && nums[3] > 0) {
 			vbW = nums[2]
 			vbH = nums[3]
@@ -183,3 +298,151 @@ export function extractEditableSvgLayers(
 	return layers
 }
 
+function escapeXml(val: string): string {
+	return val
+		.replace(/&/g, '&amp;')
+		.replace(/</g, '&lt;')
+		.replace(/>/g, '&gt;')
+		.replace(/"/g, '&quot;')
+		.replace(/'/g, '&#39;')
+}
+
+function buildLayerSvgTransform(layer: Layer): {
+	transformAttr: string
+	drawX: number
+	drawY: number
+	drawW: number
+	drawH: number
+} {
+	const sx = layer.scaleX || 1
+	const sy = layer.scaleY || 1
+	const absW = Math.max(1, Math.abs(layer.width * sx))
+	const absH = Math.max(1, Math.abs(layer.height * sy))
+	const rot = layer.rotation || 0
+	const flipX = sx < 0 ? -1 : 1
+	const flipY = sy < 0 ? -1 : 1
+
+	if (rot === 0 && flipX === 1 && flipY === 1) {
+		return {
+			transformAttr: '',
+			drawX: layer.x,
+			drawY: layer.y,
+			drawW: absW,
+			drawH: absH
+		}
+	}
+
+	const cx = layer.x + layer.width * sx * 0.5
+	const cy = layer.y + layer.height * sy * 0.5
+	const parts: string[] = [`translate(${cx.toFixed(2)} ${cy.toFixed(2)})`]
+	if (rot !== 0) parts.push(`rotate(${rot.toFixed(2)})`)
+	if (flipX !== 1 || flipY !== 1) parts.push(`scale(${flipX} ${flipY})`)
+	parts.push(`translate(${(-absW * 0.5).toFixed(2)} ${(-absH * 0.5).toFixed(2)})`)
+	return {
+		transformAttr: ` transform="${parts.join(' ')}"`,
+		drawX: 0,
+		drawY: 0,
+		drawW: absW,
+		drawH: absH
+	}
+}
+
+export function buildDocumentSvgMarkup(
+	doc: StudioDocument,
+	opts?: {
+		renderProceduralSvg?: (layer: Layer) => string | null
+	}
+): string {
+	const parts: string[] = [
+		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${doc.width} ${doc.height}" width="${doc.width}" height="${doc.height}">`
+	]
+	const defs: string[] = []
+	if (doc.backgroundColor && doc.backgroundColor !== 'transparent') {
+		parts.push(
+			`\t<rect width="${doc.width}" height="${doc.height}" fill="${escapeXml(doc.backgroundColor)}" />`
+		)
+	}
+	let gradSeq = 0
+	for (const layer of doc.layers) {
+		if (!layer.visible || layer.isAiGuide) continue
+		const opacity = Math.max(0, Math.min(1, layer.opacity))
+		const { transformAttr, drawX, drawY, drawW, drawH } = buildLayerSvgTransform(layer)
+
+		if (layer.kind === 'text' && layer.textStyle) {
+			const ts = layer.textStyle
+			const anchor = ts.align === 'center' ? 'middle' : ts.align === 'right' ? 'end' : 'start'
+			const tx =
+				ts.align === 'center' ? drawX + drawW * 0.5 : ts.align === 'right' ? drawX + drawW : drawX
+			const lines = (ts.text || '').split(/\r?\n/)
+			const lineStep = Math.max(ts.fontSize, Math.round(ts.fontSize * (ts.lineHeight || 1.15)))
+			const italicAttr = ts.italic ? ' font-style="italic"' : ''
+			const spacingAttr = ts.letterSpacing ? ` letter-spacing="${ts.letterSpacing}"` : ''
+			const inner =
+				lines.length <= 1
+					? escapeXml(lines[0] ?? '')
+					: lines
+							.map(
+								(line, idx) =>
+									`<tspan x="${tx.toFixed(2)}" dy="${idx === 0 ? 0 : lineStep}">${escapeXml(line || ' ')}</tspan>`
+							)
+							.join('')
+			parts.push(
+				`\t<text${transformAttr} x="${tx.toFixed(2)}" y="${(drawY + ts.fontSize).toFixed(2)}" font-family="${escapeXml(ts.fontFamily)}" font-size="${ts.fontSize}" font-weight="${ts.fontWeight}"${italicAttr}${spacingAttr} fill="${escapeXml(ts.color)}" text-anchor="${anchor}" opacity="${opacity}">${inner}</text>`
+			)
+			continue
+		}
+
+		if (layer.gradientSpec) {
+			const g = layer.gradientSpec
+			const gId = `il-grad-${++gradSeq}`
+			const stops = g.stops
+				.map(
+					(s) =>
+						`<stop offset="${Math.round(Math.max(0, Math.min(1, s.offset)) * 100)}%" stop-color="${escapeXml(s.color)}" stop-opacity="${Math.max(0, Math.min(1, s.opacity ?? 1))}" />`
+				)
+				.join('')
+			if (g.kind === 'radial') {
+				const r = Math.max(0.01, Math.hypot(g.endX - g.startX, g.endY - g.startY))
+				defs.push(
+					`\t\t<radialGradient id="${gId}" cx="${(g.startX * 100).toFixed(1)}%" cy="${(g.startY * 100).toFixed(1)}%" r="${(r * 100).toFixed(1)}%">${stops}</radialGradient>`
+				)
+			} else {
+				defs.push(
+					`\t\t<linearGradient id="${gId}" x1="${(g.startX * 100).toFixed(1)}%" y1="${(g.startY * 100).toFixed(1)}%" x2="${(g.endX * 100).toFixed(1)}%" y2="${(g.endY * 100).toFixed(1)}%">${stops}</linearGradient>`
+				)
+			}
+			parts.push(
+				`\t<rect${transformAttr} x="${drawX.toFixed(2)}" y="${drawY.toFixed(2)}" width="${drawW.toFixed(2)}" height="${drawH.toFixed(2)}" fill="url(#${gId})" opacity="${opacity}" />`
+			)
+			continue
+		}
+
+		const vectorSvg =
+			layer.kind === 'svg' && layer.svgMarkup
+				? sanitizeSvgMarkup(layer.svgMarkup)
+				: layer.shapeSpec
+					? sanitizeSvgMarkup(buildVectorShapeSvg(layer.shapeSpec))
+					: layer.proceduralSpec && opts?.renderProceduralSvg
+						? opts.renderProceduralSvg(layer)
+						: null
+
+		if (vectorSvg) {
+			const encoded = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(vectorSvg)}`
+			parts.push(
+				`\t<image${transformAttr} href="${escapeXml(encoded)}" x="${drawX.toFixed(2)}" y="${drawY.toFixed(2)}" width="${drawW.toFixed(2)}" height="${drawH.toFixed(2)}" opacity="${opacity}" />`
+			)
+			continue
+		}
+
+		if (layer.srcDataUrl) {
+			parts.push(
+				`\t<image${transformAttr} href="${escapeXml(layer.srcDataUrl)}" x="${drawX.toFixed(2)}" y="${drawY.toFixed(2)}" width="${drawW.toFixed(2)}" height="${drawH.toFixed(2)}" opacity="${opacity}" />`
+			)
+		}
+	}
+	if (defs.length > 0) {
+		parts.splice(1, 0, '\t<defs>', ...defs, '\t</defs>')
+	}
+	parts.push('</svg>')
+	return parts.join('\n')
+}

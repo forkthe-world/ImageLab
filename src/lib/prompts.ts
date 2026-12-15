@@ -190,3 +190,36 @@ export function buildPerceptionPrompt(
 			: 'Preserve the transparent alpha channel (or pure black #000000 background).'
 	return `Output a pixel-aligned color-coded instance segmentation map of the provided image (${scope}) as a lossless PNG using flat, uniform, un-antialiased solid RGB ID colors with crisp borders and no shading or gradients. ${registrationClause} ${segAlphaClause}${paddingClause}`
 }
+
+export function buildSeamlessTilePrompt(
+	prompt: string,
+	options: { hasReference?: boolean; transparent?: boolean; brand?: BrandKit } = {}
+): string {
+	const base = prompt.trim()
+	const refClause = options.hasReference
+		? ' Preserve the visual motif, style, colors, and craft of the provided reference artwork while arranging it cleanly as a seamless repeating tile.'
+		: ''
+	const bgClause = options.transparent
+		? ' Render isolated motifs over a clean transparent RGBA background with crisp edges.'
+		: ' Fill the entire square frame edge-to-edge with continuous, uniform background tone and zero vignette or border frame.'
+	const brandClause =
+		options.brand && options.brand.swatches.length > 0
+			? ` Use brand palette colors: ${options.brand.swatches.map((s) => `${s.name} ${s.hex}`).join(', ')}.`
+			: ''
+	return `Create a flat, orthographic top-down 1:1 seamless repeating pattern tile of: ${base}.${refClause}${bgClause} Maintain strictly uniform density, even shadowless illumination across all four edges, and natural continuity so top wraps cleanly into bottom and left wraps cleanly into right.${brandClause}`
+}
+
+export function buildSeamHealPrompt(prompt?: string): string {
+	const theme = prompt?.trim() ? ` matching "${prompt.trim()}"` : ''
+	return `Seamlessly heal and blend ONLY the masked center horizontal and vertical seam cross${theme} so the pattern motifs, textures, brush strokes, and background tone flow continuously across the center lines with zero visible cut, blur smear, or lighting shift. Keep all unmasked outer quadrants pixel-identical.`
+}
+
+export function buildMagicRemovePrompt(hint?: string): string {
+	const extra = hint?.trim() ? ` Additional guidance: ${hint.trim()}.` : ''
+	return `Completely remove all foreground objects, blemishes, people, or elements inside the white masked region and seamlessly reconstruct the natural background surfaces, textures, perspective lines, grain, and ambient lighting behind them with zero residual halo or ghosting.${extra} Keep every single pixel outside the white mask strictly untouched and pixel-identical to the source image.`
+}
+
+export function buildGenerativeExpandPrompt(hint?: string): string {
+	const extra = hint?.trim() ? ` Scene extension direction: ${hint.trim()}.` : ''
+	return `Seamlessly outpaint and extend the scene ONLY across the white masked exterior border regions, naturally continuing the environment, architecture, horizon, depth of field, film grain, focal length, and lighting direction of the untouched interior image with zero visible seam.${extra} Keep the unmasked interior region strictly pixel-identical.`
+}

@@ -271,18 +271,22 @@ export function RelightInspectorTab() {
 				)}
 			</div>
 
-			<label className="flex items-center justify-between font-medium">
+			<label htmlFor="relight-enabled" className="flex items-center justify-between font-medium">
 				<span>{t('lightingEnabled')}</span>
 				<input
+					id="relight-enabled"
+					name="relightEnabled"
 					type="checkbox"
 					checked={activeDoc.relight.enabled}
 					onChange={(e) => updateRelight({ enabled: e.target.checked }, true)}
 				/>
 			</label>
 
-			<label className="flex items-center justify-between text-[11px]">
+			<label htmlFor="relight-depth-bump" className="flex items-center justify-between text-[11px]">
 				<span className="text-ink-muted">{t('depthBumpFallback')}</span>
 				<input
+					id="relight-depth-bump"
+					name="relightBumpFromDepth"
 					type="checkbox"
 					checked={activeDoc.relight.bumpFromDepth}
 					onChange={(e) => updateRelight({ bumpFromDepth: e.target.checked }, true)}
@@ -313,14 +317,17 @@ export function RelightInspectorTab() {
 					step={0.02}
 					onChange={(v) => updateRelight({ ambientIntensity: v })}
 					onCommit={() => commitHistory('Relight 3D', 'relight')}
-					labelClassName="text-ink-muted w-24 truncate"
-					readoutClassName="font-mono-num w-8 text-right"
+					labelClassName="text-ink-muted w-[104px] shrink-0 truncate"
+					readoutClassName="font-mono-num w-8 shrink-0 text-right"
 					trailing={
 						<input
+							id="relight-ambient-color"
+							name="relightAmbientColor"
+							aria-label={t('ambientLight')}
 							type="color"
 							value={activeDoc.relight.ambientColor}
 							onChange={(e) => updateRelight({ ambientColor: e.target.value })}
-							className="h-5 w-6 border-0 bg-transparent"
+							className="h-5 w-6 shrink-0 border-0 bg-transparent"
 						/>
 					}
 				/>
@@ -333,8 +340,8 @@ export function RelightInspectorTab() {
 					step={0.02}
 					onChange={(v) => updateRelight({ roughness: v })}
 					onCommit={() => commitHistory('Relight 3D', 'relight')}
-					labelClassName="text-ink-muted w-24 truncate"
-					readoutClassName="font-mono-num w-8 text-right"
+					labelClassName="text-ink-muted w-[104px] shrink-0 truncate"
+					readoutClassName="font-mono-num w-8 shrink-0 text-right"
 				/>
 				<StudioSlider
 					label={t('metallic')}
@@ -345,8 +352,8 @@ export function RelightInspectorTab() {
 					step={0.02}
 					onChange={(v) => updateRelight({ metallic: v })}
 					onCommit={() => commitHistory('Relight 3D', 'relight')}
-					labelClassName="text-ink-muted w-24 truncate"
-					readoutClassName="font-mono-num w-8 text-right"
+					labelClassName="text-ink-muted w-[104px] shrink-0 truncate"
+					readoutClassName="font-mono-num w-8 shrink-0 text-right"
 				/>
 				<StudioSlider
 					label={t('normalStrength')}
@@ -357,8 +364,8 @@ export function RelightInspectorTab() {
 					step={0.05}
 					onChange={(v) => updateRelight({ normalStrength: v })}
 					onCommit={() => commitHistory('Relight 3D', 'relight')}
-					labelClassName="text-ink-muted w-24 truncate"
-					readoutClassName="font-mono-num w-8 text-right"
+					labelClassName="text-ink-muted w-[104px] shrink-0 truncate"
+					readoutClassName="font-mono-num w-8 shrink-0 text-right"
 				/>
 				<StudioSlider
 					label={t('depthRelief')}
@@ -369,8 +376,8 @@ export function RelightInspectorTab() {
 					step={0.01}
 					onChange={(v) => updateRelight({ depthHeightScale: v })}
 					onCommit={() => commitHistory('Relight 3D', 'relight')}
-					labelClassName="text-ink-muted w-24 truncate"
-					readoutClassName="font-mono-num w-8 text-right"
+					labelClassName="text-ink-muted w-[104px] shrink-0 truncate"
+					readoutClassName="font-mono-num w-8 shrink-0 text-right"
 				/>
 				<StudioSlider
 					label={t('layerDepthSpread')}
@@ -382,19 +389,24 @@ export function RelightInspectorTab() {
 					step={0.02}
 					onChange={(v) => updateRelight({ layerDepthSpread: v })}
 					onCommit={() => commitHistory('Relight 3D', 'relight')}
-					labelClassName="text-ink-muted w-24 truncate"
-					readoutClassName="font-mono-num w-8 text-right"
+					labelClassName="text-ink-muted w-[104px] shrink-0 truncate"
+					readoutClassName="font-mono-num w-8 shrink-0 text-right"
 				/>
-				<label className="flex items-center justify-between pt-0.5 text-[11px]">
+				<label
+					htmlFor="relight-cast-shadows"
+					className="flex items-center justify-between pt-0.5 text-[11px]"
+				>
 					<span className="text-ink-muted">{t('castShadows')}</span>
 					<input
+						id="relight-cast-shadows"
+						name="relightCastShadows"
 						type="checkbox"
 						checked={castShadowsOn}
 						onChange={(e) => updateRelight({ castShadows: e.target.checked }, true)}
 					/>
 				</label>
 				{castShadowsOn && layerDepthSpread > 0.005 && (
-					<div className="grid grid-cols-2 gap-2 text-[10px]">
+					<div className="grid grid-cols-2 gap-3 text-[10px]">
 						<StudioSlider
 							label={t('shadowStrength')}
 							value={shadowStrength}
@@ -406,7 +418,7 @@ export function RelightInspectorTab() {
 							onCommit={() => commitHistory('Relight 3D', 'relight')}
 							className="flex items-center gap-1 text-[10px]"
 							labelClassName="text-ink-muted shrink-0"
-							readoutClassName="font-mono-num w-7 text-right"
+							readoutClassName="font-mono-num w-7 shrink-0 text-right"
 						/>
 						<StudioSlider
 							label={t('shadowSoftness')}
@@ -419,21 +431,25 @@ export function RelightInspectorTab() {
 							onCommit={() => commitHistory('Relight 3D', 'relight')}
 							className="flex items-center gap-1 text-[10px]"
 							labelClassName="text-ink-muted shrink-0"
-							readoutClassName="font-mono-num w-7 text-right"
+							readoutClassName="font-mono-num w-7 shrink-0 text-right"
 						/>
 					</div>
 				)}
 				<div className="flex items-center gap-3 pt-0.5">
-					<label className="flex items-center gap-1.5 text-[11px]">
+					<label htmlFor="relight-flip-nx" className="flex items-center gap-1.5 text-[11px]">
 						<input
+							id="relight-flip-nx"
+							name="relightFlipNormalX"
 							type="checkbox"
 							checked={Boolean(activeDoc.relight.flipNormalX)}
 							onChange={(e) => updateRelight({ flipNormalX: e.target.checked }, true)}
 						/>
 						<span className="text-ink-muted">{t('flipNormalX')}</span>
 					</label>
-					<label className="flex items-center gap-1.5 text-[11px]">
+					<label htmlFor="relight-flip-ny" className="flex items-center gap-1.5 text-[11px]">
 						<input
+							id="relight-flip-ny"
+							name="relightFlipNormalY"
 							type="checkbox"
 							checked={Boolean(activeDoc.relight.flipNormalY)}
 							onChange={(e) => updateRelight({ flipNormalY: e.target.checked }, true)}
@@ -444,9 +460,14 @@ export function RelightInspectorTab() {
 
 				{/* Look-Dev: Tone Mapper, Clearcoat, Subsurface, Micro-Bump, Self-Shadow, SSAO */}
 				<div className="border-border-subtle space-y-1.5 border-t pt-2">
-					<label className="flex items-center justify-between gap-2 text-[11px]">
+					<label
+						htmlFor="relight-tone-mapper"
+						className="flex items-center justify-between gap-2 text-[11px]"
+					>
 						<span className="text-ink-muted shrink-0">{t('toneMapperLabel')}</span>
 						<select
+							id="relight-tone-mapper"
+							name="relightToneMapper"
 							value={activeDoc.relight.toneMapper ?? 'aces'}
 							onChange={(e) =>
 								updateRelight({ toneMapper: e.target.value as ToneMapperMode }, true)
@@ -469,8 +490,8 @@ export function RelightInspectorTab() {
 						step={0.02}
 						onChange={(v) => updateRelight({ clearcoat: v })}
 						onCommit={() => commitHistory('Relight Clearcoat', 'relight')}
-						labelClassName="text-ink-muted w-24 truncate"
-						readoutClassName="font-mono-num w-8 text-right"
+						labelClassName="text-ink-muted w-[104px] shrink-0 truncate"
+						readoutClassName="font-mono-num w-8 shrink-0 text-right"
 					/>
 					{(activeDoc.relight.clearcoat ?? 0) > 0.01 && (
 						<StudioSlider
@@ -482,8 +503,8 @@ export function RelightInspectorTab() {
 							step={0.02}
 							onChange={(v) => updateRelight({ clearcoatRoughness: v })}
 							onCommit={() => commitHistory('Relight Coat Roughness', 'relight')}
-							labelClassName="text-ink-muted w-24 truncate"
-							readoutClassName="font-mono-num w-8 text-right"
+							labelClassName="text-ink-muted w-[104px] shrink-0 truncate"
+							readoutClassName="font-mono-num w-8 shrink-0 text-right"
 						/>
 					)}
 					<StudioSlider
@@ -495,14 +516,17 @@ export function RelightInspectorTab() {
 						step={0.02}
 						onChange={(v) => updateRelight({ subsurface: v })}
 						onCommit={() => commitHistory('Relight Subsurface', 'relight')}
-						labelClassName="text-ink-muted w-24 truncate"
-						readoutClassName="font-mono-num w-7 text-right"
+						labelClassName="text-ink-muted w-[104px] shrink-0 truncate"
+						readoutClassName="font-mono-num w-7 shrink-0 text-right"
 						trailing={
 							<input
+								id="relight-subsurface-color"
+								name="relightSubsurfaceColor"
+								aria-label={t('subsurface')}
 								type="color"
 								value={activeDoc.relight.subsurfaceColor ?? '#ff6b4a'}
 								onChange={(e) => updateRelight({ subsurfaceColor: e.target.value })}
-								className="h-4 w-5 border-0 bg-transparent"
+								className="h-5 w-6 shrink-0 border-0 bg-transparent"
 							/>
 						}
 					/>
@@ -515,8 +539,8 @@ export function RelightInspectorTab() {
 						step={0.02}
 						onChange={(v) => updateRelight({ microBump: v })}
 						onCommit={() => commitHistory('Relight Micro-Bump', 'relight')}
-						labelClassName="text-ink-muted w-24 truncate"
-						readoutClassName="font-mono-num w-8 text-right"
+						labelClassName="text-ink-muted w-[104px] shrink-0 truncate"
+						readoutClassName="font-mono-num w-8 shrink-0 text-right"
 					/>
 					<StudioSlider
 						label={t('selfShadows')}
@@ -527,8 +551,8 @@ export function RelightInspectorTab() {
 						step={0.02}
 						onChange={(v) => updateRelight({ selfShadowStrength: v })}
 						onCommit={() => commitHistory('Relight Self-Shadows', 'relight')}
-						labelClassName="text-ink-muted w-24 truncate"
-						readoutClassName="font-mono-num w-8 text-right"
+						labelClassName="text-ink-muted w-[104px] shrink-0 truncate"
+						readoutClassName="font-mono-num w-8 shrink-0 text-right"
 					/>
 					<StudioSlider
 						label={t('ssaoStrength')}
@@ -539,8 +563,8 @@ export function RelightInspectorTab() {
 						step={0.02}
 						onChange={(v) => updateRelight({ ssaoStrength: v })}
 						onCommit={() => commitHistory('Relight SSAO', 'relight')}
-						labelClassName="text-ink-muted w-24 truncate"
-						readoutClassName="font-mono-num w-8 text-right"
+						labelClassName="text-ink-muted w-[104px] shrink-0 truncate"
+						readoutClassName="font-mono-num w-8 shrink-0 text-right"
 					/>
 				</div>
 			</div>
@@ -569,8 +593,10 @@ export function RelightInspectorTab() {
 						</div>
 					</div>
 					<div className="flex items-center gap-3 text-[10px]">
-						<label className="flex items-center gap-1">
+						<label htmlFor="relight-layer-receive" className="flex items-center gap-1">
 							<input
+								id="relight-layer-receive"
+								name="relightLayerReceive"
 								type="checkbox"
 								checked={selectedLayer.relight?.enabled !== false}
 								onChange={(e) =>
@@ -579,8 +605,10 @@ export function RelightInspectorTab() {
 							/>
 							<span>{t('receiveLight')}</span>
 						</label>
-						<label className="flex items-center gap-1">
+						<label htmlFor="relight-layer-cast" className="flex items-center gap-1">
 							<input
+								id="relight-layer-cast"
+								name="relightLayerCast"
 								type="checkbox"
 								checked={selectedLayer.relight?.castShadow !== false}
 								onChange={(e) =>
@@ -601,8 +629,8 @@ export function RelightInspectorTab() {
 						onChange={(v) => updateLayer(selectedLayer.id, { zDepth: v })}
 						onCommit={() => commitHistory('Layer Depth Z', 'relight')}
 						className="flex items-center gap-1.5 text-[10px]"
-						labelClassName="text-ink-muted w-20 truncate"
-						readoutClassName="font-mono-num w-8 text-right"
+						labelClassName="text-ink-muted w-[86px] shrink-0 truncate"
+						readoutClassName="font-mono-num w-8 shrink-0 text-right"
 					/>
 					<StudioSlider
 						label={t('lightMix')}
@@ -614,8 +642,8 @@ export function RelightInspectorTab() {
 						onChange={(v) => updateLayerRelight(selectedLayer.id, { intensity: v })}
 						onCommit={() => commitHistory('Layer Relight', 'relight')}
 						className="flex items-center gap-1.5 text-[10px]"
-						labelClassName="text-ink-muted w-20 truncate"
-						readoutClassName="font-mono-num w-8 text-right"
+						labelClassName="text-ink-muted w-[86px] shrink-0 truncate"
+						readoutClassName="font-mono-num w-8 shrink-0 text-right"
 					/>
 					<StudioSlider
 						label={t('roughness')}
@@ -632,8 +660,8 @@ export function RelightInspectorTab() {
 						onChange={(v) => updateLayerRelight(selectedLayer.id, { roughness: v })}
 						onCommit={() => commitHistory('Layer Relight', 'relight')}
 						className="flex items-center gap-1 text-[10px]"
-						labelClassName="text-ink-muted w-20 truncate"
-						readoutClassName="font-mono-num text-ink-muted w-8 text-right"
+						labelClassName="text-ink-muted w-[86px] shrink-0 truncate"
+						readoutClassName="font-mono-num text-ink-muted w-8 shrink-0 text-right"
 						trailing={
 							selectedLayer.relight?.roughness !== undefined ? (
 								<button
@@ -664,8 +692,8 @@ export function RelightInspectorTab() {
 						onChange={(v) => updateLayerRelight(selectedLayer.id, { metallic: v })}
 						onCommit={() => commitHistory('Layer Relight', 'relight')}
 						className="flex items-center gap-1 text-[10px]"
-						labelClassName="text-ink-muted w-20 truncate"
-						readoutClassName="font-mono-num text-ink-muted w-8 text-right"
+						labelClassName="text-ink-muted w-[86px] shrink-0 truncate"
+						readoutClassName="font-mono-num text-ink-muted w-8 shrink-0 text-right"
 						trailing={
 							selectedLayer.relight?.metallic !== undefined ? (
 								<button
@@ -810,6 +838,9 @@ export function RelightInspectorTab() {
 							<div className="flex items-center justify-between gap-1.5">
 								<div className="flex items-center gap-1.5">
 									<input
+										id={`relight-light-en-${l.id}`}
+										name={`lightEnabled_${l.id}`}
+										aria-label={l.name}
 										type="checkbox"
 										checked={l.enabled}
 										onChange={(e) => updateLight(l.id, { enabled: e.target.checked })}
@@ -819,6 +850,9 @@ export function RelightInspectorTab() {
 								</div>
 								<div className="flex items-center gap-1">
 									<select
+										id={`relight-light-kind-${l.id}`}
+										name={`lightKind_${l.id}`}
+										aria-label={`${l.name} kind`}
 										value={l.kind}
 										onChange={(e) =>
 											updateLight(l.id, {
@@ -827,15 +861,18 @@ export function RelightInspectorTab() {
 										}
 										className="bg-panel border-border-subtle rounded border px-1 py-0.5 text-[10px]"
 									>
-										<option value="point">Point</option>
-										<option value="directional">Dir</option>
-										<option value="rim">Rim</option>
+										<option value="point">{t('optLightPoint')}</option>
+										<option value="directional">{t('optLightDir')}</option>
+										<option value="rim">{t('optLightRim')}</option>
 									</select>
 									<input
+										id={`relight-light-color-${l.id}`}
+										name={`lightColor_${l.id}`}
+										aria-label={`${l.name} color`}
 										type="color"
 										value={l.color}
 										onChange={(e) => updateLight(l.id, { color: e.target.value })}
-										className="h-5 w-6 border-0 bg-transparent"
+										className="h-5 w-6 shrink-0 border-0 bg-transparent"
 									/>
 									<button
 										type="button"
@@ -1015,12 +1052,14 @@ export function RelightInspectorTab() {
 			{/* Depth FX: Bokeh DoF, Atmospheric Fog */}
 			<div className="border-border-subtle space-y-2 border-t pt-2 text-[11px]">
 				<h3 className="text-ink-muted text-[10px] font-semibold uppercase">{t('depthFxTitle')}</h3>
-				<label className="flex items-center justify-between">
+				<label htmlFor="relight-dof-enabled" className="flex items-center justify-between">
 					<span>{t('dofEnabled')}</span>
 					<input
+						id="relight-dof-enabled"
+						name="relightDofEnabled"
 						type="checkbox"
 						checked={activeDoc.depthFx.dofEnabled}
-						onChange={(e) => updateDepthFx({ dofEnabled: e.target.checked })}
+						onChange={(e) => updateDepthFx({ dofEnabled: e.target.checked }, true)}
 					/>
 				</label>
 				{activeDoc.depthFx.dofEnabled && (
@@ -1066,12 +1105,14 @@ export function RelightInspectorTab() {
 					</>
 				)}
 
-				<label className="flex items-center justify-between">
+				<label htmlFor="relight-fog-enabled" className="flex items-center justify-between">
 					<span>{t('fogEnabled')}</span>
 					<input
+						id="relight-fog-enabled"
+						name="relightFogEnabled"
 						type="checkbox"
 						checked={activeDoc.depthFx.fogEnabled}
-						onChange={(e) => updateDepthFx({ fogEnabled: e.target.checked })}
+						onChange={(e) => updateDepthFx({ fogEnabled: e.target.checked }, true)}
 					/>
 				</label>
 				{activeDoc.depthFx.fogEnabled && (
@@ -1087,10 +1128,14 @@ export function RelightInspectorTab() {
 						readoutClassName="font-mono-num w-8 text-right"
 						trailing={
 							<input
+								id="relight-fog-color"
+								name="relightFogColor"
+								aria-label={t('fogEnabled')}
 								type="color"
 								value={activeDoc.depthFx.fogColor}
 								onChange={(e) => updateDepthFx({ fogColor: e.target.value })}
-								className="h-5 w-6 border-0 bg-transparent"
+								onBlur={() => commitHistory('Fog Color', 'relight')}
+								className="h-5 w-6 shrink-0 border-0 bg-transparent"
 							/>
 						}
 					/>

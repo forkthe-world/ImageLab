@@ -34,6 +34,7 @@ export function buildAovPackZip(
 	const manifestLayers: AovManifestEntry[] = []
 
 	doc.layers.forEach((layer, idx) => {
+		if (layer.isAiGuide) return
 		const slug = layer.name.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'layer'
 		const folder = `layers/${String(idx + 1).padStart(2, '0')}-${slug}`
 		const layerFiles: Record<string, string> = {}
@@ -47,6 +48,11 @@ export function buildAovPackZip(
 		}
 
 		addMap('rgb', layer.srcDataUrl)
+		if (!layer.srcDataUrl && layer.svgMarkup) {
+			const svgPath = `${folder}/rgb.svg`
+			files[svgPath] = strToU8(layer.svgMarkup)
+			layerFiles.rgb = svgPath
+		}
 		addMap('mask', layer.maskDataUrl)
 		addMap('normals', layer.perception.normalDataUrl)
 		addMap('depth', layer.perception.depthDataUrl)
@@ -91,4 +97,3 @@ export function buildAovPackZip(
 	files['manifest.json'] = strToU8(JSON.stringify(manifest, null, 2))
 	return zipSync(files, { level: 0 })
 }
-

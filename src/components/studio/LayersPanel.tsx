@@ -3,24 +3,34 @@
 // Description: Resizable left-docked layer stack with top Blend/Opacity bar, collapsible search/filter,
 // eye-scrubbing, dedicated mask thumbnails, drag-and-drop reordering, group rename, and compact action dock.
 
-import { ArrowDown, ArrowUp, Copy, Plus, Search, Sparkles, Trash2, X } from 'lucide-react'
+import {
+	ArrowDown,
+	ArrowUp,
+	Copy,
+	Grid,
+	Plus,
+	Search,
+	Shapes,
+	Sparkles,
+	Trash2,
+	X
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { strToU8 } from 'fflate'
 import { dataUrlToBytes } from '../../lib/container'
+import { renderGradientToCanvas } from '../../lib/fillEngine'
 import { useT } from '../../lib/i18n'
 import { filterLayers, type LayerFilterCriteria } from '../../lib/layerFilter'
 import { normalizeSelectedIds } from '../../lib/layerSelection'
 import { fileToDataUrl, measureImageDataUrl, saveBytesWithPicker } from '../../lib/localFiles'
+import { capturePatternFromLayer } from '../../lib/patternLibrary'
+import { renderProceduralSvgMarkup } from '../../lib/proceduralSvg'
+import { renderTextToCanvas } from '../../lib/webgl/compositor'
 import type { BlendMode, Layer } from '../../lib/types'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
 import { LayerContextMenu } from './layers/LayerContextMenu'
 import { LayerGroupHeader } from './layers/LayerGroupHeader'
-import {
-	BLEND_MODES,
-	clampLayerPanelWidth,
-	LAYER_PANEL_DEFAULT_WIDTH,
-	LAYER_PANEL_WIDTH_KEY,
-	TAG_SWATCH_HEX
-} from './layers/layerPanelConstants'
+import { BLEND_MODES, TAG_SWATCH_HEX } from './layers/layerPanelConstants'
 import { LayerRow } from './layers/LayerRow'
 import { AtelierIconImg } from './StudioIcons'
 import { StudioSlider } from './StudioSlider'
@@ -35,7 +45,6 @@ const EMPTY_FILTER: LayerFilterCriteria = {
 
 export function LayersPanel() {
 	const t = useT()
-	const leftPanelOpen = useStudioStore((s) => s.leftPanelOpen)
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const settings = useStudioStore((s) => s.settings)
 
@@ -51,8 +60,14 @@ export function LayersPanel() {
 	const moveLayersOrder = useStudioStore((s) => s.moveLayersOrder)
 	const reorderLayersToTarget = useStudioStore((s) => s.reorderLayersToTarget)
 	const addBlankPaintLayer = useStudioStore((s) => s.addBlankPaintLayer)
+	const addAiGuideLayer = useStudioStore((s) => s.addAiGuideLayer)
+	const toggleLayerAiGuide = useStudioStore((s) => s.toggleLayerAiGuide)
+	const setActiveTool = useStudioStore((s) => s.setActiveTool)
 	const addTextLayer = useStudioStore((s) => s.addTextLayer)
 	const addRasterLayer = useStudioStore((s) => s.addRasterLayer)
+	const setProceduralDialogOpen = useStudioStore((s) => s.setProceduralDialogOpen)
+	const setPatternDialogOpen = useStudioStore((s) => s.setPatternDialogOpen)
+	const saveCustomPatternSwatch = useStudioStore((s) => s.saveCustomPatternSwatch)
 	const updateLayer = useStudioStore((s) => s.updateLayer)
 	const deleteLayer = useStudioStore((s) => s.deleteLayer)
 	const duplicateLayer = useStudioStore((s) => s.duplicateLayer)
@@ -63,7 +78,9 @@ export function LayersPanel() {
 	const stampVisibleLayer = useStudioStore((s) => s.stampVisibleLayer)
 	const mergeLayerDown = useStudioStore((s) => s.mergeLayerDown)
 	const mergeSelectedLayers = useStudioStore((s) => s.mergeSelectedLayers)
-	const rasterizeLayer = useStudioStore((s) => s.rasterizeLayer)
+	const convertLayerType = useStudioStore((s) => s.convertLayerType)
+	const openConvertLayerDialog = useStudioStore((s) => s.openConvertLayerDialog)
+	const setLayerSampling = useStudioStore((s) => s.setLayerSampling)
 	const toggleLayerClip = useStudioStore((s) => s.toggleLayerClip)
 	const toggleLayerAlphaLock = useStudioStore((s) => s.toggleLayerAlphaLock)
 	const setLayerColorTag = useStudioStore((s) => s.setLayerColorTag)
@@ -73,6 +90,14 @@ export function LayersPanel() {
 	const toggleGroupCollapsed = useStudioStore((s) => s.toggleGroupCollapsed)
 	const clearLayerMask = useStudioStore((s) => s.clearLayerMask)
 	const invertLayerMask = useStudioStore((s) => s.invertLayerMask)
+	const addLayerMask = useStudioStore((s) => s.addLayerMask)
+	const toggleLayerMaskDisabled = useStudioStore((s) => s.toggleLayerMaskDisabled)
+	const fillLayerMask = useStudioStore((s) => s.fillLayerMask)
+	const applyLayerMask = useStudioStore((s) => s.applyLayerMask)
+	const loadMaskAsSelection = useStudioStore((s) => s.loadMaskAsSelection)
+	const layerEditTarget = useStudioStore((s) => s.layerEditTarget)
+	const setLayerEditTarget = useStudioStore((s) => s.setLayerEditTarget)
+	const activeSelection = useStudioStore((s) => s.activeSelection)
 	const moveLayerOrder = useStudioStore((s) => s.moveLayerOrder)
 	const reorderLayerByIndex = useStudioStore((s) => s.reorderLayerByIndex)
 	const commitHistory = useStudioStore((s) => s.commitHistory)
@@ -88,11 +113,6 @@ export function LayersPanel() {
 	const autoAlignLayerToReference = useStudioStore((s) => s.autoAlignLayerToReference)
 	const copyPerceptionMaps = useStudioStore((s) => s.copyPerceptionMaps)
 
-	const [panelWidth, setPanelWidth] = useState<number>(() => {
-		if (typeof window === 'undefined') return LAYER_PANEL_DEFAULT_WIDTH
-		const raw = Number(window.localStorage.getItem(LAYER_PANEL_WIDTH_KEY))
-		return Number.isFinite(raw) && raw > 0 ? clampLayerPanelWidth(raw) : LAYER_PANEL_DEFAULT_WIDTH
-	})
 	const [filterOpen, setFilterOpen] = useState(false)
 	const [renamingId, setRenamingId] = useState<string | null>(null)
 	const [renameText, setRenameText] = useState('')
@@ -102,16 +122,14 @@ export function LayersPanel() {
 	const [ctxMenu, setCtxMenu] = useState<{ layerId: string; x: number; y: number } | null>(null)
 	const [filter, setFilter] = useState<LayerFilterCriteria>(EMPTY_FILTER)
 
-	const asideRef = useRef<HTMLElement>(null)
+	const asideRef = useRef<HTMLDivElement>(null)
 	const importRef = useRef<HTMLInputElement>(null)
 	const eyeScrubRef = useRef<{ targetVisible: boolean; visited: Set<string> } | null>(null)
 
 	useEffect(() => {
 		const finishScrub = () => {
 			if (!eyeScrubRef.current) return
-			const didToggle = eyeScrubRef.current.visited.size > 0
 			eyeScrubRef.current = null
-			if (didToggle) commitHistory('Visibility', 'layer')
 		}
 		window.addEventListener('pointerup', finishScrub)
 		window.addEventListener('pointercancel', finishScrub)
@@ -119,9 +137,7 @@ export function LayersPanel() {
 			window.removeEventListener('pointerup', finishScrub)
 			window.removeEventListener('pointercancel', finishScrub)
 		}
-	}, [commitHistory])
-
-	if (!leftPanelOpen) return null
+	}, [])
 
 	const selectedLayer = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId)
 	const selectedIds = normalizeSelectedIds(
@@ -192,28 +208,6 @@ export function LayersPanel() {
 		setDragDisplayIdx(null)
 		setDragLayerId(null)
 		setDropTarget(null)
-	}
-
-	const startPanelResize = (e: React.PointerEvent<HTMLDivElement>) => {
-		e.preventDefault()
-		const startX = e.clientX
-		const startWidth = panelWidth
-		let latest = startWidth
-		const onMove = (ev: PointerEvent) => {
-			latest = clampLayerPanelWidth(startWidth + (ev.clientX - startX))
-			setPanelWidth(latest)
-		}
-		const onUp = () => {
-			window.removeEventListener('pointermove', onMove)
-			window.removeEventListener('pointerup', onUp)
-			try {
-				window.localStorage.setItem(LAYER_PANEL_WIDTH_KEY, String(latest))
-			} catch {
-				// Ignore storage errors
-			}
-		}
-		window.addEventListener('pointermove', onMove)
-		window.addEventListener('pointerup', onUp)
 	}
 
 	const batchPatchSelected = (
@@ -293,36 +287,75 @@ export function LayersPanel() {
 	}
 
 	return (
-		<aside
+		<div
 			ref={asideRef}
 			aria-label={t('layersTitle')}
-			style={{ width: panelWidth }}
-			className="floating-panel relative flex shrink-0 flex-col overflow-hidden text-xs select-none"
+			className="relative flex h-full min-h-0 w-full flex-col overflow-hidden text-xs select-none"
 		>
-			{/* Compact Header */}
-			<div className="border-border-subtle flex items-center justify-between border-b px-2.5 py-1.5">
-				<div className="flex min-w-0 items-center gap-1.5">
-					<span className="text-[11px] font-semibold tracking-wide uppercase">
-						{t('layersTitle')}
-					</span>
-					<span className="text-ink-faint font-mono-num text-[10px]">{len}</span>
-					{selectedIds.length > 1 && (
-						<button
-							type="button"
-							onClick={() => selectLayer(activeDoc.selectedLayerId)}
-							title="Click to select primary layer only"
-							className="bg-accent-soft text-accent rounded px-1.5 py-0.5 text-[10px] font-medium"
+			{/* Compact Controls Header: Blend/Opacity + Search Filter */}
+			<div className="border-border-subtle bg-toolbar flex items-center gap-1.5 border-b px-2 py-1">
+				{selectedLayer ? (
+					<>
+						<select
+							id="layers-blend-mode"
+							name="layerBlendMode"
+							aria-label={t('blendMode')}
+							value={selectedLayer.blendMode}
+							onChange={(e) => {
+								const blendMode = e.target.value as BlendMode
+								if (selectedIds.length > 1) batchPatchSelected({ blendMode }, true, 'Blend')
+								else updateLayer(selectedLayer.id, { blendMode }, true, 'Blend')
+							}}
+							className="bg-surface border-border-subtle w-[88px] shrink-0 rounded border px-1.5 py-0.5 text-[11px]"
 						>
-							{selectedIds.length} {t('selectedShort')}
-						</button>
-					)}
-				</div>
+							{BLEND_MODES.map((m) => (
+								<option key={m} value={m}>
+									{m}
+								</option>
+							))}
+						</select>
+						<div className="min-w-0 flex-1">
+							<StudioSlider
+								label=""
+								ariaLabel={t('opacity')}
+								value={selectedLayer.opacity}
+								defaultValue={1}
+								min={0}
+								max={1}
+								step={0.01}
+								displayScale={100}
+								decimals={0}
+								unit="%"
+								onChange={(opacity) => {
+									if (selectedIds.length > 1) batchPatchSelected({ opacity })
+									else updateLayer(selectedLayer.id, { opacity })
+								}}
+								onCommit={() => commitHistory('Layer Opacity', 'layer')}
+								readoutClassName="font-mono-num w-9 shrink-0 text-right"
+							/>
+						</div>
+					</>
+				) : (
+					<span className="text-ink-faint flex-1 text-[10.5px]">
+						{len} {len === 1 ? t('layersCountSingular') : t('layersCountPlural')}
+					</span>
+				)}
+				{selectedIds.length > 1 && (
+					<button
+						type="button"
+						onClick={() => selectLayer(activeDoc.selectedLayerId)}
+						title="Click to select primary layer only"
+						className="bg-accent-soft text-accent shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium"
+					>
+						{selectedIds.length}
+					</button>
+				)}
 				<button
 					type="button"
 					onClick={() => setFilterOpen((o) => !o)}
 					aria-expanded={filterOpen || isFiltered}
 					title="Search & filter layers"
-					className={`hover:bg-hover relative rounded p-1 ${
+					className={`hover:bg-hover relative shrink-0 rounded p-1 ${
 						filterOpen || isFiltered ? 'bg-accent-soft text-accent' : 'text-ink-muted'
 					}`}
 				>
@@ -338,6 +371,8 @@ export function LayersPanel() {
 				<div className="border-border-subtle space-y-1 border-b px-1.5 py-1.5">
 					<div className="flex items-center gap-1">
 						<input
+							id="layers-search-input"
+							name="layerSearch"
 							type="search"
 							value={filter.query}
 							onChange={(e) => setFilter((f) => ({ ...f, query: e.target.value }))}
@@ -436,73 +471,32 @@ export function LayersPanel() {
 				</div>
 			)}
 
-			{/* Top Blend Mode & Opacity Bar */}
-			{selectedLayer && (
-				<div className="border-border-subtle bg-toolbar flex items-center gap-1.5 border-b px-2 py-1.5">
-					<select
-						aria-label={t('blendMode')}
-						value={selectedLayer.blendMode}
-						onChange={(e) => {
-							const blendMode = e.target.value as BlendMode
-							if (selectedIds.length > 1) batchPatchSelected({ blendMode }, true, 'Blend')
-							else updateLayer(selectedLayer.id, { blendMode }, true, 'Blend')
-						}}
-						className="bg-surface border-border-subtle w-24 shrink-0 rounded border px-1.5 py-0.5 text-[11px]"
-					>
-						{BLEND_MODES.map((m) => (
-							<option key={m} value={m}>
-								{m}
-							</option>
-						))}
-					</select>
-					<div className="min-w-0 flex-1">
-						<StudioSlider
-							label=""
-							value={selectedLayer.opacity}
-							defaultValue={1}
-							min={0}
-							max={1}
-							step={0.01}
-							displayScale={100}
-							decimals={0}
-							unit="%"
-							onChange={(opacity) => {
-								if (selectedIds.length > 1) batchPatchSelected({ opacity })
-								else updateLayer(selectedLayer.id, { opacity })
-							}}
-							onCommit={() => commitHistory('Layer Opacity', 'layer')}
-							readoutClassName="font-mono-num w-9 shrink-0 text-right"
-						/>
-					</div>
-				</div>
-			)}
-
 			{/* Layer Stack */}
 			<div className="flex-1 overflow-y-auto p-1.5">
 				{len === 0 ? (
 					<div className="text-ink-muted flex h-full flex-col items-center justify-center gap-2 p-4 text-center">
-						<p className="text-[11px]">No layers yet</p>
+						<p className="text-[11px]">{t('layersEmpty')}</p>
 						<div className="flex flex-wrap justify-center gap-1">
 							<button
 								type="button"
 								onClick={addBlankPaintLayer}
 								className="ds-btn ds-btn-secondary h-7 px-2 text-[11px]"
 							>
-								+ Paint
+								{`+ ${t('colorTargetBrush')}`}
 							</button>
 							<button
 								type="button"
 								onClick={() => addTextLayer('IMAGELAB')}
 								className="ds-btn ds-btn-secondary h-7 px-2 text-[11px]"
 							>
-								+ Text
+								{t('optAddText')}
 							</button>
 							<button
 								type="button"
 								onClick={() => importRef.current?.click()}
 								className="ds-btn ds-btn-secondary h-7 px-2 text-[11px]"
 							>
-								Import
+								{t('importImage')}
 							</button>
 						</div>
 					</div>
@@ -545,8 +539,8 @@ export function LayersPanel() {
 											group={grp}
 											childCount={groupCounts.get(grp.id) ?? 0}
 											onToggleCollapsed={() => toggleGroupCollapsed(grp.id)}
-											onToggleVisible={() => updateGroup(grp.id, { visible: !grp.visible })}
-											onToggleLocked={() => updateGroup(grp.id, { locked: !grp.locked })}
+											onToggleVisible={() => updateGroup(grp.id, { visible: !grp.visible }, false)}
+											onToggleLocked={() => updateGroup(grp.id, { locked: !grp.locked }, false)}
 											onRename={(name) => updateGroup(grp.id, { name })}
 											onUngroup={() => ungroupLayers(grp.id)}
 											ungroupLabel={t('ungroup')}
@@ -556,6 +550,9 @@ export function LayersPanel() {
 										<LayerRow
 											layer={layer}
 											isSel={isSel}
+											isEditingMask={
+												isSel && layerEditTarget === 'mask' && Boolean(layer.maskDataUrl)
+											}
 											isInSelection={isInSelection}
 											isDragging={isDragging}
 											isFiltered={isFiltered}
@@ -614,8 +611,9 @@ export function LayersPanel() {
 											onDragStart={(e) => {
 												setDragDisplayIdx(dIdx)
 												setDragLayerId(layer.id)
-												e.dataTransfer.effectAllowed = 'move'
+												e.dataTransfer.effectAllowed = 'copyMove'
 												e.dataTransfer.setData('application/x-imagelab-layer', layer.id)
+												e.dataTransfer.setData('application/x-imagelab-source-doc', activeDoc.id)
 												e.dataTransfer.setData('text/plain', layer.id)
 											}}
 											onDragOver={(e) => {
@@ -640,8 +638,28 @@ export function LayersPanel() {
 											}}
 											onToggleClip={() => toggleLayerClip(layer.id)}
 											onToggleAlphaLock={() => toggleLayerAlphaLock(layer.id)}
+											onSelectContentThumb={() => {
+												setCtxMenu(null)
+												setLayerEditTarget('content', layer.id)
+											}}
+											onSelectMaskThumb={(e) => {
+												setCtxMenu(null)
+												if (e.shiftKey) {
+													toggleLayerMaskDisabled(layer.id)
+													return
+												}
+												if (e.altKey) {
+													setLayerEditTarget('mask', layer.id)
+													toggleInspectChannel('mask', layer.id)
+													return
+												}
+												if (e.ctrlKey || e.metaKey) {
+													void loadMaskAsSelection(layer.id)
+													return
+												}
+												setLayerEditTarget('mask', layer.id)
+											}}
 											onToggleInspectChannel={(ch) => toggleInspectChannel(ch, layer.id)}
-											onInvertMask={() => invertLayerMask(layer.id)}
 											onOpenFxModule={(mod) => {
 												selectLayer(layer.id)
 												setRightPanelOpen(true)
@@ -656,7 +674,7 @@ export function LayersPanel() {
 													return
 												}
 												if (selectedIds.length > 1 && isInSelection) {
-													batchPatchSelected({ visible: !layer.visible }, true, 'Visibility')
+													batchPatchSelected({ visible: !layer.visible }, false, 'Visibility')
 													return
 												}
 												const targetVisible = !layer.visible
@@ -708,7 +726,7 @@ export function LayersPanel() {
 					layer={ctxLayer}
 					x={ctxMenu.x}
 					y={ctxMenu.y}
-					containerWidth={asideBox?.width ?? panelWidth}
+					containerWidth={asideBox?.width ?? 280}
 					containerHeight={asideBox?.height ?? 560}
 					multiCount={multiCtx ? selectedIds.length : 1}
 					canMergeDown={activeDoc.layers.findIndex((l) => l.id === ctxLayer.id) > 0}
@@ -733,8 +751,21 @@ export function LayersPanel() {
 						groupSelectedLayers()
 						setCtxMenu(null)
 					}}
-					onRasterize={() => {
-						void rasterizeLayer(ctxLayer.id, true)
+					onQuickConvert={(target) => {
+						const id = ctxLayer.id
+						setCtxMenu(null)
+						void convertLayerType(id, { target, outputMode: 'replace' })
+					}}
+					onOpenConvertDialog={() => {
+						const id = ctxLayer.id
+						setCtxMenu(null)
+						openConvertLayerDialog(id)
+					}}
+					onTogglePixelSampling={() => {
+						const isCrisp =
+							ctxLayer.pixelSampling === 'nearest' ||
+							(ctxLayer.pixelSampling !== 'smooth' && Boolean(ctxLayer.pixelSpec))
+						setLayerSampling(ctxLayer.id, isCrisp ? 'smooth' : 'nearest')
 						setCtxMenu(null)
 					}}
 					onMerge={() => {
@@ -769,8 +800,44 @@ export function LayersPanel() {
 						toggleLayerAlphaLock(ctxLayer.id)
 						setCtxMenu(null)
 					}}
+					onToggleAiGuide={() => {
+						toggleLayerAiGuide(ctxLayer.id)
+						setCtxMenu(null)
+					}}
 					onCopyMaps={() => {
 						if (copyMapsAction) copyPerceptionMaps(copyMapsAction.fromId, copyMapsAction.toIds)
+						setCtxMenu(null)
+					}}
+					onAddMaskReveal={() => {
+						addLayerMask(ctxLayer.id, activeSelection ? 'selection' : 'reveal')
+						setCtxMenu(null)
+					}}
+					onAddMaskHide={() => {
+						addLayerMask(ctxLayer.id, 'hide')
+						setCtxMenu(null)
+					}}
+					onToggleMaskDisabled={() => {
+						toggleLayerMaskDisabled(ctxLayer.id)
+						setCtxMenu(null)
+					}}
+					onInvertMask={() => {
+						invertLayerMask(ctxLayer.id)
+						setCtxMenu(null)
+					}}
+					onFillMaskWhite={() => {
+						fillLayerMask(ctxLayer.id, 'white')
+						setCtxMenu(null)
+					}}
+					onFillMaskBlack={() => {
+						fillLayerMask(ctxLayer.id, 'black')
+						setCtxMenu(null)
+					}}
+					onLoadMaskSelection={() => {
+						void loadMaskAsSelection(ctxLayer.id)
+						setCtxMenu(null)
+					}}
+					onApplyMask={() => {
+						void applyLayerMask(ctxLayer.id)
 						setCtxMenu(null)
 					}}
 					onClearMask={() => {
@@ -809,11 +876,27 @@ export function LayersPanel() {
 						}
 						setCtxMenu(null)
 					}}
+					onDefinePattern={() => {
+						const target = ctxLayer
+						setCtxMenu(null)
+						void capturePatternFromLayer(target, activeDoc.brandKit)
+							.then(async (sw) => {
+								await saveCustomPatternSwatch(sw)
+								showToast(`Saved "${sw.name}" to Pattern Library`, 'success')
+							})
+							.catch((err) => {
+								showToast(
+									err instanceof Error ? err.message : 'Failed to define pattern from layer',
+									'error'
+								)
+							})
+					}}
 					onQuickExport={() => {
-						if (ctxLayer.srcDataUrl) {
-							const parsed = dataUrlToBytes(ctxLayer.srcDataUrl)
-							const safeName =
-								ctxLayer.name.replace(/[^a-zA-Z0-9_-]+/g, '_').toLowerCase() || 'layer'
+						const target = ctxLayer
+						setCtxMenu(null)
+						const safeName = target.name.replace(/[^a-zA-Z0-9_-]+/g, '_').toLowerCase() || 'layer'
+						if (target.srcDataUrl) {
+							const parsed = dataUrlToBytes(target.srcDataUrl)
 							void saveBytesWithPicker(
 								`${safeName}.${parsed.ext}`,
 								parsed.bytes,
@@ -823,8 +906,58 @@ export function LayersPanel() {
 							).then((saved) => {
 								if (saved) showToast(`Exported ${safeName}.${parsed.ext}`, 'success')
 							})
+							return
 						}
-						setCtxMenu(null)
+						if (target.svgMarkup) {
+							const bytes = strToU8(target.svgMarkup)
+							void saveBytesWithPicker(`${safeName}.svg`, bytes, 'SVG Layer', 'image/svg+xml', [
+								'.svg'
+							]).then((saved) => {
+								if (saved) showToast(`Exported ${safeName}.svg`, 'success')
+							})
+							return
+						}
+						if (target.proceduralSpec) {
+							const svg = renderProceduralSvgMarkup(
+								target.proceduralSpec,
+								Math.max(64, Math.round(target.width)),
+								Math.max(64, Math.round(target.height)),
+								activeDoc.brandKit
+							)
+							const bytes = strToU8(svg)
+							void saveBytesWithPicker(`${safeName}.svg`, bytes, 'SVG Layer', 'image/svg+xml', [
+								'.svg'
+							]).then((saved) => {
+								if (saved) showToast(`Exported ${safeName}.svg`, 'success')
+							})
+							return
+						}
+						const canvas =
+							target.kind === 'text' && target.textStyle
+								? renderTextToCanvas(target.textStyle, target.width, target.height, 2)
+								: target.gradientSpec
+									? renderGradientToCanvas(
+											target.gradientSpec,
+											Math.max(16, Math.round(target.width)),
+											Math.max(16, Math.round(target.height))
+										)
+									: null
+						if (canvas) {
+							canvas.toBlob((blob) => {
+								if (!blob) return
+								void blob.arrayBuffer().then((ab) =>
+									saveBytesWithPicker(
+										`${safeName}.png`,
+										new Uint8Array(ab),
+										'Layer PNG',
+										'image/png',
+										['.png']
+									).then((saved) => {
+										if (saved) showToast(`Exported ${safeName}.png`, 'success')
+									})
+								)
+							}, 'image/png')
+						}
 					}}
 					onDelete={() => {
 						if (multiCtx) deleteLayers(selectedIds)
@@ -848,12 +981,82 @@ export function LayersPanel() {
 					</button>
 					<button
 						type="button"
+						onClick={() => {
+							addAiGuideLayer()
+							setActiveTool('paint')
+						}}
+						title={`${t('addAiGuide')} (Non-exporting sketch guide layer for NB3)`}
+						aria-label={t('addAiGuide')}
+						className="hover:bg-hover text-accent rounded p-1"
+					>
+						<AtelierIconImg name="doodle" className="h-3.5 w-3.5" />
+					</button>
+					<button
+						type="button"
+						disabled={!selectedLayer}
+						aria-pressed={Boolean(selectedLayer?.maskDataUrl && layerEditTarget === 'mask')}
+						onClick={(e) => {
+							if (!selectedLayer) return
+							if (e.altKey) {
+								addLayerMask(selectedLayer.id, 'hide')
+							} else if (activeSelection) {
+								addLayerMask(selectedLayer.id, 'selection')
+							} else if (selectedLayer.maskDataUrl) {
+								setLayerEditTarget(
+									layerEditTarget === 'mask' ? 'content' : 'mask',
+									selectedLayer.id
+								)
+							} else {
+								addLayerMask(selectedLayer.id, 'reveal')
+							}
+						}}
+						title={`${t('addLayerMask')} (Click: Reveal All / Selection · Alt+Click: Hide All)`}
+						aria-label={t('addLayerMask')}
+						className={`hover:bg-hover rounded p-1 disabled:opacity-35 ${
+							selectedLayer?.maskDataUrl && layerEditTarget === 'mask'
+								? 'bg-accent-soft text-accent'
+								: ''
+						}`}
+					>
+						<svg viewBox="0 0 20 20" fill="none" className="h-3.5 w-3.5" aria-hidden="true">
+							<rect
+								x="2.5"
+								y="3.5"
+								width="15"
+								height="13"
+								rx="2"
+								stroke="currentColor"
+								strokeWidth="1.6"
+							/>
+							<circle cx="10" cy="10" r="3.4" fill="currentColor" />
+						</svg>
+					</button>
+					<button
+						type="button"
 						onClick={() => addTextLayer('IMAGELAB')}
 						title={t('addText')}
 						aria-label={t('addText')}
 						className="hover:bg-hover rounded p-1"
 					>
 						<AtelierIconImg name="text" className="h-3.5 w-3.5" />
+					</button>
+					<button
+						type="button"
+						onClick={() => setProceduralDialogOpen(true)}
+						title={t('proceduralStudioTitle')}
+						aria-label={t('proceduralStudioTitle')}
+						className="hover:bg-hover rounded p-1"
+					>
+						<Shapes className="text-accent h-3.5 w-3.5" aria-hidden="true" />
+					</button>
+					<button
+						type="button"
+						onClick={() => setPatternDialogOpen(true)}
+						title={t('patternMakerTitle')}
+						aria-label={t('patternMakerTitle')}
+						className="hover:bg-hover rounded p-1"
+					>
+						<Grid className="h-3.5 w-3.5" aria-hidden="true" />
 					</button>
 					<button
 						type="button"
@@ -876,6 +1079,8 @@ export function LayersPanel() {
 					</button>
 					<input
 						ref={importRef}
+						id="layers-import-file"
+						name="layerImportFile"
 						type="file"
 						accept="image/*"
 						multiple
@@ -985,15 +1190,6 @@ export function LayersPanel() {
 					</div>
 				)}
 			</div>
-
-			{/* Right-edge Resize Handle */}
-			<div
-				role="separator"
-				aria-orientation="vertical"
-				aria-label="Resize layers panel"
-				onPointerDown={startPanelResize}
-				className="hover:bg-accent/40 absolute top-0 right-0 bottom-0 z-20 w-1 cursor-col-resize transition-colors"
-			/>
-		</aside>
+		</div>
 	)
 }

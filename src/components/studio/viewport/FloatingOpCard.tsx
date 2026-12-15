@@ -4,10 +4,13 @@
 // parameters for the active tool, parametric shape, layer modifier, 3D light, or history tile.
 
 import { GripHorizontal, PanelRight, Sparkles, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { BRUSH_SLIDER_CURVE, computeAdaptiveBrushMax } from '../../../lib/brushGeometry'
 import { DEFAULT_ADJUSTMENTS, DEFAULT_POST_FX } from '../../../lib/demoProjects'
 import { useT } from '../../../lib/i18n'
+import { buildStarterProceduralSwatches } from '../../../lib/patternLibrary'
 import { estimateRequestCost, formatUsd } from '../../../lib/pricing'
+import { getProceduralGenerator } from '../../../lib/proceduralSvg'
 import type {
 	ActiveOpCardKind,
 	BrushPresetId,
@@ -20,6 +23,10 @@ import type {
 } from '../../../lib/types'
 import { useStudioStore } from '../../../store/studioStore'
 import { ColorWheelControl } from '../ColorWheelControl'
+import { GradientControls } from '../inspector/GradientControls'
+import { LayerFxControls } from '../inspector/LayerFxControls'
+import { PatternControls } from '../PatternControls'
+import { ProceduralControls } from '../ProceduralControls'
 import { StudioSlider } from '../StudioSlider'
 import { getActiveCompositor } from '../Viewport'
 
@@ -32,6 +39,10 @@ export interface FloatingOpCardProps {
 
 const CARD_TITLES: Record<ActiveOpCardKind, string> = {
 	shape: 'Vector Shape',
+	procedural: 'Procedural Vector',
+	pattern: 'Pattern Fill',
+	gradient: 'Gradient Fill',
+	effects: 'Layer FX',
 	text: 'Live Text',
 	paint: 'Paint Brush',
 	tone: 'Tone & Exposure',
@@ -59,6 +70,8 @@ export function FloatingOpCard({
 	const brushSize = useStudioStore((s) => s.brushSize)
 	const brushHardness = useStudioStore((s) => s.brushHardness)
 	const brushOpacity = useStudioStore((s) => s.brushOpacity)
+	const brushFlow = useStudioStore((s) => s.brushFlow)
+	const brushSmoothing = useStudioStore((s) => s.brushSmoothing)
 	const brushColor = useStudioStore((s) => s.brushColor)
 	const brushPreset = useStudioStore((s) => s.brushPreset)
 	const symmetryMode = useStudioStore((s) => s.symmetryMode)
@@ -77,6 +90,10 @@ export function FloatingOpCard({
 	const addBlankPaintLayer = useStudioStore((s) => s.addBlankPaintLayer)
 	const setShapeOptions = useStudioStore((s) => s.setShapeOptions)
 	const updateVectorShapeSpec = useStudioStore((s) => s.updateVectorShapeSpec)
+	const updateProceduralLayerSpec = useStudioStore((s) => s.updateProceduralLayerSpec)
+	const updatePatternLayerSpec = useStudioStore((s) => s.updatePatternLayerSpec)
+	const generateProceduralRelightMaps = useStudioStore((s) => s.generateProceduralRelightMaps)
+	const customPatterns = useStudioStore((s) => s.customPatterns)
 	const updateTextStyle = useStudioStore((s) => s.updateTextStyle)
 	const updateLayerAdjustments = useStudioStore((s) => s.updateLayerAdjustments)
 	const updatePostFx = useStudioStore((s) => s.updatePostFx)
@@ -84,6 +101,8 @@ export function FloatingOpCard({
 	const updateLayer = useStudioStore((s) => s.updateLayer)
 	const invertLayerMask = useStudioStore((s) => s.invertLayerMask)
 	const clearLayerMask = useStudioStore((s) => s.clearLayerMask)
+	const toggleLayerMaskDisabled = useStudioStore((s) => s.toggleLayerMaskDisabled)
+	const applyLayerMask = useStudioStore((s) => s.applyLayerMask)
 	const updateLight = useStudioStore((s) => s.updateLight)
 	const updateRelight = useStudioStore((s) => s.updateRelight)
 	const applyLightingPreset = useStudioStore((s) => s.applyLightingPreset)
@@ -95,6 +114,11 @@ export function FloatingOpCard({
 	const commitHistory = useStudioStore((s) => s.commitHistory)
 
 	const [offset, setOffset] = useState<{ dx: number; dy: number }>({ dx: 0, dy: 0 })
+	const starterSwatches = useMemo(() => buildStarterProceduralSwatches(), [])
+	const allSwatches = useMemo(
+		() => [...customPatterns, ...starterSwatches],
+		[customPatterns, starterSwatches]
+	)
 	const dragOriginRef = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null)
 	const colorRafRef = useRef<number | null>(null)
 	const pendingColorFnRef = useRef<(() => void) | null>(null)
@@ -139,6 +163,8 @@ export function FloatingOpCard({
 		setInspectorTab(tab)
 		if (
 			activeOpCard === 'shape' ||
+			activeOpCard === 'procedural' ||
+			activeOpCard === 'pattern' ||
 			activeOpCard === 'text' ||
 			activeOpCard === 'tone' ||
 			activeOpCard === 'darkroom' ||
@@ -387,6 +413,12 @@ export function FloatingOpCard({
 						)
 					})()}
 
+				{activeOpCard === 'gradient' && selectedLayer?.gradientSpec && (
+					<GradientControls layer={selectedLayer} />
+				)}
+
+				{activeOpCard === 'effects' && selectedLayer && <LayerFxControls layer={selectedLayer} />}
+
 				{activeOpCard === 'paint' && (
 					<div className="space-y-1.5">
 						<div className="flex items-center justify-between gap-2">
@@ -413,42 +445,71 @@ export function FloatingOpCard({
 							label={t('brushSize')}
 							value={brushSize}
 							defaultValue={42}
-							min={4}
-							max={180}
+							min={1}
+							max={computeAdaptiveBrushMax(activeDoc.width, activeDoc.height)}
 							step={1}
+							curve={BRUSH_SLIDER_CURVE}
 							decimals={0}
 							unit="px"
 							onChange={(v) => setBrush({ size: v })}
 							labelClassName="text-ink-muted w-14 truncate"
-							readoutClassName="font-mono-num w-9 text-right"
+							readoutClassName="font-mono-num w-11 text-right"
 						/>
 						<StudioSlider
 							label={t('hardness')}
 							value={brushHardness}
 							defaultValue={0.72}
-							min={0.05}
+							min={0}
 							max={1}
-							step={0.05}
+							step={0.01}
 							displayScale={100}
 							decimals={0}
 							unit="%"
 							onChange={(v) => setBrush({ hardness: v })}
 							labelClassName="text-ink-muted w-14 truncate"
-							readoutClassName="font-mono-num w-8 text-right"
+							readoutClassName="font-mono-num w-11 text-right"
 						/>
 						<StudioSlider
 							label={t('opacity')}
 							value={brushOpacity}
 							defaultValue={1}
-							min={0.1}
+							min={0.01}
 							max={1}
-							step={0.05}
+							step={0.01}
 							displayScale={100}
 							decimals={0}
 							unit="%"
 							onChange={(v) => setBrush({ opacity: v })}
 							labelClassName="text-ink-muted w-14 truncate"
-							readoutClassName="font-mono-num w-8 text-right"
+							readoutClassName="font-mono-num w-11 text-right"
+						/>
+						<StudioSlider
+							label="Flow"
+							value={brushFlow}
+							defaultValue={1}
+							min={0.05}
+							max={1}
+							step={0.01}
+							displayScale={100}
+							decimals={0}
+							unit="%"
+							onChange={(v) => setBrush({ flow: v })}
+							labelClassName="text-ink-muted w-14 truncate"
+							readoutClassName="font-mono-num w-11 text-right"
+						/>
+						<StudioSlider
+							label="Smooth"
+							value={brushSmoothing}
+							defaultValue={0.15}
+							min={0}
+							max={0.9}
+							step={0.05}
+							displayScale={100}
+							decimals={0}
+							unit="%"
+							onChange={(v) => setBrush({ smoothing: v })}
+							labelClassName="text-ink-muted w-14 truncate"
+							readoutClassName="font-mono-num w-11 text-right"
 						/>
 						<label className="flex items-center justify-between gap-2">
 							<span className="text-ink-muted">{t('symmetryLabel')}</span>
@@ -625,42 +686,73 @@ export function FloatingOpCard({
 								type="button"
 								onClick={() =>
 									updateLayer(selectedLayer.id, {
-										maskMode: selectedLayer.maskMode === 'opacity' ? 'ai-edit' : 'opacity'
+										maskMode: selectedLayer.maskMode === 'ai-edit' ? 'opacity' : 'ai-edit'
 									})
 								}
 								className="bg-surface border-border-subtle rounded border px-1.5 py-0.5 text-[10px]"
 							>
-								{selectedLayer.maskMode === 'opacity' ? 'Opacity' : 'AI Edit'}
+								{selectedLayer.maskMode === 'ai-edit' ? 'AI Edit' : 'Opacity'}
 							</button>
 						</div>
+						<StudioSlider
+							label={t('maskDensity')}
+							value={selectedLayer.maskDensity ?? 1}
+							defaultValue={1}
+							min={0}
+							max={1}
+							step={0.01}
+							displayScale={100}
+							decimals={0}
+							unit="%"
+							onChange={(v) => updateLayer(selectedLayer.id, { maskDensity: v })}
+							onCommit={() => commitHistory('Mask Density', 'mask')}
+							labelClassName="text-ink-muted w-14 truncate"
+							readoutClassName="font-mono-num w-8 text-right"
+						/>
 						<StudioSlider
 							label={t('feather')}
 							value={selectedLayer.maskFeather}
 							defaultValue={0}
 							min={0}
-							max={24}
-							step={1}
-							decimals={0}
+							max={40}
+							step={0.5}
+							decimals={1}
 							unit="px"
 							onChange={(v) => updateLayer(selectedLayer.id, { maskFeather: v })}
 							onCommit={() => commitHistory('Mask Feather', 'mask')}
 							labelClassName="text-ink-muted w-14 truncate"
 							readoutClassName="font-mono-num w-8 text-right"
 						/>
-						<div className="flex gap-1.5">
+						<div className="grid grid-cols-2 gap-1">
 							<button
 								type="button"
 								onClick={() => invertLayerMask(selectedLayer.id)}
-								className="ds-btn ds-btn-secondary flex-1 justify-center py-0.5 text-[10px]"
+								className="ds-btn ds-btn-secondary justify-center py-0.5 text-[10px]"
 							>
 								{t('invertMask')}
 							</button>
 							<button
 								type="button"
-								onClick={() => clearLayerMask(selectedLayer.id)}
-								className="ds-btn ds-btn-secondary text-danger flex-1 justify-center py-0.5 text-[10px]"
+								onClick={() => toggleLayerMaskDisabled(selectedLayer.id)}
+								className="ds-btn ds-btn-secondary justify-center py-0.5 text-[10px]"
 							>
-								{t('clearMask')}
+								{selectedLayer.maskDisabled ? 'Enable' : 'Disable'}
+							</button>
+							{selectedLayer.maskMode !== 'ai-edit' && !selectedLayer.maskDisabled && (
+								<button
+									type="button"
+									onClick={() => void applyLayerMask(selectedLayer.id)}
+									className="ds-btn ds-btn-secondary justify-center py-0.5 text-[10px]"
+								>
+									Apply
+								</button>
+							)}
+							<button
+								type="button"
+								onClick={() => clearLayerMask(selectedLayer.id)}
+								className="ds-btn ds-btn-secondary text-danger justify-center py-0.5 text-[10px]"
+							>
+								{t('deleteMask')}
 							</button>
 						</div>
 					</div>
@@ -823,6 +915,53 @@ export function FloatingOpCard({
 								<span>{t('fullPbrPack')}</span>
 							</button>
 						)}
+					</div>
+				)}
+
+				{activeOpCard === 'procedural' && selectedLayer?.proceduralSpec && (
+					<div className="space-y-2">
+						<ProceduralControls
+							spec={selectedLayer.proceduralSpec}
+							brandKit={activeDoc.brandKit}
+							showGeneratorSelect
+							compact
+							onChange={(patch, commit) =>
+								updateProceduralLayerSpec(selectedLayer.id, patch, commit)
+							}
+						/>
+						{getProceduralGenerator(selectedLayer.proceduralSpec.generatorId).supportsHeightMap && (
+							<button
+								type="button"
+								onClick={() => void generateProceduralRelightMaps(selectedLayer.id)}
+								className="ds-btn ds-btn-secondary h-7 w-full justify-center gap-1 px-2 text-[10.5px]"
+							>
+								<Sparkles className="text-accent h-3 w-3" aria-hidden="true" />
+								<span>$0 3D Relight Maps</span>
+							</button>
+						)}
+					</div>
+				)}
+
+				{activeOpCard === 'pattern' && selectedLayer?.patternSpec && (
+					<div className="space-y-2">
+						<PatternControls
+							spec={selectedLayer.patternSpec}
+							swatches={allSwatches}
+							compact
+							onChange={(patch, commit) => updatePatternLayerSpec(selectedLayer.id, patch, commit)}
+						/>
+						{selectedLayer.patternSpec.proceduralSpec &&
+							getProceduralGenerator(selectedLayer.patternSpec.proceduralSpec.generatorId)
+								.supportsHeightMap && (
+								<button
+									type="button"
+									onClick={() => void generateProceduralRelightMaps(selectedLayer.id)}
+									className="ds-btn ds-btn-secondary h-7 w-full justify-center gap-1 px-2 text-[10.5px]"
+								>
+									<Sparkles className="text-accent h-3 w-3" aria-hidden="true" />
+									<span>$0 3D Relight Maps</span>
+								</button>
+							)}
 					</div>
 				)}
 

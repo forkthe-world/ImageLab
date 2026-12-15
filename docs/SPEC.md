@@ -43,7 +43,7 @@ ImageLab uses **Astro 7 + React 19 + Tailwind CSS v4 + Zustand 5 + Raw WebGL2 GL
 
 ## 3. Canonical Data Model & `.imagelab` v1 Container
 
-- **Top-level `StudioDocument`:** `id`, `name`, `formatVersion: 1`, `width`, `height`, `aspectRatio`, `backgroundColor`, `layers[]`, `selectedLayerId`, `relight`, `depthFx`, `references[]` (max 14), `brandKit` (HEX swatches + named fonts), `conversation[]`, `history[]` (non-destructive op snapshots), `historyIndex`, `modifiedAt`.
+- **Top-level `StudioDocument` (`.imagelab` v1.7):** `id`, `name`, `formatVersion: 1`, `schemaRevision: '1.7'`, `width`, `height`, `dpi`, `aspectRatio`, `backgroundColor`, `layers[]`, `groups[]`, `guides[]`, `selectedLayerId`, `relight`, `depthFx`, `postFx`, `domainProfile`, `styleBible`, `pixelArtMode`, `references[]` (max 14), `brandKit` (HEX swatches + named fonts), `conversation[]`, `history[]` (sparse-delta 80-step history), `historyIndex`, `snapshots[]` (named checkpoints), `timeline` (Fusion 360 procedural feature tree), `modifiedAt`.
 - **ZIP Layout (`.imagelab`):**
   - `mimetype` (stored uncompressed `level: 0`: `application/vnd.imagelab+zip`)
   - `manifest.json` (`formatVersion`, `writer`, `createdAt`, `parts`: map of archive path to lowercase hex SHA-256)
@@ -65,7 +65,7 @@ ImageLab uses **Astro 7 + React 19 + Tailwind CSS v4 + Zustand 5 + Raw WebGL2 GL
 
 1. **Byte-Preserving Mask:** For any pixel where `maskAlpha === 0` (after inversion/feather), `compositeMaskedRgba` output `(R, G, B, A)` is bit-identical to `original`.
 2. **Container Round-Trip & Tamper Detection:** Saving and loading a `.imagelab` ZIP preserves all layers, metadata, assets, and unknown extras; modifying any byte of a tracked part fails SHA-256 verification; `formatVersion > 1` is rejected cleanly.
-3. **SVG Sanitization:** `sanitizeSvgMarkup` strips `<script>`, `<iframe>`, `<object>`, `<embed>`, `<foreignObject>`, `on*` event attributes, and `javascript:` URIs.
+3. **SVG Sanitization:** `sanitizeSvgMarkup` strips `<script>`, `<iframe>`, `<object>`, `<embed>`, `<foreignObject>`, `<style>`, `<animate*>`/`<set>`, `on*` event attributes, CSS `url(...)`/`expression(...)`, and unsafe/external `href`/`xlink:href`/`src` URIs using hardened regex + browser `DOMParser`.
 4. **Zero Hardcoded Secrets:** Repo scan for `sk-or-v1-` and `AIza` returns 0 matches.
 5. **Compile-Time i18n Parity:** `fr.ts` satisfies `Record<keyof typeof en, string>` under `astro check`.
 
@@ -74,5 +74,5 @@ ImageLab uses **Astro 7 + React 19 + Tailwind CSS v4 + Zustand 5 + Raw WebGL2 GL
 ## 6. Modular Repository Architecture
 
 - **State & Slices (`src/store/`):** `studioStore.ts` composes `slices/layerSlice.ts`, `slices/relightSlice.ts`, and `slices/aiSlice.ts` using shared `studioTypes.ts` and `studioHelpers.ts`, alongside `shootStore.ts` for live tethered/folder photography shoots.
-- **Studio UI (`src/components/studio/`):** `StudioRoot.tsx` mounts the shell (`AppBar`, `ActionBar`, `ToolRail`, `Viewport`, `LayersPanel`, `InspectorPanel`, `BottomBar`, dialogs), with `InspectorPanel.tsx` delegating to `inspector/AiStudioTab.tsx`, `inspector/LayerInspectorTab.tsx`, `inspector/RelightInspectorTab.tsx`, and `inspector/RefsBrandTab.tsx`.
+- **Studio UI (`src/components/studio/`):** `StudioRoot.tsx` mounts the shell (`AppBar` with StudioLink Persona Switcher, `AppMenuBar`, `ToolOptionsBar`, `ToolRail`, dockable columns & multi-window `ViewportWorkspace`, `BottomBar` with `ProceduralTimelineBar`, and lazy-loaded dialogs including `ExportDialog`, `SettingsDialog`, `AboutDialog`, `ShortcutsDialog`, `PatternDialog`, and `ProceduralStudioDialog`).
 - **Rendering & AI Engines (`src/lib/`):** Imperative WebGL2 GLSL ES 3.00 compositor (`webgl/`), dual-provider Nano Banana 3 facade (`aiClient.ts`), `.imagelab` ZIP Worker (`container.ts` / `containerWorker.ts`), byte-preserving masks (`maskComposite.ts`), and Browser/Tauri runtime adapter (`platform.ts`).

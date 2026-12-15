@@ -1,6 +1,6 @@
-// Real-Time RGB / Luma Scopes Overlay
-// ------------------------------------
-// Description: Floating Inspect-mode histogram & clipping diagnostic card rendered via HiDPI Canvas2D.
+// Real-Time RGB / Luma Scopes Panel
+// ---------------------------------
+// Description: Dockable (and standalone) histogram & clipping diagnostic panel rendered via HiDPI Canvas2D.
 
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type RefObject } from 'react'
@@ -8,11 +8,14 @@ import { useT } from '../../lib/i18n'
 import { computeHistogramBins, type HistogramReport } from '../../lib/scopes'
 import type { ImageLabCompositor } from '../../lib/webgl/compositor'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
+import { getActiveCompositor } from './Viewport'
 
 export function ScopesPanel({
-	compositorRef
+	compositorRef,
+	docked = false
 }: {
-	compositorRef: RefObject<ImageLabCompositor | null>
+	compositorRef?: RefObject<ImageLabCompositor | null>
+	docked?: boolean
 }) {
 	const t = useT()
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
@@ -22,7 +25,7 @@ export function ScopesPanel({
 
 	useEffect(() => {
 		const timer = setTimeout(() => {
-			const comp = compositorRef.current
+			const comp = compositorRef?.current ?? getActiveCompositor()
 			const canvas = canvasRef.current
 			if (!comp || !canvas) return
 			const rgba = comp.sampleCompositeRgba(160)
@@ -31,7 +34,7 @@ export function ScopesPanel({
 			setReport(rep)
 
 			const dpr = window.devicePixelRatio || 1
-			const w = 232
+			const w = Math.max(180, Math.round(canvas.clientWidth || 232))
 			const h = 86
 			canvas.width = Math.round(w * dpr)
 			canvas.height = Math.round(h * dpr)
@@ -82,26 +85,14 @@ export function ScopesPanel({
 		return () => clearTimeout(timer)
 	}, [compositorRef, activeDoc])
 
-	return (
-		<div className="floating-panel absolute right-3 bottom-14 z-20 w-64 p-2.5 text-[10px]">
-			<div className="mb-1.5 flex items-center justify-between">
-				<span className="font-semibold tracking-wide uppercase">{t('scopesTitle')}</span>
-				<button
-					type="button"
-					onClick={() => setScopesOpen(false)}
-					aria-label={t('close')}
-					className="hover:bg-hover rounded p-0.5"
-				>
-					<X className="h-3 w-3" aria-hidden="true" />
-				</button>
-			</div>
-
+	const body = (
+		<>
 			<div className="bg-well border-border-subtle overflow-hidden rounded border p-1">
-				<canvas ref={canvasRef} className="block h-[86px] w-[232px]" />
+				<canvas ref={canvasRef} className="block h-[86px] w-full" />
 			</div>
 
 			{report && (
-				<div className="mt-1.5 grid grid-cols-3 gap-1 text-center">
+				<div className="mt-1.5 grid grid-cols-3 gap-1 text-center text-[10px]">
 					<div className="bg-surface rounded px-1 py-0.5">
 						<div className="text-ink-faint text-[9px]">{t('avgLuma')}</div>
 						<div className="font-mono-num font-semibold">{Math.round(report.avgLuma * 100)}%</div>
@@ -120,7 +111,27 @@ export function ScopesPanel({
 					</div>
 				</div>
 			)}
+		</>
+	)
+
+	if (docked) {
+		return <div className="w-full">{body}</div>
+	}
+
+	return (
+		<div className="floating-panel absolute right-3 bottom-14 z-20 w-64 p-2.5 text-[10px]">
+			<div className="mb-1.5 flex items-center justify-between">
+				<span className="font-semibold tracking-wide uppercase">{t('scopesTitle')}</span>
+				<button
+					type="button"
+					onClick={() => setScopesOpen(false)}
+					aria-label={t('close')}
+					className="hover:bg-hover rounded p-0.5"
+				>
+					<X className="h-3 w-3" aria-hidden="true" />
+				</button>
+			</div>
+			{body}
 		</div>
 	)
 }
-

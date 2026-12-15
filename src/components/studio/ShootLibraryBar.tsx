@@ -23,12 +23,14 @@ import { useEffect } from 'react'
 import { useT } from '../../lib/i18n'
 import {
 	filterAndSortShootItems,
+	isDirectoryPickerSupported,
 	type ShootFilterFlag,
 	type ShootItem,
 	type ShootRating,
 	type ShootSortBy
 } from '../../lib/shootLibrary'
 import { useShootStore } from '../../store/shootStore'
+import { useStudioStore } from '../../store/studioStore'
 
 function RatingStars({
 	rating,
@@ -333,7 +335,7 @@ function ShootFlagBadge({
 	)
 }
 
-export function ShootContactSheet() {
+export function ShootContactSheet({ forceVisible = false }: { forceVisible?: boolean } = {}) {
 	const t = useT()
 	const folderName = useShootStore((s) => s.folderName)
 	const viewMode = useShootStore((s) => s.viewMode)
@@ -344,11 +346,85 @@ export function ShootContactSheet() {
 
 	const selectItem = useShootStore((s) => s.selectItem)
 	const openShootItem = useShootStore((s) => s.openShootItem)
+	const openFolderWithPicker = useShootStore((s) => s.openFolderWithPicker)
 	const setViewMode = useShootStore((s) => s.setViewMode)
 	const setItemRating = useShootStore((s) => s.setItemRating)
 	const setItemFlag = useShootStore((s) => s.setItemFlag)
 
-	if (!folderName || viewMode !== 'grid') return null
+	const documents = useStudioStore((s) => s.documents)
+	const activeDocId = useStudioStore((s) => s.activeDocId)
+	const switchDocument = useStudioStore((s) => s.switchDocument)
+	const setShootStageMode = useStudioStore((s) => s.setShootStageMode)
+
+	if (!forceVisible && (!folderName || viewMode !== 'grid')) return null
+
+	if (!folderName) {
+		return (
+			<div className="bg-well absolute inset-0 z-30 flex flex-col overflow-hidden p-4 select-none">
+				<div className="border-border-subtle mb-3 flex items-center justify-between border-b pb-2 text-xs">
+					<span className="font-semibold">Open Studio Shots ({documents.length})</span>
+					<div className="flex items-center gap-2">
+						{isDirectoryPickerSupported() && (
+							<button
+								type="button"
+								onClick={() => void openFolderWithPicker()}
+								className="ds-btn ds-btn-primary h-7 px-3 text-[11px]"
+							>
+								<FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+								<span>Open Shoot Folder…</span>
+							</button>
+						)}
+						<button
+							type="button"
+							onClick={() => setShootStageMode('loupe')}
+							className="ds-btn ds-btn-secondary h-7 px-2.5 text-[11px]"
+						>
+							Loupe View
+						</button>
+					</div>
+				</div>
+				<div className="grid grid-cols-2 gap-3 overflow-y-auto sm:grid-cols-3 md:grid-cols-4">
+					{documents.map((doc) => {
+						const topRaster = [...doc.layers].reverse().find((l) => l.srcDataUrl)
+						const isAct = doc.id === activeDocId
+						return (
+							<button
+								key={doc.id}
+								type="button"
+								onClick={() => {
+									switchDocument(doc.id)
+									setShootStageMode('loupe')
+								}}
+								className={`bg-surface flex flex-col overflow-hidden rounded border text-left transition-colors ${
+									isAct
+										? 'border-accent ring-accent ring-1'
+										: 'border-border-subtle hover:border-border-strong'
+								}`}
+							>
+								<div className="checker-bg flex aspect-[4/3] w-full items-center justify-center overflow-hidden p-2">
+									{topRaster?.srcDataUrl ? (
+										<img
+											src={topRaster.srcDataUrl}
+											alt={doc.name}
+											className="max-h-full max-w-full object-contain"
+										/>
+									) : (
+										<span className="text-ink-faint text-[11px]">Blank Canvas</span>
+									)}
+								</div>
+								<div className="border-border-subtle flex w-full items-center justify-between border-t px-2 py-1.5 text-[11px]">
+									<span className="truncate font-medium">{doc.name}</span>
+									<span className="font-mono-num text-ink-faint text-[10px]">
+										{doc.width}×{doc.height}
+									</span>
+								</div>
+							</button>
+						)
+					})}
+				</div>
+			</div>
+		)
+	}
 
 	const visible = filterAndSortShootItems(items, filter)
 	const selectedSet = new Set(selectedItemIds)
@@ -378,6 +454,7 @@ export function ShootContactSheet() {
 									onDoubleClick={() => {
 										void openShootItem(item.id)
 										setViewMode('strip')
+										setShootStageMode('loupe')
 									}}
 									className={`bg-surface group relative flex cursor-pointer flex-col overflow-hidden rounded border transition-colors ${
 										isActive
@@ -460,6 +537,13 @@ export function ShootFilmstripDrawer() {
 	const setItemFlag = useShootStore((s) => s.setItemFlag)
 	const closeLibrary = useShootStore((s) => s.closeLibrary)
 
+	const workspaceMode = useStudioStore((s) => s.workspaceMode)
+	const shootStageMode = useStudioStore((s) => s.shootStageMode)
+	const documents = useStudioStore((s) => s.documents)
+	const activeDocId = useStudioStore((s) => s.activeDocId)
+	const switchDocument = useStudioStore((s) => s.switchDocument)
+	const openFolderWithPicker = useShootStore((s) => s.openFolderWithPicker)
+
 	useEffect(() => {
 		if (!liveWatch || !dirHandle) return
 		const id = window.setInterval(() => {
@@ -468,7 +552,58 @@ export function ShootFilmstripDrawer() {
 		return () => window.clearInterval(id)
 	}, [liveWatch, dirHandle, refreshFolder])
 
-	if (!folderName) return null
+	if (!folderName) {
+		if (workspaceMode !== 'shoot' || shootStageMode === 'grid') return null
+		return (
+			<section
+				aria-label="Shoot Filmstrip"
+				className="bg-panel border-border-subtle flex h-[68px] shrink-0 items-center justify-between gap-3 border-t px-3 text-[11px] select-none"
+			>
+				<div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-1">
+					{documents.map((doc) => {
+						const topRaster = [...doc.layers].reverse().find((l) => l.srcDataUrl)
+						const isAct = doc.id === activeDocId
+						return (
+							<button
+								key={doc.id}
+								type="button"
+								onClick={() => switchDocument(doc.id)}
+								className={`bg-surface flex h-[50px] w-[76px] shrink-0 flex-col overflow-hidden rounded border ${
+									isAct
+										? 'border-accent ring-accent ring-1'
+										: 'border-border-subtle hover:border-border-strong'
+								}`}
+							>
+								<div className="checker-bg flex min-h-0 flex-1 items-center justify-center overflow-hidden">
+									{topRaster?.srcDataUrl ? (
+										<img
+											src={topRaster.srcDataUrl}
+											alt={doc.name}
+											className="h-full w-full object-contain"
+										/>
+									) : (
+										<span className="text-ink-faint text-[9px]">{doc.name}</span>
+									)}
+								</div>
+							</button>
+						)
+					})}
+				</div>
+				{isDirectoryPickerSupported() && (
+					<button
+						type="button"
+						onClick={() => void openFolderWithPicker()}
+						className="ds-btn ds-btn-secondary h-6 shrink-0 gap-1.5 px-2.5 text-[10.5px]"
+					>
+						<FolderOpen className="text-accent h-3 w-3" aria-hidden="true" />
+						<span>Open Shoot Folder…</span>
+					</button>
+				)}
+			</section>
+		)
+	}
+
+	if (workspaceMode === 'shoot' && shootStageMode === 'grid') return null
 
 	if (viewMode === 'closed') {
 		return (

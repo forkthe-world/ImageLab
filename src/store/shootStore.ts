@@ -6,10 +6,15 @@
 
 import { create } from 'zustand'
 import { loadProjectContainerAsync, saveProjectContainerAsync } from '../lib/containerClient'
-import { createDocumentFromImages } from '../lib/documentFactory'
+import { CURATED_DARKROOM_PRESETS, evaluateDarkroomRgb } from '../lib/darkroomMath'
+import { DEFAULT_ADJUSTMENTS } from '../lib/demoProjects'
+import { createDocumentFromImages, stripFileExtension } from '../lib/documentFactory'
 import { fileToDataUrl, measureImageDataUrl } from '../lib/localFiles'
+import { saveBinaryFile } from '../lib/platform'
+import { buildShootProofZip, type ProofExportItem } from '../lib/shootProofExport'
 import {
 	applyLookToDocument,
+	createTauriShootDirectoryHandle,
 	createThumbnailObjectUrl,
 	extractLookFromDocument,
 	filterAndSortShootItems,
@@ -47,9 +52,12 @@ export interface ShootStoreState {
 	autoSelectNewest: boolean
 	scanning: boolean
 	copiedLook: ShootLookPreset | null
+	savedLooks: ShootLookPreset[]
+	exportingProof: boolean
 	openDocMap: Record<string, string>
 
 	openFolderWithPicker: () => Promise<boolean>
+	openFolderByNativePath: (folderPath: string, folderName: string) => Promise<boolean>
 	openFolderFromFileList: (files: FileList) => Promise<void>
 	refreshFolder: (silent?: boolean) => Promise<void>
 	openShootItem: (itemId: string) => Promise<void>
@@ -59,6 +67,15 @@ export interface ShootStoreState {
 	setItemFlag: (itemIds: string[], flag: ShootFlag) => void
 	copyLookFromActiveDoc: () => void
 	applyCopiedLookToItems: (itemIds: string[]) => Promise<void>
+	saveCurrentLookPreset: (name?: string) => void
+	deleteSavedLookPreset: (name: string) => void
+	applyLookPresetToItems: (look: ShootLookPreset, itemIds: string[]) => Promise<void>
+	exportShootBatchProofZip: (opts: {
+		scope: 'picks' | 'selected' | 'visible'
+		includeHtmlProof: boolean
+		format?: 'image/jpeg' | 'image/png'
+		maxEdge?: number
+	}) => Promise<void>
 	saveActiveSidecar: () => Promise<void>
 	setViewMode: (mode: ShootViewMode) => void
 	setFilter: (patch: Partial<ShootFilterCriteria>) => void
@@ -72,6 +89,128 @@ const DEFAULT_FILTER: ShootFilterCriteria = {
 	flag: 'all',
 	minRating: 0,
 	sortBy: 'name'
+}
+
+const SHOOT_SAVED_LOOKS_KEY = 'imagelab.shootLooks.v1'
+
+function buildDefaultSavedLooks(): ShootLookPreset[] {
+	return CURATED_DARKROOM_PRESETS.map((p) => ({
+		name: p.label,
+		adjustments: {
+			...DEFAULT_ADJUSTMENTS,
+			...p.adjustments
+		},
+		relight: {
+			enabled: false,
+			ambientIntensity: 0.34,
+			ambientColor: '#dce6f5',
+			roughness: 0.28,
+			normalStrength: 1,
+			lights: []
+		}
+	}))
+}
+
+function loadSavedShootLooks(): ShootLookPreset[] {
+	if (typeof window === 'undefined') return buildDefaultSavedLooks()
+	try {
+		const raw = window.localStorage.getItem(SHOOT_SAVED_LOOKS_KEY)
+		if (!raw) return buildDefaultSavedLooks()
+		const parsed = JSON.parse(raw)
+		return Array.isArray(parsed) && parsed.length > 0 ? parsed : buildDefaultSavedLooks()
+	} catch {
+		return buildDefaultSavedLooks()
+	}
+}
+
+function persistSavedShootLooks(looks: ShootLookPreset[]): void {
+	if (typeof window === 'undefined') return
+	try {
+		window.localStorage.setItem(SHOOT_SAVED_LOOKS_KEY, JSON.stringify(looks))
+	} catch {
+		// Ignore storage quota errors
+	}
+}
+
+async function renderGradedDocumentBytes(
+	doc: StudioDocument,
+	format: 'image/jpeg' | 'image/png',
+	maxEdge: number
+): Promise<{ bytes: Uint8Array; width: number; height: number } | null> {
+	if (typeof document === 'undefined') return null
+	const raster =
+		doc.layers.find((l) => l.id === doc.selectedLayerId && l.visible && l.srcDataUrl) ??
+		doc.layers.find((l) => l.visible && l.srcDataUrl) ??
+		doc.layers[0]
+	if (!raster?.srcDataUrl) return null
+
+	const img = new Image()
+	await new Promise<void>((resolve, reject) => {
+		img.onload = () => resolve()
+		img.onerror = () => reject(new Error('Failed to decode photo'))
+		img.src = raster.srcDataUrl!
+	})
+	const srcW = Math.max(1, img.naturalWidth || doc.width)
+	const srcH = Math.max(1, img.naturalHeight || doc.height)
+	const scale = Math.min(1, maxEdge / Math.max(srcW, srcH))
+	const outW = Math.max(1, Math.round(srcW * scale))
+	const outH = Math.max(1, Math.round(srcH * scale))
+
+	const canvas = document.createElement('canvas')
+	canvas.width = outW
+	canvas.height = outH
+	const ctx = canvas.getContext('2d', { willReadFrequently: true })
+	if (!ctx) return null
+	if (format === 'image/jpeg') {
+		ctx.fillStyle = '#17120f'
+		ctx.fillRect(0, 0, outW, outH)
+	}
+	ctx.drawImage(img, 0, 0, outW, outH)
+
+	const adj = raster.adjustments
+	const hasGrading =
+		Math.abs(adj.exposure) > 1e-3 ||
+		Math.abs(adj.contrast) > 1e-3 ||
+		Math.abs(adj.saturation) > 1e-3 ||
+		Math.abs(adj.temperature) > 1e-3 ||
+		Math.abs(adj.tint) > 1e-3 ||
+		Math.abs(adj.highlights ?? 0) > 1e-3 ||
+		Math.abs(adj.shadows ?? 0) > 1e-3 ||
+		Math.abs(adj.whites ?? 0) > 1e-3 ||
+		Math.abs(adj.blacks ?? 0) > 1e-3 ||
+		Math.abs(adj.dehaze ?? 0) > 1e-3 ||
+		Boolean(
+			adj.shadowTint && (Math.abs(adj.shadowTint[0]) > 1e-3 || Math.abs(adj.shadowTint[1]) > 1e-3)
+		) ||
+		Boolean(
+			adj.midtoneTint &&
+			(Math.abs(adj.midtoneTint[0]) > 1e-3 || Math.abs(adj.midtoneTint[1]) > 1e-3)
+		) ||
+		Boolean(
+			adj.highlightTint &&
+			(Math.abs(adj.highlightTint[0]) > 1e-3 || Math.abs(adj.highlightTint[1]) > 1e-3)
+		) ||
+		Boolean(adj.curves)
+
+	if (hasGrading) {
+		const imgData = ctx.getImageData(0, 0, outW, outH)
+		const d = imgData.data
+		for (let i = 0; i < d.length; i += 4) {
+			if (d[i + 3] === 0) continue
+			const [nr, ng, nb] = evaluateDarkroomRgb([d[i]! / 255, d[i + 1]! / 255, d[i + 2]! / 255], adj)
+			d[i] = Math.round(nr * 255)
+			d[i + 1] = Math.round(ng * 255)
+			d[i + 2] = Math.round(nb * 255)
+		}
+		ctx.putImageData(imgData, 0, 0)
+	}
+
+	const blob = await new Promise<Blob | null>((resolve) =>
+		canvas.toBlob((b) => resolve(b), format, format === 'image/jpeg' ? 0.91 : undefined)
+	)
+	if (!blob) return null
+	const ab = await blob.arrayBuffer()
+	return { bytes: new Uint8Array(ab), width: outW, height: outH }
 }
 
 let thumbSessionSeq = 0
@@ -136,6 +275,68 @@ async function loadDocumentForShootItem(item: ShootItem): Promise<StudioDocument
 	return doc
 }
 
+async function loadPickedShootDirectory(
+	handle: ShootDirectoryHandleLike,
+	writable: boolean,
+	get: () => ShootStoreState,
+	set: (
+		partial: Partial<ShootStoreState> | ((s: ShootStoreState) => Partial<ShootStoreState>)
+	) => void
+): Promise<boolean> {
+	const prevItems = get().items
+	for (const it of prevItems) {
+		if (it.thumbUrl) URL.revokeObjectURL(it.thumbUrl)
+	}
+
+	thumbSessionSeq += 1
+	const seq = thumbSessionSeq
+	set({ scanning: true })
+
+	try {
+		const entries = await scanDirectoryHandle(handle)
+		const savedMeta = loadSessionMetaMap(handle.name)
+		const { items } = mergeScannedShootEntries([], entries, savedMeta)
+		const sorted = filterAndSortShootItems(items, { ...DEFAULT_FILTER })
+		const firstId = sorted[0]?.id ?? null
+
+		set({
+			folderName: handle.name,
+			dirHandle: handle,
+			canWriteSidecars: writable,
+			items,
+			activeItemId: firstId,
+			selectedItemIds: firstId ? [firstId] : [],
+			viewMode: 'strip',
+			filter: { ...DEFAULT_FILTER },
+			scanning: false,
+			openDocMap: {}
+		})
+
+		useStudioStore
+			.getState()
+			.showToast(`Opened "${handle.name}" (${items.length} shots)`, 'success')
+
+		void hydrateThumbnailsProgressively(
+			seq,
+			sorted.map((it) => it.id),
+			get,
+			set
+		)
+
+		const activeDoc = getActiveDocument(useStudioStore.getState())
+		if (firstId && activeDoc.layers.length === 0) {
+			void get().openShootItem(firstId)
+		}
+		return true
+	} catch (err) {
+		set({ scanning: false })
+		useStudioStore
+			.getState()
+			.showToast(err instanceof Error ? err.message : 'Failed to read folder', 'error')
+		return false
+	}
+}
+
 export const useShootStore = create<ShootStoreState>((set, get) => ({
 	folderName: null,
 	dirHandle: null,
@@ -149,64 +350,19 @@ export const useShootStore = create<ShootStoreState>((set, get) => ({
 	autoSelectNewest: true,
 	scanning: false,
 	copiedLook: null,
+	savedLooks: loadSavedShootLooks(),
+	exportingProof: false,
 	openDocMap: {},
 
 	openFolderWithPicker: async () => {
 		const picked = await pickShootDirectory()
 		if (!picked) return false
+		return loadPickedShootDirectory(picked.handle, picked.writable, get, set)
+	},
 
-		const prevItems = get().items
-		for (const it of prevItems) {
-			if (it.thumbUrl) URL.revokeObjectURL(it.thumbUrl)
-		}
-
-		thumbSessionSeq += 1
-		const seq = thumbSessionSeq
-		set({ scanning: true })
-
-		try {
-			const entries = await scanDirectoryHandle(picked.handle)
-			const savedMeta = loadSessionMetaMap(picked.handle.name)
-			const { items } = mergeScannedShootEntries([], entries, savedMeta)
-			const sorted = filterAndSortShootItems(items, { ...DEFAULT_FILTER })
-			const firstId = sorted[0]?.id ?? null
-
-			set({
-				folderName: picked.handle.name,
-				dirHandle: picked.handle,
-				canWriteSidecars: picked.writable,
-				items,
-				activeItemId: firstId,
-				selectedItemIds: firstId ? [firstId] : [],
-				viewMode: 'strip',
-				filter: { ...DEFAULT_FILTER },
-				scanning: false,
-				openDocMap: {}
-			})
-
-			useStudioStore
-				.getState()
-				.showToast(`Opened "${picked.handle.name}" (${items.length} shots)`, 'success')
-
-			void hydrateThumbnailsProgressively(
-				seq,
-				sorted.map((it) => it.id),
-				get,
-				set
-			)
-
-			const activeDoc = getActiveDocument(useStudioStore.getState())
-			if (firstId && activeDoc.layers.length === 0) {
-				void get().openShootItem(firstId)
-			}
-			return true
-		} catch (err) {
-			set({ scanning: false })
-			useStudioStore
-				.getState()
-				.showToast(err instanceof Error ? err.message : 'Failed to read folder', 'error')
-			return false
-		}
+	openFolderByNativePath: async (folderPath, folderName) => {
+		const handle = createTauriShootDirectoryHandle(folderPath, folderName)
+		return loadPickedShootDirectory(handle, true, get, set)
 	},
 
 	openFolderFromFileList: async (files) => {
@@ -458,6 +614,158 @@ export const useShootStore = create<ShootStoreState>((set, get) => ({
 			`Applied look to ${appliedCount} shot${appliedCount === 1 ? '' : 's'}`,
 			'success'
 		)
+	},
+
+	saveCurrentLookPreset: (customName) => {
+		const studio = useStudioStore.getState()
+		const doc = getActiveDocument(studio)
+		const extracted = extractLookFromDocument(doc)
+		if (!extracted) {
+			studio.showToast('Open and grade a photo first to save a Session Look', 'info')
+			return
+		}
+		const name = (customName ?? '').trim() || `${doc.name} Look`
+		const preset: ShootLookPreset = { ...extracted, name }
+		set((s) => {
+			const filtered = s.savedLooks.filter((l) => l.name.toLowerCase() !== name.toLowerCase())
+			const next = [preset, ...filtered].slice(0, 16)
+			persistSavedShootLooks(next)
+			return { savedLooks: next, copiedLook: preset }
+		})
+		studio.showToast(`Saved Session Look "${name}"`, 'success')
+	},
+
+	deleteSavedLookPreset: (name) =>
+		set((s) => {
+			const next = s.savedLooks.filter((l) => l.name !== name)
+			persistSavedShootLooks(next)
+			return { savedLooks: next }
+		}),
+
+	applyLookPresetToItems: async (look, itemIds) => {
+		set({ copiedLook: look })
+		if (get().items.length === 0 || itemIds.length === 0) {
+			// Apply directly to the active Studio document even without a folder session open
+			const studio = useStudioStore.getState()
+			const doc = getActiveDocument(studio)
+			if (doc.layers.length > 0) {
+				const updated = applyLookToDocument(doc, look)
+				studio.replaceDocument(updated)
+				studio.showToast(`Applied "${look.name}"`, 'success')
+				return
+			}
+		}
+		await get().applyCopiedLookToItems(itemIds)
+	},
+
+	exportShootBatchProofZip: async ({
+		scope,
+		includeHtmlProof,
+		format = 'image/jpeg',
+		maxEdge = 2048
+	}) => {
+		const { items, selectedItemIds, filter, folderName, openDocMap } = get()
+		const studio = useStudioStore.getState()
+		if (get().exportingProof) return
+
+		let targets: ShootItem[] = []
+		if (items.length > 0) {
+			if (scope === 'picks') {
+				targets = items.filter((it) => it.flag === 'pick')
+			} else if (scope === 'selected') {
+				const setIds = new Set(selectedItemIds)
+				targets = items.filter((it) => setIds.has(it.id))
+			} else {
+				targets = filterAndSortShootItems(items, filter)
+			}
+		}
+
+		set({ exportingProof: true })
+		try {
+			const ext = format === 'image/png' ? 'png' : 'jpg'
+			const exportItems: ProofExportItem[] = []
+
+			if (targets.length === 0) {
+				// Fallback: export currently open Studio documents when no folder session is open
+				for (const doc of studio.documents) {
+					const rendered = await renderGradedDocumentBytes(doc, format, maxEdge)
+					if (!rendered) continue
+					const base = stripFileExtension(doc.name) || 'shot'
+					exportItems.push({
+						fileName: `${base}.${ext}`,
+						title: doc.name,
+						rating: 5,
+						flag: 'pick',
+						imageBytes: rendered.bytes,
+						width: rendered.width,
+						height: rendered.height
+					})
+				}
+			} else {
+				for (const item of targets) {
+					const openId = openDocMap[item.id]
+					const doc =
+						(openId ? studio.documents.find((d) => d.id === openId) : undefined) ??
+						(await loadDocumentForShootItem(item))
+					if (!doc) continue
+					const rendered = await renderGradedDocumentBytes(doc, format, maxEdge)
+					if (!rendered) continue
+					const base = stripFileExtension(item.name) || 'shot'
+					exportItems.push({
+						fileName: `${base}.${ext}`,
+						title: item.name,
+						rating: item.rating,
+						flag: item.flag,
+						imageBytes: rendered.bytes,
+						width: rendered.width,
+						height: rendered.height
+					})
+				}
+			}
+
+			if (exportItems.length === 0) {
+				studio.showToast(
+					scope === 'picks'
+						? 'No Picked (P) shots yet — flag picks or export visible frames'
+						: 'No graded frames available to export',
+					'info'
+				)
+				set({ exportingProof: false })
+				return
+			}
+
+			const sessionTitle = folderName || getActiveDocument(studio).name || 'ImageLab Shoot'
+			const zipBytes = buildShootProofZip({
+				sessionTitle,
+				includeHtmlProof,
+				items: exportItems
+			})
+			const slug = sessionTitle
+				.toLowerCase()
+				.replace(/[^a-z0-9]+/g, '_')
+				.replace(/^_|_$/g, '')
+			const zipName = includeHtmlProof
+				? `${slug || 'shoot'}_client_proof.zip`
+				: `${slug || 'shoot'}_deliverables.zip`
+
+			const saved = await saveBinaryFile({
+				filename: zipName,
+				bytes: zipBytes,
+				description: includeHtmlProof ? 'Client Proof Sheet ZIP' : 'Batch Deliverables ZIP',
+				mime: 'application/zip',
+				extensions: ['.zip']
+			})
+			if (saved) {
+				studio.showToast(
+					`Exported ${exportItems.length} frame${exportItems.length === 1 ? '' : 's'} → ${zipName}`,
+					'success'
+				)
+			}
+		} catch (err) {
+			studio.showToast(err instanceof Error ? err.message : 'Batch proof export failed', 'error')
+		} finally {
+			set({ exportingProof: false })
+		}
 	},
 
 	saveActiveSidecar: async () => {

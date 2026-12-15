@@ -5,37 +5,55 @@
 import { X } from 'lucide-react'
 import { useRef } from 'react'
 import { useT } from '../../lib/i18n'
+import { formatShortcut } from '../../lib/shortcuts'
 import { useStudioStore } from '../../store/studioStore'
 import { useNativeDialog } from './useNativeDialog'
 
 const SHORTCUT_GROUPS = [
 	{
-		title: 'Tools',
+		titleKey: 'shortcutsGroupTools' as const,
 		items: [
-			['V', 'Select / Move / Resize / Rotate'],
-			['H / Space', 'Pan Canvas'],
-			['Z / Alt+Click', 'Zoom In / Out'],
-			['B / E', 'Mask Brush / Eraser'],
-			['D', 'Doodle Annotation Ink'],
+			['V', 'Move & Transform'],
+			['A', 'Direct Select (Bezier Nodes & Handles)'],
+			['M / Shift+M', 'Rectangular / Elliptical Marquee'],
+			['L / Shift+L', 'Freehand / Polygonal / Magnetic Lasso'],
+			['W / Shift+W', 'Smart Object / Quick Brush / Wand / Range'],
+			['C', 'Crop & Generative Expand'],
+			['N / Shift+N', 'Pixel Pencil (1px / 2px + Mirror-X)'],
+			['J / Shift+J', 'Spot Healing Brush / Clone Stamp'],
+			['O / Shift+O', 'Dodge / Burn / Sponge Tonal Brush'],
+			['B', 'Brush (Layer Pixels / Mask / AI Mask)'],
+			['E / Shift+E', 'Pixel Alpha Eraser / Mask Eraser'],
+			['G / Shift+G', 'Linear / Radial / Conic Gradient & Bucket'],
+			['P / Shift+P', 'Bezier Pen / Curvature / Anchor +/-'],
+			['U / Shift+U', 'Vector Shapes & Pathfinder Booleans'],
 			['T', 'Click-to-Place Live Text'],
-			['L', '3D Light Gizmo (Shift+Drag Z)'],
-			['K', 'Object Cutout RGBA'],
-			['I', 'Eyedropper Color Loupe'],
-			['W', 'Before / After Split Wipe']
+			['K', '3D Light Gizmo (Shift+Drag Z)'],
+			['I / Alt+Click', 'Eyedropper Color Sampler'],
+			['H / Space', 'Hand Pan Canvas'],
+			['Z', 'Zoom In / Alt+Click Zoom Out']
 		]
 	},
 	{
-		title: 'Layers & Editing',
+		titleKey: 'shortcutsGroupWorkspace' as const,
 		items: [
-			['Arrows / Shift+Arrows', 'Nudge 1 px / 10 px'],
-			['Ctrl/Cmd + D', 'Duplicate Selected Layer'],
-			['Ctrl/Cmd + ] / [', 'Raise / Lower Layer'],
+			['X', 'Swap Foreground / Background Colors'],
+			['D', 'Reset Default Colors (or White/Black on Mask)'],
+			['\\', 'Toggle Rubylith Mask Overlay'],
 			['[ / ]', 'Decrease / Increase Brush Size'],
-			['Alt + Eye Click', 'Solo / Unsolo Layer'],
-			['Delete / Backspace', 'Delete Selected Layer'],
-			['Ctrl/Cmd + Z / Y', 'Undo / Redo'],
-			['Ctrl/Cmd + S / E', 'Save .imagelab / Export'],
-			['Ctrl/Cmd + 0', 'Fit Artboard to View'],
+			['{ / }', 'Decrease / Increase Brush Hardness'],
+			['Alt+Right-Drag', 'Live Brush Size & Hardness'],
+			['Right-Click Canvas', 'Active Tool Parameters Helper'],
+			['Ctrl+D', 'Deselect Active Selection'],
+			['Ctrl+J', 'Duplicate Layer / Selection to Layer'],
+			['Ctrl+Shift+I', 'Invert Active Selection'],
+			['Ctrl+I', 'Invert Active Layer Mask'],
+			['Arrows / Shift+Arrows', 'Nudge Layer or Vector Node 1 / 10 px'],
+			['Enter / Esc (Pen)', 'Finish Open Bezier Path'],
+			['Delete / Backspace', 'Delete Selected Node or Layer'],
+			['Ctrl+Z / Ctrl+Shift+Z', 'Undo / Redo (also Ctrl+Y)'],
+			['Ctrl+S / Ctrl+Shift+E', 'Save .imagelab / Export Studio'],
+			['Ctrl+\\ / Ctrl+Shift+\\', 'Focus Mode / Toggle Side Docks'],
 			['/', 'Focus Command Palette']
 		]
 	}
@@ -54,7 +72,7 @@ export function ShortcutsDialog() {
 			ref={dialogRef}
 			closedby="any"
 			aria-labelledby="shortcuts-dialog-title"
-			className="w-[520px]"
+			className="w-[540px]"
 		>
 			<div className="border-border-subtle flex items-center justify-between border-b px-4 py-3">
 				<h1 id="shortcuts-dialog-title" className="font-heading text-base">
@@ -72,14 +90,16 @@ export function ShortcutsDialog() {
 
 			<div className="grid grid-cols-2 gap-4 p-4 text-xs">
 				{SHORTCUT_GROUPS.map((grp) => (
-					<div key={grp.title} className="space-y-2">
-						<h2 className="text-ink-muted font-semibold uppercase text-[10px]">{grp.title}</h2>
+					<div key={grp.titleKey} className="space-y-2">
+						<h2 className="text-ink-muted text-[10px] font-semibold uppercase">
+							{t(grp.titleKey)}
+						</h2>
 						<div className="space-y-1">
 							{grp.items.map(([key, desc]) => (
 								<div key={key} className="flex items-center justify-between gap-2 py-0.5">
 									<span className="text-ink-muted">{desc}</span>
 									<kbd className="bg-panel border-border-subtle shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px]">
-										{key}
+										{formatShortcut(key)}
 									</kbd>
 								</div>
 							))}
@@ -90,4 +110,3 @@ export function ShortcutsDialog() {
 		</dialog>
 	)
 }
-

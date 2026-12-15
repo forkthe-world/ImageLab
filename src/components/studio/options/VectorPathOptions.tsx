@@ -1,0 +1,1059 @@
+// Illustrator Bezier Pen & Direct Select Options
+// ----------------------------------------------
+// Description: Lean primary top bar for Pen (P) & Direct Select (A) with contextual anchor kind
+// selector and rich progressively disclosed point, handle, align, and path operations.
+
+import {
+	AlignCenterHorizontal,
+	AlignCenterVertical,
+	AlignEndHorizontal,
+	AlignEndVertical,
+	AlignStartHorizontal,
+	AlignStartVertical,
+	Trash2
+} from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import { useT } from '../../../lib/i18n'
+import { normalizeSelectedIds } from '../../../lib/layerSelection'
+import { clampSelectionToCanvas, normalizeLassoSelection } from '../../../lib/selectionOps'
+import type {
+	PenToolMode,
+	VectorAnchorKind,
+	VectorAnchorNode,
+	VectorPathSpec
+} from '../../../lib/types'
+import {
+	alignSelectedNodes,
+	applyAnchorHandleDrag,
+	autoSmoothSelectedNodes,
+	breakPathAtNodes,
+	convertShapeSpecToPath,
+	equalizeNodeHandles,
+	joinSelectedEndpoints,
+	retractNodeHandles,
+	reverseVectorPath,
+	sampleVectorPathToArtboardPoints,
+	setNodeAnchorKind,
+	simplifyVectorPath,
+	subdivideVectorPath,
+	type VectorNodeAlignMode
+} from '../../../lib/vectorPath'
+import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
+import { ToolSubIcon } from '../StudioIcons'
+import { PEN_MODES, VECTOR_BOOLEAN_OPS } from '../toolVariants'
+import { artToLayerPx, layerPxToArt } from '../viewport/viewportGeometry'
+import { OptionsMorePopover } from './OptionsMorePopover'
+
+const PRIMARY_PEN_MODES: readonly PenToolMode[] = ['pen', 'curvature']
+const MODIFY_PEN_MODES: readonly PenToolMode[] = ['add-anchor', 'delete-anchor', 'convert-anchor']
+
+const ANCHOR_KINDS: ReadonlyArray<{ id: VectorAnchorKind; short: string; title: string }> = [
+	{ id: 'corner', short: 'Corner', title: 'Independent corner handles' },
+	{ id: 'smooth', short: 'Smooth', title: 'Collinear tangent handles' },
+	{ id: 'symmetric', short: 'Sym', title: 'Mirrored equal-length handles' }
+]
+
+export function VectorPathOptions() {
+	const t = useT()
+	const activeTool = useStudioStore((s) => s.activeTool)
+	const activeDoc = useStudioStore((s) => getActiveDocument(s))
+	const rawSelectedIds = useStudioStore((s) => s.selectedLayerIds)
+	const penMode = useStudioStore((s) => s.penMode)
+	const penOutputMode = useStudioStore((s) => s.penOutputMode)
+	const selectedNodeIds = useStudioStore((s) => s.selectedNodeIds)
+	const shapeFill = useStudioStore((s) => s.shapeFill)
+	const shapeStroke = useStudioStore((s) => s.shapeStroke)
+	const shapeStrokeWidth = useStudioStore((s) => s.shapeStrokeWidth)
+
+	const setActiveTool = useStudioStore((s) => s.setActiveTool)
+	const setPenMode = useStudioStore((s) => s.setPenMode)
+	const setPenOutputMode = useStudioStore((s) => s.setPenOutputMode)
+	const setSelectedNodeIds = useStudioStore((s) => s.setSelectedNodeIds)
+	const setShapeOptions = useStudioStore((s) => s.setShapeOptions)
+	const updateVectorShapeSpec = useStudioStore((s) => s.updateVectorShapeSpec)
+	const updateVectorPathSpec = useStudioStore((s) => s.updateVectorPathSpec)
+	const convertLayerShapeToPath = useStudioStore((s) => s.convertLayerShapeToPath)
+	const applyVectorBoolean = useStudioStore((s) => s.applyVectorBoolean)
+	const commitCanvasSelection = useStudioStore((s) => s.commitCanvasSelection)
+	const addLayerMask = useStudioStore((s) => s.addLayerMask)
+	const commitHistory = useStudioStore((s) => s.commitHistory)
+	const showToast = useStudioStore((s) => s.showToast)
+
+	const selectedIds = normalizeSelectedIds(
+		activeDoc.layers.map((l) => l.id),
+		rawSelectedIds,
+		activeDoc.selectedLayerId
+	)
+	const selectedLayer = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId)
+	const spec = selectedLayer?.shapeSpec
+	const pathSpec = spec?.path
+	const editablePath: VectorPathSpec | null = spec
+		? (pathSpec ?? convertShapeSpecToPath(spec))
+		: null
+	const vectorSelectedCount = selectedIds.filter((id) => {
+		const l = activeDoc.layers.find((item) => item.id === id)
+		return Boolean(l?.kind === 'svg' && l.shapeSpec)
+	}).length
+
+	const colorRafRef = useRef<number | null>(null)
+	const pendingColorFnRef = useRef<(() => void) | null>(null)
+	const scheduleColorUpdate = (fn: () => void) => {
+		pendingColorFnRef.current = fn
+		if (colorRafRef.current !== null) return
+		colorRafRef.current = window.requestAnimationFrame(() => {
+			colorRafRef.current = null
+			const run = pendingColorFnRef.current
+			pendingColorFnRef.current = null
+			run?.()
+		})
+	}
+	useEffect(() => {
+		return () => {
+			if (colorRafRef.current !== null) window.cancelAnimationFrame(colorRafRef.current)
+		}
+	}, [])
+
+	// Resolve selected anchor nodes on the active path
+	const selectedNodes: VectorAnchorNode[] = []
+	if (editablePath && selectedNodeIds.length > 0) {
+		const selSet = new Set(selectedNodeIds)
+		for (const sp of editablePath.subPaths) {
+			for (const node of sp.nodes) {
+				if (selSet.has(node.id)) selectedNodes.push(node)
+			}
+		}
+	}
+	const singleNode = selectedNodes.length === 1 ? selectedNodes[0]! : null
+	const uniformAnchorKind: VectorAnchorKind | null =
+		selectedNodes.length > 0 && selectedNodes.every((n) => n.kind === selectedNodes[0]!.kind)
+			? selectedNodes[0]!.kind
+			: null
+
+	const curFill = spec?.fillColor ?? shapeFill
+	const hasNoFill = (spec?.fillOpacity ?? 1) <= 0.001 || curFill === 'none'
+	const curStroke = spec?.strokeColor ?? shapeStroke
+	const curStrokeW = spec?.strokeWidth ?? shapeStrokeWidth
+	const isSelectedLayerPathOnly = Boolean(
+		spec && spec.kind === 'path' && hasNoFill && curStrokeW <= 0
+	)
+	const effectiveOutputMode: 'shape' | 'path' =
+		spec && spec.kind === 'path' ? (isSelectedLayerPathOnly ? 'path' : 'shape') : penOutputMode
+
+	const switchOutputMode = (mode: 'shape' | 'path') => {
+		setPenOutputMode(mode)
+		if (!selectedLayer || !spec || spec.kind !== 'path') return
+		if (mode === 'path') {
+			if (!isSelectedLayerPathOnly) {
+				updateVectorShapeSpec(selectedLayer.id, { fillOpacity: 0, strokeWidth: 0 }, true)
+			}
+		} else if (isSelectedLayerPathOnly) {
+			const anyClosed = Boolean(spec.path?.subPaths.some((sp) => sp.closed))
+			updateVectorShapeSpec(
+				selectedLayer.id,
+				{
+					fillColor: curFill === 'none' ? shapeFill : curFill,
+					fillOpacity: anyClosed ? 1 : 0,
+					strokeColor: curStroke || shapeStroke,
+					strokeWidth: Math.max(2, shapeStrokeWidth)
+				},
+				true
+			)
+		}
+	}
+
+	const maskLayerBelowFromPath = async () => {
+		if (!selectedLayer || !editablePath) return
+		const pts = sampleVectorPathToArtboardPoints(editablePath, (lx, ly) =>
+			layerPxToArt(selectedLayer, lx, ly)
+		)
+		if (pts.length < 3) {
+			showToast('Path needs at least 3 points to create a mask', 'info')
+			return
+		}
+		const selIdx = activeDoc.layers.findIndex((l) => l.id === selectedLayer.id)
+		let targetBelow = null
+		for (let i = selIdx - 1; i >= 0; i--) {
+			const cand = activeDoc.layers[i]!
+			if (cand.visible && !cand.locked && cand.kind !== 'svg') {
+				targetBelow = cand
+				break
+			}
+		}
+		if (!targetBelow) {
+			targetBelow =
+				activeDoc.layers.find((l) => l.id !== selectedLayer.id && l.visible && !l.locked) ?? null
+		}
+		if (!targetBelow) {
+			showToast('No unlocked layer below path to mask', 'info')
+			return
+		}
+		const norm = normalizeLassoSelection(pts, { shape: 'poly-lasso', featherPx: 0 })
+		const clamped = norm ? clampSelectionToCanvas(norm, activeDoc.width, activeDoc.height) : null
+		if (!clamped) return
+		await commitCanvasSelection(clamped, 'replace')
+		addLayerMask(targetBelow.id, 'selection')
+		showToast(`Masked "${targetBelow.name}" from path`, 'success')
+	}
+
+	const toggleNoFill = () => {
+		if (selectedLayer?.shapeSpec) {
+			const nextOpacity = hasNoFill ? 1 : 0
+			updateVectorShapeSpec(
+				selectedLayer.id,
+				{
+					fillOpacity: nextOpacity,
+					fillColor: curFill === 'none' ? shapeFill : curFill
+				},
+				true
+			)
+		}
+	}
+
+	const applyPathTransform = (
+		transform: (base: VectorPathSpec) => VectorPathSpec,
+		label: string,
+		options?: { reframe?: boolean; clearSelection?: boolean; commit?: boolean }
+	) => {
+		if (!selectedLayer || !editablePath) return
+		const next = transform(structuredClone(editablePath))
+		if (options?.clearSelection) setSelectedNodeIds([])
+		updateVectorPathSpec(selectedLayer.id, next, {
+			reframe: options?.reframe ?? true,
+			commit: options?.commit ?? true,
+			label
+		})
+	}
+
+	const toggleClosedSubPath = () => {
+		if (!editablePath || editablePath.subPaths.length === 0) return
+		const anyOpen = editablePath.subPaths.some((sp) => !sp.closed)
+		applyPathTransform(
+			(base) => ({
+				...base,
+				subPaths: base.subPaths.map((sp) => ({
+					...sp,
+					closed: sp.nodes.length >= 2 ? anyOpen : false
+				}))
+			}),
+			anyOpen ? 'Close Path' : 'Open Path'
+		)
+	}
+
+	const patchPathStrokeStyle = (
+		patch: Partial<Pick<VectorPathSpec, 'strokeLinecap' | 'strokeLinejoin' | 'strokeDasharray'>>
+	) => {
+		applyPathTransform((base) => ({ ...base, ...patch }), 'Path Style', { reframe: false })
+	}
+
+	const applyAnchorKind = (kind: VectorAnchorKind) => {
+		if (selectedNodes.length === 0) return
+		const selSet = new Set(selectedNodeIds)
+		applyPathTransform(
+			(base) => ({
+				...base,
+				subPaths: base.subPaths.map((sp) => {
+					let cur = sp
+					for (const node of sp.nodes) {
+						if (selSet.has(node.id)) cur = setNodeAnchorKind(cur, node.id, kind)
+					}
+					return cur
+				})
+			}),
+			`Anchor ${kind}`
+		)
+	}
+
+	const applyRetract = (which: 'in' | 'out' | 'both') => {
+		if (selectedNodes.length === 0) return
+		const selSet = new Set(selectedNodeIds)
+		applyPathTransform(
+			(base) => ({
+				...base,
+				subPaths: base.subPaths.map((sp) => {
+					let cur = sp
+					for (const node of sp.nodes) {
+						if (selSet.has(node.id)) cur = retractNodeHandles(cur, node.id, which)
+					}
+					return cur
+				})
+			}),
+			which === 'both' ? 'Retract Handles' : `Retract ${which.toUpperCase()} Handle`
+		)
+	}
+
+	const applyEqualize = (source: 'avg' | 'in' | 'out') => {
+		if (selectedNodes.length === 0) return
+		const selSet = new Set(selectedNodeIds)
+		applyPathTransform(
+			(base) => ({
+				...base,
+				subPaths: base.subPaths.map((sp) => {
+					let cur = sp
+					for (const node of sp.nodes) {
+						if (selSet.has(node.id)) cur = equalizeNodeHandles(cur, node.id, source)
+					}
+					return cur
+				})
+			}),
+			'Equalize Handles'
+		)
+	}
+
+	const applyAutoSmooth = () => {
+		applyPathTransform((base) => autoSmoothSelectedNodes(base, selectedNodeIds), 'Auto-Smooth Path')
+	}
+
+	const applyAlign = (mode: VectorNodeAlignMode) => {
+		if (selectedNodes.length < 2) return
+		applyPathTransform((base) => alignSelectedNodes(base, selectedNodeIds, mode), 'Align Anchors')
+	}
+
+	const applySubdivide = () => {
+		applyPathTransform((base) => subdivideVectorPath(base, selectedNodeIds), 'Subdivide Path')
+	}
+
+	const applyBreak = () => {
+		if (selectedNodes.length === 0) return
+		applyPathTransform((base) => breakPathAtNodes(base, selectedNodeIds), 'Break Path', {
+			clearSelection: true
+		})
+	}
+
+	const applyJoin = () => {
+		if (!selectedLayer || !editablePath) return
+		const res = joinSelectedEndpoints(structuredClone(editablePath), selectedNodeIds)
+		if (!res.joined) {
+			showToast('No open endpoints to join', 'info')
+			return
+		}
+		setSelectedNodeIds([])
+		updateVectorPathSpec(selectedLayer.id, res.spec, {
+			reframe: true,
+			commit: true,
+			label: 'Join Path'
+		})
+	}
+
+	const applyReverse = () => {
+		applyPathTransform((base) => reverseVectorPath(base, selectedNodeIds), 'Reverse Path', {
+			reframe: false
+		})
+	}
+
+	const applySimplify = () => {
+		applyPathTransform((base) => simplifyVectorPath(base, 3.5), 'Simplify Path', {
+			clearSelection: true
+		})
+	}
+
+	const convertPathToSelection = () => {
+		if (!selectedLayer || !editablePath) return
+		const pts = sampleVectorPathToArtboardPoints(editablePath, (lx, ly) =>
+			layerPxToArt(selectedLayer, lx, ly)
+		)
+		if (pts.length < 3) {
+			showToast('Path needs at least 3 points for a selection', 'info')
+			return
+		}
+		const norm = normalizeLassoSelection(pts, { shape: 'poly-lasso', featherPx: 0 })
+		const clamped = norm ? clampSelectionToCanvas(norm, activeDoc.width, activeDoc.height) : null
+		if (clamped) {
+			void commitCanvasSelection(clamped, 'replace')
+			showToast('Converted path to selection', 'success')
+		}
+	}
+
+	const selectAllPathNodes = () => {
+		if (!editablePath) return
+		const allIds = editablePath.subPaths.flatMap((sp) => sp.nodes.map((n) => n.id))
+		setSelectedNodeIds(allIds)
+	}
+
+	const deleteSelectedAnchors = () => {
+		if (!selectedLayer || !editablePath || selectedNodes.length === 0) return
+		const selSet = new Set(selectedNodeIds)
+		const nextSubPaths = editablePath.subPaths
+			.map((sp) => {
+				const nodes = sp.nodes.filter((n) => !selSet.has(n.id))
+				return {
+					...sp,
+					nodes,
+					closed: nodes.length < 3 ? false : sp.closed
+				}
+			})
+			.filter((sp) => sp.nodes.length >= 2)
+		if (nextSubPaths.length === 0) return
+		setSelectedNodeIds([])
+		updateVectorPathSpec(
+			selectedLayer.id,
+			{ ...editablePath, subPaths: nextSubPaths },
+			{ reframe: true, commit: true, label: 'Delete Anchor' }
+		)
+	}
+
+	const updateSingleNodeArtPos = (axis: 'x' | 'y', artVal: number) => {
+		if (!selectedLayer || !editablePath || !singleNode || !Number.isFinite(artVal)) return
+		const curArt = layerPxToArt(selectedLayer, singleNode.x, singleNode.y)
+		const target = artToLayerPx(
+			selectedLayer,
+			axis === 'x' ? artVal : curArt.ax,
+			axis === 'y' ? artVal : curArt.ay
+		)
+		applyPathTransform(
+			(base) => ({
+				...base,
+				subPaths: base.subPaths.map((sp) => ({
+					...sp,
+					nodes: sp.nodes.map((n) =>
+						n.id === singleNode.id ? { ...n, x: target.lx, y: target.ly } : n
+					)
+				}))
+			}),
+			'Move Anchor'
+		)
+	}
+
+	const updateSingleNodeHandlePolar = (
+		which: 'in' | 'out',
+		patch: { len?: number; deg?: number }
+	) => {
+		if (!selectedLayer || !editablePath || !singleNode) return
+		const hx = which === 'in' ? singleNode.inX : singleNode.outX
+		const hy = which === 'in' ? singleNode.inY : singleNode.outY
+		const curLen = Math.hypot(hx, hy)
+		const curRad = curLen > 1e-4 ? Math.atan2(hy, hx) : which === 'in' ? Math.PI : 0
+		const nextLen = Math.max(0, patch.len ?? curLen)
+		const nextRad = patch.deg !== undefined ? (patch.deg * Math.PI) / 180 : curRad
+		const relX = Math.cos(nextRad) * nextLen
+		const relY = Math.sin(nextRad) * nextLen
+
+		applyPathTransform(
+			(base) => ({
+				...base,
+				subPaths: base.subPaths.map((sp) => ({
+					...sp,
+					nodes: sp.nodes.map((n) =>
+						n.id === singleNode.id ? applyAnchorHandleDrag(n, which, relX, relY, false) : n
+					)
+				}))
+			}),
+			'Adjust Bezier Handle'
+		)
+	}
+
+	const singleArtPos =
+		selectedLayer && singleNode ? layerPxToArt(selectedLayer, singleNode.x, singleNode.y) : null
+	const singleInLen = singleNode ? Math.round(Math.hypot(singleNode.inX, singleNode.inY)) : 0
+	const singleInDeg =
+		singleNode && singleInLen > 0
+			? Math.round((Math.atan2(singleNode.inY, singleNode.inX) * 180) / Math.PI)
+			: 0
+	const singleOutLen = singleNode ? Math.round(Math.hypot(singleNode.outX, singleNode.outY)) : 0
+	const singleOutDeg =
+		singleNode && singleOutLen > 0
+			? Math.round((Math.atan2(singleNode.outY, singleNode.outX) * 180) / Math.PI)
+			: 0
+
+	const isModifyPenMode = activeTool === 'pen' && MODIFY_PEN_MODES.includes(penMode)
+	const modifyBadgeCount =
+		(isModifyPenMode ? 1 : 0) +
+		(selectedNodes.length > 0 ? 1 : 0) +
+		(pathSpec?.strokeDasharray ? 1 : 0)
+
+	return (
+		<div className="flex items-center gap-2">
+			{/* Primary Draw Modes: Pen / Curvature */}
+			{activeTool === 'pen' && (
+				<div className="ds-segmented" role="group" aria-label="Pen draw mode">
+					{PEN_MODES.filter((m) => PRIMARY_PEN_MODES.includes(m.id)).map((m) => (
+						<button
+							key={m.id}
+							type="button"
+							aria-pressed={penMode === m.id}
+							title={m.label}
+							onClick={() => setPenMode(m.id)}
+							className="ds-segmented-btn gap-1 px-1.5 text-[10.5px]"
+						>
+							<ToolSubIcon icon={m.icon} className="h-3.5 w-3.5" />
+							<span>{m.short}</span>
+						</button>
+					))}
+				</div>
+			)}
+
+			{/* Output Mode: Shape (Fill + Stroke) vs Path Only (Tracé — cancels drawing options) */}
+			<div className="ds-segmented" role="group" aria-label="Pen output mode">
+				<button
+					type="button"
+					aria-pressed={effectiveOutputMode === 'shape'}
+					title="Shape — draw with Fill & Stroke"
+					onClick={() => switchOutputMode('shape')}
+					className="ds-segmented-btn px-1.5 text-[10.5px]"
+				>
+					Shape
+				</button>
+				<button
+					type="button"
+					aria-pressed={effectiveOutputMode === 'path'}
+					title="Path Only (Tracé) — cancel Fill & Stroke for pure path editing, selections & masks"
+					onClick={() => switchOutputMode('path')}
+					className="ds-segmented-btn px-1.5 text-[10.5px]"
+				>
+					Path
+				</button>
+			</div>
+
+			{/* Contextual 3-Way Anchor Kind Control (shows whenever 1+ anchor points are selected) */}
+			{selectedNodes.length > 0 && (
+				<div className="flex items-center gap-1.5">
+					<span className="bg-accent-soft text-accent font-mono-num rounded px-1.5 py-0.5 text-[10px] font-semibold">
+						{selectedNodes.length} {selectedNodes.length === 1 ? 'pt' : 'pts'}
+					</span>
+					<div className="ds-segmented" role="group" aria-label="Anchor point type">
+						{ANCHOR_KINDS.map((ak) => (
+							<button
+								key={ak.id}
+								type="button"
+								aria-pressed={uniformAnchorKind === ak.id}
+								title={ak.title}
+								onClick={() => applyAnchorKind(ak.id)}
+								className="ds-segmented-btn px-1.5 text-[10px]"
+							>
+								{ak.short}
+							</button>
+						))}
+					</div>
+				</div>
+			)}
+
+			{/* Fill & Stroke controls (hidden in Path-only Tracé mode to keep the bar clean) */}
+			{effectiveOutputMode === 'shape' && (
+				<>
+					{/* Fill Color + No-Fill Toggle */}
+					<div className="flex items-center gap-1">
+						<span className="text-ink-muted text-[11px]">{t('shapeFill')}</span>
+						<button
+							type="button"
+							aria-pressed={hasNoFill}
+							title={hasNoFill ? 'Enable solid fill' : 'No fill (transparent interior)'}
+							onClick={toggleNoFill}
+							className={`rounded border px-1.5 text-[10px] ${
+								hasNoFill
+									? 'bg-accent-soft border-accent text-accent font-medium'
+									: 'border-border-subtle hover:bg-hover text-ink-muted'
+							}`}
+						>
+							None
+						</button>
+						{!hasNoFill && (
+							<input
+								id="options-path-fill"
+								name="pathFillColor"
+								type="color"
+								aria-label={t('shapeFill')}
+								value={curFill === 'none' ? '#c4681e' : curFill}
+								onChange={(e) => {
+									const val = e.target.value
+									setShapeOptions({ fill: val })
+									if (selectedLayer?.shapeSpec) {
+										scheduleColorUpdate(() =>
+											updateVectorShapeSpec(
+												selectedLayer.id,
+												{ fillColor: val, fillOpacity: 1 },
+												false
+											)
+										)
+									}
+								}}
+								onBlur={() => {
+									if (selectedLayer?.shapeSpec) commitHistory('Path Fill', 'layer')
+								}}
+								className="h-5 w-6 cursor-pointer border-0 bg-transparent"
+							/>
+						)}
+					</div>
+
+					{/* Stroke Color & Width */}
+					<label htmlFor="options-path-stroke" className="flex items-center gap-1">
+						<span className="text-ink-muted text-[11px]">{t('shapeStroke')}</span>
+						<input
+							id="options-path-stroke"
+							name="pathStrokeColor"
+							type="color"
+							aria-label={t('shapeStroke')}
+							value={curStroke}
+							onChange={(e) => {
+								const val = e.target.value
+								setShapeOptions({ stroke: val })
+								if (selectedLayer?.shapeSpec) {
+									scheduleColorUpdate(() =>
+										updateVectorShapeSpec(selectedLayer.id, { strokeColor: val }, false)
+									)
+								}
+							}}
+							onBlur={() => {
+								if (selectedLayer?.shapeSpec) commitHistory('Path Stroke', 'layer')
+							}}
+							className="h-5 w-6 cursor-pointer border-0 bg-transparent"
+						/>
+						<input
+							id="options-path-stroke-width"
+							name="pathStrokeWidth"
+							type="number"
+							aria-label="Stroke width"
+							min={0}
+							max={32}
+							value={curStrokeW}
+							onChange={(e) => {
+								const width = Math.max(0, Number(e.target.value) || 0)
+								setShapeOptions({ strokeWidth: width })
+								if (selectedLayer?.shapeSpec) {
+									updateVectorShapeSpec(selectedLayer.id, { strokeWidth: width }, false)
+								}
+							}}
+							onBlur={() => {
+								if (selectedLayer?.shapeSpec) commitHistory('Path Stroke Width', 'layer')
+							}}
+							className="bg-well border-border-subtle font-mono-num h-[22px] w-11 rounded border px-1 text-[11px]"
+						/>
+					</label>
+				</>
+			)}
+
+			{/* Progressive Disclosure: Anchor, Handle, Coordinates, Align & Path Operations */}
+			<OptionsMorePopover
+				label={t('optMore')}
+				title="Point & handle editing, coordinates, alignment, path operations & stroke style"
+				activeCount={modifyBadgeCount}
+				widthClassName="w-[276px]"
+			>
+				{activeTool === 'pen' && (
+					<div className="space-y-1.5">
+						<div className="flex items-center justify-between">
+							<span className="text-ink-faint text-[9.5px] font-semibold tracking-wide uppercase">
+								Anchor Mode
+							</span>
+							{editablePath && (
+								<button
+									type="button"
+									onClick={() => setActiveTool('direct-select')}
+									title="Switch to Direct Select (A) for box-selecting nodes & bending curves"
+									className="text-accent text-[10px] font-medium hover:underline"
+								>
+									Direct Select (A)
+								</button>
+							)}
+						</div>
+						<div className="ds-segmented w-full" role="group" aria-label="Anchor edit modes">
+							{PEN_MODES.filter((m) => MODIFY_PEN_MODES.includes(m.id)).map((m) => (
+								<button
+									key={m.id}
+									type="button"
+									aria-pressed={penMode === m.id}
+									title={m.label}
+									onClick={() => setPenMode(m.id)}
+									className="ds-segmented-btn flex-1 gap-1 px-1.5 text-[10.5px]"
+								>
+									<ToolSubIcon icon={m.icon} className="h-3 w-3" />
+									<span>{m.short}</span>
+								</button>
+							))}
+						</div>
+					</div>
+				)}
+
+				{/* Handle Controls (when 1+ nodes selected) */}
+				{editablePath && selectedNodes.length > 0 && (
+					<div className="border-border-subtle space-y-1.5 border-t pt-2 text-[10.5px]">
+						<div className="flex items-center justify-between">
+							<span className="text-ink-faint text-[9.5px] font-semibold tracking-wide uppercase">
+								Handles ({selectedNodes.length})
+							</span>
+							<div className="flex items-center gap-1">
+								<button
+									type="button"
+									onClick={selectAllPathNodes}
+									title="Select all anchors in path (Ctrl+A)"
+									className="border-border-subtle bg-panel hover:bg-hover h-5 rounded border px-1.5 text-[10px]"
+								>
+									All
+								</button>
+								<button
+									type="button"
+									onClick={deleteSelectedAnchors}
+									title="Delete selected anchor(s) (Del)"
+									aria-label="Delete selected anchor"
+									className="border-border-subtle bg-panel hover:bg-hover text-danger flex h-5 items-center rounded border px-1"
+								>
+									<Trash2 className="h-3 w-3" aria-hidden="true" />
+								</button>
+							</div>
+						</div>
+
+						<div className="grid grid-cols-3 gap-1">
+							<button
+								type="button"
+								onClick={() => applyRetract('in')}
+								title="Zero incoming tangent handle"
+								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
+							>
+								Retract In
+							</button>
+							<button
+								type="button"
+								onClick={() => applyRetract('out')}
+								title="Zero outgoing tangent handle"
+								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
+							>
+								Retract Out
+							</button>
+							<button
+								type="button"
+								onClick={() => applyRetract('both')}
+								title="Retract both handles to sharp cusp"
+								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
+							>
+								Sharp (0)
+							</button>
+							<button
+								type="button"
+								onClick={() => applyEqualize('in')}
+								title="Mirror incoming handle onto outgoing handle"
+								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
+							>
+								In → Out
+							</button>
+							<button
+								type="button"
+								onClick={() => applyEqualize('out')}
+								title="Mirror outgoing handle onto incoming handle"
+								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
+							>
+								Out → In
+							</button>
+							<button
+								type="button"
+								onClick={() => applyEqualize('avg')}
+								title="Equalize both handles to symmetric length"
+								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
+							>
+								Equalize
+							</button>
+						</div>
+
+						<button
+							type="button"
+							onClick={applyAutoSmooth}
+							title="Recompute Catmull-Rom smooth tangents"
+							className="border-border-subtle bg-panel hover:bg-hover h-6 w-full rounded border px-2 text-[10.5px]"
+						>
+							Auto-Smooth Handles
+						</button>
+					</div>
+				)}
+
+				{/* Single-Anchor Exact Numeric Coordinates & Polar Handle Controls */}
+				{singleNode && singleArtPos && (
+					<div className="border-border-subtle space-y-1.5 border-t pt-2 text-[10.5px]">
+						<span className="text-ink-faint block text-[9.5px] font-semibold tracking-wide uppercase">
+							Anchor &amp; Tangents
+						</span>
+						<div className="grid grid-cols-2 gap-1.5">
+							<label htmlFor="vector-node-x" className="flex items-center gap-1">
+								<span className="text-ink-muted w-4 text-[10px]">X</span>
+								<input
+									id="vector-node-x"
+									name="vectorNodeX"
+									type="number"
+									value={Math.round(singleArtPos.ax)}
+									onChange={(e) => updateSingleNodeArtPos('x', Number(e.target.value))}
+									className="bg-well border-border-subtle font-mono-num h-6 w-full rounded border px-1.5 text-[10.5px]"
+								/>
+							</label>
+							<label htmlFor="vector-node-y" className="flex items-center gap-1">
+								<span className="text-ink-muted w-4 text-[10px]">Y</span>
+								<input
+									id="vector-node-y"
+									name="vectorNodeY"
+									type="number"
+									value={Math.round(singleArtPos.ay)}
+									onChange={(e) => updateSingleNodeArtPos('y', Number(e.target.value))}
+									className="bg-well border-border-subtle font-mono-num h-6 w-full rounded border px-1.5 text-[10.5px]"
+								/>
+							</label>
+						</div>
+						<div className="grid grid-cols-2 gap-1.5">
+							<div className="flex items-center gap-1">
+								<span className="text-ink-muted w-6 text-[10px]">In</span>
+								<input
+									id="vector-handle-in-len"
+									name="vectorHandleInLen"
+									type="number"
+									min={0}
+									aria-label="In handle length"
+									title="In handle length (px)"
+									value={singleInLen}
+									onChange={(e) =>
+										updateSingleNodeHandlePolar('in', { len: Number(e.target.value) || 0 })
+									}
+									className="bg-well border-border-subtle font-mono-num h-6 w-full rounded border px-1 text-[10px]"
+								/>
+								<input
+									id="vector-handle-in-deg"
+									name="vectorHandleInDeg"
+									type="number"
+									aria-label="In handle angle"
+									title="In handle angle (deg)"
+									value={singleInDeg}
+									onChange={(e) =>
+										updateSingleNodeHandlePolar('in', { deg: Number(e.target.value) || 0 })
+									}
+									className="bg-well border-border-subtle font-mono-num h-6 w-12 shrink-0 rounded border px-1 text-[10px]"
+								/>
+							</div>
+							<div className="flex items-center gap-1">
+								<span className="text-ink-muted w-6 text-[10px]">Out</span>
+								<input
+									id="vector-handle-out-len"
+									name="vectorHandleOutLen"
+									type="number"
+									min={0}
+									aria-label="Out handle length"
+									title="Out handle length (px)"
+									value={singleOutLen}
+									onChange={(e) =>
+										updateSingleNodeHandlePolar('out', { len: Number(e.target.value) || 0 })
+									}
+									className="bg-well border-border-subtle font-mono-num h-6 w-full rounded border px-1 text-[10px]"
+								/>
+								<input
+									id="vector-handle-out-deg"
+									name="vectorHandleOutDeg"
+									type="number"
+									aria-label="Out handle angle"
+									title="Out handle angle (deg)"
+									value={singleOutDeg}
+									onChange={(e) =>
+										updateSingleNodeHandlePolar('out', { deg: Number(e.target.value) || 0 })
+									}
+									className="bg-well border-border-subtle font-mono-num h-6 w-12 shrink-0 rounded border px-1 text-[10px]"
+								/>
+							</div>
+						</div>
+					</div>
+				)}
+
+				{/* Align Selected Nodes (2+ nodes) */}
+				{selectedNodes.length >= 2 && (
+					<div className="border-border-subtle space-y-1.5 border-t pt-2">
+						<span className="text-ink-faint block text-[9.5px] font-semibold tracking-wide uppercase">
+							Align Nodes
+						</span>
+						<div className="grid grid-cols-6 gap-1">
+							{(
+								[
+									['left', 'Align Left', AlignStartVertical],
+									['center-x', 'Align Center X', AlignCenterVertical],
+									['right', 'Align Right', AlignEndVertical],
+									['top', 'Align Top', AlignStartHorizontal],
+									['middle-y', 'Align Middle Y', AlignCenterHorizontal],
+									['bottom', 'Align Bottom', AlignEndHorizontal]
+								] as const
+							).map(([mode, lbl, Icon]) => (
+								<button
+									key={mode}
+									type="button"
+									title={lbl}
+									aria-label={lbl}
+									onClick={() => applyAlign(mode)}
+									className="border-border-subtle bg-panel hover:bg-hover flex h-6 items-center justify-center rounded border"
+								>
+									<Icon className="h-3.5 w-3.5" aria-hidden="true" />
+								</button>
+							))}
+						</div>
+					</div>
+				)}
+
+				{/* Path Operations */}
+				{editablePath && (
+					<div className="border-border-subtle space-y-1.5 border-t pt-2 text-[10.5px]">
+						<span className="text-ink-faint block text-[9.5px] font-semibold tracking-wide uppercase">
+							Path
+						</span>
+						<div className="grid grid-cols-3 gap-1">
+							<button
+								type="button"
+								aria-pressed={editablePath.subPaths.every((sp) => sp.closed)}
+								onClick={toggleClosedSubPath}
+								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
+							>
+								{editablePath.subPaths.every((sp) => sp.closed) ? 'Open' : 'Close'}
+							</button>
+							<button
+								type="button"
+								onClick={applySubdivide}
+								title="Insert exact midpoint anchor(s) on selected or all segments"
+								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
+							>
+								Subdivide
+							</button>
+							<button
+								type="button"
+								disabled={selectedNodes.length === 0}
+								onClick={applyBreak}
+								title="Split/open path at selected anchor"
+								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px] disabled:opacity-40"
+							>
+								Break
+							</button>
+							<button
+								type="button"
+								onClick={applyJoin}
+								title="Join selected open endpoints or close open path"
+								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
+							>
+								Join
+							</button>
+							<button
+								type="button"
+								onClick={applyReverse}
+								title="Reverse path direction"
+								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
+							>
+								Reverse
+							</button>
+							<button
+								type="button"
+								onClick={applySimplify}
+								title="Reduce redundant anchor points"
+								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
+							>
+								Simplify
+							</button>
+						</div>
+
+						<div className="grid grid-cols-2 gap-1">
+							<button
+								type="button"
+								onClick={convertPathToSelection}
+								title="Convert vector path into an active marching-ants selection"
+								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-2 text-[10.5px] font-medium"
+							>
+								Make Selection
+							</button>
+							<button
+								type="button"
+								onClick={() => void maskLayerBelowFromPath()}
+								title="Create non-destructive layer mask on the layer below from this path"
+								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-2 text-[10.5px] font-medium"
+							>
+								Mask Below
+							</button>
+						</div>
+						{selectedNodes.length === 0 && (
+							<button
+								type="button"
+								onClick={selectAllPathNodes}
+								title="Select all anchor points (Ctrl+A)"
+								className="border-border-subtle bg-panel hover:bg-hover h-6 w-full rounded border px-2 text-[10px]"
+							>
+								Select All Anchors
+							</button>
+						)}
+
+						{selectedLayer?.shapeSpec && selectedLayer.shapeSpec.kind !== 'path' && (
+							<button
+								type="button"
+								onClick={() => convertLayerShapeToPath(selectedLayer.id)}
+								className="border-border-subtle bg-panel hover:bg-hover h-6 w-full rounded border px-2 text-[10.5px]"
+							>
+								Convert Shape to Path
+							</button>
+						)}
+					</div>
+				)}
+
+				{/* Stroke Cap / Join / Dash */}
+				{editablePath && (
+					<div className="border-border-subtle space-y-1.5 border-t pt-2 text-[11px]">
+						<div className="flex items-center justify-between gap-2">
+							<span className="text-ink-muted">Cap</span>
+							<div className="ds-segmented">
+								{(['butt', 'round', 'square'] as const).map((cap) => (
+									<button
+										key={cap}
+										type="button"
+										aria-pressed={(editablePath.strokeLinecap ?? 'round') === cap}
+										onClick={() => patchPathStrokeStyle({ strokeLinecap: cap })}
+										className="ds-segmented-btn px-2 text-[10px] capitalize"
+									>
+										{cap}
+									</button>
+								))}
+							</div>
+						</div>
+
+						<div className="flex items-center justify-between gap-2">
+							<span className="text-ink-muted">Join</span>
+							<div className="ds-segmented">
+								{(['miter', 'round', 'bevel'] as const).map((join) => (
+									<button
+										key={join}
+										type="button"
+										aria-pressed={(editablePath.strokeLinejoin ?? 'round') === join}
+										onClick={() => patchPathStrokeStyle({ strokeLinejoin: join })}
+										className="ds-segmented-btn px-2 text-[10px] capitalize"
+									>
+										{join}
+									</button>
+								))}
+							</div>
+						</div>
+
+						<div className="flex items-center justify-between gap-2">
+							<span className="text-ink-muted">Dash</span>
+							<div className="ds-segmented">
+								{(
+									[
+										['Solid', ''],
+										['Dashed', '8 6'],
+										['Dotted', '2 5']
+									] as const
+								).map(([lbl, dash]) => (
+									<button
+										key={lbl}
+										type="button"
+										aria-pressed={(editablePath.strokeDasharray ?? '') === dash}
+										onClick={() => patchPathStrokeStyle({ strokeDasharray: dash || undefined })}
+										className="ds-segmented-btn px-2 text-[10px]"
+									>
+										{lbl}
+									</button>
+								))}
+							</div>
+						</div>
+					</div>
+				)}
+			</OptionsMorePopover>
+
+			{/* Pathfinder Boolean Operations when 2+ vector layers are selected */}
+			{vectorSelectedCount >= 2 && (
+				<div className="ds-segmented" role="group" aria-label="Pathfinder boolean operations">
+					{VECTOR_BOOLEAN_OPS.map((op) => (
+						<button
+							key={op.id}
+							type="button"
+							title={`Pathfinder: ${op.label}`}
+							onClick={() => applyVectorBoolean(op.id)}
+							className="ds-segmented-btn gap-1 px-1.5 text-[10.5px]"
+						>
+							<ToolSubIcon icon={op.icon} className="h-3.5 w-3.5" />
+							<span className="hidden 2xl:inline">{op.short}</span>
+						</button>
+					))}
+				</div>
+			)}
+		</div>
+	)
+}

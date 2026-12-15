@@ -16,10 +16,7 @@ self.onmessage = async (e: MessageEvent<WorkerReq>) => {
 			const bytes = await saveProjectContainer(msg.doc, msg.thumbnailPng)
 			const copy = new Uint8Array(bytes.byteLength)
 			copy.set(bytes)
-			self.postMessage(
-				{ id: msg.id, ok: true, bytes: copy },
-				{ transfer: [copy.buffer] }
-			)
+			self.postMessage({ id: msg.id, ok: true, bytes: copy }, { transfer: [copy.buffer] })
 		} else {
 			const doc = await loadProjectContainer(msg.bytes)
 			self.postMessage({ id: msg.id, ok: true, doc })
@@ -32,4 +29,3 @@ self.onmessage = async (e: MessageEvent<WorkerReq>) => {
 		})
 	}
 }
-

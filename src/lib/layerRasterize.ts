@@ -7,8 +7,10 @@
 
 import { DEFAULT_ADJUSTMENTS } from './demoProjects'
 import { makeId } from './id'
+import { renderPatternSpecToCanvas } from './patternMaker'
+import { proceduralSvgToDataUrl, renderProceduralSvgMarkup } from './proceduralSvg'
 import { sanitizeSvgMarkup } from './svgParser'
-import type { BlendMode, Layer, LayerModuleId, VectorShapeSpec } from './types'
+import type { BlendMode, Layer, LayerModuleId, StudioDocument, VectorShapeSpec } from './types'
 import { buildVectorShapeSvg } from './vectorShapes'
 import { renderTextToCanvas } from './webgl/compositor'
 
@@ -109,16 +111,20 @@ export function computeLayersUnionBounds(
 	}
 }
 
-/** Retains all effect/modifier modules when converting text/SVG layers into raster pixels. */
+/** Retains all effect/modifier modules when converting text/SVG/pattern layers into raster pixels. */
 export function stripSourceKindModules(
 	modules: LayerModuleId[] | undefined,
 	fromKind: Layer['kind']
 ): LayerModuleId[] | undefined {
 	if (!modules) return undefined
-	const drop: LayerModuleId | null =
-		fromKind === 'svg' ? 'shape' : fromKind === 'text' ? 'text' : null
-	if (!drop) return [...modules]
-	const next = modules.filter((m) => m !== drop)
+	const drops = new Set<LayerModuleId>(
+		fromKind === 'svg'
+			? ['shape', 'procedural', 'pattern']
+			: fromKind === 'text'
+				? ['text']
+				: ['pattern']
+	)
+	const next = modules.filter((m) => !drops.has(m))
 	return next.length > 0 ? next : undefined
 }
 
@@ -140,6 +146,8 @@ export function buildRasterizedLayerRecord(
 	delete next.textStyle
 	delete next.svgMarkup
 	delete next.shapeSpec
+	delete next.proceduralSpec
+	delete next.patternSpec
 	return next
 }
 
@@ -203,6 +211,16 @@ export async function renderLayerToCanvas(layer: Layer): Promise<HTMLCanvasEleme
 	canvas.height = h
 	const ctx = canvas.getContext('2d')
 	if (!ctx) return null
+
+	if (layer.patternSpec) {
+		let tileUrl = layer.patternSpec.tileDataUrl
+		if (!tileUrl && layer.patternSpec.proceduralSpec) {
+			const svg = renderProceduralSvgMarkup(layer.patternSpec.proceduralSpec, 320, 320)
+			tileUrl = proceduralSvgToDataUrl(svg)
+		}
+		const tileImg = tileUrl ? await loadImage(tileUrl).catch(() => null) : null
+		return renderPatternSpecToCanvas(layer.patternSpec, tileImg, w, h, canvas)
+	}
 
 	if (layer.kind === 'svg' && layer.svgMarkup) {
 		const safe = sanitizeSvgMarkup(layer.svgMarkup)
@@ -379,4 +397,51 @@ export async function stampVectorShapeOntoLayer(
 		width: bounds.width,
 		height: bounds.height
 	}
+}
+
+/** Pure helper returning a shallow document clone with all `isAiGuide` annotation layers stripped out for export. */
+export function stripAiGuideLayers(doc: StudioDocument): StudioDocument {
+	if (!doc.layers.some((l) => l.isAiGuide)) return doc
+	return {
+		...doc,
+		layers: doc.layers.filter((l) => !l.isAiGuide)
+	}
+}
+
+/**
+ * Composites all visible `layer.isAiGuide` layers (raster strokes, arrows, vector shapes, text callouts)
+ * into a single artboard-sized transparent PNG data URL ready for Nano Banana 3 `doodleImageDataUrl`.
+ */
+export async function rasterizeVisibleAiGuides(doc: StudioDocument): Promise<string | undefined> {
+	if (typeof document === 'undefined') return undefined
+	const guides = doc.layers.filter((l) => l.isAiGuide && l.visible && l.opacity > 0.005)
+	if (guides.length === 0) return undefined
+
+	const canvas = document.createElement('canvas')
+	canvas.width = Math.max(16, Math.round(doc.width))
+	canvas.height = Math.max(16, Math.round(doc.height))
+	const ctx = canvas.getContext('2d')
+	if (!ctx) return undefined
+
+	let drewAny = false
+	for (const layer of guides) {
+		const rendered = await renderLayerToCanvas(layer)
+		if (!rendered) continue
+		const sx = layer.scaleX || 1
+		const sy = layer.scaleY || 1
+		const drawW = layer.width * Math.abs(sx)
+		const drawH = layer.height * Math.abs(sy)
+		const cx = layer.x + drawW * 0.5
+		const cy = layer.y + drawH * 0.5
+		ctx.save()
+		ctx.globalAlpha = Math.max(0.05, Math.min(1, layer.opacity))
+		ctx.translate(cx, cy)
+		if (layer.rotation) ctx.rotate((layer.rotation * Math.PI) / 180)
+		ctx.scale(sx < 0 ? -1 : 1, sy < 0 ? -1 : 1)
+		ctx.drawImage(rendered, -drawW * 0.5, -drawH * 0.5, drawW, drawH)
+		ctx.restore()
+		drewAny = true
+	}
+
+	return drewAny ? canvas.toDataURL('image/png') : undefined
 }

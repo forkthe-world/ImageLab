@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useT } from '../../../lib/i18n'
-import type { Layer, LayerColorTag } from '../../../lib/types'
+import { getQuickConvertActions } from '../../../lib/layerClassification'
+import type { Layer, LayerColorTag, LayerConvertTarget } from '../../../lib/types'
 import { clampContextMenuPos, TAG_SWATCH_HEX } from './layerPanelConstants'
 
 interface LayerContextMenuProps {
@@ -18,7 +19,9 @@ interface LayerContextMenuProps {
 	onSolo: () => void
 	onDuplicate: () => void
 	onGroup: () => void
-	onRasterize: () => void
+	onQuickConvert: (target: LayerConvertTarget) => void
+	onOpenConvertDialog: () => void
+	onTogglePixelSampling: () => void
 	onMerge: () => void
 	onCenter: () => void
 	onFlipH: () => void
@@ -26,12 +29,22 @@ interface LayerContextMenuProps {
 	onAutoAlign: () => void
 	onToggleClip: () => void
 	onToggleAlphaLock: () => void
+	onToggleAiGuide: () => void
 	onCopyMaps: () => void
+	onAddMaskReveal: () => void
+	onAddMaskHide: () => void
+	onToggleMaskDisabled: () => void
+	onInvertMask: () => void
+	onFillMaskWhite: () => void
+	onFillMaskBlack: () => void
+	onLoadMaskSelection: () => void
+	onApplyMask: () => void
 	onClearMask: () => void
 	onSetColorTag: (tag: LayerColorTag) => void
 	onStampVisible: () => void
 	onFlattenVisible: () => void
 	onCaptureRef: () => void
+	onDefinePattern: () => void
 	onQuickExport: () => void
 	onDelete: () => void
 }
@@ -51,7 +64,9 @@ export function LayerContextMenu({
 	onSolo,
 	onDuplicate,
 	onGroup,
-	onRasterize,
+	onQuickConvert,
+	onOpenConvertDialog,
+	onTogglePixelSampling,
 	onMerge,
 	onCenter,
 	onFlipH,
@@ -59,12 +74,22 @@ export function LayerContextMenu({
 	onAutoAlign,
 	onToggleClip,
 	onToggleAlphaLock,
+	onToggleAiGuide,
 	onCopyMaps,
+	onAddMaskReveal,
+	onAddMaskHide,
+	onToggleMaskDisabled,
+	onInvertMask,
+	onFillMaskWhite,
+	onFillMaskBlack,
+	onLoadMaskSelection,
+	onApplyMask,
 	onClearMask,
 	onSetColorTag,
 	onStampVisible,
 	onFlattenVisible,
 	onCaptureRef,
+	onDefinePattern,
 	onQuickExport,
 	onDelete
 }: LayerContextMenuProps) {
@@ -223,6 +248,19 @@ export function LayerContextMenu({
 					α
 				</span>
 			</button>
+			<button
+				type="button"
+				role="menuitem"
+				onClick={onToggleAiGuide}
+				className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+			>
+				<span>{t('toggleAiGuide')}</span>
+				<span
+					className={`font-mono text-[10px] ${layer.isAiGuide ? 'text-accent font-semibold' : 'text-ink-faint'}`}
+				>
+					{layer.isAiGuide ? 'ON' : 'OFF'}
+				</span>
+			</button>
 			{copyMapsLabel && (
 				<button
 					type="button"
@@ -233,15 +271,90 @@ export function LayerContextMenu({
 					{copyMapsLabel}
 				</button>
 			)}
-			{layer.maskDataUrl && (
-				<button
-					type="button"
-					role="menuitem"
-					onClick={onClearMask}
-					className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-				>
-					{t('clearMask')}
-				</button>
+			{!layer.maskDataUrl ? (
+				<>
+					<button
+						type="button"
+						role="menuitem"
+						onClick={onAddMaskReveal}
+						className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+					>
+						{t('addLayerMask')}
+					</button>
+					<button
+						type="button"
+						role="menuitem"
+						onClick={onAddMaskHide}
+						className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+					>
+						<span>{t('addMaskHideAll')}</span>
+						<span className="text-ink-faint text-[10px]">Alt</span>
+					</button>
+				</>
+			) : (
+				<>
+					<button
+						type="button"
+						role="menuitem"
+						onClick={onToggleMaskDisabled}
+						className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+					>
+						<span>{layer.maskDisabled ? t('enableMask') : t('disableMask')}</span>
+						<span className="text-ink-faint text-[10px]">Shift</span>
+					</button>
+					<button
+						type="button"
+						role="menuitem"
+						onClick={onInvertMask}
+						className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+					>
+						<span>{t('invertMask')}</span>
+						<span className="text-ink-faint font-mono text-[10px]">Ctrl+I</span>
+					</button>
+					<button
+						type="button"
+						role="menuitem"
+						onClick={onLoadMaskSelection}
+						className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+					>
+						<span>{t('loadMaskSelection')}</span>
+						<span className="text-ink-faint text-[10px]">Ctrl</span>
+					</button>
+					<button
+						type="button"
+						role="menuitem"
+						onClick={onFillMaskWhite}
+						className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+					>
+						{t('maskRevealAll')}
+					</button>
+					<button
+						type="button"
+						role="menuitem"
+						onClick={onFillMaskBlack}
+						className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+					>
+						{t('maskHideAll')}
+					</button>
+					{layer.maskMode === 'opacity' && !layer.maskDisabled && (
+						<button
+							type="button"
+							role="menuitem"
+							onClick={onApplyMask}
+							className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+						>
+							{t('applyMask')}
+						</button>
+					)}
+					<button
+						type="button"
+						role="menuitem"
+						onClick={onClearMask}
+						className="hover:bg-hover text-danger block w-full rounded px-2 py-1 text-left"
+					>
+						{t('deleteMask')}
+					</button>
+				</>
 			)}
 			<div className="flex items-center justify-between px-2 py-1">
 				<span className="text-ink-muted text-[10px]">{t('colorTag')}</span>
@@ -265,17 +378,52 @@ export function LayerContextMenu({
 
 			<div className="border-border-subtle my-1 border-t" />
 
-			{/* Section 4: Composite & Export */}
-			{layer.kind !== 'raster' && (
-				<button
-					type="button"
-					role="menuitem"
-					onClick={onRasterize}
-					className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-				>
-					Rasterize Layer
-				</button>
-			)}
+			{/* Section 4: Convert, Composite & Export */}
+			{(() => {
+				const actions = getQuickConvertActions(layer)
+				const isCrisp =
+					layer.pixelSampling === 'nearest' ||
+					(layer.pixelSampling !== 'smooth' && Boolean(layer.pixelSpec))
+				return (
+					<>
+						{actions.map((act) => (
+							<button
+								key={act.target}
+								type="button"
+								role="menuitem"
+								onClick={() => onQuickConvert(act.target)}
+								className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+							>
+								<span>{act.label}</span>
+								<span className="text-ink-faint text-[9.5px]">$0</span>
+							</button>
+						))}
+						<button
+							type="button"
+							role="menuitem"
+							onClick={onOpenConvertDialog}
+							className="hover:bg-hover text-accent flex w-full items-center justify-between rounded px-2 py-1 text-left font-medium"
+						>
+							<span>Convert Layer…</span>
+							<span className="text-ink-faint text-[9.5px]">Options</span>
+						</button>
+						<button
+							type="button"
+							role="menuitem"
+							onClick={onTogglePixelSampling}
+							className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+						>
+							<span>Pixel-Crisp Sampling</span>
+							<span
+								className={`font-mono text-[10px] ${isCrisp ? 'text-accent font-semibold' : 'text-ink-faint'}`}
+							>
+								{isCrisp ? 'ON' : 'OFF'}
+							</span>
+						</button>
+						<div className="border-border-subtle my-1 border-t" />
+					</>
+				)
+			})()}
 			{(multiCount > 1 || canMergeDown) && (
 				<button
 					type="button"
@@ -313,6 +461,14 @@ export function LayerContextMenu({
 					{t('captureRef')}
 				</button>
 			)}
+			<button
+				type="button"
+				role="menuitem"
+				onClick={onDefinePattern}
+				className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+			>
+				{t('definePatternFromLayer')}
+			</button>
 			{layer.srcDataUrl && (
 				<button
 					type="button"

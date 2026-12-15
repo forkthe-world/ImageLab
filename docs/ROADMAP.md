@@ -15,15 +15,24 @@
 
 ---
 
+## Multi-Workflow StudioLink Master Plan (`Compose` · `Generate` · `Shoot` · `Layout`)
+
+- [x] **Phase 1 — 2-Bar `68px` StudioLink Header & Reworked `Compose` Suite (Photoshop + Illustrator + 3D Relight):** Declarative `toolRegistry.ts`, per-workflow dock layout memory (`dockLayoutsByWorkflow`), `AppBar` Persona Switcher (`ActionBar` retired for `+36px` canvas height), non-modal `[RGB ▾] + [◫ Wipe]` Viewport Lens, strict Photoshop/Illustrator hotkeys (`V, A, M, L, W, C, B, E, G, P, U, T, K, I, H, Z`), real `destination-out` Pixel Eraser, Cubic Bézier `Pen (P)` + `Direct Select (A)` + Pathfinder Booleans (`Unite | Subtract | Intersect | Exclude`), Sobel `Magnetic Lasso`, pinned FG/BG Swatches (`X`/`D`), and non-exporting `AI Guide` layers.
+- [x] **Phase 2 — `Generate` Lab (Batch Contact Grid, `sprite_creator` Pixel Art Engine & Live Multi-Model Catalog):** 2×2 / 4-up variation contact grid (`Seed Sweep` & `Model Shootout`) with promote-to-layer, 100% client-side `sprite_creator` Pixel Studio (`GL_NEAREST` pixel grid, `Pixel Pencil (N)` with Aseprite L-corner filter & frame-aware Mirror-X, Domain Profiles, Style Bible & 5-tone hue-shifted OKLab ramps, auto-phase grid lock, eye-safe cluster clean, ordered Bayer dithering, `$0` 4-frame idle breathing synthesis), and live OpenRouter multi-model catalog.
+- [x] **Phase 3 — `Shoot` Persona (Capture One Tether & Color Grading):** Dedicated `shoot-darkroom` StudioLink persona with Tauri/FSA live hot-folder watcher, zero-latency star/pick culling (`1–5★`, `P`, `X`), Session Looks rack & batch sync, WebGL2 `256×1` 1D-LUT Fritsch–Carlson Cubic Tone Curves (`RGB / R / G / B`), Highlight/Shadow Clipping Zebras, local `$0` `Spot Heal / Clone Stamp (J)` & `Dodge / Burn / Sponge (O)` brushes, and self-contained offline HTML+ZIP client proof gallery export.
+- [ ] **Phase 4 — `Layout` Persona (InDesign Editorial & Print Publishing):** Multi-page spreads & master pages, bleed/slug/margin/column grids, threaded text & image frames, CMYK soft-proof & 300 DPI preflight, and vector Print PDF export.
+
+---
+
 ## Urgent Priority Track — Daily Drivers
 
 > **Focus:** Essential muscle-memory tools required so ImageLab feels effortless for everyday photo, graphic, and illustration work.
 
-- [~] `P0` **Selections & Clipboard** — Marquee (`Rect` / `Ellipse`) and **Freehand Lasso** (`M` / `Shift+M`) with animated marching ants, `Fill` / `Clear` / `To Layer` (`Ctrl+J`) / `To Mask` / `Deselect` (`Ctrl+D` / `Esc`) implemented; Magic Wand remains.
+- [x] `P0` **Selections & Clipboard** — Marquee (`Rect` / `Ellipse`), Freehand & Polygonal Lasso, Smart Wand (CIELAB), Quick Select Brush, Neural Smart Object (SAM/WebGPU + semantic AI), Select Subject, and Luminosity/Color/3D Depth/Normal Ranges (`M` / `Shift+M`) with animated marching ants, Guided Filter edge refinement, `Fill` / `Clear` / `To Layer` (`Ctrl+J`) / `To Mask` / `Deselect` (`Ctrl+D` / `Esc`).
 - [x] `P0` **ToolRail Right-Click Sub-Tools & Top Tool Options Bar** — Photoshop-style right-click / long-press flyouts with working alternatives on all 15 tool slots plus dedicated `ToolOptionsBar` beneath `ActionBar`.
 - [x] `P0` **Free Transform & Direct Crop** — Interactive corner/edge scale handles, rotation, `Shift` aspect-lock, `Alt` center-scaling, and direct on-canvas **Crop (`C`)** sidebar tool with rule-of-thirds overlay, outward expansion, ratio presets, trim, and `Enter` / `Esc` commit/cancel.
 - [x] `P0` **Brush, Eraser & Eyedropper Ergonomics** — `[`/`]` brush size, `Shift+[/]` hardness, `Alt+Click` quick-eyedropper while painting/shaping, `X` foreground/background swap, and live brush cursor preview.
-- [ ] `P0` **Smart Guides & Snapping** — Live snap indicators against canvas edges/centers, user guides, and neighboring layer bounds during drag/transform.
+- [x] `P0` **Smart Guides & Snapping** — Live Burnished Copper snap lines against canvas edges/centers, user guides, sibling layer bounds/centers, and Figma-style equal-spacing distance pills during both Move & Resize (`Alt` bypass + `Snap` toggle).
 - [x] `P0` **Full Keyboard, Space-Pan & Zoom Shortcuts** — Hold `Space` to pan from any tool, `Ctrl+0` fit, `Ctrl+1` 100%, `Ctrl+J` layer/selection duplicate, `Ctrl+D` deselect, `Delete` clear selection/layer, `1–9/0` layer opacity.
 
 ---
@@ -37,7 +46,7 @@
 - [x] `P0` **Layers panel Opacity footer layout** — revamped into a resizable `LayersPanel` (`220–360 px`) with top Blend/Opacity bar, collapsible search/filter, eye-scrubbing, dedicated mask thumbnails, and compact bottom action dock.
 - [x] `P0` **Inspector panel micro-layout** — shorten the 4th tab label (`Refs` instead of truncating to `Refs & Bran...`), add numeric readouts next to shadow `Strength` and `Softness`, and tighten wrapping on `Layer Z spread`.
 - [x] `P0` **Bottom history strip overflow** — lock the history breadcrumb strip in [BottomBar.tsx](file:///c:/Users/eliea/2026_experiments/imagelab/src/components/studio/BottomBar.tsx) to horizontal scroll so it never wraps vertically above the `/` command bar.
-- [ ] `P0` **Complete i18n coverage** — replace remaining hardcoded English strings in toasts, buttons, tooltips, dialogs, and store errors with typed keys in `en.ts` and `fr.ts`.
+- [x] `P0` **Complete i18n coverage** — replace remaining hardcoded English strings across `AppMenuBar`, `HistoryPanel`, `ProceduralTimelineBar`, `ShortcutsDialog`, `AboutDialog`, `StudioErrorBoundary`, and `DetachedViewShell` with typed keys in `en.ts` and `fr.ts`.
 - [x] `P0` **Sync spec & container schema** — update [SPEC.md](file:///c:/Users/eliea/2026_experiments/imagelab/docs/SPEC.md) (still references Blinn-Phong) and [imagelab-v1.schema.json](file:///c:/Users/eliea/2026_experiments/imagelab/docs/format/imagelab-v1.schema.json) with `Layer.relight`, new `RelightSettings` PBR/shadow fields, `PerceptionUvTransform`, and `maskMode`.
 - [x] `P1` **Cache WebGL uniform locations** — replace per-frame `gl.getUniformLocation(...)` calls in [compositor.ts](file:///c:/Users/eliea/2026_experiments/imagelab/src/lib/webgl/compositor.ts) with a map populated on shader link.
 - [x] `P1` **Canvas2D fallback parity fixes** — verify negative `scaleX`/`scaleY` flips and rotation during Canvas2D export (`drawImage` currently passes raw signed width/height) and show a subtle banner explaining 3D relighting requires WebGL2.
@@ -110,9 +119,9 @@
 
 ## 5. AI Generative Workflows & Art Direction
 
-- [ ] `P1` **Generative expand / outpaint** — drag crop handles outside the artboard boundary and seamlessly extend the image (with optional mask-feather seam blending).
-- [ ] `P1` **Magic object removal** — scribble or click an object (or segmentation ID) to delete it and cleanly inpaint the area behind it with byte-preserved surroundings.
-- [ ] `P1` **Multi-variation candidate strip** — generate 2–4 drafts at low resolution side by side, flip through them overlaid live in the viewport, and promote only the winner to the stack.
+- [x] `P1` **Generative expand / outpaint** — drag crop handles outside the artboard boundary and seamlessly extend the image with NB3 and exact-0 byte-preserved interior compositing.
+- [x] `P1` **Magic object removal** — select any object (Smart Wand, Quick Select, Neural Object, or Lasso) and click **Magic Remove** to delete it and cleanly inpaint the background behind it with byte-preserved surroundings.
+- [x] `P1` **Multi-variation candidate strip** — generate 2–4 drafts side by side (`Seed Sweep` or `Model Shootout`), inspect raw vs. pixel-processed results in the 2×2 Batch Contact Grid, and promote winners to layers.
 - [ ] `P1` **AI scene harmonization ("Match Lighting & Color")** — after dropping an external photo cutout onto a background, match its exposure, color cast, grain, and edge wrap automatically.
 - [ ] `P1` **Full Gemini Direct parity** — wire native `svg_layering` into live editable vector nodes, expose exact custom pixel `W×H` size pickers when Gemini Direct is active, and expose the server-side binary mask mode toggle.
 - [ ] `P1` **Tiled 4K / 8K selective upscale** — upscale massive scenes or zoomed hero regions using overlapping blended tiles so fine texture scales cleanly beyond single-pass limits.
@@ -140,7 +149,7 @@
 - [ ] `P2` **Non-destructive adjustment layers** — Curves (RGB + individual channels + luma), Levels, Vibrance, HSL / Selective Color, Color Balance, Channel Mixer, Photo Filter, Gradient Map, Black & White, Invert, Threshold, Posterize, Exposure/Gamma, LUT (`.cube`).
 - [ ] `P2` **Non-destructive live filter stack** — Gaussian Blur, Motion Blur, Radial/Zoom Blur, Surface/Bilateral Blur, Lens Distortion, Unsharp Mask, High Pass, Film Grain, Noise Reduction, Halftone/Dither, Pixelate, Glow/Bloom, Edge Detect.
 - [ ] `P2` **Transform warps** — Flip/rotate arbitrary angle, Skew, Distort, Perspective / 4-corner pin, Bézier Mesh Warp, Liquify (push, bloat, pinch, twirl, reconstruct), and Puppet pin warp.
-- [ ] `P2` **Non-destructive layer styles** — Drop Shadow, Inner Shadow, Outer Glow, Inner Glow, Stroke (inside/center/outside), Color Overlay, Gradient Overlay, Bevel & Emboss.
+- [x] `P2` **Non-destructive layer styles** — GPU WebGL2 (plus Canvas2D parity) Gaussian Blur, Drop Shadow, Outer Glow, and Stroke (outside/center/inside) rendered in artboard-space scratch FBOs with `.imagelab` persistence.
 - [ ] `P2` **Blend-If luminance / channel sliders** — split-handle source and underlying luminance blending ranges for effortless sky, smoke, and texture compositing.
 - [ ] `P2` **Expanded blend modes** — add linear dodge (add), linear burn, vivid light, linear light, pin light, hard mix, darker/lighter color, hue, saturation, color, luminosity, divide, subtract, and erase.
 - [ ] `P2` **Linked Smart Objects & instanced layers** — reusable embedded documents/symbols whose edits propagate to every instance automatically.
@@ -152,8 +161,8 @@
 
 - [x] `P1` **Dedicated raster paint layers & pixel eraser** — paint color strokes directly onto new/existing raster layers separately from opacity masks and AI doodle ink.
 - [x] `P1` **Stylus pressure, tilt & velocity support** — drive brush size, opacity, flow, and hardness using native Pointer Events (`pressure`, `tiltX`, `tiltY`) for Wacom / iPad / Apple Pencil users.
-- [ ] `P1` **Selection tools with marching ants** — Rectangular/Elliptical marquee, Freehand/Polygonal Lasso, Magic Wand (contiguous/tolerance), Quick Selection brush, Select Subject, Select Color Range, and invert/expand/contract/feather/smooth transforms.
-- [ ] `P1` **Gradient & Paint Bucket tools** — interactive on-canvas linear, radial, angular, and reflected gradients with multi-stop editors, plus flood fill with tolerance and gap closing.
+- [x] `P1` **Selection tools with marching ants** — Rectangular/Elliptical marquee, Freehand/Polygonal Lasso, Magic Wand (contiguous/tolerance), Quick Selection brush, Select Subject, Select Color/Luminosity/Depth/Normal Range, and invert/expand/contract/feather/Guided Filter refine transforms.
+- [x] `P1` **Gradient & Paint Bucket tools** — interactive on-canvas Linear, Radial, and Angular gradients (`G` / `Shift+G`) with warm Atelier presets, 45° Shift-snap, dithering, and live gradient layers, plus CIELAB flood-fill Paint Bucket supporting solid color or Custom Pattern swatches.
 - [x] `P1` **Rich brush engine presets** — soft/hard round, opacity vs. flow control, spacing, scatter, rotation jitter, textured bristle/charcoal/grain tips, plus stroke smoothing ("lazy rope").
 - [ ] `P2` **Retouching brushes** — Clone Stamp (`Alt+Click` source), Healing Brush / Spot Healing, Smudge, Blur, Sharpen, Dodge, Burn, and Sponge tools.
 - [ ] `P2` **Refine Edge / Hair Matting modal** — edge-detection brush with preview modes (onion skin, marching ants, overlay, on black, on white) and edge shift/contrast/decontamination controls.
@@ -180,17 +189,17 @@
 
 ## 9. File Formats, Interoperability & Export Pipeline
 
-- [ ] `P0` **Web Worker for `.imagelab` ZIP & SHA-256** — offload `fflate` compression/decompression and hashing in [container.ts](file:///c:/Users/eliea/2026_experiments/imagelab/src/lib/container.ts) so saving/opening multi-layer HD projects never stalls the main thread.
+- [x] `P0` **Web Worker for `.imagelab` ZIP & SHA-256** — offload `fflate` compression/decompression and hashing in [container.ts](file:///c:/Users/eliea/2026_experiments/imagelab/src/lib/container.ts) so saving/opening multi-layer HD projects never stalls the main thread.
 - [ ] `P0` **System clipboard & drag-and-drop polish** — paste images/SVGs/text directly with `Ctrl+V`, copy flattened/selected layer image with `Ctrl+C`/`Ctrl+Shift+C`, drop `.imagelab` files anywhere to open, and drop images onto layers or reference slots.
 - [ ] `P0` **Project gallery / home library** — manage saved local projects with preview thumbnails, last-modified timestamp, dimensions, search, duplicate, rename, delete, export backup archive, and live storage-usage indicator.
 - [x] `P0` **Formal schema validation & version migration** — validate `project.json` cleanly on open with actionable user error messages and build a forward `v1 → v2` migration registry.
-- [ ] `P1` **Live export preview with file-size readout** — zoomable split preview comparing compression quality across PNG, JPEG, WebP, and AVIF before downloading.
+- [x] `P1` **Live export preview with file-size readout** — zoomable, pannable preview with draggable Original-vs-Compressed split quality comparator, live byte readout, and `% vs PNG` delta across PNG, JPEG, WebP, and AVIF (`ExportDialog.tsx`, `exportUtils.ts`).
 - [x] `P1` **AOV / 3D render-pass pack export** — export a single ZIP containing `beauty`, `unlit`, `albedo`, `diffuse`, `specular`, `shadow`, `normals`, `depth`, `segmentation`, `alpha`, and every individual layer PNG for Blender, After Effects, Nuke, or Figma.
-- [ ] `P1` **Layered PSD import & export** — preserve raster layers, masks, opacity, visibility, blend modes, groups, and basic text layers for seamless handoff with Photoshop, Procreate, and Photopea.
+- [x] `P1` **Layered PSD import & export** — full `.psd` interoperability (`psdInterop.ts` via `ag-psd`, MIT) preserving raster layers, folders/groups, opacity masks, clipping masks, alpha lock, all 12 blend modes, guides, DPI, flattened WebGL2 preview, and editable text layers for Photoshop, Procreate, Affinity, and Photopea.
 - [ ] `P1` **Quick-export single layer or selection** — right-click any layer (or multi-selection) to export just its trimmed PNG/WebP/SVG.
 - [ ] `P2` **Batch export size/aspect preset matrix** — export multiple resolutions (`@1x`, `@2x`, `@3x`) and platform crops (YouTube, OG card, Instagram, App Store) in one ZIP with naming tokens.
 - [ ] `P2` **High-bit-depth & raw photo formats** — 16-bit PNG, TIFF, OpenEXR (`.exr`) export, HEIC/HEIF import, and basic camera RAW demosaicing import.
-- [ ] `P2` **Export resolution scaling & metadata controls** — percentage/pixel scale override, DPI tag, transparent trim, and toggle to strip or preserve EXIF/XMP/IPTC metadata.
+- [x] `P2` **Export resolution scaling & metadata controls** — `0.25×`–`3×` scale presets, custom aspect-locked `W × H` override, matte backdrop, Smooth/Pixel Art resampling, transparent-bounds trimming, and binary PNG `pHYs` / JPEG JFIF DPI metadata injection (`exportUtils.ts`).
 - [ ] `P2` **SVG composite export** — preserve crisp vector/text layers alongside embedded raster assets.
 - [ ] `P3` **2.5D glTF / Three.js scene export** — bundle depth-displaced layer planes and PBR maps into a `.glb` scene for immediate 3D tooling use.
 
@@ -198,10 +207,10 @@
 
 ## 10. Performance, Memory & Large-Canvas Architecture
 
-- [ ] `P0` **OPFS (Origin Private File System) persistence** — migrate binary image blob storage from IndexedDB base64 data URLs to raw binary `Blob`/OPFS streams to slash RAM usage (~33% smaller than base64), speed up autosave, and support huge multi-document workspaces without hitting `QuotaExceededError`.
+- [x] `P0` **OPFS (Origin Private File System) persistence** — migrate binary image blob storage from IndexedDB base64 data URLs to raw binary `Blob`/OPFS streams (`assetStore.ts` + `workspacePersistence` v3) to slash RAM usage (~33% smaller than base64), speed up autosave, and support huge multi-document workspaces without hitting `QuotaExceededError`.
 - [ ] `P0` **Store object URLs / `ImageBitmap` instead of giant data strings** — avoid retaining duplicated multi-megabyte base64 strings across React/Zustand snapshots and JSON serialization.
-- [ ] `P0` **Delta-based undo/redo history** — record only changed layer fields and immutable asset hash references per command instead of full `structuredClone` snapshots, unlocking 50–100+ instant undo steps even at 4K.
-- [ ] `P1` **Mipmapped texture filtering** — generate power-of-two/non-power-of-two WebGL2 mipmaps (`LINEAR_MIPMAP_LINEAR`) so zoomed-out line art and text stay smooth instead of shimmering.
+- [x] `P0` **Delta-based undo/redo history** — record only changed layer fields and shared layer references per command (`historyDelta.ts`) instead of full `structuredClone` snapshots, unlocking 80+ instant undo steps even at 4K.
+- [x] `P1` **Mipmapped texture filtering** — generate WebGL2 trilinear mipmaps (`LINEAR_MIPMAP_LINEAR`) on both premultiplied layer textures and `fboPostOut` when zoomed out, paired with analytical sharp-texel magnification above `100%` zoom and HiDPI supersampled text/SVG rasterization (`shaders.ts`, `compositor.ts`).
 - [ ] `P1` **VRAM lifecycle & LRU texture cache eviction** — release GPU textures promptly when layers/documents close or exceed a configurable memory ceiling.
 - [ ] `P1` **On-demand lazy asset hydration** — keep inactive document tabs evicted from RAM/GPU until focused.
 - [ ] `P1` **WebGL context-lost recovery polish** — cleanly clear stale framebuffer references, rebuild `liveMaskTex`, notify the user with a non-blocking indicator, and repaint seamlessly upon restore.
@@ -215,14 +224,14 @@
 ## 11. UX, Onboarding, Accessibility & Desktop Feel
 
 - [ ] `P0` **First-run onboarding & showcase template picker** — brief interactive welcome state with curated zero-cost sample scenes (product relight, multi-layer exploded landscape, poster, pixel-art sprite) so visitors feel the magic before entering an API key.
-- [ ] `P0` **True full-screen Before / After hold shortcut** — hold `\` (or toggle button) to instantaneously flash the unlit or original unexploded artwork.
+- [x] `P0` **True full-screen Before / After hold shortcut** — hold `\` (or toggle button) to instantaneously flash the unlit or original unexploded artwork.
 - [ ] `P0` **Clear, actionable empty & error states** — guided prompts when no API key is set, when a provider rejects a quota/key, when a selected layer is locked/hidden/text-only, or when an AI action requires a raster input.
 - [x] `P0` **Persistent rulers, draggable guides & pixel grid** — drag horizontal/vertical guides off the rulers with snap toggle, lock/clear guides, center crosshairs, and faint pixel gridlines above `800%` zoom.
-- [ ] `P0` **PWA offline shell** — Web App Manifest, icons, and Service Worker precaching the static app and local fonts so the full local compositor, demo docs, and `.imagelab` editing work offline and install like a native desktop app.
-- [ ] `P0` **Accessibility audit (WCAG 2.1 AA)** — keyboard access for layer context menu (`Shift+F10` / `ContextMenu` / visible `⋯` row menu button!), focus trapping and restoration on all dialogs, ARIA `valuetext` on sliders, screen-reader announcements for history/selection/AI status, verified light & dark contrast ratios, and `prefers-reduced-motion` handling.
-- [ ] `P1` **Visible `⋯` action button on hovered layer rows** — improves discoverability and unlocks layer context menus (rename, auto-align, copy 3D maps) for trackpad, keyboard, and touch users.
-- [ ] `P1` **Resizable, collapsible dock panels & workspace presets** — drag panel divider widths, remember panel states, and offer compact single-click layouts (`Default`, `Focus Canvas`, `Look-Dev`, `Side-by-Side`).
-- [ ] `P1` **Upgraded `/` command palette** — fuzzy-search layers, saved prompts, lighting presets, tools, recent files, help topics, and display matching hotkeys inline.
+- [x] `P0` **PWA offline shell** — Web App Manifest (`192×192` + `512×512` PNG icons) and Service Worker (`public/sw.js`) precaching the static app, local fonts, and Atelier icons so the full local compositor, sample projects, and `.imagelab` editing work offline.
+- [x] `P0` **Accessibility audit (WCAG 2.1 AA)** — isolated modal/input shortcuts, restored `Tab` navigation, roving toolbars, 2D `ToolRail` keyboard nav + flyout trigger, `AppMenuBar` submenu focus handoff, ARIA list/combobox roles, and `StudioSlider` unique form IDs.
+- [x] `P1` **Visible `⋯` action button on hovered layer rows** — improves discoverability and unlocks layer context menus (rename, auto-align, copy 3D maps) for trackpad, keyboard, and touch users.
+- [x] `P1` **Resizable, collapsible dock panels & workspace presets** — drag panel divider widths, remember panel states per workflow, detach views/panels into native multi-monitor OS windows, and switch compact presets (`Essentials`, `Generate Lab`, `Shoot Darkroom`, `Painting`, `Classic`, `Relight`, `Focus`).
+- [x] `P1` **Upgraded `/` command palette** — fuzzy-search layers, lighting presets, tools, sample projects, history/timeline actions, and display matching hotkeys inline.
 - [ ] `P1` **Customizable keyboard shortcuts & keymap presets** — remap bindings with conflict warnings plus optional Photoshop, Figma, and Affinity presets.
 - [x] `P1` **Contextual floating action bar below selection** — subtle pill offering 1-click _Explode_, _Cutout_, _Normals_, _Auto-Align_, _Flip_, and _Mask_ right beneath the selected bounding box.
 - [x] `P1` **Confirm unsaved file export on tab close** — warn only if a file-backed `.imagelab` handle has un-flushed disk changes or while an in-flight paid AI job is still running.
@@ -230,23 +239,24 @@
 - [ ] `P2` **Tablet & touch gesture support** — pinch-to-zoom, two-finger rotate canvas, two-finger tap undo, three-finger tap redo, responsive drawer layout on narrower viewports.
 - [ ] `P2` **Canvas view rotation & mirror flip preview** — temporarily flip/rotate the view (without mutating pixels) for illustrators checking composition and anatomy.
 - [ ] `P2` **Multi-language expansion & RTL readiness** — add additional locales beyond EN/FR and audit Tailwind spacing utilities to use logical properties (`ms-`, `me-`, `ps-`, `pe-`).
-- [ ] `P3` **Native desktop wrapper (Tauri / Electron) & file association** — double-click `.imagelab` files directly from Windows Explorer / macOS Finder.
+- [x] `P3` **Native desktop wrapper (Tauri v2) & file association** — double-click `.imagelab` files directly from Windows Explorer / macOS Finder (`src-tauri/`).
 
 ---
 
 ## 12. Security, Privacy, Open-Source Governance, QA & Deployment
 
-- [ ] `P0` **Production HTTP security headers in `Caddyfile`** — strict `Content-Security-Policy` (restricting `connect-src` to configured AI API origins + self), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `Strict-Transport-Security`, and `COOP`/`COEP` if enabling `SharedArrayBuffer`.
-- [ ] `P0` **Safer BYOK key storage options** — offer a toggle between _Session-only (memory/`sessionStorage`, cleared on tab close)_ and _Remember on this device_ with clear copy, optional Web Crypto passphrase lock, and a one-click "Wipe keys & local data" action.
-- [ ] `P0` **Spend guardrails & retry resilience** — user-configurable confirmation prompt above a `\$` threshold (e.g., batch ops or `8K`), hard session/daily budget cap, automatic exponential backoff on `429`/`503` (never silently double-charging on ambiguous timeouts), and explicit partial-save messaging.
+- [x] `P0` **Production HTTP security headers in `Caddyfile`** — strict `Content-Security-Policy` (including `'wasm-unsafe-eval'` + HuggingFace/jsDelivr + AI API origins), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, and `Service-Worker-Allowed`.
+- [x] `P0` **Safer BYOK key storage options** — toggle between _Session-only (`sessionStorage`)_ and _Remember on this device (`localStorage`)_, `autoComplete="off"`, and one-click "Wipe keys" action.
+- [x] `P0` **Spend guardrails & retry resilience** — user-configurable confirmation prompt (`spendConfirmThresholdUsd`, default `$0.25`) before high-cost/batch AI calls and explicit partial-save messaging on batch runs.
 - [ ] `P0` **Automated E2E & visual regression CI (Playwright)** — zero-cost CI suite against demo fixtures covering WebGL2 shader compile/link, layer drag/resize/rotate, multi-select, eraser byte-preservation, undo/redo, light dragging, `.imagelab` round-trip, IndexedDB reload survival, light/dark themes, and EN/FR switch.
-- [ ] `P0` **React & bundle hygiene gates** — add ESLint/Biome, Prettier format verification (`prettier --check`), `npm audit`, license allowlist check, and bundle-size budgets in GitHub Actions.
-- [ ] `P0` **Pre-commit secret scanning** — enforce local + CI scan preventing accidental commits of `sk-or-v1-*`, `AIza*`, or `.env*` credentials.
+- [x] `P0` **React & bundle hygiene gates** — Prettier format check (`prettier --check`), `astro check`, unit suite, `cargo test`, bundle-size & zero-`ort-wasm` guards, and Zero-Purple scan in `.github/workflows/ci.yml`.
+- [x] `P0` **Pre-commit / CI secret scanning** — automated CI scan preventing accidental commits of `sk-or-v1-*` or `AIza*` credentials.
 - [ ] `P0` **Cross-browser GPU compatibility matrix** — verify WebGL2 shaders, shadow blending, `backdrop-filter`, `<dialog closedby="any">`, and File System Access API fallbacks on Chrome, Edge, Firefox, Safari (macOS + iPadOS), Windows ANGLE/D3D11, and Apple Silicon Metal.
-- [ ] `P0` **Error boundary & crash recovery UI** — wrap `<StudioRoot />` in a React Error Boundary offering reload, one-click export of the last saved workspace snapshot, and safe-mode reset.
-- [ ] `P0` **Legal, transparency & marketing landing shell** — static landing route (`/`) with an interactive zero-key 2.5D relight teaser launching `/studio`, plus Privacy Policy, Terms of Use, BYOK data-flow diagram, Open-Source Licenses attribution, and Changelog.
+- [x] `P0` **Error boundary & crash recovery UI** — wrap `<StudioRoot />` in a localized React Error Boundary offering Try Resume, Download Backup JSON, Reload Studio, and Reset Saved Workspace.
+- [x] `P0` **About & third-party open-source license attributions** — native `AboutDialog` (`Help -> About & Licenses`) covering MIT-0, local-first BYOK privacy, and all third-party/font/ONNX licenses.
+- [ ] `P1` **Post-Alpha Modular Refactor (`v0.1.1`)** — extract per-tool pointer controllers from `Viewport.tsx`, split `studioStore.ts`/`aiSlice.ts`/`compositor.ts`, and modularize `core.test.ts` for contributor ergonomics.
 - [ ] `P1` **Local-only crash & WebGL diagnostic export** — downloadable scrubbed JSON diagnostic report for GitHub Issues (zero remote telemetry; strips API keys, prompts, filenames, and image payloads).
-- [ ] `P1` **Containerized production deploy & caching** — immutable hashed asset caching in Caddy/CDN, Brotli/Zstd compression, SPA/route fallback, health endpoint, and pinned base images in `Dockerfile`.
+- [x] `P1` **Containerized production deploy & caching** — immutable hashed asset caching in Caddy, zstd/gzip compression, offline SW headers, and pinned base images in `Dockerfile`.
 - [ ] `P2` **C2PA Content Credentials support** — optionally preserve incoming provenance manifests and record AI edits on exported deliverables for commercial/editorial compliance.
 - [ ] `P2` **Public plugin / custom shader extension API** — sandboxed JS/GLSL hook system letting the community add custom filters, tone mappers, lighting shaders, and export adapters.
 - [ ] `P3` **Self-hosted / BYO-storage sync (LAN / WebDAV / S3) & peer-to-peer collaborative review** — optional end-to-end encrypted project sync to user-controlled storage, shareable read-only interactive inspection links, and zero-account P2P CRDT editing.

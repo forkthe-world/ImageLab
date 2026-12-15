@@ -8,9 +8,9 @@ ImageLab combines **Astro 7 + React 19 + Tailwind CSS v4 + Zustand 5 + Raw WebGL
 
 - **Scene-to-Layers ("Explode"):** Split flat scenes into aligned background, transparent RGBA cutouts, and typography layers in a single call.
 - **Real-Time Cook-Torrance GGX PBR 3D Relighting:** Generate pixel-aligned 3D surface normals, metric depth, instance segmentation, and intrinsic PBR maps (`albedo`, `roughness`, `metallic`, `ao`, `emissive`), then drag 3D lights, cast shadows, SSAO, DoF bokeh, and 2.5D parallax interactively on the GPU at `$0` extra cost.
-- **Unified Craft Workspaces:** Raster compositing, darkroom tone/color wheels, vector shapes & brushes, live shoot culling (`shootStore`), print/halftone FX, and parametric Fusion-style history timeline inside one `.imagelab` ZIP container.
-- **Byte-Preserving Masks & Non-Destructive AI Layers:** Client-side RGBA mask preservation (`maskComposite.ts`) plus non-destructive AI De-Light / Edit / Upscale / Polish layers stacked above originals.
-- **Local-First Ownership:** Open `.imagelab` ZIP containers (`fflate` + SHA-256 manifest in Web Worker), IndexedDB autosave, and static Caddy 2 or Tauri v2 builds.
+- **Unified Craft Workspaces (`Compose` · `Generate` · `Shoot`):** Raster compositing, darkroom tone/color wheels & cubic curves, vector Bézier shapes & Pathfinder booleans, `sprite_creator` pixel art studio, batch variation shootouts, live shoot culling (`shootStore`), layered `.psd` import/export, print/halftone FX, and a Dual History system (dockable Photoshop `HistoryPanel` with named snapshots + Fusion 360 `ProceduralTimelineBar`) inside one `.imagelab` v1.7 ZIP container.
+- **Byte-Preserving Masks & Non-Destructive AI Layers:** Client-side RGBA mask preservation (`maskComposite.ts`), local `$0` WebGPU/ONNX Smart Selections (`Smart Object`, `Select Subject`, CIELAB Wand, Quick Brush), plus non-destructive AI De-Light / Edit / Upscale / Polish layers stacked above originals.
+- **Local-First Ownership & Offline PWA:** Open `.imagelab` ZIP containers (`fflate` + SHA-256 manifest in Web Worker with plain-HTTP fallback), per-tab isolated IndexedDB/OPFS autosave, offline Service Worker app shell (`public/sw.js`), and static Caddy 2 or Tauri v2 multi-window desktop builds.
 
 ## Quickstart
 
@@ -26,6 +26,12 @@ npm run check      # TypeScript + Astro diagnostics
 npm run test:unit  # Core unit tests (esbuild + node --test)
 npm run build      # Static production bundle -> dist/
 npm run format     # Prettier formatting
+
+# Tauri v2 Desktop App (Windows / macOS / Linux)
+npm run tauri:dev                        # Live desktop studio window with HMR
+npm run tauri:build                      # Native release binary + OS installers
+npm run tauri:build -- --no-bundle       # Standalone release executable only
+cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
 ## BYOK AI Setup (Optional)
@@ -43,8 +49,12 @@ To enable Nano Banana 3 generation, perception maps, and AI edits:
 ```text
 src/
   components/studio/
+    dock/            DockColumnView, FloatingDockView, DetachedViewShell, DetachedPanelShell
     inspector/       AiStudioTab, LayerInspectorTab, RelightInspectorTab, RefsBrandTab
-    *.tsx            AppBar, ActionBar, ToolRail, Viewport, LayersPanel, InspectorPanel, BottomBar, dialogs
+    panels/          ColorPanel, HistoryPanel, ModelsStylePanel, ShootSessionPanel, DarkroomGradingPanel
+    timeline/        ProceduralTimelineBar (Fusion 360 parametric feature bar)
+    *.tsx            AppBar (with Persona Switcher), AppMenuBar, ToolOptionsBar, ToolRail,
+                     Viewport, LayersPanel, InspectorPanel, BottomBar, lazy-loaded dialogs
   store/
     slices/          layerSlice.ts, relightSlice.ts, aiSlice.ts
     studioTypes.ts   Shared StudioState & slice creator types

@@ -2,12 +2,20 @@
 // ------------------------
 // Description: BYOK OpenRouter / Gemini Direct configuration, live OpenRouter budget check, theme, and language.
 
-import { CheckCircle2, KeyRound, X } from 'lucide-react'
+import { CheckCircle2, Cpu, KeyRound, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { checkOpenRouterKey } from '../../lib/aiClient'
 import { useT } from '../../lib/i18n'
 import { getRuntimePlatform, type KeyStorageMode } from '../../lib/platform'
 import { formatUsd } from '../../lib/pricing'
+import {
+	clearNeuralModelCache,
+	detectWebGpuSupport,
+	getNeuralCacheSummary,
+	NEURAL_MODEL_SPECS,
+	type NeuralCacheSummary
+} from '../../lib/smartSelect/modelCache'
+import { disposeNeuralWorker } from '../../lib/smartSelect/neuralClient'
 import type { ModelId, ProviderId, ReasoningEffort, ResolutionTier } from '../../lib/types'
 import { useStudioStore } from '../../store/studioStore'
 import { useNativeDialog } from './useNativeDialog'
@@ -32,6 +40,9 @@ export function SettingsDialog() {
 	const [checking, setChecking] = useState(false)
 	const [checkError, setCheckError] = useState<string | null>(null)
 	const [sysDark, setSysDark] = useState(false)
+	const [hasWebGpu, setHasWebGpu] = useState<boolean | null>(null)
+	const [cacheSummary, setCacheSummary] = useState<NeuralCacheSummary | null>(null)
+	const [clearingCache, setClearingCache] = useState(false)
 
 	useEffect(() => {
 		if (open) {
@@ -39,8 +50,23 @@ export function SettingsDialog() {
 			setGemKey(settings.geminiKey)
 			setCheckError(null)
 			setSysDark(window.matchMedia('(prefers-color-scheme: dark)').matches)
+			void detectWebGpuSupport().then(setHasWebGpu)
+			void getNeuralCacheSummary().then(setCacheSummary)
 		}
 	}, [open, settings.openRouterKey, settings.geminiKey])
+
+	const handleClearModelCache = async () => {
+		setClearingCache(true)
+		try {
+			await disposeNeuralWorker()
+			await clearNeuralModelCache()
+			const next = await getNeuralCacheSummary()
+			setCacheSummary(next)
+			showToast('Cleared local WebGPU vision model cache', 'info')
+		} finally {
+			setClearingCache(false)
+		}
+	}
 
 	const handleTestKey = async () => {
 		setChecking(true)
@@ -61,9 +87,9 @@ export function SettingsDialog() {
 			ref={dialogRef}
 			closedby="any"
 			aria-labelledby="settings-dialog-title"
-			className="w-[540px]"
+			className="max-h-[90vh] w-[540px] flex-col open:flex"
 		>
-			<div className="border-border-subtle flex items-center justify-between border-b px-4 py-3">
+			<div className="border-border-subtle flex shrink-0 items-center justify-between border-b px-4 py-3">
 				<h1 id="settings-dialog-title" className="font-heading flex items-center gap-2 text-base">
 					<span>{t('settingsTitle')}</span>
 					<span className="bg-elevated text-ink-muted rounded px-1.5 py-0.5 font-mono text-[10px] font-medium">
@@ -80,11 +106,16 @@ export function SettingsDialog() {
 				</button>
 			</div>
 
-			<form onSubmit={(e) => e.preventDefault()} className="space-y-4 p-4 text-xs">
+			<form
+				onSubmit={(e) => e.preventDefault()}
+				className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-xs"
+			>
 				<div className="grid grid-cols-2 gap-3">
-					<label className="space-y-1">
+					<label htmlFor="settings-provider" className="space-y-1">
 						<span className="text-ink-muted block font-medium">{t('providerLabel')}</span>
 						<select
+							id="settings-provider"
+							name="provider"
 							value={settings.provider}
 							onChange={(e) => updateSettings({ provider: e.target.value as ProviderId })}
 							className="bg-panel border-border-strong w-full rounded border px-2 py-1.5"
@@ -94,9 +125,11 @@ export function SettingsDialog() {
 						</select>
 					</label>
 
-					<label className="space-y-1">
+					<label htmlFor="settings-model" className="space-y-1">
 						<span className="text-ink-muted block font-medium">{t('modelLabel')}</span>
 						<select
+							id="settings-model"
+							name="model"
 							value={settings.model}
 							onChange={(e) => updateSettings({ model: e.target.value as ModelId })}
 							className="bg-panel border-border-strong w-full rounded border px-2 py-1.5"
@@ -124,12 +157,15 @@ export function SettingsDialog() {
 							onClick={() => void handleTestKey()}
 							className="bg-elevated hover:bg-hover rounded px-2 py-1 text-[11px] disabled:opacity-40"
 						>
-							{checking ? 'Checking…' : t('testKeyBudget')}
+							{checking ? t('settingsChecking') : t('testKeyBudget')}
 						</button>
 					</div>
 					<input
 						id="or-key-input"
+						name="openRouterApiKey"
 						type="password"
+						autoComplete="off"
+						spellCheck={false}
 						autoFocus
 						value={orKey}
 						onChange={(e) => setOrKey(e.target.value)}
@@ -140,9 +176,11 @@ export function SettingsDialog() {
 						<div className="text-emerald font-mono-num flex items-center gap-1.5 text-[11px]">
 							<CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
 							<span>
-								{budget.label} · Remaining:{' '}
-								{budget.remainingUsd !== null ? formatUsd(budget.remainingUsd) : 'Unlimited'} (Used:{' '}
-								{formatUsd(budget.spendUsd)})
+								{budget.label} · {t('settingsRemaining')}:{' '}
+								{budget.remainingUsd !== null
+									? formatUsd(budget.remainingUsd)
+									: t('settingsUnlimited')}{' '}
+								({t('settingsUsed')}: {formatUsd(budget.spendUsd)})
 							</span>
 						</div>
 					)}
@@ -150,28 +188,36 @@ export function SettingsDialog() {
 				</div>
 
 				{/* Gemini Direct Key */}
-				<div className="bg-panel border-border-subtle space-y-2 rounded border p-3">
+				<div
+					className="bg-panel border-border-subtle space-y-2 rounded border p-3"
+					title="Unlocks native svg_layering, custom pixel W×H, and server-side hard masks"
+				>
 					<label htmlFor="gem-key-input" className="block font-medium">
 						{t('geminiKeyLabel')}
 					</label>
 					<input
 						id="gem-key-input"
+						name="geminiApiKey"
 						type="password"
+						autoComplete="off"
+						spellCheck={false}
 						value={gemKey}
 						onChange={(e) => setGemKey(e.target.value)}
 						placeholder="AIza..."
 						className="bg-surface border-border-strong w-full rounded border px-2 py-1.5 font-mono text-xs"
 					/>
-					<p className="text-ink-faint text-[11px]">
-						Unlocks native <code>svg_layering</code>, custom pixel W×H, and server-side hard masks.
-					</p>
 				</div>
 
-				<div className="bg-panel border-border-subtle space-y-2 rounded border p-3">
+				<div
+					className="bg-panel border-border-subtle space-y-2 rounded border p-3"
+					title={t('keysLocalNote')}
+				>
 					<div className="flex items-center justify-between gap-2">
-						<label className="flex flex-1 items-center gap-2">
+						<label htmlFor="settings-key-storage" className="flex flex-1 items-center gap-2">
 							<span className="text-ink-muted shrink-0 font-medium">{t('keyStorageLabel')}</span>
 							<select
+								id="settings-key-storage"
+								name="keyStorageMode"
 								value={settings.keyStorageMode ?? 'local'}
 								onChange={(e) =>
 									updateSettings({ keyStorageMode: e.target.value as KeyStorageMode })
@@ -195,14 +241,15 @@ export function SettingsDialog() {
 							{t('wipeKeys')}
 						</button>
 					</div>
-					<p className="text-ink-muted text-[11px]">{t('keysLocalNote')}</p>
 				</div>
 
-				{/* Defaults + Appearance + Language */}
-				<div className="grid grid-cols-2 gap-3">
-					<label className="space-y-1">
+				{/* Defaults + Spend Guard + Appearance + Language */}
+				<div className="grid grid-cols-3 gap-3">
+					<label htmlFor="settings-default-res" className="space-y-1">
 						<span className="text-ink-muted block font-medium">{t('resolution')}</span>
 						<select
+							id="settings-default-res"
+							name="defaultResolution"
 							value={settings.defaultResolution}
 							onChange={(e) =>
 								updateSettings({ defaultResolution: e.target.value as ResolutionTier })
@@ -214,9 +261,11 @@ export function SettingsDialog() {
 							<option value="2K">2K (High)</option>
 						</select>
 					</label>
-					<label className="space-y-1">
+					<label htmlFor="settings-default-effort" className="space-y-1">
 						<span className="text-ink-muted block font-medium">{t('thinkingEffort')}</span>
 						<select
+							id="settings-default-effort"
+							name="defaultEffort"
 							value={settings.defaultEffort}
 							onChange={(e) => updateSettings({ defaultEffort: e.target.value as ReasoningEffort })}
 							className="bg-panel border-border-strong w-full rounded border px-2 py-1.5"
@@ -226,12 +275,34 @@ export function SettingsDialog() {
 							<option value="high">high</option>
 						</select>
 					</label>
+					<label
+						htmlFor="settings-spend-threshold"
+						className="space-y-1"
+						title="Ask for confirmation before running paid AI calls at or above this estimate"
+					>
+						<span className="text-ink-muted block font-medium">{t('spendConfirmLabel')}</span>
+						<select
+							id="settings-spend-threshold"
+							name="spendConfirmThresholdUsd"
+							value={String(settings.spendConfirmThresholdUsd ?? 0.25)}
+							onChange={(e) => updateSettings({ spendConfirmThresholdUsd: Number(e.target.value) })}
+							className="bg-panel border-border-strong w-full rounded border px-2 py-1.5"
+						>
+							<option value="0">{t('spendConfirmOff')}</option>
+							<option value="0.1">$0.10</option>
+							<option value="0.25">$0.25</option>
+							<option value="0.5">$0.50</option>
+							<option value="1">$1.00</option>
+						</select>
+					</label>
 				</div>
 
 				<div className="grid grid-cols-2 gap-3">
-					<label className="space-y-1">
+					<label htmlFor="settings-color-scheme" className="space-y-1">
 						<span className="text-ink-muted block font-medium">{t('colorSchemeLabel')}</span>
 						<select
+							id="settings-color-scheme"
+							name="colorScheme"
 							value={settings.colorScheme}
 							onChange={(e) =>
 								updateSettings({ colorScheme: e.target.value as 'system' | 'light' | 'dark' })
@@ -241,13 +312,15 @@ export function SettingsDialog() {
 							<option value="light">{t('schemeLight')}</option>
 							<option value="dark">{t('schemeDark')}</option>
 							<option value="system">
-								{t('schemeSystem')} ({sysDark ? 'Dark' : 'Light'})
+								{t('schemeSystem')} ({sysDark ? t('exportBackdropDark') : t('exportBackdropLight')})
 							</option>
 						</select>
 					</label>
-					<label className="space-y-1">
+					<label htmlFor="settings-locale" className="space-y-1">
 						<span className="text-ink-muted block font-medium">{t('languageLabel')}</span>
 						<select
+							id="settings-locale"
+							name="locale"
 							value={settings.locale}
 							onChange={(e) => updateSettings({ locale: e.target.value as 'en' | 'fr' })}
 							className="bg-panel border-border-strong w-full rounded border px-2 py-1.5"
@@ -257,9 +330,70 @@ export function SettingsDialog() {
 						</select>
 					</label>
 				</div>
+
+				{/* Local WebGPU Vision Models ($0, MIT / Apache-2.0) */}
+				<div
+					className="bg-panel border-border-subtle space-y-2 rounded border p-3"
+					title={t('localModelsNote')}
+				>
+					<div className="flex items-center justify-between gap-2">
+						<div className="flex items-center gap-1.5 font-medium">
+							<Cpu className="text-accent h-3.5 w-3.5" aria-hidden="true" />
+							<span>{t('localModelsTitle')}</span>
+							<span className="bg-elevated text-ink-muted rounded px-1.5 py-0.5 font-mono text-[10px]">
+								{hasWebGpu === null
+									? '…'
+									: hasWebGpu
+										? t('settingsWebGpuReady')
+										: t('settingsWasmFallback')}
+							</span>
+						</div>
+						<button
+							type="button"
+							disabled={clearingCache || !cacheSummary || cacheSummary.entryCount === 0}
+							onClick={() => void handleClearModelCache()}
+							className="border-border-strong hover:bg-hover text-ink-muted hover:text-danger flex shrink-0 items-center gap-1 rounded border px-2 py-1 text-[11px] disabled:opacity-40"
+						>
+							<Trash2 className="h-3 w-3" aria-hidden="true" />
+							<span>{clearingCache ? '…' : t('clearModelCache')}</span>
+						</button>
+					</div>
+					<div className="space-y-1">
+						{(['smart-object', 'select-subject'] as const).map((role) => {
+							const spec = NEURAL_MODEL_SPECS[role]
+							const st = cacheSummary?.models[role]
+							const mb = st && st.bytes > 0 ? `${(st.bytes / 1048576).toFixed(1)} MB` : null
+							return (
+								<div
+									key={role}
+									className="bg-surface border-border-subtle flex items-center justify-between gap-2 rounded border px-2 py-1 text-[11px]"
+								>
+									<div className="min-w-0">
+										<div className="truncate font-medium">
+											{spec.label}{' '}
+											<span className="text-ink-faint font-mono text-[10px]">({spec.license})</span>
+										</div>
+										<div className="text-ink-faint truncate text-[10px]">{spec.description}</div>
+									</div>
+									<span
+										className={`font-mono-num shrink-0 rounded px-1.5 py-0.5 text-[10px] ${
+											st?.cached ? 'bg-accent-soft text-accent font-medium' : 'text-ink-faint'
+										}`}
+									>
+										{st?.cached
+											? mb
+												? `${t('settingsCached')} · ${mb}`
+												: t('settingsCached')
+											: `~${spec.approxSizeMb} MB`}
+									</span>
+								</div>
+							)
+						})}
+					</div>
+				</div>
 			</form>
 
-			<div className="border-border-subtle flex justify-end gap-2 border-t px-4 py-3">
+			<div className="border-border-subtle flex shrink-0 justify-end gap-2 border-t px-4 py-3">
 				<button
 					type="button"
 					onClick={() => dialogRef.current?.close()}

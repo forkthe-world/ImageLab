@@ -27,4 +27,3 @@ export function makeId(prefix = 'id'): string {
 	}
 	return `${prefix}-${Date.now().toString(36)}-${seq.toString(36)}`
 }
-

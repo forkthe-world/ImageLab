@@ -80,4 +80,3 @@ export function computeHistogramBins(rgba: Uint8ClampedArray, bins = 64): Histog
 		sampleCount
 	}
 }
-

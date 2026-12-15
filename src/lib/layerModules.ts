@@ -20,6 +20,7 @@ export interface LayerModuleMeta {
 }
 
 export const LAYER_MODULE_CATALOG: LayerModuleMeta[] = [
+	{ id: 'effects', label: 'Layer FX (Shadow / Glow / Blur / Stroke)', removable: true },
 	{ id: 'tone', label: 'Tone & Exposure', removable: true },
 	{ id: 'darkroom', label: 'Darkroom HDR', removable: true },
 	{ id: 'wheels', label: '3-Way Color Wheels', removable: true },
@@ -29,7 +30,11 @@ export const LAYER_MODULE_CATALOG: LayerModuleMeta[] = [
 
 const MODULE_ORDER: LayerModuleId[] = [
 	'shape',
+	'procedural',
+	'pattern',
+	'gradient',
 	'text',
+	'effects',
 	'tone',
 	'darkroom',
 	'wheels',
@@ -92,13 +97,27 @@ export function hasAnyPerceptionMap(layer: Layer): boolean {
 	)
 }
 
+export function hasActiveLayerEffects(effects?: Layer['effects']): boolean {
+	if (!effects) return false
+	return Boolean(
+		(effects.blurRadius ?? 0) > 0.05 ||
+		effects.dropShadow?.enabled ||
+		effects.outerGlow?.enabled ||
+		effects.stroke?.enabled
+	)
+}
+
 export function inferActiveLayerModules(
 	layer: Layer,
 	postFx?: PostFilterSettings
 ): LayerModuleId[] {
 	const set = new Set<LayerModuleId>(layer.enabledModules ?? [])
 	if (layer.shapeSpec) set.add('shape')
+	if (layer.proceduralSpec) set.add('procedural')
+	if (layer.patternSpec) set.add('pattern')
+	if (layer.gradientSpec) set.add('gradient')
 	if (layer.kind === 'text' && layer.textStyle) set.add('text')
+	if (hasActiveLayerEffects(layer.effects)) set.add('effects')
 	if (hasNonZeroTone(layer.adjustments)) set.add('tone')
 	if (hasNonZeroDarkroom(layer.adjustments)) set.add('darkroom')
 	if (hasNonZeroWheels(layer.adjustments)) set.add('wheels')
@@ -120,6 +139,23 @@ export function resolveHistoryOpFeature(
 	op: Pick<HistoryOp, 'kind' | 'label'>
 ): HistoryOpFeatureTarget {
 	const lbl = op.label.toLowerCase()
+	if (lbl.includes('procedural') || lbl.includes('blob')) {
+		return { inspectorTab: 'layer', moduleId: 'procedural', opCard: 'procedural' }
+	}
+	if (lbl.includes('pattern')) {
+		return { inspectorTab: 'layer', moduleId: 'pattern', opCard: 'pattern' }
+	}
+	if (lbl.includes('gradient')) {
+		return { inspectorTab: 'layer', moduleId: 'gradient', opCard: 'gradient' }
+	}
+	if (
+		lbl.includes('layer fx') ||
+		lbl.includes('drop shadow') ||
+		lbl.includes('outer glow') ||
+		lbl.includes('gaussian blur')
+	) {
+		return { inspectorTab: 'layer', moduleId: 'effects', opCard: 'effects' }
+	}
 	if (lbl.includes('shape')) {
 		return { inspectorTab: 'layer', moduleId: 'shape', opCard: 'shape' }
 	}

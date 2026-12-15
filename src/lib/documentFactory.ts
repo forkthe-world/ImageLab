@@ -29,7 +29,7 @@ export interface ImportedImageInput {
 	height: number
 }
 
-export const MIN_CANVAS_PX = 64
+export const MIN_CANVAS_PX = 8
 export const MAX_CANVAS_PX = 8192
 
 export function clampCanvasPixels(px: number): number {

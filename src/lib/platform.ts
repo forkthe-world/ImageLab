@@ -1,7 +1,11 @@
 // Cross-Platform Runtime Adapter (Browser + Tauri v2)
 // ----------------------------------------------------
-// Description: Isolates Tauri desktop IPC, native file pickers, clipboard, and Web Storage
-// behind SSR-safe helpers so the same static Astro bundle runs in browsers and Tauri WebViews.
+// Description: Isolates Tauri v2 binary IPC, native file/folder dialogs, window chrome controls,
+// desktop event listeners, clipboard, and Web Storage behind SSR-safe helpers.
+
+import { invoke } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 
 export type RuntimePlatform = 'tauri' | 'browser'
 export type KeyStorageMode = 'local' | 'session'
@@ -10,7 +14,48 @@ export interface OpenedBinaryFile {
 	name: string
 	mime: string
 	bytes: Uint8Array
+	path?: string
 }
+
+export interface NativeFileMeta {
+	path: string
+	name: string
+	mime: string
+	size: number
+	lastModifiedMs: number
+}
+
+export interface NativeSavePick {
+	path: string
+	name: string
+}
+
+export interface NativeFolderMeta {
+	path: string
+	name: string
+}
+
+export interface NativeShootScanResult {
+	folderPath: string
+	folderName: string
+	photos: NativeFileMeta[]
+	sidecars: NativeFileMeta[]
+}
+
+export interface NativeDropPayload {
+	files: NativeFileMeta[]
+	folder: NativeFolderMeta | null
+}
+
+export interface DetachedWindowBounds {
+	label: string
+	x: number
+	y: number
+	width: number
+	height: number
+}
+
+const browserPopups = new Map<string, Window>()
 
 interface TauriInvokeWindow {
 	__TAURI__?: {
@@ -23,12 +68,6 @@ interface TauriInvokeWindow {
 	}
 }
 
-interface RawTauriOpenedFile {
-	name: string
-	mime: string
-	bytes: number[]
-}
-
 type SavePicker = (opts: unknown) => Promise<{
 	name: string
 	createWritable: () => Promise<{
@@ -37,26 +76,76 @@ type SavePicker = (opts: unknown) => Promise<{
 	}>
 }>
 
-function getTauriInvoker(): (<T>(cmd: string, args?: Record<string, unknown>) => Promise<T>) | null {
-	if (typeof window === 'undefined') return null
-	const w = window as unknown as TauriInvokeWindow
-	return w.__TAURI__?.core?.invoke ?? w.__TAURI_INTERNALS__?.invoke ?? null
-}
-
 export function isTauriRuntime(): boolean {
-	return getTauriInvoker() !== null
+	if (typeof window === 'undefined') return false
+	const w = window as unknown as TauriInvokeWindow
+	return Boolean(w.__TAURI_INTERNALS__?.invoke || w.__TAURI__?.core?.invoke)
 }
 
 export function getRuntimePlatform(): RuntimePlatform {
 	return isTauriRuntime() ? 'tauri' : 'browser'
 }
 
+export function joinNativePath(dirPath: string, fileName: string): string {
+	const sep = dirPath.includes('\\') ? '\\' : '/'
+	const trimmed = dirPath.replace(/[\\/]+$/, '')
+	return `${trimmed}${sep}${fileName}`
+}
+
+export function getPathBasename(filePath: string): string {
+	const normalized = filePath.replace(/[\\/]+$/, '')
+	const idx = Math.max(normalized.lastIndexOf('/'), normalized.lastIndexOf('\\'))
+	return idx === -1 ? normalized : normalized.slice(idx + 1)
+}
+
 export async function invokeTauri<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-	const invoker = getTauriInvoker()
-	if (!invoker) {
+	if (!isTauriRuntime()) {
 		throw new Error(`Tauri runtime unavailable for command "${cmd}"`)
 	}
-	return invoker<T>(cmd, args)
+	return invoke<T>(cmd, args)
+}
+
+export async function readNativeFileBinary(path: string): Promise<Uint8Array> {
+	if (!isTauriRuntime()) {
+		throw new Error('Tauri runtime unavailable for readNativeFileBinary')
+	}
+	const buf = await invoke<ArrayBuffer>('read_file_binary', { path })
+	return new Uint8Array(buf)
+}
+
+export async function writeNativeFileBinary(path: string, bytes: Uint8Array): Promise<void> {
+	if (!isTauriRuntime()) {
+		throw new Error('Tauri runtime unavailable for writeNativeFileBinary')
+	}
+	await invoke<void>('write_file_binary', bytes, {
+		headers: { 'x-imagelab-path': encodeURIComponent(path) }
+	})
+}
+
+export async function pickNativeSaveFile(opts: {
+	filename: string
+	description: string
+	extensions: string[]
+}): Promise<NativeSavePick | null> {
+	if (!isTauriRuntime()) return null
+	return invoke<NativeSavePick | null>('pick_save_file', {
+		defaultName: opts.filename,
+		filterName: opts.description,
+		extensions: opts.extensions.map((ext) => ext.replace(/^\./, ''))
+	})
+}
+
+export async function pickNativeOpenFiles(opts: {
+	description: string
+	extensions: string[]
+	multiple?: boolean
+}): Promise<NativeFileMeta[] | null> {
+	if (!isTauriRuntime()) return null
+	return invoke<NativeFileMeta[]>('pick_open_files', {
+		filterName: opts.description,
+		extensions: opts.extensions.map((ext) => ext.replace(/^\./, '')),
+		multiple: opts.multiple ?? true
+	})
 }
 
 export async function saveBinaryFile(opts: {
@@ -69,13 +158,14 @@ export async function saveBinaryFile(opts: {
 	if (typeof window === 'undefined') return false
 
 	if (isTauriRuntime()) {
-		const savedPath = await invokeTauri<string | null>('save_file_bytes', {
-			defaultName: opts.filename,
-			bytes: Array.from(opts.bytes),
-			filterName: opts.description,
-			extensions: opts.extensions.map((ext) => ext.replace(/^\./, ''))
+		const picked = await pickNativeSaveFile({
+			filename: opts.filename,
+			description: opts.description,
+			extensions: opts.extensions
 		})
-		return Boolean(savedPath)
+		if (!picked) return false
+		await writeNativeFileBinary(picked.path, opts.bytes)
+		return true
 	}
 
 	const w = window as unknown as { showSaveFilePicker?: SavePicker }
@@ -111,30 +201,338 @@ export async function openBinaryFilesNative(opts: {
 	extensions: string[]
 	multiple?: boolean
 }): Promise<OpenedBinaryFile[] | null> {
-	if (!isTauriRuntime()) return null
-	const raw = await invokeTauri<RawTauriOpenedFile[]>('open_file_bytes', {
-		filterName: opts.description,
-		extensions: opts.extensions.map((ext) => ext.replace(/^\./, '')),
-		multiple: opts.multiple ?? true
-	})
-	return raw.map((entry) => ({
-		name: entry.name,
-		mime: entry.mime,
-		bytes: new Uint8Array(entry.bytes)
-	}))
+	const metas = await pickNativeOpenFiles(opts)
+	if (metas === null) return null
+	const out: OpenedBinaryFile[] = []
+	for (const meta of metas) {
+		const bytes = await readNativeFileBinary(meta.path)
+		out.push({ name: meta.name, mime: meta.mime, bytes, path: meta.path })
+	}
+	return out
 }
 
 export async function takeTauriStartupFiles(): Promise<OpenedBinaryFile[]> {
 	if (!isTauriRuntime()) return []
 	try {
-		const raw = await invokeTauri<RawTauriOpenedFile[]>('take_startup_files')
-		return raw.map((entry) => ({
-			name: entry.name,
-			mime: entry.mime,
-			bytes: new Uint8Array(entry.bytes)
-		}))
+		const metas = await invoke<NativeFileMeta[]>('take_startup_files')
+		const out: OpenedBinaryFile[] = []
+		for (const meta of metas) {
+			const bytes = await readNativeFileBinary(meta.path)
+			out.push({ name: meta.name, mime: meta.mime, bytes, path: meta.path })
+		}
+		return out
 	} catch {
 		return []
+	}
+}
+
+export async function takeTauriStartupFolder(): Promise<NativeFolderMeta | null> {
+	if (!isTauriRuntime()) return null
+	try {
+		return await invoke<NativeFolderMeta | null>('take_startup_folder')
+	} catch {
+		return null
+	}
+}
+
+export async function pickShootFolderNative(): Promise<NativeFolderMeta | null> {
+	if (!isTauriRuntime()) return null
+	return invoke<NativeFolderMeta | null>('pick_shoot_folder')
+}
+
+export async function scanShootFolderNative(folderPath: string): Promise<NativeShootScanResult> {
+	if (!isTauriRuntime()) {
+		throw new Error('Tauri runtime unavailable for scanShootFolderNative')
+	}
+	return invoke<NativeShootScanResult>('scan_shoot_folder', { folderPath })
+}
+
+export async function confirmCloseUnsavedNative(dirtyCount: number): Promise<boolean> {
+	if (!isTauriRuntime()) return true
+	return invoke<boolean>('confirm_close_unsaved', { dirtyCount })
+}
+
+export async function setDesktopWindowTitle(title: string): Promise<void> {
+	if (!isTauriRuntime()) return
+	try {
+		await getCurrentWindow().setTitle(title)
+	} catch {
+		// Ignore title update errors
+	}
+}
+
+export async function minimizeDesktopWindow(): Promise<void> {
+	if (!isTauriRuntime()) return
+	await getCurrentWindow().minimize()
+}
+
+export async function toggleDesktopWindowMaximize(): Promise<void> {
+	if (!isTauriRuntime()) return
+	await getCurrentWindow().toggleMaximize()
+}
+
+export async function closeDesktopWindow(): Promise<void> {
+	if (!isTauriRuntime()) {
+		if (typeof window !== 'undefined') window.close()
+		return
+	}
+	await getCurrentWindow().close()
+}
+
+export async function destroyDesktopWindow(): Promise<void> {
+	if (!isTauriRuntime()) {
+		if (typeof window !== 'undefined') window.close()
+		return
+	}
+	await getCurrentWindow().destroy()
+}
+
+export async function getCurrentWindowBounds(): Promise<{
+	x: number
+	y: number
+	width: number
+	height: number
+}> {
+	if (typeof window === 'undefined') return { x: 0, y: 0, width: 1280, height: 800 }
+	if (isTauriRuntime()) {
+		try {
+			const win = getCurrentWindow()
+			const [pos, size, scale] = await Promise.all([
+				win.outerPosition(),
+				win.innerSize(),
+				win.scaleFactor()
+			])
+			const s = Math.max(0.5, scale || 1)
+			return {
+				x: Math.round(pos.x / s),
+				y: Math.round(pos.y / s),
+				width: Math.round(size.width / s),
+				height: Math.round(size.height / s)
+			}
+		} catch {
+			// Fall through to window screen metrics
+		}
+	}
+	return {
+		x: Math.round(window.screenX || 0),
+		y: Math.round(window.screenY || 0),
+		width: Math.round(window.innerWidth || 1280),
+		height: Math.round(window.innerHeight || 800)
+	}
+}
+
+export type PreferredMonitorSide = 'left' | 'right' | 'top' | 'bottom'
+
+export async function openDetachedStudioWindow(opts: {
+	label: string
+	urlPath: string
+	title: string
+	x?: number
+	y?: number
+	width: number
+	height: number
+	preferSide?: PreferredMonitorSide
+	autoMaximize?: boolean
+}): Promise<boolean> {
+	if (typeof window === 'undefined') return false
+	if (isTauriRuntime()) {
+		try {
+			await invoke<void>('spawn_detached_window', {
+				label: opts.label,
+				urlPath: opts.urlPath,
+				title: opts.title,
+				x: opts.x ?? null,
+				y: opts.y ?? null,
+				width: opts.width,
+				height: opts.height,
+				preferSide: opts.preferSide ?? null,
+				autoMaximize: opts.autoMaximize ?? null
+			})
+			return true
+		} catch (err) {
+			console.warn('[ImageLab] spawn_detached_window failed:', err)
+			return false
+		}
+	}
+
+	const existing = browserPopups.get(opts.label)
+	if (existing && !existing.closed) {
+		existing.focus()
+		return true
+	}
+	const scr = window.screen as Screen & { availLeft?: number; availTop?: number }
+	const availLeft = Math.round(scr.availLeft ?? 0)
+	const availTop = Math.round(scr.availTop ?? 0)
+	const width = opts.autoMaximize
+		? Math.max(800, scr.availWidth || opts.width)
+		: Math.round(opts.width)
+	const height = opts.autoMaximize
+		? Math.max(600, scr.availHeight || opts.height)
+		: Math.round(opts.height)
+	const left = opts.autoMaximize ? availLeft : Math.round(opts.x ?? window.screenX + 80)
+	const top = opts.autoMaximize ? availTop : Math.round(opts.y ?? window.screenY + 60)
+	const features = `popup=yes,width=${width},height=${height},left=${left},top=${top},resizable=yes`
+	const popup = window.open(opts.urlPath, opts.label, features)
+	if (!popup) return false
+	browserPopups.set(opts.label, popup)
+	return true
+}
+
+export async function closeDetachedStudioWindow(label: string): Promise<void> {
+	if (typeof window === 'undefined') return
+	if (isTauriRuntime()) {
+		try {
+			await invoke<void>('close_detached_window', { label })
+		} catch {
+			// Ignore already closed window
+		}
+		return
+	}
+	const popup = browserPopups.get(label)
+	if (popup && !popup.closed) popup.close()
+	browserPopups.delete(label)
+}
+
+export async function closeAllDetachedStudioWindows(): Promise<void> {
+	if (typeof window === 'undefined') return
+	if (isTauriRuntime()) {
+		try {
+			await invoke<void>('close_all_detached_windows')
+		} catch {
+			// Ignore shutdown errors
+		}
+		return
+	}
+	for (const [, popup] of browserPopups) {
+		if (!popup.closed) popup.close()
+	}
+	browserPopups.clear()
+}
+
+export async function listDetachedStudioWindows(): Promise<DetachedWindowBounds[]> {
+	if (!isTauriRuntime()) return []
+	try {
+		return await invoke<DetachedWindowBounds[]>('list_detached_windows')
+	} catch {
+		return []
+	}
+}
+
+export async function subscribeDetachedWindowClosed(
+	cb: (info: DetachedWindowBounds) => void
+): Promise<() => void> {
+	if (!isTauriRuntime()) return () => {}
+	return listen<DetachedWindowBounds>('imagelab://detached-closed', (e) => cb(e.payload))
+}
+
+export async function startDesktopWindowDrag(): Promise<void> {
+	if (!isTauriRuntime()) return
+	await getCurrentWindow().startDragging()
+}
+
+export async function isDesktopWindowMaximized(): Promise<boolean> {
+	if (!isTauriRuntime()) return false
+	try {
+		return await getCurrentWindow().isMaximized()
+	} catch {
+		return false
+	}
+}
+
+export async function subscribeDesktopWindowMaximized(
+	cb: (maximized: boolean) => void
+): Promise<() => void> {
+	if (!isTauriRuntime()) return () => {}
+	const win = getCurrentWindow()
+	let active = true
+	const sync = async () => {
+		try {
+			const max = await win.isMaximized()
+			if (active) cb(max)
+		} catch {
+			// Ignore transient window state queries
+		}
+	}
+	void sync()
+	const unlisten = await win.onResized(() => {
+		void sync()
+	})
+	return () => {
+		active = false
+		unlisten()
+	}
+}
+
+export async function subscribeDesktopCloseRequested(opts: {
+	getDirtyCount: () => number
+	onConfirmClose?: (dirtyCount: number) => Promise<boolean>
+	onBeforeQuit: () => Promise<void>
+}): Promise<() => void> {
+	if (!isTauriRuntime()) return () => {}
+	const win = getCurrentWindow()
+	let prompting = false
+	const unlisten = await win.onCloseRequested(async (event) => {
+		const dirtyCount = opts.getDirtyCount()
+		if (dirtyCount <= 0) {
+			event.preventDefault()
+			await opts.onBeforeQuit()
+			await win.destroy()
+			return
+		}
+		event.preventDefault()
+		if (prompting) return
+		prompting = true
+		try {
+			const shouldQuit = opts.onConfirmClose
+				? await opts.onConfirmClose(dirtyCount)
+				: await confirmCloseUnsavedNative(dirtyCount)
+			if (shouldQuit) {
+				await opts.onBeforeQuit()
+				await win.destroy()
+			}
+		} finally {
+			prompting = false
+		}
+	})
+	return unlisten
+}
+
+export async function subscribeTauriDesktopEvents(handlers: {
+	onOpenFiles?: (files: NativeFileMeta[]) => void
+	onOpenFolder?: (folder: NativeFolderMeta) => void
+	onDragHover?: (hovering: boolean) => void
+	onNativeDrop?: (payload: NativeDropPayload) => void
+}): Promise<() => void> {
+	if (!isTauriRuntime()) return () => {}
+	const unlisteners: UnlistenFn[] = []
+	if (handlers.onOpenFiles) {
+		unlisteners.push(
+			await listen<NativeFileMeta[]>('imagelab://open-files', (e) =>
+				handlers.onOpenFiles?.(e.payload)
+			)
+		)
+	}
+	if (handlers.onOpenFolder) {
+		unlisteners.push(
+			await listen<NativeFolderMeta>('imagelab://open-folder', (e) =>
+				handlers.onOpenFolder?.(e.payload)
+			)
+		)
+	}
+	if (handlers.onDragHover) {
+		unlisteners.push(
+			await listen<boolean>('imagelab://drag-hover', (e) => handlers.onDragHover?.(e.payload))
+		)
+	}
+	if (handlers.onNativeDrop) {
+		unlisteners.push(
+			await listen<NativeDropPayload>('imagelab://native-drop', (e) =>
+				handlers.onNativeDrop?.(e.payload)
+			)
+		)
+	}
+	return () => {
+		for (const fn of unlisteners) fn()
 	}
 }
 
@@ -206,4 +604,3 @@ export function extractClipboardImageFiles(dt: DataTransfer | null): File[] {
 	}
 	return out
 }
-

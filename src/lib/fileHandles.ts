@@ -1,11 +1,18 @@
 // Native & File System Access Handle Registry
 // ----------------------------------------------
-// Description: Tracks per-document FileSystemFileHandle references so Ctrl+S can save directly
-// back into an open .imagelab file in-place, while Save As (Ctrl+Shift+S) prompts a new file.
+// Description: Tracks per-document native Tauri paths and browser FileSystemFileHandle references
+// so Ctrl+S saves directly in-place into an open .imagelab file, while Save As prompts a new file.
 
 import { saveBytesWithPicker } from './localFiles'
+import {
+	getPathBasename,
+	isTauriRuntime,
+	pickNativeSaveFile,
+	writeNativeFileBinary
+} from './platform'
 
 const docHandles = new Map<string, FileSystemFileHandle>()
+const docNativePaths = new Map<string, string>()
 
 export function setDocFileHandle(docId: string, handle: FileSystemFileHandle): void {
 	docHandles.set(docId, handle)
@@ -15,8 +22,17 @@ export function getDocFileHandle(docId: string): FileSystemFileHandle | undefine
 	return docHandles.get(docId)
 }
 
+export function setDocNativePath(docId: string, nativePath: string): void {
+	docNativePaths.set(docId, nativePath)
+}
+
+export function getDocNativePath(docId: string): string | undefined {
+	return docNativePaths.get(docId)
+}
+
 export function clearDocFileHandle(docId: string): void {
 	docHandles.delete(docId)
+	docNativePaths.delete(docId)
 }
 
 interface PickerWindow extends Window {
@@ -36,10 +52,11 @@ export async function openProjectWithHandle(): Promise<{
 			multiple: false,
 			types: [
 				{
-					description: 'ImageLab Project or Image',
+					description: 'ImageLab Project, PSD, or Image',
 					accept: {
 						'application/vnd.imagelab+zip': ['.imagelab'],
-						'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.svg']
+						'image/vnd.adobe.photoshop': ['.psd'],
+						'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.avif', '.svg']
 					}
 				}
 			]
@@ -59,8 +76,31 @@ export async function saveBytesToDocHandle(
 	suggestedName: string,
 	bytes: Uint8Array,
 	forceSaveAs = false
-): Promise<{ saved: boolean; fileName?: string }> {
+): Promise<{ saved: boolean; fileName?: string; path?: string }> {
 	if (typeof window === 'undefined') return { saved: false }
+
+	// Native Tauri desktop path-tracked in-place Save & Save As (zero-JSON binary IPC)
+	if (isTauriRuntime()) {
+		const existingPath = !forceSaveAs ? docNativePaths.get(docId) : undefined
+		if (existingPath) {
+			try {
+				await writeNativeFileBinary(existingPath, bytes)
+				return { saved: true, fileName: getPathBasename(existingPath), path: existingPath }
+			} catch {
+				// Fall through to Save As dialog if original path became unwritable
+			}
+		}
+
+		const picked = await pickNativeSaveFile({
+			filename: suggestedName,
+			description: 'ImageLab Project',
+			extensions: ['.imagelab']
+		})
+		if (!picked) return { saved: false }
+		await writeNativeFileBinary(picked.path, bytes)
+		docNativePaths.set(docId, picked.path)
+		return { saved: true, fileName: picked.name, path: picked.path }
+	}
 
 	const existing = !forceSaveAs ? docHandles.get(docId) : undefined
 	if (existing && typeof existing.createWritable === 'function') {
@@ -109,4 +149,3 @@ export async function saveBytesToDocHandle(
 	)
 	return { saved: ok, fileName: ok ? suggestedName : undefined }
 }
-

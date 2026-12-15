@@ -50,4 +50,3 @@ export function clampContextMenuPos(
 		y: Math.round(Math.min(maxY, Math.max(pad, y)))
 	}
 }
-

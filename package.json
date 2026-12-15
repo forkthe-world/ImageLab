@@ -12,9 +12,9 @@
 		"format": "prettier --write .",
 		"format:check": "prettier --check .",
 		"tauri:check": "cargo check --manifest-path src-tauri/Cargo.toml",
-		"tauri:dev": "npx --yes @tauri-apps/cli@2 dev",
-		"tauri:build": "npx --yes @tauri-apps/cli@2 build",
-		"test:unit": "npx esbuild src/lib/__tests__/core.test.ts --bundle --platform=node --format=esm --outfile=.test-dist/core.test.mjs && node --test .test-dist/core.test.mjs && node -e \"require('node:fs').rmSync('.test-dist',{recursive:true,force:true})\""
+		"tauri:dev": "tauri dev",
+		"tauri:build": "tauri build",
+		"test:unit": "node scripts/run-unit-tests.mjs"
 	},
 	"dependencies": {
 		"@astrojs/react": "^7.1.9",
@@ -22,9 +22,13 @@
 		"@fontsource/libre-baskerville": "^5.2.8",
 		"@fontsource/raleway": "^5.2.8",
 		"@fontsource/source-code-pro": "^5.2.8",
+		"@huggingface/transformers": "^4.3.2",
 		"@tailwindcss/vite": "^4.3.5",
+		"@tauri-apps/api": "^2.13.0",
+		"ag-psd": "^34.2.6",
 		"astro": "^7.4.14",
 		"axios": "^1.22.0",
+		"blob-creator": "^0.3.0",
 		"fflate": "^0.8.2",
 		"lucide-react": "^1.77.0",
 		"react": "^19.1.0",
@@ -34,6 +38,7 @@
 	},
 	"devDependencies": {
 		"@astrojs/check": "^0.9.12",
+		"@tauri-apps/cli": "^2.13.0",
 		"@types/node": "^22.15.0",
 		"@types/react": "^19.1.0",
 		"@types/react-dom": "^19.1.0",

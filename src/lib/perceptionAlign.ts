@@ -241,10 +241,8 @@ export function computeRgbaEdgeField(
 				}
 				mag = Math.sqrt(sumSq)
 			} else {
-				const gx =
-					-lum[i00] + lum[i20] - 2 * lum[i01] + 2 * lum[i21] - lum[i02] + lum[i22]
-				const gy =
-					-lum[i00] - 2 * lum[i10] - lum[i20] + lum[i02] + 2 * lum[i12] + lum[i22]
+				const gx = -lum[i00] + lum[i20] - 2 * lum[i01] + 2 * lum[i21] - lum[i02] + lum[i22]
+				const gy = -lum[i00] - 2 * lum[i10] - lum[i20] + lum[i02] + 2 * lum[i12] + lum[i22]
 				mag = Math.hypot(Math.hypot(gx, gy), ga * 1.4)
 			}
 
@@ -350,7 +348,13 @@ export function premultiplyTransparentRgba(rgba: Uint8ClampedArray): Uint8Clampe
 	return out
 }
 
-function sampleEdgeBilinear(field: Float32Array, w: number, h: number, u: number, v: number): number {
+function sampleEdgeBilinear(
+	field: Float32Array,
+	w: number,
+	h: number,
+	u: number,
+	v: number
+): number {
 	const fx = Math.max(0, Math.min(w - 1, u * (w - 1)))
 	const fy = Math.max(0, Math.min(h - 1, v * (h - 1)))
 	const x0 = Math.floor(fx)
@@ -420,7 +424,11 @@ function scoreEdgeCosine(
 		}
 	}
 	if (weightMask !== null) {
-		if (weightSum < Math.max(24, totalMaskWeight * sx * sy * 0.65) || normA < 1e-6 || normB < 1e-6) {
+		if (
+			weightSum < Math.max(24, totalMaskWeight * sx * sy * 0.65) ||
+			normA < 1e-6 ||
+			normB < 1e-6
+		) {
 			return -1
 		}
 		return dot / Math.sqrt(normA * normB)
@@ -841,7 +849,7 @@ export async function autoAlignImageToSource(
 	const srcEdge = computeRgbaEdgeField(srcRgba, gw, gh, true)
 	const mapEdge = computeRgbaEdgeField(cleanLayerRgba, gw, gh, true)
 
-	const ratioMismatch = Math.abs((srcW / srcH) / (layerW / layerH) - 1) > 0.025
+	const ratioMismatch = Math.abs(srcW / srcH / (layerW / layerH) - 1) > 0.025
 	const seedScales: Array<[number, number]> = [
 		[0.92, 0.92],
 		[1.08, 1.08]
@@ -913,7 +921,7 @@ export async function autoAlignPerceptionMap(
 	const mapEdge = computeRgbaEdgeField(rasterize(mapImg), gw, gh, kind !== 'depth')
 
 	const seedScales: Array<[number, number]> = []
-	if (Math.abs((srcW / srcH) / (mapW / mapH) - 1) > 0.025) {
+	if (Math.abs(srcW / srcH / (mapW / mapH) - 1) > 0.025) {
 		const contain = computeAspectFitTransform(srcW, srcH, mapW, mapH, 'contain')
 		const cover = computeAspectFitTransform(srcW, srcH, mapW, mapH, 'cover')
 		seedScales.push([contain.scaleX, contain.scaleY], [cover.scaleX, cover.scaleY])
@@ -922,4 +930,3 @@ export async function autoAlignPerceptionMap(
 	const est = estimatePerceptionTransformFromEdges(srcEdge, mapEdge, gw, gh, seedScales)
 	return { ...est, srcW, srcH, mapW, mapH }
 }
-

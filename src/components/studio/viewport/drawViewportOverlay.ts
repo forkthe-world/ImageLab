@@ -6,6 +6,8 @@
 
 import type { CropRect } from '../../../lib/canvasCrop'
 import { normalizeSelectedIds } from '../../../lib/layerSelection'
+import { mirrorCoordX } from '../../../lib/pixelPipeline'
+import { traceCanvasSelectionPath } from '../../../lib/selectionOps'
 import { getLoadedToolIconImage, TOOL_CURSOR_SPEC } from '../../../lib/toolCursors'
 import type {
 	StudioDocument,
@@ -15,12 +17,18 @@ import type {
 	WorkspaceMode
 } from '../../../lib/types'
 import {
+	collectVisibleHandleNodeIds,
+	convertShapeSpecToPath,
+	isCurvedSegment
+} from '../../../lib/vectorPath'
+import {
 	buildEffectiveDoc,
 	computeRulerStep,
 	getLayerGeometry,
 	getLayerHandles,
 	getRulerThemePalette,
 	isLightsVisible,
+	layerPxToArt,
 	RULER_PX,
 	type ViewportCam,
 	type ViewportDraft
@@ -30,8 +38,8 @@ export interface OverlayStoreSnapshot {
 	activeTool: ToolId
 	workspaceMode: WorkspaceMode
 	inspectorTab: string
-	hasDoodleOverlay: boolean
 	selectedLayerIds: string[]
+	selectedNodeIds: string[]
 	selectedLightId: string | null
 	wipeEnabled: boolean
 	wipeX: number
@@ -39,9 +47,65 @@ export interface OverlayStoreSnapshot {
 	symmetryMode: SymmetryMode
 	brushSize: number
 	brushColor: string
-	doodleColor: string
+	maskBrushColor: string
+	brushTargetMode: 'auto' | 'ai-mask'
+	eraserMode: 'pixel' | 'mask'
+	layerEditTarget: 'content' | 'mask'
 	activeSelection: import('../../../lib/types').CanvasSelection | null
+	marqueeShape: import('../../../lib/types').SelectionShape
+	selectionOverlayTint: boolean
+	smartBrushSize: number
+	smartObjectPins: import('../../../lib/types').SmartObjectPin[]
+	smartSelectBusy: { label: string; progress?: number } | null
+	canvasWrapMode: import('../../../lib/types').CanvasWrapMode
 	cropRect: CropRect | null
+	generateStageMode?: import('../../../lib/types').GenerateStageMode
+	pixelPencilSize?: 1 | 2
+	pixelMirrorX?: boolean
+	pixelGridVisible?: boolean
+	healMode?: import('../../../lib/types').HealToolMode
+	cloneSourcePt?: { x: number; y: number } | null
+}
+
+// Lightweight cache for Burnished Copper tinted selection previews (zero per-frame Image decoding)
+let cachedTintSrc: string | null = null
+let cachedTintCanvas: HTMLCanvasElement | null = null
+
+function getOrBuildSelectionTintCanvas(
+	maskDataUrl: string,
+	onReady: () => void
+): HTMLCanvasElement | null {
+	if (cachedTintSrc === maskDataUrl && cachedTintCanvas) return cachedTintCanvas
+	if (cachedTintSrc !== maskDataUrl) {
+		cachedTintSrc = maskDataUrl
+		cachedTintCanvas = null
+		const img = new Image()
+		img.onload = () => {
+			if (cachedTintSrc !== maskDataUrl) return
+			const w = Math.max(1, img.naturalWidth || img.width)
+			const h = Math.max(1, img.naturalHeight || img.height)
+			const c = document.createElement('canvas')
+			c.width = w
+			c.height = h
+			const tctx = c.getContext('2d')
+			if (!tctx) return
+			tctx.drawImage(img, 0, 0, w, h)
+			const id = tctx.getImageData(0, 0, w, h)
+			const d = id.data
+			for (let i = 0; i < d.length; i += 4) {
+				const a = Math.round((d[i]! / 255) * 105)
+				d[i] = 196
+				d[i + 1] = 104
+				d[i + 2] = 30
+				d[i + 3] = a
+			}
+			tctx.putImageData(id, 0, 0)
+			cachedTintCanvas = c
+			onReady()
+		}
+		img.src = maskDataUrl
+	}
+	return cachedTintCanvas
 }
 
 export interface DrawViewportOverlayParams {
@@ -51,7 +115,6 @@ export interface DrawViewportOverlayParams {
 	draft: ViewportDraft
 	pointerArt: { x: number; y: number; sx: number; sy: number } | null
 	isDragging: boolean
-	doodleCanvas: HTMLCanvasElement | null
 	state: OverlayStoreSnapshot
 	baseDoc: StudioDocument
 	colorScheme?: 'light' | 'dark' | 'system'
@@ -65,7 +128,6 @@ export function drawViewportOverlay({
 	draft: d,
 	pointerArt,
 	isDragging,
-	doodleCanvas,
 	state: st,
 	baseDoc,
 	colorScheme = 'light',
@@ -75,37 +137,69 @@ export function drawViewportOverlay({
 	if (!ctx) return
 
 	const dpr = window.devicePixelRatio || 1
-	const w = container.clientWidth
-	const h = container.clientHeight
-	if (overlay.width !== Math.round(w * dpr) || overlay.height !== Math.round(h * dpr)) {
-		overlay.width = Math.round(w * dpr)
-		overlay.height = Math.round(h * dpr)
+	const rect = container.getBoundingClientRect()
+	const w = Math.max(1, rect.width || container.clientWidth)
+	const h = Math.max(1, rect.height || container.clientHeight)
+	const physW = Math.max(1, Math.round(w * dpr))
+	const physH = Math.max(1, Math.round(h * dpr))
+	if (overlay.width !== physW || overlay.height !== physH) {
+		overlay.width = physW
+		overlay.height = physH
 	}
 
+	const scaleX = physW / w
+	const scaleY = physH / h
 	ctx.save()
-	ctx.scale(dpr, dpr)
+	ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0)
 	ctx.clearRect(0, 0, w, h)
 
 	const doc = buildEffectiveDoc(baseDoc, d)
 
-	// Doodle overlay in artboard space
-	if (doodleCanvas && st.hasDoodleOverlay) {
+	// Seamless Tile Wrap-Around primary tile frame + subtle label
+	if (st.canvasWrapMode !== 'off') {
+		const ax0 = cam.panX
+		const ay0 = cam.panY
+		const aw = doc.width * cam.zoom
+		const ah = doc.height * cam.zoom
 		ctx.save()
-		ctx.translate(cam.panX, cam.panY)
-		ctx.scale(cam.zoom, cam.zoom)
-		ctx.drawImage(doodleCanvas, 0, 0, doc.width, doc.height)
+		ctx.strokeStyle = 'rgba(196, 104, 30, 0.9)'
+		ctx.lineWidth = 1.5
+		ctx.setLineDash([6, 4])
+		ctx.strokeRect(ax0, ay0, aw, ah)
+		ctx.setLineDash([])
+		const badge =
+			st.canvasWrapMode === 'brick-row'
+				? 'WRAP · HALF-BRICK'
+				: st.canvasWrapMode === 'brick-col'
+					? 'WRAP · HALF-DROP'
+					: 'WRAP · SEAMLESS GRID'
+		ctx.font = '600 9.5px "Source Code Pro", monospace'
+		const bw = ctx.measureText(badge).width + 12
+		const bx = Math.max(RULER_PX + 4, ax0 + 6)
+		const by = Math.max(RULER_PX + 4, ay0 + 6)
+		ctx.fillStyle = 'rgba(19, 15, 12, 0.84)'
+		ctx.beginPath()
+		ctx.roundRect(bx, by, bw, 18, 4)
+		ctx.fill()
+		ctx.fillStyle = '#e58e45'
+		ctx.fillText(badge, bx + 6, by + 12.5)
 		ctx.restore()
 	}
 
-	// Pixel grid at >= 800% zoom
-	if (cam.zoom >= 8) {
+	// Pixel grid (at >= 500% zoom in Pixel Art Mode, or >= 800% zoom on any document)
+	const inPixelStudio =
+		Boolean(doc.pixelArtMode) ||
+		(st.workspaceMode === 'generate' && st.generateStageMode === 'pixel') ||
+		st.activeTool === 'pixel-pencil'
+	const showGrid = inPixelStudio && (st.pixelGridVisible ?? true) ? cam.zoom >= 5 : cam.zoom >= 8
+	if (showGrid) {
 		const minPx = Math.max(0, Math.floor((RULER_PX - cam.panX) / cam.zoom))
 		const maxPx = Math.min(doc.width, Math.ceil((w - cam.panX) / cam.zoom))
 		const minPy = Math.max(0, Math.floor((RULER_PX - cam.panY) / cam.zoom))
 		const maxPy = Math.min(doc.height, Math.ceil((h - cam.panY) / cam.zoom))
 		if (maxPx - minPx <= 420 && maxPy - minPy <= 420) {
 			ctx.save()
-			ctx.strokeStyle = 'rgba(128, 118, 108, 0.22)'
+			ctx.strokeStyle = inPixelStudio ? 'rgba(138, 122, 108, 0.28)' : 'rgba(128, 118, 108, 0.22)'
 			ctx.lineWidth = 1
 			ctx.beginPath()
 			const topY = Math.max(RULER_PX, cam.panY + minPy * cam.zoom)
@@ -123,6 +217,84 @@ export function drawViewportOverlay({
 				if (syLine < RULER_PX || syLine > h) continue
 				ctx.moveTo(leftX, syLine)
 				ctx.lineTo(rightX, syLine)
+			}
+			ctx.stroke()
+			ctx.restore()
+		}
+	}
+
+	// Sprite Strip Frame Dividers, Foot Anchors & Frame-Aware Mirror-X Axis
+	if (inPixelStudio && (st.pixelGridVisible ?? true)) {
+		const selSprite = doc.layers.find((l) => l.id === doc.selectedLayerId)
+		const pSpec = selSprite?.pixelSpec
+		const pCols = pSpec?.params.cols ?? 1
+		const pRows = pSpec?.params.rows ?? 1
+		if (selSprite && pSpec && (pCols > 1 || pRows > 1)) {
+			const { w: lw, h: lh } = getLayerGeometry(selSprite)
+			const lx0 = cam.panX + selSprite.x * cam.zoom
+			const ly0 = cam.panY + selSprite.y * cam.zoom
+			const sw = lw * cam.zoom
+			const sh = lh * cam.zoom
+			ctx.save()
+			ctx.strokeStyle = 'rgba(196, 104, 30, 0.72)'
+			ctx.lineWidth = 1.2
+			ctx.setLineDash([4, 3])
+			ctx.beginPath()
+			for (let c = 1; c < pCols; c++) {
+				const fx = Math.round(lx0 + (sw * c) / pCols) + 0.5
+				ctx.moveTo(fx, ly0)
+				ctx.lineTo(fx, ly0 + sh)
+			}
+			for (let r = 1; r < pRows; r++) {
+				const fy = Math.round(ly0 + (sh * r) / pRows) + 0.5
+				ctx.moveTo(lx0, fy)
+				ctx.lineTo(lx0 + sw, fy)
+			}
+			ctx.stroke()
+			ctx.setLineDash([])
+			if (pSpec.anchorX !== undefined && pSpec.anchorY !== undefined && cam.zoom >= 4) {
+				const cellW = sw / pCols
+				const cellH = sh / pRows
+				const axNorm = pSpec.anchorX / Math.max(1, pSpec.frameW)
+				const ayNorm = pSpec.anchorY / Math.max(1, pSpec.frameH)
+				ctx.strokeStyle = 'rgba(229, 142, 69, 0.85)'
+				ctx.lineWidth = 1
+				for (let r = 0; r < pRows; r++) {
+					for (let c = 0; c < pCols; c++) {
+						const acx = lx0 + c * cellW + axNorm * cellW
+						const acy = ly0 + r * cellH + ayNorm * cellH
+						ctx.beginPath()
+						ctx.moveTo(acx - 3.5, acy)
+						ctx.lineTo(acx + 3.5, acy)
+						ctx.moveTo(acx, acy - 3.5)
+						ctx.lineTo(acx, acy + 3.5)
+						ctx.stroke()
+					}
+				}
+			}
+			ctx.restore()
+		}
+
+		if (st.pixelMirrorX) {
+			ctx.save()
+			ctx.strokeStyle = 'rgba(196, 104, 30, 0.75)'
+			ctx.lineWidth = 1.25
+			ctx.setLineDash([5, 3])
+			ctx.beginPath()
+			if (selSprite && pSpec && pCols > 1) {
+				const { w: lw, h: lh } = getLayerGeometry(selSprite)
+				const lx0 = cam.panX + selSprite.x * cam.zoom
+				const ly0 = cam.panY + selSprite.y * cam.zoom
+				const cellW = (lw * cam.zoom) / pCols
+				for (let c = 0; c < pCols; c++) {
+					const mx = Math.round(lx0 + (c + 0.5) * cellW) + 0.5
+					ctx.moveTo(mx, ly0)
+					ctx.lineTo(mx, ly0 + lh * cam.zoom)
+				}
+			} else {
+				const mx = Math.round(cam.panX + doc.width * 0.5 * cam.zoom) + 0.5
+				ctx.moveTo(mx, cam.panY)
+				ctx.lineTo(mx, cam.panY + doc.height * cam.zoom)
 			}
 			ctx.stroke()
 			ctx.restore()
@@ -160,8 +332,59 @@ export function drawViewportOverlay({
 		ctx.restore()
 	}
 
-	// Smart snap alignment guides
-	if (d.snapX !== null || d.snapY !== null) {
+	// Smart snap alignment guides (artboard, ruler guides, and sibling layer edges/centers)
+	if (d.smartGuides.length > 0) {
+		ctx.save()
+		ctx.strokeStyle = '#c4681e'
+		ctx.lineWidth = 1
+		for (const g of d.smartGuides) {
+			if (g.kind === 'layer') {
+				ctx.setLineDash([])
+			} else {
+				ctx.setLineDash([4, 4])
+			}
+			if (g.axis === 'x') {
+				const sx = Math.round(cam.panX + g.pos * cam.zoom) + 0.5
+				const sy0 = Math.max(RULER_PX, cam.panY + g.start * cam.zoom)
+				const sy1 = Math.min(h, cam.panY + g.end * cam.zoom)
+				ctx.beginPath()
+				ctx.moveTo(sx, sy0)
+				ctx.lineTo(sx, sy1)
+				ctx.stroke()
+				if (g.kind === 'layer') {
+					ctx.setLineDash([])
+					for (const ty of [sy0, sy1]) {
+						ctx.beginPath()
+						ctx.moveTo(sx - 3, ty - 3)
+						ctx.lineTo(sx + 3, ty + 3)
+						ctx.moveTo(sx + 3, ty - 3)
+						ctx.lineTo(sx - 3, ty + 3)
+						ctx.stroke()
+					}
+				}
+			} else {
+				const sy = Math.round(cam.panY + g.pos * cam.zoom) + 0.5
+				const sx0 = Math.max(RULER_PX, cam.panX + g.start * cam.zoom)
+				const sx1 = Math.min(w, cam.panX + g.end * cam.zoom)
+				ctx.beginPath()
+				ctx.moveTo(sx0, sy)
+				ctx.lineTo(sx1, sy)
+				ctx.stroke()
+				if (g.kind === 'layer') {
+					ctx.setLineDash([])
+					for (const tx of [sx0, sx1]) {
+						ctx.beginPath()
+						ctx.moveTo(tx - 3, sy - 3)
+						ctx.lineTo(tx + 3, sy + 3)
+						ctx.moveTo(tx + 3, sy - 3)
+						ctx.lineTo(tx - 3, sy + 3)
+						ctx.stroke()
+					}
+				}
+			}
+		}
+		ctx.restore()
+	} else if (d.snapX !== null || d.snapY !== null) {
 		ctx.save()
 		ctx.strokeStyle = '#c4681e'
 		ctx.lineWidth = 1
@@ -179,6 +402,64 @@ export function drawViewportOverlay({
 			ctx.moveTo(RULER_PX, sy)
 			ctx.lineTo(w, sy)
 			ctx.stroke()
+		}
+		ctx.restore()
+	}
+
+	// Smart equal-spacing distance bars + Burnished Copper px pills
+	if (d.spacingGuides.length > 0) {
+		ctx.save()
+		ctx.font = '600 9.5px "Source Code Pro", monospace'
+		ctx.textAlign = 'center'
+		ctx.textBaseline = 'middle'
+		for (const sg of d.spacingGuides) {
+			ctx.strokeStyle = '#c4681e'
+			ctx.lineWidth = 1
+			const label = `${sg.gapPx}px`
+			const pillW = Math.max(28, ctx.measureText(label).width + 8)
+			const pillH = 15
+
+			if (sg.axis === 'x') {
+				const sx0 = cam.panX + sg.start * cam.zoom
+				const sx1 = cam.panX + sg.end * cam.zoom
+				const sy = Math.round(cam.panY + sg.crossPos * cam.zoom) + 0.5
+				const mx = (sx0 + sx1) * 0.5
+				ctx.beginPath()
+				ctx.moveTo(sx0, sy)
+				ctx.lineTo(sx1, sy)
+				ctx.moveTo(sx0, sy - 4)
+				ctx.lineTo(sx0, sy + 4)
+				ctx.moveTo(sx1, sy - 4)
+				ctx.lineTo(sx1, sy + 4)
+				ctx.stroke()
+
+				ctx.fillStyle = '#c4681e'
+				ctx.beginPath()
+				ctx.roundRect(mx - pillW * 0.5, sy - pillH * 0.5, pillW, pillH, 3)
+				ctx.fill()
+				ctx.fillStyle = '#f9f6f1'
+				ctx.fillText(label, mx, sy + 0.5)
+			} else {
+				const sy0 = cam.panY + sg.start * cam.zoom
+				const sy1 = cam.panY + sg.end * cam.zoom
+				const sx = Math.round(cam.panX + sg.crossPos * cam.zoom) + 0.5
+				const my = (sy0 + sy1) * 0.5
+				ctx.beginPath()
+				ctx.moveTo(sx, sy0)
+				ctx.lineTo(sx, sy1)
+				ctx.moveTo(sx - 4, sy0)
+				ctx.lineTo(sx + 4, sy0)
+				ctx.moveTo(sx - 4, sy1)
+				ctx.lineTo(sx + 4, sy1)
+				ctx.stroke()
+
+				ctx.fillStyle = '#c4681e'
+				ctx.beginPath()
+				ctx.roundRect(sx - pillW * 0.5, my - pillH * 0.5, pillW, pillH, 3)
+				ctx.fill()
+				ctx.fillStyle = '#f9f6f1'
+				ctx.fillText(label, sx, my + 0.5)
+			}
 		}
 		ctx.restore()
 	}
@@ -310,43 +591,190 @@ export function drawViewportOverlay({
 		ctx.restore()
 	}
 
-	// Pixel Marquee Selection (Marching Ants)
-	const activeSel = d.draftSelection ?? st.activeSelection
-	if (activeSel && activeSel.width > 0 && activeSel.height > 0) {
-		const sx0 = cam.panX + activeSel.x * cam.zoom
-		const sy0 = cam.panY + activeSel.y * cam.zoom
-		const sw = activeSel.width * cam.zoom
-		const sh = activeSel.height * cam.zoom
-		const dashOffset = -((performance.now() / 60) % 10)
+	// Live Smart Object Hover Preview (translucent Burnished Copper glow)
+	if (
+		d.smartHoverSelection &&
+		d.smartHoverSelection.width > 0 &&
+		d.smartHoverSelection.height > 0
+	) {
+		const mapArt = (ax: number, ay: number) => ({
+			x: cam.panX + ax * cam.zoom,
+			y: cam.panY + ay * cam.zoom
+		})
 		ctx.save()
-		ctx.lineWidth = 1
-		const traceSel = () => {
-			ctx.beginPath()
-			if (activeSel.shape === 'lasso' && activeSel.points && activeSel.points.length >= 2) {
-				const first = activeSel.points[0]!
-				ctx.moveTo(cam.panX + first.x * cam.zoom, cam.panY + first.y * cam.zoom)
-				for (let i = 1; i < activeSel.points.length; i++) {
-					const pt = activeSel.points[i]!
-					ctx.lineTo(cam.panX + pt.x * cam.zoom, cam.panY + pt.y * cam.zoom)
-				}
-				if (!d.draftSelection) ctx.closePath()
-			} else if (activeSel.shape === 'ellipse') {
-				ctx.ellipse(sx0 + sw * 0.5, sy0 + sh * 0.5, sw * 0.5, sh * 0.5, 0, 0, Math.PI * 2)
-				ctx.closePath()
-			} else {
-				ctx.rect(sx0, sy0, sw, sh)
-				ctx.closePath()
+		ctx.fillStyle = 'rgba(196, 104, 30, 0.22)'
+		ctx.strokeStyle = '#e58e45'
+		ctx.lineWidth = 1.5
+		traceCanvasSelectionPath(ctx, d.smartHoverSelection, mapArt)
+		ctx.fill('evenodd')
+		ctx.stroke()
+		ctx.restore()
+	}
+
+	// Live Smart Object Box Drag Preview
+	if (d.smartObjectBox) {
+		const bx0 = cam.panX + Math.min(d.smartObjectBox.x0, d.smartObjectBox.x1) * cam.zoom
+		const by0 = cam.panY + Math.min(d.smartObjectBox.y0, d.smartObjectBox.y1) * cam.zoom
+		const bw = Math.abs(d.smartObjectBox.x1 - d.smartObjectBox.x0) * cam.zoom
+		const bh = Math.abs(d.smartObjectBox.y1 - d.smartObjectBox.y0) * cam.zoom
+		ctx.save()
+		ctx.fillStyle = 'rgba(196, 104, 30, 0.14)'
+		ctx.fillRect(bx0, by0, bw, bh)
+		ctx.strokeStyle = '#c4681e'
+		ctx.lineWidth = 1.5
+		ctx.setLineDash([5, 3])
+		ctx.strokeRect(bx0, by0, bw, bh)
+		ctx.restore()
+	}
+
+	// Active Smart Object +/- Prompt Pins (with pulsing halo while local model encodes)
+	if (
+		(st.activeTool === 'marquee' || st.activeTool === 'smart-select') &&
+		st.marqueeShape === 'smart-object' &&
+		st.smartObjectPins.length > 0
+	) {
+		ctx.save()
+		const pulsePhase = st.smartSelectBusy ? (performance.now() % 1100) / 1100 : 0
+		for (const pin of st.smartObjectPins) {
+			const px = cam.panX + pin.x * cam.zoom
+			const py = cam.panY + pin.y * cam.zoom
+			const isPos = pin.label === 1
+			if (st.smartSelectBusy) {
+				const haloR = 7 + pulsePhase * 15
+				ctx.beginPath()
+				ctx.arc(px, py, haloR, 0, Math.PI * 2)
+				ctx.strokeStyle = isPos
+					? `rgba(196, 104, 30, ${(1 - pulsePhase) * 0.85})`
+					: `rgba(180, 35, 24, ${(1 - pulsePhase) * 0.85})`
+				ctx.lineWidth = 2
+				ctx.stroke()
 			}
+			ctx.beginPath()
+			ctx.arc(px, py, 6, 0, Math.PI * 2)
+			ctx.fillStyle = isPos ? '#c4681e' : '#b42318'
+			ctx.fill()
+			ctx.strokeStyle = '#ffffff'
+			ctx.lineWidth = 1.6
+			ctx.stroke()
+			ctx.beginPath()
+			ctx.moveTo(px - 3, py)
+			ctx.lineTo(px + 3, py)
+			if (isPos) {
+				ctx.moveTo(px, py - 3)
+				ctx.lineTo(px, py + 3)
+			}
+			ctx.strokeStyle = '#ffffff'
+			ctx.lineWidth = 1.4
+			ctx.stroke()
 		}
-		ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)'
+		ctx.restore()
+	}
+
+	// Live Quick Select Smart Brush Stroke Trail
+	if (d.smartBrushPts && d.smartBrushPts.length > 0) {
+		ctx.save()
+		ctx.lineCap = 'round'
+		ctx.lineJoin = 'round'
+		ctx.lineWidth = Math.max(4, st.smartBrushSize * cam.zoom)
+		ctx.strokeStyle = 'rgba(196, 104, 30, 0.28)'
+		ctx.beginPath()
+		const p0 = d.smartBrushPts[0]!
+		ctx.moveTo(cam.panX + p0.x * cam.zoom, cam.panY + p0.y * cam.zoom)
+		for (let i = 1; i < d.smartBrushPts.length; i++) {
+			const p = d.smartBrushPts[i]!
+			ctx.lineTo(cam.panX + p.x * cam.zoom, cam.panY + p.y * cam.zoom)
+		}
+		ctx.stroke()
+		ctx.restore()
+	}
+
+	// In-progress Polygonal Lasso draft (placed segments + live rubber-band preview + close ring)
+	if (d.polyDraft && d.polyDraft.points.length > 0) {
+		const pts = d.polyDraft.points
+		const firstS = {
+			x: cam.panX + pts[0]!.x * cam.zoom,
+			y: cam.panY + pts[0]!.y * cam.zoom
+		}
+		const lastPt = pts[pts.length - 1]!
+		const lastS = {
+			x: cam.panX + lastPt.x * cam.zoom,
+			y: cam.panY + lastPt.y * cam.zoom
+		}
+		const targetS = d.polyDraft.nearStart
+			? firstS
+			: {
+					x: cam.panX + d.polyDraft.cursor.x * cam.zoom,
+					y: cam.panY + d.polyDraft.cursor.y * cam.zoom
+				}
+
+		ctx.save()
+		ctx.lineJoin = 'round'
+		ctx.lineCap = 'round'
+
+		if (pts.length >= 2) {
+			const tracePoly = () => {
+				ctx.beginPath()
+				ctx.moveTo(firstS.x, firstS.y)
+				for (let i = 1; i < pts.length; i++) {
+					ctx.lineTo(cam.panX + pts[i]!.x * cam.zoom, cam.panY + pts[i]!.y * cam.zoom)
+				}
+			}
+			ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)'
+			ctx.lineWidth = 1.5
+			ctx.setLineDash([])
+			tracePoly()
+			ctx.stroke()
+
+			ctx.strokeStyle = '#ffffff'
+			ctx.lineWidth = 1
+			ctx.setLineDash([5, 4])
+			tracePoly()
+			ctx.stroke()
+		}
+
+		// Live rubber-band preview segment
+		ctx.beginPath()
+		ctx.moveTo(lastS.x, lastS.y)
+		ctx.lineTo(targetS.x, targetS.y)
+		ctx.strokeStyle = 'rgba(0, 0, 0, 0.7)'
+		ctx.lineWidth = 2
 		ctx.setLineDash([])
-		traceSel()
 		ctx.stroke()
-		ctx.strokeStyle = '#ffffff'
-		ctx.setLineDash([5, 5])
-		ctx.lineDashOffset = dashOffset
-		traceSel()
+		ctx.strokeStyle = '#c4681e'
+		ctx.lineWidth = 1.25
+		ctx.setLineDash([4, 3])
 		ctx.stroke()
+
+		// Sparse vertex handles (avoid visual clutter on hybrid freehand spans)
+		ctx.setLineDash([])
+		let prevDotX = -Infinity
+		let prevDotY = -Infinity
+		for (let i = 0; i < pts.length; i++) {
+			const sx = cam.panX + pts[i]!.x * cam.zoom
+			const sy = cam.panY + pts[i]!.y * cam.zoom
+			if (i > 0 && i < pts.length - 1 && Math.hypot(sx - prevDotX, sy - prevDotY) < 12) continue
+			prevDotX = sx
+			prevDotY = sy
+			ctx.beginPath()
+			ctx.arc(sx, sy, i === 0 ? 3.5 : 2.5, 0, Math.PI * 2)
+			ctx.fillStyle = i === 0 ? '#c4681e' : '#ffffff'
+			ctx.fill()
+			ctx.strokeStyle = i === 0 ? '#ffffff' : '#c4681e'
+			ctx.lineWidth = 1.25
+			ctx.stroke()
+		}
+
+		// Close-loop target indicator around vertex 0
+		if (d.polyDraft.nearStart && pts.length >= 3) {
+			ctx.beginPath()
+			ctx.arc(firstS.x, firstS.y, 7.5, 0, Math.PI * 2)
+			ctx.fillStyle = 'rgba(196, 104, 30, 0.22)'
+			ctx.fill()
+			ctx.strokeStyle = '#c4681e'
+			ctx.lineWidth = 1.5
+			ctx.stroke()
+		}
+
 		ctx.restore()
 	}
 
@@ -391,9 +819,15 @@ export function drawViewportOverlay({
 			ctx.fillStyle = light.color
 			ctx.fill()
 
+			const lightLabel = `${light.name} · Z:${light.z.toFixed(2)}`
 			ctx.font = '600 10px "Source Code Pro", monospace'
-			ctx.fillStyle = '#eaecef'
-			ctx.fillText(`${light.name} · Z:${light.z.toFixed(2)}`, gx + 16, gy + 3)
+			const lw = ctx.measureText(lightLabel).width + 10
+			ctx.fillStyle = 'rgba(19, 15, 12, 0.82)'
+			ctx.beginPath()
+			ctx.roundRect(gx + 14, gy - 8, lw, 16, 4)
+			ctx.fill()
+			ctx.fillStyle = '#f9f6f1'
+			ctx.fillText(lightLabel, gx + 19, gy + 3.5)
 			ctx.restore()
 		}
 	}
@@ -405,25 +839,37 @@ export function drawViewportOverlay({
 		const topY = Math.max(RULER_PX, cam.panY)
 		const botY = Math.min(h, cam.panY + doc.height * cam.zoom)
 		ctx.save()
-		ctx.strokeStyle = '#f59e0b'
+		ctx.strokeStyle = '#c4681e'
 		ctx.lineWidth = d.hoverWipe ? 3 : 2
 		ctx.beginPath()
 		ctx.moveTo(wx, topY)
 		ctx.lineTo(wx, botY)
 		ctx.stroke()
-		ctx.fillStyle = '#f59e0b'
+		ctx.fillStyle = '#c4681e'
 		ctx.beginPath()
-		ctx.arc(wx, (topY + botY) * 0.5, 10, 0, Math.PI * 2)
+		ctx.arc(wx, (topY + botY) * 0.5, 9, 0, Math.PI * 2)
 		ctx.fill()
-		ctx.fillStyle = '#111316'
-		ctx.font = '700 10px "Source Code Pro", monospace'
-		ctx.fillText(st.wipeMode === 'history' ? 'PREV' : 'RAW', wx - 36, topY + 18)
-		ctx.fillText(st.wipeMode === 'history' ? 'NOW' : 'LIT', wx + 8, topY + 18)
+		ctx.strokeStyle = '#f9f6f1'
+		ctx.lineWidth = 1.4
+		ctx.stroke()
+		const leftTag = st.wipeMode === 'history' ? 'PREV' : 'RAW'
+		const rightTag = st.wipeMode === 'history' ? 'NOW' : 'LIT'
+		ctx.font = '700 9.5px "Source Code Pro", monospace'
+		const ltw = ctx.measureText(leftTag).width + 10
+		const rtw = ctx.measureText(rightTag).width + 10
+		ctx.fillStyle = 'rgba(19, 15, 12, 0.84)'
+		ctx.beginPath()
+		ctx.roundRect(wx - ltw - 6, topY + 7, ltw, 16, 4)
+		ctx.roundRect(wx + 6, topY + 7, rtw, 16, 4)
+		ctx.fill()
+		ctx.fillStyle = '#f9f6f1'
+		ctx.fillText(leftTag, wx - ltw - 1, topY + 18.5)
+		ctx.fillText(rightTag, wx + 11, topY + 18.5)
 		ctx.restore()
 	}
 
-	// Symmetry guide axes for Paint tool
-	if (st.activeTool === 'paint' && st.symmetryMode !== 'none') {
+	// Symmetry guide axes for Brush & Eraser tools
+	if ((st.activeTool === 'paint' || st.activeTool === 'eraser') && st.symmetryMode !== 'none') {
 		const cx = cam.panX + doc.width * 0.5 * cam.zoom
 		const cy = cam.panY + doc.height * 0.5 * cam.zoom
 		const left = cam.panX
@@ -461,6 +907,57 @@ export function drawViewportOverlay({
 		ctx.restore()
 	}
 
+	// Live interactive Gradient drag vector & radial preview ring
+	if (d.draftGradient) {
+		const sx0 = cam.panX + d.draftGradient.x0 * cam.zoom
+		const sy0 = cam.panY + d.draftGradient.y0 * cam.zoom
+		const sx1 = cam.panX + d.draftGradient.x1 * cam.zoom
+		const sy1 = cam.panY + d.draftGradient.y1 * cam.zoom
+		ctx.save()
+		if (d.draftGradient.kind === 'radial') {
+			const radPx = Math.hypot(sx1 - sx0, sy1 - sy0)
+			ctx.strokeStyle = 'rgba(196, 104, 30, 0.55)'
+			ctx.lineWidth = 1.2
+			ctx.setLineDash([4, 4])
+			ctx.beginPath()
+			ctx.arc(sx0, sy0, radPx, 0, Math.PI * 2)
+			ctx.stroke()
+			ctx.setLineDash([])
+		}
+		// High-contrast backing + Burnished Copper line
+		ctx.strokeStyle = 'rgba(19, 15, 12, 0.72)'
+		ctx.lineWidth = 3
+		ctx.beginPath()
+		ctx.moveTo(sx0, sy0)
+		ctx.lineTo(sx1, sy1)
+		ctx.stroke()
+		ctx.strokeStyle = '#c4681e'
+		ctx.lineWidth = 1.5
+		ctx.beginPath()
+		ctx.moveTo(sx0, sy0)
+		ctx.lineTo(sx1, sy1)
+		ctx.stroke()
+		// Start circle
+		ctx.fillStyle = '#c4681e'
+		ctx.strokeStyle = '#f9f6f1'
+		ctx.lineWidth = 1.6
+		ctx.beginPath()
+		ctx.arc(sx0, sy0, 5, 0, Math.PI * 2)
+		ctx.fill()
+		ctx.stroke()
+		// End diamond
+		ctx.save()
+		ctx.translate(sx1, sy1)
+		ctx.rotate(Math.PI / 4)
+		ctx.fillStyle = '#f9f6f1'
+		ctx.strokeStyle = '#c4681e'
+		ctx.lineWidth = 1.6
+		ctx.fillRect(-4, -4, 8, 8)
+		ctx.strokeRect(-4, -4, 8, 8)
+		ctx.restore()
+		ctx.restore()
+	}
+
 	// Live vector shape drag-creation preview
 	if (d.draftShape) {
 		const sx0 = cam.panX + Math.min(d.draftShape.x0, d.draftShape.x1) * cam.zoom
@@ -477,60 +974,623 @@ export function drawViewportOverlay({
 		ctx.restore()
 	}
 
-	// Live circular brush cursor preview (dual-contrast ring + center dot)
+	// Keep Path-only (Tracé) wireframes subtly visible whenever selected outside Pen/Direct Select
+	if (st.activeTool !== 'direct-select' && st.activeTool !== 'pen') {
+		const selPathLayer = doc.layers.find((l) => l.id === doc.selectedLayerId)
+		const sp = selPathLayer?.shapeSpec
+		const isPathOnly = Boolean(
+			selPathLayer &&
+			selPathLayer.visible &&
+			sp &&
+			sp.kind === 'path' &&
+			sp.path &&
+			((sp.fillOpacity ?? 1) <= 0.001 || sp.fillColor === 'none') &&
+			sp.strokeWidth <= 0
+		)
+		if (isPathOnly && selPathLayer && sp?.path) {
+			const mapLocal = (lx: number, ly: number) => {
+				const art = layerPxToArt(selPathLayer, lx, ly)
+				return { sx: cam.panX + art.ax * cam.zoom, sy: cam.panY + art.ay * cam.zoom }
+			}
+			ctx.save()
+			ctx.strokeStyle = 'rgba(196, 104, 30, 0.85)'
+			ctx.lineWidth = 1.25
+			ctx.setLineDash([5, 3])
+			for (const sub of sp.path.subPaths) {
+				if (sub.nodes.length < 2) continue
+				ctx.beginPath()
+				const p0 = mapLocal(sub.nodes[0]!.x, sub.nodes[0]!.y)
+				ctx.moveTo(p0.sx, p0.sy)
+				const segCount = sub.closed ? sub.nodes.length : sub.nodes.length - 1
+				for (let i = 0; i < segCount; i++) {
+					const a = sub.nodes[i]!
+					const b = sub.nodes[(i + 1) % sub.nodes.length]!
+					const pb = mapLocal(b.x, b.y)
+					if (isCurvedSegment(a, b)) {
+						const c1 = mapLocal(a.x + a.outX, a.y + a.outY)
+						const c2 = mapLocal(b.x + b.inX, b.y + b.inY)
+						ctx.bezierCurveTo(c1.sx, c1.sy, c2.sx, c2.sy, pb.sx, pb.sy)
+					} else {
+						ctx.lineTo(pb.sx, pb.sy)
+					}
+				}
+				if (sub.closed) ctx.closePath()
+				ctx.stroke()
+			}
+			ctx.restore()
+		}
+	}
+
+	// Illustrator Vector Path Wireframe, Bezier Anchor Nodes & Tangent Handles (Direct Select / Pen)
+	if (st.activeTool === 'direct-select' || st.activeTool === 'pen') {
+		const selLayer = doc.layers.find((l) => l.id === doc.selectedLayerId)
+		if (selLayer && selLayer.kind === 'svg' && selLayer.shapeSpec && !d.penDraft) {
+			const pathSpec = selLayer.shapeSpec.path ?? convertShapeSpecToPath(selLayer.shapeSpec)
+			const selNodeSet = new Set(st.selectedNodeIds)
+			const mapLocal = (lx: number, ly: number) => {
+				const art = layerPxToArt(selLayer, lx, ly)
+				return {
+					sx: cam.panX + art.ax * cam.zoom,
+					sy: cam.panY + art.ay * cam.zoom
+				}
+			}
+
+			ctx.save()
+			// 1. Subpath curves outline
+			ctx.strokeStyle = '#c4681e'
+			ctx.lineWidth = 1.35
+			for (const sub of pathSpec.subPaths) {
+				if (sub.nodes.length === 0) continue
+				ctx.beginPath()
+				const p0 = mapLocal(sub.nodes[0]!.x, sub.nodes[0]!.y)
+				ctx.moveTo(p0.sx, p0.sy)
+				const segCount = sub.closed ? sub.nodes.length : sub.nodes.length - 1
+				for (let i = 0; i < segCount; i++) {
+					const a = sub.nodes[i]!
+					const b = sub.nodes[(i + 1) % sub.nodes.length]!
+					const pb = mapLocal(b.x, b.y)
+					if (isCurvedSegment(a, b)) {
+						const c1 = mapLocal(a.x + a.outX, a.y + a.outY)
+						const c2 = mapLocal(b.x + b.inX, b.y + b.inY)
+						ctx.bezierCurveTo(c1.sx, c1.sy, c2.sx, c2.sy, pb.sx, pb.sy)
+					} else {
+						ctx.lineTo(pb.sx, pb.sy)
+					}
+				}
+				if (sub.closed) ctx.closePath()
+				ctx.stroke()
+			}
+
+			// 2. Tangent handle stems + circular knobs for selected nodes & adjacent segment neighbors
+			const visibleHandleIds = collectVisibleHandleNodeIds(pathSpec, st.selectedNodeIds)
+			for (const sub of pathSpec.subPaths) {
+				for (const node of sub.nodes) {
+					if (!visibleHandleIds.has(node.id)) continue
+					const isNodeSel = selNodeSet.has(node.id)
+					const isPrimary = isNodeSel || selNodeSet.size === 0
+					const anchorS = mapLocal(node.x, node.y)
+					const drawHandle = (hx: number, hy: number) => {
+						if (Math.hypot(hx, hy) <= 0.5) return
+						const hS = mapLocal(node.x + hx, node.y + hy)
+						ctx.strokeStyle = isPrimary ? 'rgba(196, 104, 30, 0.92)' : 'rgba(196, 104, 30, 0.56)'
+						ctx.lineWidth = isPrimary ? 1.25 : 1
+						ctx.beginPath()
+						ctx.moveTo(anchorS.sx, anchorS.sy)
+						ctx.lineTo(hS.sx, hS.sy)
+						ctx.stroke()
+						ctx.fillStyle = isPrimary ? '#f9f6f1' : 'rgba(249, 246, 241, 0.85)'
+						ctx.strokeStyle = isPrimary ? '#c4681e' : 'rgba(196, 104, 30, 0.72)'
+						ctx.lineWidth = 1.4
+						ctx.beginPath()
+						ctx.arc(hS.sx, hS.sy, isPrimary ? 3.5 : 2.9, 0, Math.PI * 2)
+						ctx.fill()
+						ctx.stroke()
+					}
+					drawHandle(node.inX, node.inY)
+					drawHandle(node.outX, node.outY)
+				}
+			}
+
+			// 3. Anchor nodes distinguished by kind: Corner (square), Smooth (circle), Symmetric (diamond)
+			for (const sub of pathSpec.subPaths) {
+				const nCount = sub.nodes.length
+				for (let i = 0; i < nCount; i++) {
+					const node = sub.nodes[i]!
+					const isNodeSel = selNodeSet.has(node.id)
+					const isOpenEnd = !sub.closed && nCount >= 2 && (i === 0 || i === nCount - 1)
+					const ptS = mapLocal(node.x, node.y)
+					const r = isNodeSel ? 4.4 : 3.6
+					ctx.fillStyle = isNodeSel ? '#c4681e' : '#ffffff'
+					ctx.strokeStyle = isNodeSel ? '#ffffff' : '#c4681e'
+					ctx.lineWidth = 1.45
+
+					if (isOpenEnd && st.activeTool === 'pen' && !isNodeSel) {
+						ctx.save()
+						ctx.beginPath()
+						ctx.arc(ptS.sx, ptS.sy, r + 2.6, 0, Math.PI * 2)
+						ctx.strokeStyle = 'rgba(196, 104, 30, 0.45)'
+						ctx.lineWidth = 1
+						ctx.stroke()
+						ctx.restore()
+					}
+
+					if (node.kind === 'smooth') {
+						ctx.beginPath()
+						ctx.arc(ptS.sx, ptS.sy, r, 0, Math.PI * 2)
+						ctx.fill()
+						ctx.stroke()
+					} else if (node.kind === 'symmetric') {
+						ctx.save()
+						ctx.translate(ptS.sx, ptS.sy)
+						ctx.rotate(Math.PI / 4)
+						const dHalf = r * 0.92
+						ctx.fillRect(-dHalf, -dHalf, dHalf * 2, dHalf * 2)
+						ctx.strokeRect(-dHalf, -dHalf, dHalf * 2, dHalf * 2)
+						ctx.restore()
+					} else {
+						ctx.fillRect(ptS.sx - r, ptS.sy - r, r * 2, r * 2)
+						ctx.strokeRect(ptS.sx - r, ptS.sy - r, r * 2, r * 2)
+					}
+				}
+			}
+			ctx.restore()
+		}
+
+		// Node marquee box in Direct Select
+		if (d.nodeMarquee) {
+			const mx0 = cam.panX + Math.min(d.nodeMarquee.x0, d.nodeMarquee.x1) * cam.zoom
+			const my0 = cam.panY + Math.min(d.nodeMarquee.y0, d.nodeMarquee.y1) * cam.zoom
+			const mw = Math.abs(d.nodeMarquee.x1 - d.nodeMarquee.x0) * cam.zoom
+			const mh = Math.abs(d.nodeMarquee.y1 - d.nodeMarquee.y0) * cam.zoom
+			ctx.save()
+			ctx.fillStyle = 'rgba(196, 104, 30, 0.12)'
+			ctx.strokeStyle = '#c4681e'
+			ctx.lineWidth = 1
+			ctx.setLineDash([3, 3])
+			ctx.fillRect(mx0, my0, mw, mh)
+			ctx.strokeRect(mx0, my0, mw, mh)
+			ctx.restore()
+		}
+
+		// Segment / anchor / handle action hover indicator
+		if (d.vectorSegmentHover) {
+			const hsx = cam.panX + d.vectorSegmentHover.ax * cam.zoom
+			const hsy = cam.panY + d.vectorSegmentHover.ay * cam.zoom
+			const hk = d.vectorSegmentHover.kind
+			ctx.save()
+			if (hk === 'anchor' || hk === 'handle') {
+				ctx.beginPath()
+				ctx.arc(hsx, hsy, hk === 'handle' ? 6.5 : 7.5, 0, Math.PI * 2)
+				ctx.fillStyle = 'rgba(196, 104, 30, 0.18)'
+				ctx.fill()
+				ctx.strokeStyle = '#c4681e'
+				ctx.lineWidth = 1.4
+				ctx.stroke()
+			} else if (hk === 'segment') {
+				ctx.translate(hsx, hsy)
+				ctx.rotate(Math.PI / 4)
+				ctx.fillStyle = '#c4681e'
+				ctx.strokeStyle = '#ffffff'
+				ctx.lineWidth = 1.25
+				ctx.fillRect(-3.2, -3.2, 6.4, 6.4)
+				ctx.strokeRect(-3.2, -3.2, 6.4, 6.4)
+			} else {
+				ctx.beginPath()
+				ctx.arc(hsx, hsy, 5.5, 0, Math.PI * 2)
+				ctx.fillStyle = hk === 'delete' ? '#b42318' : '#c4681e'
+				ctx.fill()
+				ctx.strokeStyle = '#ffffff'
+				ctx.lineWidth = 1.4
+				ctx.stroke()
+				if (hk === 'add' || hk === 'delete') {
+					ctx.beginPath()
+					ctx.moveTo(hsx - 2.5, hsy)
+					ctx.lineTo(hsx + 2.5, hsy)
+					if (hk === 'add') {
+						ctx.moveTo(hsx, hsy - 2.5)
+						ctx.lineTo(hsx, hsy + 2.5)
+					}
+					ctx.strokeStyle = '#ffffff'
+					ctx.lineWidth = 1.4
+					ctx.stroke()
+				}
+			}
+			ctx.restore()
+		}
+
+		// In-progress open Bezier Pen draft (artboard space)
+		if (d.penDraft && d.penDraft.nodes.length > 0) {
+			const nodes = d.penDraft.nodes
+			const mapArt = (ax: number, ay: number) => ({
+				sx: cam.panX + ax * cam.zoom,
+				sy: cam.panY + ay * cam.zoom
+			})
+
+			ctx.save()
+			// Placed segments
+			if (nodes.length >= 2) {
+				const traceDraft = () => {
+					ctx.beginPath()
+					const first = mapArt(nodes[0]!.x, nodes[0]!.y)
+					ctx.moveTo(first.sx, first.sy)
+					for (let i = 0; i < nodes.length - 1; i++) {
+						const a = nodes[i]!
+						const b = nodes[i + 1]!
+						const pb = mapArt(b.x, b.y)
+						if (isCurvedSegment(a, b)) {
+							const c1 = mapArt(a.x + a.outX, a.y + a.outY)
+							const c2 = mapArt(b.x + b.inX, b.y + b.inY)
+							ctx.bezierCurveTo(c1.sx, c1.sy, c2.sx, c2.sy, pb.sx, pb.sy)
+						} else {
+							ctx.lineTo(pb.sx, pb.sy)
+						}
+					}
+				}
+				ctx.strokeStyle = 'rgba(19, 15, 12, 0.72)'
+				ctx.lineWidth = 3
+				traceDraft()
+				ctx.stroke()
+				ctx.strokeStyle = '#c4681e'
+				ctx.lineWidth = 1.6
+				traceDraft()
+				ctx.stroke()
+			}
+
+			// Live rubber-band preview curve from last anchor to cursor / start node
+			if (!isDragging) {
+				const last = nodes[nodes.length - 1]!
+				const lastS = mapArt(last.x, last.y)
+				const targetPt = d.penDraft.nearStart ? nodes[0]! : d.penDraft.cursor
+				const targetS = mapArt(targetPt.x, targetPt.y)
+				ctx.beginPath()
+				ctx.moveTo(lastS.sx, lastS.sy)
+				if (Math.hypot(last.outX, last.outY) > 0.5) {
+					const c1 = mapArt(last.x + last.outX, last.y + last.outY)
+					ctx.bezierCurveTo(c1.sx, c1.sy, targetS.sx, targetS.sy, targetS.sx, targetS.sy)
+				} else {
+					ctx.lineTo(targetS.sx, targetS.sy)
+				}
+				ctx.strokeStyle = 'rgba(196, 104, 30, 0.85)'
+				ctx.lineWidth = 1.3
+				ctx.setLineDash([4, 3])
+				ctx.stroke()
+				ctx.setLineDash([])
+			}
+
+			// Active tangent handles on last node (and first node)
+			for (let i = 0; i < nodes.length; i++) {
+				const node = nodes[i]!
+				const ptS = mapArt(node.x, node.y)
+				if (i === nodes.length - 1 || i === 0) {
+					for (const [hx, hy] of [
+						[node.inX, node.inY],
+						[node.outX, node.outY]
+					] as const) {
+						if (Math.hypot(hx, hy) > 0.5) {
+							const hS = mapArt(node.x + hx, node.y + hy)
+							ctx.strokeStyle = '#c4681e'
+							ctx.lineWidth = 1.15
+							ctx.beginPath()
+							ctx.moveTo(ptS.sx, ptS.sy)
+							ctx.lineTo(hS.sx, hS.sy)
+							ctx.stroke()
+							ctx.fillStyle = '#f9f6f1'
+							ctx.strokeStyle = '#c4681e'
+							ctx.lineWidth = 1.4
+							ctx.beginPath()
+							ctx.arc(hS.sx, hS.sy, 3.3, 0, Math.PI * 2)
+							ctx.fill()
+							ctx.stroke()
+						}
+					}
+				}
+				const isFirst = i === 0
+				const isLast = i === nodes.length - 1
+				const half = isLast ? 4.2 : 3.6
+				ctx.fillStyle = isLast || isFirst ? '#c4681e' : '#ffffff'
+				ctx.strokeStyle = isLast || isFirst ? '#ffffff' : '#c4681e'
+				ctx.lineWidth = 1.4
+				ctx.fillRect(ptS.sx - half, ptS.sy - half, half * 2, half * 2)
+				ctx.strokeRect(ptS.sx - half, ptS.sy - half, half * 2, half * 2)
+			}
+
+			if (d.penDraft.nearStart && nodes.length >= 2) {
+				const firstS = mapArt(nodes[0]!.x, nodes[0]!.y)
+				ctx.beginPath()
+				ctx.arc(firstS.sx, firstS.sy, 8, 0, Math.PI * 2)
+				ctx.fillStyle = 'rgba(196, 104, 30, 0.22)'
+				ctx.fill()
+				ctx.strokeStyle = '#c4681e'
+				ctx.lineWidth = 1.5
+				ctx.stroke()
+			}
+			ctx.restore()
+		}
+	}
+
+	// Pixel Marquee / Smooth Lasso / Smart Selection (rendered ON TOP of vector tool paths!)
+	const activeSel = d.draftSelection ?? st.activeSelection
+	if (activeSel && activeSel.width > 0 && activeSel.height > 0) {
+		const dashOffset = -((performance.now() / 60) % 10)
+		const mapArtToScreen = (ax: number, ay: number) => ({
+			x: cam.panX + ax * cam.zoom,
+			y: cam.panY + ay * cam.zoom
+		})
+		const openDraft = Boolean(d.draftSelection)
+
+		if (st.selectionOverlayTint && !openDraft) {
+			ctx.save()
+			if (activeSel.maskDataUrl) {
+				const tintCanvas = getOrBuildSelectionTintCanvas(
+					activeSel.maskDataUrl,
+					onCursorIconReady ?? (() => {})
+				)
+				if (tintCanvas) {
+					ctx.drawImage(
+						tintCanvas,
+						cam.panX + activeSel.x * cam.zoom,
+						cam.panY + activeSel.y * cam.zoom,
+						activeSel.width * cam.zoom,
+						activeSel.height * cam.zoom
+					)
+				}
+			} else {
+				ctx.fillStyle = 'rgba(196, 104, 30, 0.26)'
+				traceCanvasSelectionPath(ctx, activeSel, mapArtToScreen)
+				ctx.fill('evenodd')
+			}
+			ctx.restore()
+		}
+
+		ctx.save()
+		ctx.lineWidth = 1.25
+		ctx.lineJoin = 'round'
+		ctx.lineCap = 'round'
+		ctx.strokeStyle = 'rgba(0, 0, 0, 0.9)'
+		ctx.setLineDash([])
+		traceCanvasSelectionPath(ctx, activeSel, mapArtToScreen, { openDraft })
+		ctx.stroke()
+		ctx.strokeStyle = '#ffffff'
+		ctx.setLineDash([5, 5])
+		ctx.lineDashOffset = dashOffset
+		traceCanvasSelectionPath(ctx, activeSel, mapArtToScreen, { openDraft })
+		ctx.stroke()
+		ctx.restore()
+	}
+
+	// Live Alt+Right-Drag brush size & hardness falloff preview disc
+	if (d.brushResizePreview) {
+		const bp = d.brushResizePreview
+		const r = Math.max(2, bp.size * 0.5 * cam.zoom)
+		ctx.save()
+		if (r >= 3) {
+			const h = bp.isSmartBrush ? 0.85 : Math.max(0, Math.min(1, bp.hardness))
+			const innerRatio = h * 0.92
+			const grad = ctx.createRadialGradient(bp.sx, bp.sy, 0, bp.sx, bp.sy, r)
+			grad.addColorStop(0, 'rgba(196, 104, 30, 0.42)')
+			if (innerRatio > 0.01) {
+				grad.addColorStop(innerRatio, 'rgba(196, 104, 30, 0.36)')
+			}
+			const midStop = innerRatio + (1 - innerRatio) * 0.5
+			grad.addColorStop(Math.min(0.99, midStop), 'rgba(196, 104, 30, 0.18)')
+			grad.addColorStop(1, 'rgba(196, 104, 30, 0)')
+			ctx.fillStyle = grad
+			ctx.beginPath()
+			ctx.arc(bp.sx, bp.sy, r, 0, Math.PI * 2)
+			ctx.fill()
+		}
+
+		// Crisp outer diameter ring
+		ctx.strokeStyle = 'rgba(0,0,0,0.75)'
+		ctx.lineWidth = 2.4
+		ctx.beginPath()
+		ctx.arc(bp.sx, bp.sy, r, 0, Math.PI * 2)
+		ctx.stroke()
+
+		ctx.strokeStyle = '#f5efe6'
+		ctx.lineWidth = 1.25
+		ctx.beginPath()
+		ctx.arc(bp.sx, bp.sy, r, 0, Math.PI * 2)
+		ctx.stroke()
+
+		// Center crosshair
+		ctx.strokeStyle = 'rgba(0,0,0,0.7)'
+		ctx.lineWidth = 2
+		ctx.beginPath()
+		ctx.moveTo(bp.sx - 4, bp.sy)
+		ctx.lineTo(bp.sx + 4, bp.sy)
+		ctx.moveTo(bp.sx, bp.sy - 4)
+		ctx.lineTo(bp.sx, bp.sy + 4)
+		ctx.stroke()
+		ctx.strokeStyle = '#f5efe6'
+		ctx.lineWidth = 1
+		ctx.stroke()
+		ctx.restore()
+	}
+
+	// Quick Select Smart Brush cursor ring
 	if (
+		!d.brushResizePreview &&
 		pointerArt &&
-		(st.activeTool === 'mask-brush' ||
-			st.activeTool === 'mask-eraser' ||
-			st.activeTool === 'paint' ||
-			st.activeTool === 'doodle')
+		(st.activeTool === 'marquee' || st.activeTool === 'smart-select') &&
+		st.marqueeShape === 'smart-brush'
 	) {
 		const px = cam.panX + pointerArt.x * cam.zoom
 		const py = cam.panY + pointerArt.y * cam.zoom
-		const r = Math.max(2, st.brushSize * 0.5 * cam.zoom)
-		const ringColor =
-			st.activeTool === 'paint'
-				? st.brushColor
-				: st.activeTool === 'doodle'
-					? st.doodleColor
-					: '#ffffff'
+		const r = Math.max(3, st.smartBrushSize * 0.5 * cam.zoom)
 		ctx.save()
-		ctx.strokeStyle = 'rgba(0,0,0,0.65)'
-		ctx.lineWidth = 2.5
+		ctx.strokeStyle = 'rgba(0,0,0,0.75)'
+		ctx.lineWidth = 2
+		ctx.beginPath()
+		ctx.arc(px, py, r, 0, Math.PI * 2)
+		ctx.stroke()
+		ctx.strokeStyle = '#e58e45'
+		ctx.lineWidth = 1.25
+		ctx.setLineDash([4, 3])
+		ctx.beginPath()
+		ctx.arc(px, py, r, 0, Math.PI * 2)
+		ctx.stroke()
+		ctx.setLineDash([])
+		ctx.beginPath()
+		ctx.moveTo(px - 3.5, py)
+		ctx.lineTo(px + 3.5, py)
+		ctx.moveTo(px, py - 3.5)
+		ctx.lineTo(px, py + 3.5)
+		ctx.strokeStyle = '#ffffff'
+		ctx.lineWidth = 1.2
+		ctx.stroke()
+		ctx.restore()
+	}
+
+	// Snapped Integer Pixel Pencil Reticle (+ Mirror-X Twin)
+	if (st.activeTool === 'pixel-pencil' && pointerArt) {
+		const selLayer = doc.layers.find((l) => l.id === doc.selectedLayerId)
+		const nib = st.pixelPencilSize ?? 1
+		ctx.save()
+		if (selLayer && selLayer.kind === 'raster') {
+			const { lx, ly } = {
+				lx: Math.floor((pointerArt.x - selLayer.x) / Math.max(0.01, Math.abs(selLayer.scaleX))),
+				ly: Math.floor((pointerArt.y - selLayer.y) / Math.max(0.01, Math.abs(selLayer.scaleY)))
+			}
+			const stepW = Math.abs(selLayer.scaleX) * cam.zoom
+			const stepH = Math.abs(selLayer.scaleY) * cam.zoom
+			const rx = cam.panX + (selLayer.x + lx * Math.abs(selLayer.scaleX)) * cam.zoom
+			const ry = cam.panY + (selLayer.y + ly * Math.abs(selLayer.scaleY)) * cam.zoom
+			ctx.strokeStyle = '#c4681e'
+			ctx.lineWidth = 1.5
+			ctx.strokeRect(rx, ry, Math.max(2, nib * stepW), Math.max(2, nib * stepH))
+			if (st.pixelMirrorX) {
+				const mlx = mirrorCoordX(lx, selLayer.width, selLayer.pixelSpec?.frameW)
+				const mrx = cam.panX + (selLayer.x + mlx * Math.abs(selLayer.scaleX)) * cam.zoom
+				ctx.strokeStyle = 'rgba(229, 142, 69, 0.78)'
+				ctx.strokeRect(mrx, ry, Math.max(2, nib * stepW), Math.max(2, nib * stepH))
+			}
+		} else {
+			const ix = Math.floor(pointerArt.x)
+			const iy = Math.floor(pointerArt.y)
+			const rx = cam.panX + ix * cam.zoom
+			const ry = cam.panY + iy * cam.zoom
+			ctx.strokeStyle = '#c4681e'
+			ctx.lineWidth = 1.5
+			ctx.strokeRect(rx, ry, Math.max(2, nib * cam.zoom), Math.max(2, nib * cam.zoom))
+		}
+		ctx.restore()
+	}
+
+	// Clone Stamp Source Anchor Crosshair
+	if (st.activeTool === 'heal' && st.healMode === 'clone' && st.cloneSourcePt) {
+		const csx = cam.panX + st.cloneSourcePt.x * cam.zoom
+		const csy = cam.panY + st.cloneSourcePt.y * cam.zoom
+		ctx.save()
+		ctx.strokeStyle = 'rgba(0, 0, 0, 0.75)'
+		ctx.lineWidth = 2.4
+		ctx.beginPath()
+		ctx.moveTo(csx - 6, csy)
+		ctx.lineTo(csx + 6, csy)
+		ctx.moveTo(csx, csy - 6)
+		ctx.lineTo(csx, csy + 6)
+		ctx.stroke()
+		ctx.strokeStyle = '#e58e45'
+		ctx.lineWidth = 1.3
+		ctx.beginPath()
+		ctx.moveTo(csx - 6, csy)
+		ctx.lineTo(csx + 6, csy)
+		ctx.moveTo(csx, csy - 6)
+		ctx.lineTo(csx, csy + 6)
+		ctx.stroke()
+		ctx.restore()
+	}
+
+	// Live circular brush cursor preview (dual-contrast ring + center crosshair/dot)
+	if (
+		!d.brushResizePreview &&
+		pointerArt &&
+		(st.activeTool === 'paint' ||
+			st.activeTool === 'eraser' ||
+			st.activeTool === 'heal' ||
+			st.activeTool === 'tone-brush')
+	) {
+		const px = cam.panX + pointerArt.x * cam.zoom
+		const py = cam.panY + pointerArt.y * cam.zoom
+		const r = Math.max(1.5, st.brushSize * 0.5 * cam.zoom)
+		const selLayer = doc.layers.find((l) => l.id === doc.selectedLayerId)
+		const editingMask = st.layerEditTarget === 'mask' && Boolean(selLayer?.maskDataUrl)
+		const ringColor =
+			st.activeTool === 'heal' || st.activeTool === 'tone-brush'
+				? '#e58e45'
+				: st.activeTool === 'eraser'
+					? '#f5efe6'
+					: st.brushTargetMode === 'ai-mask'
+						? '#e0292e'
+						: editingMask
+							? st.maskBrushColor
+							: st.brushColor
+		const contrastStroke =
+			ringColor.toLowerCase() === '#000000' ? 'rgba(255,255,255,0.85)' : 'rgba(0,0,0,0.68)'
+		ctx.save()
+		ctx.strokeStyle = contrastStroke
+		ctx.lineWidth = 2.4
 		ctx.beginPath()
 		ctx.arc(px, py, r, 0, Math.PI * 2)
 		ctx.stroke()
 
 		ctx.strokeStyle = ringColor
-		ctx.lineWidth = 1.25
+		ctx.lineWidth = 1.2
 		ctx.beginPath()
 		ctx.arc(px, py, r, 0, Math.PI * 2)
 		ctx.stroke()
 
-		ctx.fillStyle = ringColor
-		ctx.beginPath()
-		ctx.arc(px, py, 1.8, 0, Math.PI * 2)
-		ctx.fill()
+		// For larger brush rings, show a crisp precision crosshair at center instead of a large dot
+		if (r >= 24) {
+			ctx.strokeStyle = contrastStroke
+			ctx.lineWidth = 2
+			ctx.beginPath()
+			ctx.moveTo(px - 4.5, py)
+			ctx.lineTo(px + 4.5, py)
+			ctx.moveTo(px, py - 4.5)
+			ctx.lineTo(px, py + 4.5)
+			ctx.stroke()
+			ctx.strokeStyle = ringColor
+			ctx.lineWidth = 1
+			ctx.stroke()
+		} else {
+			ctx.fillStyle = ringColor
+			ctx.beginPath()
+			ctx.arc(px, py, 1.5, 0, Math.PI * 2)
+			ctx.fill()
+		}
 
 		const toolImg = getLoadedToolIconImage(st.activeTool, onCursorIconReady)
 		if (toolImg) {
-			const iconSize = 22
+			const iconSize = 16
 			const spec = TOOL_CURSOR_SPEC[st.activeTool]
 			let drawX: number
 			let drawY: number
 			if (r <= 12) {
 				drawX = px - spec.hxRatio * iconSize
 				drawY = py - spec.hyRatio * iconSize
-			} else {
-				const offset = Math.min(r * 0.65, 18)
+			} else if (r <= 36) {
+				const offset = r * 0.72 + 2
 				drawX = px + offset - spec.hxRatio * iconSize
 				drawY = py - offset - spec.hyRatio * iconSize
+			} else {
+				// For huge rings, dock the subtle tool icon cleanly near center-offset so it stays visible even when ring exceeds viewport
+				drawX = px + 10
+				drawY = py - 24
 			}
-			ctx.shadowColor = 'rgba(15, 11, 8, 0.55)'
-			ctx.shadowBlur = 3
+			ctx.imageSmoothingEnabled = true
+			ctx.imageSmoothingQuality = 'high'
+			ctx.shadowColor = 'rgba(15, 11, 8, 0.25)'
+			ctx.shadowBlur = 1
 			ctx.shadowOffsetX = 0
-			ctx.shadowOffsetY = 1
-			ctx.drawImage(toolImg, drawX, drawY, iconSize, iconSize)
+			ctx.shadowOffsetY = 0.5
+			ctx.drawImage(
+				toolImg,
+				Math.round(drawX * scaleX) / scaleX,
+				Math.round(drawY * scaleY) / scaleY,
+				iconSize,
+				iconSize
+			)
 		}
 		ctx.restore()
 	}
@@ -711,81 +1771,93 @@ export function drawViewportOverlay({
 		ctx.restore()
 	}
 
-	// Theme-aware Atelier Top & Left Pixel Rulers
+	// Theme-aware Atelier Top & Left Pixel Rulers (snapped strictly to physical device pixels)
 	const ruler = getRulerThemePalette(colorScheme)
 	const { major, subdivisions } = computeRulerStep(cam.zoom, 72)
 	const minorStep = major / subdivisions
 	const showMinor = minorStep * cam.zoom >= 7
+	const snapX = (v: number) => Math.round(v * scaleX) / scaleX
+	const snapY = (v: number) => Math.round(v * scaleY) / scaleY
+	const tickW1 = Math.max(1, Math.round(scaleX)) / scaleX
+	const tickH1 = Math.max(1, Math.round(scaleY)) / scaleY
+	const rulerX = snapX(RULER_PX)
+	const rulerY = snapY(RULER_PX)
 
 	// Top Ruler
 	ctx.save()
 	ctx.beginPath()
-	ctx.rect(RULER_PX, 0, Math.max(0, w - RULER_PX), RULER_PX)
+	ctx.rect(rulerX, 0, Math.max(0, w - rulerX), rulerY)
 	ctx.clip()
 	ctx.fillStyle = ruler.bg
-	ctx.fillRect(RULER_PX, 0, Math.max(0, w - RULER_PX), RULER_PX)
+	ctx.fillRect(rulerX, 0, Math.max(0, w - rulerX), rulerY)
 
-	const spanX0 = Math.max(RULER_PX, cam.panX)
-	const spanX1 = Math.min(w, cam.panX + doc.width * cam.zoom)
+	const spanX0 = snapX(Math.max(rulerX, cam.panX))
+	const spanX1 = snapX(Math.min(w, cam.panX + doc.width * cam.zoom))
 	if (spanX1 > spanX0) {
 		ctx.fillStyle = ruler.artSpanBg
-		ctx.fillRect(spanX0, 0, spanX1 - spanX0, RULER_PX)
+		ctx.fillRect(spanX0, 0, spanX1 - spanX0, rulerY)
 	}
 
-	ctx.font = '9.5px "Source Code Pro", monospace'
+	ctx.font = '9px "Source Code Pro", monospace'
+	ctx.textBaseline = 'alphabetic'
 	const startX = Math.floor((RULER_PX - cam.panX) / cam.zoom / major) * major
 	const endX = Math.ceil((w - cam.panX) / cam.zoom / major) * major
+	const majorTickH = snapY(5)
+	const topLabelY = snapY(9)
 	for (let ax = startX; ax <= endX; ax += major) {
-		const sx = Math.round(cam.panX + ax * cam.zoom) + 0.5
-		if (sx >= RULER_PX && sx <= w) {
+		const sx = snapX(cam.panX + ax * cam.zoom)
+		if (sx >= rulerX && sx <= w) {
 			ctx.fillStyle = ruler.majorTick
-			ctx.fillRect(sx, RULER_PX - 6, 1, 6)
+			ctx.fillRect(sx, rulerY - majorTickH, tickW1, majorTickH)
 			ctx.fillStyle = ax >= 0 && ax <= doc.width ? ruler.label : ruler.outsideLabel
-			ctx.fillText(String(ax), sx + 3, 10)
+			ctx.fillText(String(ax), snapX(sx + 2.5), topLabelY)
 		}
 		if (showMinor) {
 			ctx.fillStyle = ruler.minorTick
 			for (let m = 1; m < subdivisions; m++) {
-				const mx = Math.round(cam.panX + (ax + m * minorStep) * cam.zoom) + 0.5
-				if (mx < RULER_PX || mx > w) continue
-				const tickH = subdivisions % 2 === 0 && m === subdivisions / 2 ? 4.5 : 3
-				ctx.fillRect(mx, RULER_PX - tickH, 1, tickH)
+				const mx = snapX(cam.panX + (ax + m * minorStep) * cam.zoom)
+				if (mx < rulerX || mx > w) continue
+				const tickH = snapY(subdivisions % 2 === 0 && m === subdivisions / 2 ? 4 : 2)
+				ctx.fillRect(mx, rulerY - tickH, tickW1, tickH)
 			}
 		}
 	}
 
-	if (pointerArt && pointerArt.sx >= RULER_PX && pointerArt.sx <= w) {
+	if (pointerArt && pointerArt.sx >= rulerX && pointerArt.sx <= w) {
 		ctx.fillStyle = ruler.cursorTick
-		ctx.fillRect(Math.round(pointerArt.sx) - 0.5, 0, 1.5, RULER_PX)
+		ctx.fillRect(snapX(pointerArt.sx), 0, tickW1, rulerY)
 	}
 	ctx.restore()
 
 	// Left Ruler
 	ctx.save()
 	ctx.beginPath()
-	ctx.rect(0, RULER_PX, RULER_PX, Math.max(0, h - RULER_PX))
+	ctx.rect(0, rulerY, rulerX, Math.max(0, h - rulerY))
 	ctx.clip()
 	ctx.fillStyle = ruler.bg
-	ctx.fillRect(0, RULER_PX, RULER_PX, Math.max(0, h - RULER_PX))
+	ctx.fillRect(0, rulerY, rulerX, Math.max(0, h - rulerY))
 
-	const spanY0 = Math.max(RULER_PX, cam.panY)
-	const spanY1 = Math.min(h, cam.panY + doc.height * cam.zoom)
+	const spanY0 = snapY(Math.max(rulerY, cam.panY))
+	const spanY1 = snapY(Math.min(h, cam.panY + doc.height * cam.zoom))
 	if (spanY1 > spanY0) {
 		ctx.fillStyle = ruler.artSpanBg
-		ctx.fillRect(0, spanY0, RULER_PX, spanY1 - spanY0)
+		ctx.fillRect(0, spanY0, rulerX, spanY1 - spanY0)
 	}
 
-	ctx.font = '9.5px "Source Code Pro", monospace'
+	ctx.font = '9px "Source Code Pro", monospace'
+	ctx.textBaseline = 'alphabetic'
 	const startY = Math.floor((RULER_PX - cam.panY) / cam.zoom / major) * major
 	const endY = Math.ceil((h - cam.panY) / cam.zoom / major) * major
+	const majorTickW = snapX(5)
+	const leftLabelX = snapX(9)
 	for (let ay = startY; ay <= endY; ay += major) {
-		const sy = Math.round(cam.panY + ay * cam.zoom) + 0.5
-		if (sy >= RULER_PX && sy <= h) {
+		const sy = snapY(cam.panY + ay * cam.zoom)
+		if (sy >= rulerY && sy <= h) {
 			ctx.fillStyle = ruler.majorTick
-			ctx.fillRect(RULER_PX - 6, sy, 6, 1)
+			ctx.fillRect(rulerX - majorTickW, sy, majorTickW, tickH1)
 			ctx.save()
 			ctx.fillStyle = ay >= 0 && ay <= doc.height ? ruler.label : ruler.outsideLabel
-			ctx.translate(10, sy + 3)
+			ctx.translate(leftLabelX, snapY(sy + 2.5))
 			ctx.rotate(-Math.PI / 2)
 			ctx.textAlign = 'right'
 			ctx.fillText(String(ay), 0, 0)
@@ -794,34 +1866,33 @@ export function drawViewportOverlay({
 		if (showMinor) {
 			ctx.fillStyle = ruler.minorTick
 			for (let m = 1; m < subdivisions; m++) {
-				const my = Math.round(cam.panY + (ay + m * minorStep) * cam.zoom) + 0.5
-				if (my < RULER_PX || my > h) continue
-				const tickW = subdivisions % 2 === 0 && m === subdivisions / 2 ? 4.5 : 3
-				ctx.fillRect(RULER_PX - tickW, my, tickW, 1)
+				const my = snapY(cam.panY + (ay + m * minorStep) * cam.zoom)
+				if (my < rulerY || my > h) continue
+				const tickW = snapX(subdivisions % 2 === 0 && m === subdivisions / 2 ? 4 : 2)
+				ctx.fillRect(rulerX - tickW, my, tickW, tickH1)
 			}
 		}
 	}
 
-	if (pointerArt && pointerArt.sy >= RULER_PX && pointerArt.sy <= h) {
+	if (pointerArt && pointerArt.sy >= rulerY && pointerArt.sy <= h) {
 		ctx.fillStyle = ruler.cursorTick
-		ctx.fillRect(0, Math.round(pointerArt.sy) - 0.5, RULER_PX, 1.5)
+		ctx.fillRect(0, snapY(pointerArt.sy), rulerX, tickH1)
 	}
 	ctx.restore()
 
-	// Corner Origin Cap & Hairline Borders
+	// Corner Origin Cap & Crisp Physical-Pixel Borders
 	ctx.fillStyle = ruler.cornerBg
-	ctx.fillRect(0, 0, RULER_PX, RULER_PX)
+	ctx.fillRect(0, 0, rulerX, rulerY)
+	ctx.save()
 	ctx.fillStyle = ruler.outsideLabel
-	ctx.font = '600 8px "Source Code Pro", monospace'
-	ctx.fillText('px', 3, 12.5)
-	ctx.strokeStyle = ruler.border
-	ctx.lineWidth = 1
-	ctx.beginPath()
-	ctx.moveTo(0, RULER_PX - 0.5)
-	ctx.lineTo(w, RULER_PX - 0.5)
-	ctx.moveTo(RULER_PX - 0.5, 0)
-	ctx.lineTo(RULER_PX - 0.5, h)
-	ctx.stroke()
+	ctx.font = '600 7.5px "Source Code Pro", monospace'
+	ctx.textAlign = 'center'
+	ctx.textBaseline = 'middle'
+	ctx.fillText('px', snapX(rulerX * 0.5), snapY(rulerY * 0.5 + 0.5))
+	ctx.restore()
+	ctx.fillStyle = ruler.border
+	ctx.fillRect(0, rulerY - tickH1, w, tickH1)
+	ctx.fillRect(rulerX - tickW1, 0, tickW1, h)
 
 	ctx.restore()
 }

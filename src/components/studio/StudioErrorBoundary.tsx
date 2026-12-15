@@ -1,9 +1,11 @@
 // Studio Error Boundary
 // ---------------------
-// Description: Catches unexpected React render exceptions and offers reload or safe workspace reset.
+// Description: Catches unexpected React render exceptions and offers resume, backup download, reload, or reset.
 
 import { Component, type ErrorInfo, type ReactNode } from 'react'
-import { clearAutosave, clearWorkspaceRecord } from '../../lib/localFiles'
+import { translate } from '../../lib/i18n'
+import { clearAutosave, clearWorkspaceRecord, downloadBytesFile } from '../../lib/localFiles'
+import { useStudioStore } from '../../store/studioStore'
 
 interface Props {
 	children: ReactNode
@@ -24,6 +26,35 @@ export class StudioErrorBoundary extends Component<Props, State> {
 		console.error('ImageLab Studio crashed:', error, info.componentStack)
 	}
 
+	private handleResume = () => {
+		this.setState({ error: null })
+	}
+
+	private handleDownloadBackup = () => {
+		try {
+			const st = useStudioStore.getState()
+			const payload = JSON.stringify(
+				{
+					exportedAt: new Date().toISOString(),
+					activeDocId: st.activeDocId,
+					documents: st.documents.map((d) => ({
+						...d,
+						history: d.history.slice(-10)
+					}))
+				},
+				null,
+				2
+			)
+			downloadBytesFile(
+				`imagelab-recovery-${Date.now()}.json`,
+				new Blob([payload], { type: 'application/json' }),
+				'application/json'
+			)
+		} catch {
+			// Best-effort backup
+		}
+	}
+
 	private handleResetAndReload = async () => {
 		await Promise.all([clearWorkspaceRecord(), clearAutosave()])
 		window.location.reload()
@@ -32,33 +63,52 @@ export class StudioErrorBoundary extends Component<Props, State> {
 	public render() {
 		if (!this.state.error) return this.props.children
 
+		let locale: 'en' | 'fr' = 'en'
+		try {
+			locale = useStudioStore.getState().settings.locale === 'fr' ? 'fr' : 'en'
+		} catch {
+			locale = 'en'
+		}
+		const t = (key: Parameters<typeof translate>[1]) => translate(locale, key)
+
 		return (
 			<div className="bg-well text-ink flex h-dvh w-screen items-center justify-center p-6">
-				<div className="floating-panel border-border-strong max-w-md space-y-4 border p-6 text-xs">
+				<div className="floating-panel border-border-strong max-w-lg space-y-4 border p-6 text-xs">
 					<div className="space-y-1">
-						<h1 className="font-heading text-base">Something went wrong</h1>
-						<p className="text-ink-muted">
-							ImageLab encountered an unexpected UI error. Your last autosaved workspace is still
-							stored locally.
-						</p>
+						<h1 className="font-heading text-base">{t('errorBoundaryTitle')}</h1>
+						<p className="text-ink-muted">{t('errorBoundaryMessage')}</p>
 					</div>
 					<pre className="bg-surface border-border-subtle text-danger max-h-32 overflow-auto rounded border p-2 font-mono text-[11px] whitespace-pre-wrap">
 						{this.state.error.message || 'Unknown error'}
 					</pre>
-					<div className="flex items-center justify-end gap-2">
+					<div className="flex flex-wrap items-center justify-end gap-2">
+						<button
+							type="button"
+							onClick={this.handleDownloadBackup}
+							className="border-border-strong hover:bg-hover text-ink rounded border px-3 py-1.5 font-medium"
+						>
+							{t('downloadBackup')}
+						</button>
 						<button
 							type="button"
 							onClick={() => void this.handleResetAndReload()}
 							className="border-border-strong hover:bg-hover text-danger rounded border px-3 py-1.5 font-medium"
 						>
-							Reset Saved Workspace
+							{t('resetSavedWorkspace')}
+						</button>
+						<button
+							type="button"
+							onClick={this.handleResume}
+							className="border-border-strong hover:bg-hover text-ink rounded border px-3 py-1.5 font-medium"
+						>
+							{t('tryResume')}
 						</button>
 						<button
 							type="button"
 							onClick={() => window.location.reload()}
 							className="bg-accent text-on-accent rounded px-3 py-1.5 font-medium hover:opacity-90"
 						>
-							Reload Studio
+							{t('reloadStudio')}
 						</button>
 					</div>
 				</div>
@@ -66,4 +116,3 @@ export class StudioErrorBoundary extends Component<Props, State> {
 		)
 	}
 }
-

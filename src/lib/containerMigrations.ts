@@ -3,7 +3,7 @@
 // Description: Validates project.json payloads on open, backfills defaults for older minor
 // revisions, preserves unknown extension namespaces, and runs declarative v->v+1 migrations.
 
-export const IMAGELAB_SCHEMA_REVISION = '1.2'
+export const IMAGELAB_SCHEMA_REVISION = '1.7'
 
 export type ContainerErrorCode =
 	'invalid_archive' | 'unsupported_version' | 'integrity_failed' | 'invalid_schema'
@@ -60,13 +60,13 @@ export function validateAndNormalizeProjectV1(raw: unknown): Record<string, unkn
 	if (typeof raw.name !== 'string' || raw.name.length === 0) {
 		throw new ContainerFormatError('invalid_schema', 'project.json is missing a valid "name"')
 	}
-	if (typeof raw.width !== 'number' || !Number.isFinite(raw.width) || raw.width < 64) {
+	if (typeof raw.width !== 'number' || !Number.isFinite(raw.width) || raw.width < 8) {
 		throw new ContainerFormatError(
 			'invalid_schema',
 			`project.json has invalid "width": ${String(raw.width)}`
 		)
 	}
-	if (typeof raw.height !== 'number' || !Number.isFinite(raw.height) || raw.height < 64) {
+	if (typeof raw.height !== 'number' || !Number.isFinite(raw.height) || raw.height < 8) {
 		throw new ContainerFormatError(
 			'invalid_schema',
 			`project.json has invalid "height": ${String(raw.height)}`
@@ -101,8 +101,14 @@ export function validateAndNormalizeProjectV1(raw: unknown): Record<string, unkn
 			zDepth: typeof item.zDepth === 'number' ? item.zDepth : 0.5,
 			maskInverted: typeof item.maskInverted === 'boolean' ? item.maskInverted : false,
 			maskFeather: typeof item.maskFeather === 'number' ? item.maskFeather : 0,
+			maskDisabled: typeof item.maskDisabled === 'boolean' ? item.maskDisabled : undefined,
+			maskDensity:
+				typeof item.maskDensity === 'number' && Number.isFinite(item.maskDensity)
+					? Math.max(0, Math.min(1, item.maskDensity))
+					: undefined,
 			clippedToBelow: typeof item.clippedToBelow === 'boolean' ? item.clippedToBelow : undefined,
 			alphaLock: typeof item.alphaLock === 'boolean' ? item.alphaLock : undefined,
+			isAiGuide: typeof item.isAiGuide === 'boolean' ? item.isAiGuide : undefined,
 			colorTag:
 				typeof item.colorTag === 'string' &&
 				['none', 'copper', 'amber', 'sage', 'slate', 'crimson'].includes(item.colorTag)
@@ -124,7 +130,8 @@ export function validateAndNormalizeProjectV1(raw: unknown): Record<string, unkn
 				...(typeof adj.dehaze === 'number' ? { dehaze: adj.dehaze } : {}),
 				...(Array.isArray(adj.shadowTint) ? { shadowTint: adj.shadowTint } : {}),
 				...(Array.isArray(adj.midtoneTint) ? { midtoneTint: adj.midtoneTint } : {}),
-				...(Array.isArray(adj.highlightTint) ? { highlightTint: adj.highlightTint } : {})
+				...(Array.isArray(adj.highlightTint) ? { highlightTint: adj.highlightTint } : {}),
+				...(isPlainObject(adj.curves) ? { curves: adj.curves } : {})
 			},
 			extensions: isPlainObject(item.extensions) ? item.extensions : undefined
 		}
@@ -147,6 +154,15 @@ export function validateAndNormalizeProjectV1(raw: unknown): Record<string, unkn
 		layers: normalizedLayers,
 		groups: Array.isArray(raw.groups) ? raw.groups : undefined,
 		postFx: isPlainObject(raw.postFx) ? raw.postFx : undefined,
+		domainProfile:
+			typeof raw.domainProfile === 'string' &&
+			['freeform', 'pixel-16-cozy', 'pixel-32-iso', 'icon-pack', 'sticker-pack'].includes(
+				raw.domainProfile
+			)
+				? raw.domainProfile
+				: undefined,
+		styleBible: isPlainObject(raw.styleBible) ? raw.styleBible : undefined,
+		pixelArtMode: typeof raw.pixelArtMode === 'boolean' ? raw.pixelArtMode : undefined,
 		guides: Array.isArray(raw.guides)
 			? raw.guides
 					.filter(
@@ -201,6 +217,8 @@ export function validateAndNormalizeProjectV1(raw: unknown): Record<string, unkn
 		references: Array.isArray(raw.references) ? raw.references : [],
 		brandKit: isPlainObject(raw.brandKit) ? raw.brandKit : { swatches: [], fonts: [] },
 		conversation: Array.isArray(raw.conversation) ? raw.conversation : [],
+		timeline: isPlainObject(raw.timeline) ? raw.timeline : undefined,
+		snapshots: Array.isArray(raw.snapshots) ? raw.snapshots : undefined,
 		extensions: isPlainObject(raw.extensions) ? raw.extensions : undefined
 	}
 }

@@ -23,7 +23,8 @@ description: >-
 
 ## 3. Modern Web Platform Primitives & Accessibility
 
-- **Modals:** Native `<dialog closedby="any">` via `showModal()` (`useNativeDialog.ts`). Never add `role="dialog"` or `aria-modal`, never set `display` on bare `dialog`.
+- **Modals:** Native `<dialog closedby="any">` via `showModal()` (`useNativeDialog.ts`). Never add `role="dialog"` or `aria-modal`, never set `display` on bare `dialog`. For full-height split dialogs (like `ExportDialog`), use `dialog[open].ds-dialog-shell` (`display: flex; flex-direction: column; height: min(84dvh, 620px); max-height: 88dvh;`) with `min-h-0 flex-1` body columns so footers never clip on short viewports.
+- **Zero Gratuitous Explainer Copy:** Keep dialogs, tabs, and inspectors free of unsolicited prose paragraphs or explanatory cards — use terse technical labels and put optional hints in `title` tooltips only.
 - **Toolbars & Layer Menus:** `role="toolbar"`, `role="group"`, `role="separator"`, `aria-pressed` on mode/toggle controls, `focusgroup` + `useToolbarRoving` fallback. Layer rows support `tabIndex={0}`, `Shift+F10` / `ContextMenu`, and an explicit `⋯` (`MoreHorizontal`) menu button.
 - **Fusion 360 Parametric Timeline & Icons (`StudioIcons.tsx`, `BottomBar.tsx`):** Compact `26×24` feature tiles + rollback pin + floating `.ds-tooltip` + micro-transport controls + active feature badge.
 

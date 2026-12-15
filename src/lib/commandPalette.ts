@@ -40,7 +40,6 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
 		id: 'cutout',
 		label: 'AI: Cutout Subject to RGBA',
 		keywords: ['cutout', 'alpha', 'transparent', 'remove background', 'ai'],
-		shortcut: 'K',
 		category: 'ai'
 	},
 	{
@@ -50,23 +49,95 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
 		category: 'ai'
 	},
 	{
+		id: 'select-subject',
+		label: 'Smart Select: Select Subject (Local WebGPU $0)',
+		keywords: ['select', 'subject', 'smart', 'birefnet', 'hair', 'cutout', 'background'],
+		category: 'tool'
+	},
+	{
+		id: 'smart-object',
+		label: 'Smart Select: Interactive Object Tool (EdgeTAM)',
+		keywords: ['smart', 'object', 'sam', 'edgetam', 'pin', 'hover', 'select'],
+		category: 'tool'
+	},
+	{
+		id: 'smart-wand',
+		label: 'Smart Select: CIELAB Smart Wand',
+		keywords: ['wand', 'magic', 'color', 'flood', 'cielab', 'select'],
+		category: 'tool'
+	},
+	{
+		id: 'smart-brush',
+		label: 'Smart Select: Quick Select Edge Brush',
+		keywords: ['quick', 'brush', 'smart', 'edge', 'select'],
+		category: 'tool'
+	},
+	{
+		id: 'refine-selection',
+		label: 'Smart Select: Refine Selection Edges (Guided Filter)',
+		keywords: ['refine', 'hair', 'matte', 'edge', 'feather', 'select'],
+		category: 'tool'
+	},
+	{
+		id: 'magic-remove',
+		label: 'AI Magic Remove Selected Object (NB3)',
+		keywords: ['magic', 'remove', 'erase', 'inpaint', 'delete', 'object', 'clean', 'ai'],
+		category: 'ai'
+	},
+	{
+		id: 'invert-selection',
+		label: 'Selection: Invert Selection',
+		keywords: ['invert', 'selection', 'flip', 'marquee'],
+		shortcut: 'Ctrl+Shift+I',
+		category: 'tool'
+	},
+	{
 		id: 'relight',
-		label: 'Toggle 3D Relighting Mode',
+		label: '3D Relighting Tool & Rig',
 		keywords: ['relight', 'light', '3d', 'shader'],
-		shortcut: 'L',
+		shortcut: 'K',
 		category: 'view'
 	},
 	{
 		id: 'wipe',
 		label: 'Toggle Before / After Split Wipe',
 		keywords: ['wipe', 'compare', 'before', 'after', 'split'],
-		shortcut: 'W',
 		category: 'view'
+	},
+	{
+		id: 'add-ai-guide',
+		label: 'Add Non-Exporting AI Guide Sketch Layer',
+		keywords: ['guide', 'ai', 'sketch', 'doodle', 'annotation', 'layer'],
+		category: 'layer'
 	},
 	{
 		id: 'toggle-scopes',
 		label: 'Toggle RGB / Luma Scopes',
 		keywords: ['scopes', 'histogram', 'waveform', 'rgb', 'color'],
+		category: 'view'
+	},
+	{
+		id: 'toggle-history-panel',
+		label: 'Toggle Dockable History & Snapshots Panel',
+		keywords: ['history', 'undo', 'redo', 'snapshots', 'panel', 'photoshop'],
+		category: 'view'
+	},
+	{
+		id: 'capture-snapshot',
+		label: 'History: Capture Named Snapshot',
+		keywords: ['snapshot', 'checkpoint', 'history', 'save', 'compare'],
+		category: 'view'
+	},
+	{
+		id: 'toggle-procedural-timeline',
+		label: 'Toggle Fusion 360 Procedural Timeline',
+		keywords: ['procedural', 'timeline', 'fusion', 'rollback', 'features', 'history'],
+		category: 'view'
+	},
+	{
+		id: 'play-build-replay',
+		label: 'Procedural Timeline: Play / Pause Build Replay',
+		keywords: ['play', 'replay', 'build', 'timeline', 'procedural', 'fusion', 'animate'],
 		category: 'view'
 	},
 	{
@@ -80,6 +151,44 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
 		label: 'Add Live Text Layer',
 		keywords: ['text', 'type', 'font', 'label'],
 		shortcut: 'T',
+		category: 'layer'
+	},
+	{
+		id: 'tool-gradient',
+		label: 'Gradient Fill Tool (Linear / Radial / Conic)',
+		keywords: ['gradient', 'fill', 'linear', 'radial', 'conic', 'ramp'],
+		shortcut: 'G',
+		category: 'tool'
+	},
+	{
+		id: 'tool-bucket',
+		label: 'Paint Bucket Flood-Fill Tool (Color / Pattern)',
+		keywords: ['bucket', 'flood', 'fill', 'paint', 'pattern'],
+		shortcut: 'Shift+G',
+		category: 'tool'
+	},
+	{
+		id: 'open-procedural',
+		label: 'Procedural Vector Studio (21 blob-creator Generators)…',
+		keywords: ['procedural', 'blob', 'truchet', 'bauhaus', 'topo', 'leaf', 'svg', 'vector', 'mask'],
+		category: 'layer'
+	},
+	{
+		id: 'define-pattern-layer',
+		label: 'Pattern: Save Active Layer to Pattern Library',
+		keywords: ['pattern', 'define', 'swatch', 'tile', 'save', 'custom'],
+		category: 'layer'
+	},
+	{
+		id: 'toggle-wrap-grid',
+		label: 'View: Toggle Seamless Tile Wrap-Around (Grid)',
+		keywords: ['wrap', 'seamless', 'tile', 'repeat', 'pattern', 'paint'],
+		category: 'view'
+	},
+	{
+		id: 'offset-50',
+		label: 'Pattern: Offset Layer 50% (Seam Check Wrap)',
+		keywords: ['offset', '50', 'seam', 'wrap', 'tile', 'seamless', 'pattern'],
 		category: 'layer'
 	},
 	{
@@ -164,6 +273,70 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
 		payload: 'select'
 	},
 	{
+		id: 'tool:direct-select',
+		label: 'Tool: Direct Select (Bezier Nodes)',
+		keywords: ['tool', 'direct', 'node', 'anchor', 'bezier', 'vector'],
+		shortcut: 'A',
+		category: 'tool',
+		payload: 'direct-select'
+	},
+	{
+		id: 'tool:marquee',
+		label: 'Tool: Marquee Selection',
+		keywords: ['tool', 'marquee', 'rect', 'ellipse', 'selection'],
+		shortcut: 'M',
+		category: 'tool',
+		payload: 'marquee'
+	},
+	{
+		id: 'tool:lasso',
+		label: 'Tool: Lasso (Freehand / Polygonal / Magnetic)',
+		keywords: ['tool', 'lasso', 'polygonal', 'magnetic', 'selection'],
+		shortcut: 'L',
+		category: 'tool',
+		payload: 'lasso'
+	},
+	{
+		id: 'tool:smart-select',
+		label: 'Tool: Smart Select (Object / Brush / Wand / Range)',
+		keywords: ['tool', 'smart', 'wand', 'object', 'quick', 'selection'],
+		shortcut: 'W',
+		category: 'tool',
+		payload: 'smart-select'
+	},
+	{
+		id: 'tool:crop',
+		label: 'Tool: Crop & Generative Expand',
+		keywords: ['tool', 'crop', 'trim', 'expand'],
+		shortcut: 'C',
+		category: 'tool',
+		payload: 'crop'
+	},
+	{
+		id: 'tool:pixel-pencil',
+		label: 'Tool: Pixel Pencil (1px / 2px + Mirror-X)',
+		keywords: ['tool', 'pixel', 'pencil', 'sprite', '16px', 'grid'],
+		shortcut: 'N',
+		category: 'tool',
+		payload: 'pixel-pencil'
+	},
+	{
+		id: 'tool:heal',
+		label: 'Tool: Spot Healing Brush & Clone Stamp ($0)',
+		keywords: ['tool', 'heal', 'spot', 'clone', 'stamp', 'blemish', 'retouch'],
+		shortcut: 'J',
+		category: 'tool',
+		payload: 'heal'
+	},
+	{
+		id: 'tool:tone-brush',
+		label: 'Tool: Dodge, Burn & Sponge Tonal Brush',
+		keywords: ['tool', 'dodge', 'burn', 'sponge', 'exposure', 'retouch'],
+		shortcut: 'O',
+		category: 'tool',
+		payload: 'tone-brush'
+	},
+	{
 		id: 'tool:hand',
 		label: 'Tool: Hand Pan',
 		keywords: ['tool', 'hand', 'pan'],
@@ -181,40 +354,32 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
 	},
 	{
 		id: 'tool:paint',
-		label: 'Tool: Brush Paint',
-		keywords: ['tool', 'paint', 'brush', 'draw'],
-		shortcut: 'P',
+		label: 'Tool: Brush (Layer Pixels / Mask / AI Mask)',
+		keywords: ['tool', 'paint', 'brush', 'draw', 'mask'],
+		shortcut: 'B',
 		category: 'tool',
 		payload: 'paint'
 	},
 	{
-		id: 'tool:mask-brush',
-		label: 'Tool: Mask Brush',
-		keywords: ['tool', 'mask', 'brush'],
-		shortcut: 'B',
-		category: 'tool',
-		payload: 'mask-brush'
-	},
-	{
-		id: 'tool:mask-eraser',
-		label: 'Tool: Eraser',
-		keywords: ['tool', 'eraser', 'erase'],
+		id: 'tool:eraser',
+		label: 'Tool: Eraser (Pixel Alpha / Layer Mask)',
+		keywords: ['tool', 'eraser', 'erase', 'alpha', 'mask'],
 		shortcut: 'E',
 		category: 'tool',
-		payload: 'mask-eraser'
+		payload: 'eraser'
 	},
 	{
-		id: 'tool:doodle',
-		label: 'Tool: AI Doodle Guide',
-		keywords: ['tool', 'doodle', 'sketch'],
-		shortcut: 'D',
+		id: 'tool:pen',
+		label: 'Tool: Bezier Pen & Curvature',
+		keywords: ['tool', 'pen', 'bezier', 'path', 'curve', 'vector'],
+		shortcut: 'P',
 		category: 'tool',
-		payload: 'doodle'
+		payload: 'pen'
 	},
 	{
 		id: 'tool:shape',
-		label: 'Tool: Vector Shape',
-		keywords: ['tool', 'shape', 'vector', 'rectangle', 'circle'],
+		label: 'Tool: Vector Shape & Pathfinder',
+		keywords: ['tool', 'shape', 'vector', 'rectangle', 'circle', 'boolean', 'pathfinder'],
 		shortcut: 'U',
 		category: 'tool',
 		payload: 'shape'
@@ -229,9 +394,9 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
 	},
 	{
 		id: 'tool:light',
-		label: 'Tool: 3D Light',
+		label: 'Tool: 3D Light Gizmo',
 		keywords: ['tool', 'light', '3d', 'relight'],
-		shortcut: 'L',
+		shortcut: 'K',
 		category: 'tool',
 		payload: 'light'
 	},
@@ -242,14 +407,6 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
 		shortcut: 'I',
 		category: 'tool',
 		payload: 'eyedropper'
-	},
-	{
-		id: 'tool:wipe',
-		label: 'Tool: Split Wipe',
-		keywords: ['tool', 'wipe', 'compare'],
-		shortcut: 'W',
-		category: 'tool',
-		payload: 'wipe'
 	},
 	{
 		id: 'demo-mug',
@@ -265,8 +422,8 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
 	},
 	{
 		id: 'export',
-		label: 'Export Image / .imagelab / SVG',
-		keywords: ['export', 'save', 'png', 'svg', 'zip'],
+		label: 'Export Studio (PNG / WebP / AVIF / PSD / .imagelab)',
+		keywords: ['export', 'save', 'png', 'webp', 'jpeg', 'avif', 'psd', 'photoshop', 'svg', 'zip'],
 		shortcut: 'Ctrl+Shift+E',
 		category: 'file'
 	},

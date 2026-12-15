@@ -3,6 +3,15 @@
 // Description: Single network facade (axios) for OpenRouter chat/completions and Gemini v1beta/interactions.
 
 import axios from 'axios'
+import { DEFAULT_COZY_16_STYLE_BIBLE, expandRampTo5HueShifted, normalizeHex } from './oklabPalette'
+import {
+	estimateModelImageCostUsd,
+	getCachedOpenRouterModels,
+	isOpenRouterCatalogFresh,
+	type OpenRouterModelCatalog,
+	parseOpenRouterModelsPayload,
+	setCachedOpenRouterModels
+} from './openRouterModels'
 import { computeUsageCostUsd, IMAGE_TOKENS_BY_TIER } from './pricing'
 import {
 	buildCutoutPrompt,
@@ -18,8 +27,12 @@ import type {
 	AiRequest,
 	AiResponse,
 	ApiSettings,
+	DomainProfileId,
 	OpenRouterBudget,
-	ProviderId
+	PaletteRamp,
+	ProviderId,
+	ReferenceSlot,
+	StyleBible
 } from './types'
 
 export type AiErrorKind =
@@ -220,20 +233,25 @@ async function runViaOpenRouter(
 	}
 	messages.push({ role: 'user', content: userContent })
 
+	const activeModel = (req.modelOverride || settings.model).trim() || settings.model
+	const isGeminiFamily = activeModel.includes('gemini') || activeModel.includes('nano-banana')
+
 	const imageConfig: Record<string, unknown> = {
 		aspect_ratio: req.aspectRatio,
 		image_size: req.resolution
 	}
-	if (req.transparent || req.action === 'cutout') {
+	if ((req.transparent || req.action === 'cutout') && isGeminiFamily) {
 		imageConfig.background = 'transparent'
 	}
 
 	const body: Record<string, unknown> = {
-		model: settings.model,
+		model: activeModel,
 		modalities: ['image', 'text'],
 		messages,
-		image_config: imageConfig,
-		reasoning: { effort: req.effort }
+		image_config: imageConfig
+	}
+	if (isGeminiFamily) {
+		body.reasoning = { effort: req.effort }
 	}
 	if (typeof req.seed === 'number' && Number.isFinite(req.seed)) {
 		body.seed = Math.round(req.seed)
@@ -256,13 +274,56 @@ async function runViaOpenRouter(
 
 	const durationMs = Math.round(performance.now() - t0)
 	const msg = res.data?.choices?.[0]?.message ?? {}
-	const rawImages = (msg.images ?? []) as Array<{ image_url?: { url?: string }; url?: string }>
+	const rawImages = (msg.images ?? []) as Array<
+		string | { image_url?: { url?: string }; url?: string; b64_json?: string; data?: string }
+	>
 	const images: AiOutputImage[] = []
-	for (const im of rawImages) {
-		const url = im.image_url?.url ?? im.url
-		if (!url) continue
+	const pushDataOrUrl = (url?: string, b64?: string) => {
+		if (b64) {
+			images.push({ dataUrl: `data:image/png;base64,${b64}`, mimeType: 'image/png' })
+			return
+		}
+		if (!url) return
 		const mimeMatch = /^data:([^;]+);/i.exec(url)
 		images.push({ dataUrl: url, mimeType: mimeMatch ? mimeMatch[1] : 'image/png' })
+	}
+
+	for (const im of rawImages) {
+		if (typeof im === 'string') {
+			pushDataOrUrl(im)
+		} else if (im && typeof im === 'object') {
+			pushDataOrUrl(im.image_url?.url ?? im.url, im.b64_json ?? im.data)
+		}
+	}
+
+	// Fallback for OpenRouter models that emit image blocks inside `message.content`
+	if (images.length === 0 && Array.isArray(msg.content)) {
+		for (const part of msg.content as Array<Record<string, unknown>>) {
+			if (!part || typeof part !== 'object') continue
+			const pType = String(part.type ?? '')
+			if (pType === 'image_url' || pType === 'output_image' || pType === 'image') {
+				const nested =
+					part.image_url && typeof part.image_url === 'object'
+						? (part.image_url as Record<string, unknown>)
+						: part
+				const url =
+					typeof nested.url === 'string'
+						? nested.url
+						: typeof part.image_url === 'string'
+							? part.image_url
+							: undefined
+				const b64 =
+					typeof nested.b64_json === 'string'
+						? nested.b64_json
+						: typeof nested.data === 'string'
+							? nested.data
+							: undefined
+				pushDataOrUrl(url, b64)
+			}
+		}
+	} else if (images.length === 0 && typeof msg.content === 'string') {
+		const inlineMatch = /data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+/.exec(msg.content)
+		if (inlineMatch) pushDataOrUrl(inlineMatch[0])
 	}
 
 	if (images.length === 0) {
@@ -279,12 +340,14 @@ async function runViaOpenRouter(
 	const costUsd =
 		typeof usage.cost === 'number'
 			? usage.cost
-			: computeUsageCostUsd({
-					promptTokens,
-					reasoningTokens,
-					imageTokens,
-					webSearch: req.webSearch
-				})
+			: isGeminiFamily
+				? computeUsageCostUsd({
+						promptTokens,
+						reasoningTokens,
+						imageTokens,
+						webSearch: req.webSearch
+					})
+				: estimateModelImageCostUsd(activeModel, images.length)
 
 	return {
 		images,
@@ -292,7 +355,7 @@ async function runViaOpenRouter(
 		reasoningText: typeof msg.reasoning === 'string' ? msg.reasoning : undefined,
 		reasoningDetails: Array.isArray(msg.reasoning_details) ? msg.reasoning_details : undefined,
 		providerUsed: 'openrouter',
-		modelUsed: String(res.data?.model ?? settings.model),
+		modelUsed: String(res.data?.model ?? activeModel),
 		promptTokens,
 		reasoningTokens,
 		imageTokens,
@@ -309,7 +372,8 @@ async function runViaGeminiDirect(
 ): Promise<AiResponse> {
 	const t0 = performance.now()
 	const promptText = resolvePrompt(req)
-	const geminiModel = settings.model.replace(/^google\//, '')
+	const activeModel = (req.modelOverride || settings.model).trim() || settings.model
+	const geminiModel = activeModel.replace(/^google\//, '')
 
 	const inputBlocks: Array<Record<string, unknown>> = [{ type: 'text', text: promptText }]
 	if (req.sourceImageDataUrl) {
@@ -478,5 +542,229 @@ export async function runNanoBanana(
 			throw new AiClientError('network', msg, status)
 		}
 		throw new AiClientError('network', err instanceof Error ? err.message : 'Unknown API error')
+	}
+}
+
+export async function fetchOpenRouterModelCatalog(
+	forceRefresh = false
+): Promise<OpenRouterModelCatalog> {
+	if (!forceRefresh && isOpenRouterCatalogFresh()) {
+		return getCachedOpenRouterModels()
+	}
+	try {
+		const res = await axios.get('https://openrouter.ai/api/v1/models', {
+			timeout: 15000
+		})
+		const parsed = parseOpenRouterModelsPayload(res.data?.data)
+		const next: OpenRouterModelCatalog = {
+			fetchedAt: Date.now(),
+			imageModels: parsed.imageModels,
+			visionModels: parsed.visionModels
+		}
+		setCachedOpenRouterModels(next)
+		return getCachedOpenRouterModels()
+	} catch {
+		return getCachedOpenRouterModels()
+	}
+}
+
+const STYLE_BIBLE_SYSTEM_PROMPT = `You are a senior 2D game & digital art director (ported from sprite_creator's Style Bible pipeline).
+Analyze the user's reference moodboard images and art-direction notes to produce a cohesive JSON StyleBible.
+Rules:
+1. Detect genuine visual contradictions across references (e.g. isometric vs 3/4 orthographic top-down, incompatible lighting or outline styles) and propose clear resolutions.
+2. Build 8 to 12 named 5-tone hue-shifted color ramps ordered dark -> light (cool-shifted shadows -> midtone -> warm-shifted highlights), e.g. grass, dirt, wood, stone, foliage, water, skin, outfit, accent, outline.
+3. Return ONLY valid JSON matching this schema:
+{
+  "name": "string",
+  "summary": "string",
+  "pixelScaleHint": "string",
+  "perspectiveRule": "string",
+  "outlineStyle": "tinted_dark" | "pure_black" | "none",
+  "outlineColor": "#rrggbb",
+  "lightDirection": "string",
+  "shadingRampLength": 5,
+  "ditheringPolicy": "string",
+  "antiAliasingAllowed": false,
+  "proportionNotes": "string",
+  "simplificationRules": ["string"],
+  "negativeRules": ["string"],
+  "paletteRamps": [{"name": "string", "colors": ["#rrggbb", "#rrggbb", "#rrggbb", "#rrggbb", "#rrggbb"]}],
+  "contradictions": [{"aspect": "string", "issue": "string", "suggestedResolution": "string"}]
+}`
+
+function extractJsonObject(rawText: string): Record<string, unknown> {
+	let cleaned = rawText.trim()
+	if (cleaned.startsWith('```')) {
+		cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
+	}
+	try {
+		return JSON.parse(cleaned) as Record<string, unknown>
+	} catch {
+		const start = cleaned.indexOf('{')
+		const end = cleaned.lastIndexOf('}')
+		if (start !== -1 && end > start) {
+			return JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>
+		}
+		throw new AiClientError('validation', 'Vision model returned invalid Style Bible JSON.')
+	}
+}
+
+export async function analyzeStyleBibleViaAi(
+	opts: {
+		loreNotes: string
+		domainProfile: DomainProfileId
+		references: ReferenceSlot[]
+		visionModel?: string
+	},
+	settings: ApiSettings,
+	signal?: AbortSignal
+): Promise<{ bible: StyleBible; costUsd: number; durationMs: number }> {
+	const apiKey = getEffectiveKey('openrouter', settings)
+	if (!apiKey) {
+		throw new AiClientError(
+			'missing_key',
+			'Style Bible vision analysis uses OpenRouter. Add an OpenRouter API key in Settings.'
+		)
+	}
+
+	const t0 = performance.now()
+	const model = opts.visionModel?.trim() || 'google/gemini-2.5-flash'
+	const content: Array<Record<string, unknown>> = [
+		{
+			type: 'text',
+			text: `Target Domain Profile: ${opts.domainProfile}\nNotes / Lore:\n${opts.loreNotes.trim() || 'Derive cohesive visual rules and 5-tone OKLab ramps from the attached references.'}`
+		}
+	]
+	for (const ref of opts.references.filter((r) => r.enabled).slice(0, 10)) {
+		content.push({
+			type: 'text',
+			text: `Reference "${ref.label}" (role: ${ref.role})`
+		})
+		content.push({
+			type: 'image_url',
+			image_url: { url: ref.dataUrl }
+		})
+	}
+
+	try {
+		const res = await axios.post(
+			'https://openrouter.ai/api/v1/chat/completions',
+			{
+				model,
+				temperature: 0.35,
+				response_format: { type: 'json_object' },
+				messages: [
+					{ role: 'system', content: STYLE_BIBLE_SYSTEM_PROMPT },
+					{ role: 'user', content }
+				]
+			},
+			{
+				headers: {
+					Authorization: `Bearer ${apiKey}`,
+					'Content-Type': 'application/json',
+					'HTTP-Referer':
+						typeof window !== 'undefined' ? window.location.origin : 'https://imagelab.local',
+					'X-Title': 'ImageLab Studio'
+				},
+				timeout: 120000,
+				signal
+			}
+		)
+
+		const durationMs = Math.round(performance.now() - t0)
+		const rawContent = res.data?.choices?.[0]?.message?.content
+		const text = Array.isArray(rawContent)
+			? rawContent
+					.map((p: Record<string, unknown>) => (typeof p?.text === 'string' ? p.text : ''))
+					.join('\n')
+			: String(rawContent ?? '')
+		const parsed = extractJsonObject(text)
+
+		const rawRamps = Array.isArray(parsed.paletteRamps) ? parsed.paletteRamps : []
+		const paletteRamps: PaletteRamp[] = []
+		for (const item of rawRamps) {
+			if (!item || typeof item !== 'object') continue
+			const rec = item as Record<string, unknown>
+			const name = typeof rec.name === 'string' && rec.name.trim() ? rec.name.trim() : 'ramp'
+			const rawCols = Array.isArray(rec.colors)
+				? rec.colors.filter((c): c is string => typeof c === 'string')
+				: []
+			const expanded = expandRampTo5HueShifted(rawCols)
+			if (expanded.length > 0) {
+				paletteRamps.push({ name, colors: expanded })
+			}
+		}
+		const safeRamps =
+			paletteRamps.length > 0 ? paletteRamps : DEFAULT_COZY_16_STYLE_BIBLE.paletteRamps
+		const outlineStyle =
+			parsed.outlineStyle === 'pure_black' || parsed.outlineStyle === 'none'
+				? parsed.outlineStyle
+				: 'tinted_dark'
+		const outlineColor =
+			typeof parsed.outlineColor === 'string' && normalizeHex(parsed.outlineColor)
+				? normalizeHex(parsed.outlineColor)
+				: '#1e191c'
+
+		const contradictions = Array.isArray(parsed.contradictions)
+			? parsed.contradictions
+					.filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object'))
+					.map((c) => ({
+						aspect: String(c.aspect ?? c.topic ?? 'Style'),
+						issue: String(c.issue ?? c.description ?? ''),
+						suggestedResolution: String(c.suggestedResolution ?? c.resolution ?? '')
+					}))
+			: []
+
+		const bible: StyleBible = {
+			name:
+				typeof parsed.name === 'string' && parsed.name.trim()
+					? parsed.name.trim()
+					: 'Custom Style Bible',
+			summary: typeof parsed.summary === 'string' ? parsed.summary : '',
+			pixelScaleHint:
+				typeof parsed.pixelScaleHint === 'string'
+					? parsed.pixelScaleHint
+					: DEFAULT_COZY_16_STYLE_BIBLE.pixelScaleHint,
+			perspectiveRule:
+				typeof parsed.perspectiveRule === 'string'
+					? parsed.perspectiveRule
+					: DEFAULT_COZY_16_STYLE_BIBLE.perspectiveRule,
+			outlineStyle,
+			outlineColor,
+			lightDirection:
+				typeof parsed.lightDirection === 'string'
+					? parsed.lightDirection
+					: DEFAULT_COZY_16_STYLE_BIBLE.lightDirection,
+			shadingRampLength: 5,
+			ditheringPolicy:
+				typeof parsed.ditheringPolicy === 'string'
+					? parsed.ditheringPolicy
+					: DEFAULT_COZY_16_STYLE_BIBLE.ditheringPolicy,
+			antiAliasingAllowed: Boolean(parsed.antiAliasingAllowed),
+			proportionNotes: typeof parsed.proportionNotes === 'string' ? parsed.proportionNotes : '',
+			simplificationRules: Array.isArray(parsed.simplificationRules)
+				? parsed.simplificationRules.filter((s): s is string => typeof s === 'string')
+				: DEFAULT_COZY_16_STYLE_BIBLE.simplificationRules,
+			negativeRules: Array.isArray(parsed.negativeRules)
+				? parsed.negativeRules.filter((s): s is string => typeof s === 'string')
+				: DEFAULT_COZY_16_STYLE_BIBLE.negativeRules,
+			paletteRamps: safeRamps,
+			flatPalette: safeRamps.flatMap((r) => r.colors),
+			contradictions
+		}
+
+		const usage = res.data?.usage ?? {}
+		const costUsd = typeof usage.cost === 'number' ? usage.cost : 0.004
+		return { bible, costUsd, durationMs }
+	} catch (err) {
+		if (err instanceof AiClientError) throw err
+		if (axios.isCancel(err)) throw new AiClientError('aborted', 'Request cancelled by user.')
+		if (axios.isAxiosError(err)) {
+			const status = err.response?.status
+			const msg =
+				(err.response?.data as { error?: { message?: string } })?.error?.message ?? err.message
+			throw new AiClientError('network', msg, status)
+		}
+		throw new AiClientError('network', err instanceof Error ? err.message : 'Vision API error')
 	}
 }

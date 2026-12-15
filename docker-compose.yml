@@ -37,4 +37,3 @@ services:
 volumes:
   imagelab_caddy_data:
   imagelab_caddy_config:
-

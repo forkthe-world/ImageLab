@@ -2,8 +2,8 @@
 // -----------------------------------
 // Description: Two-row bottom bar with non-destructive op history strip and fuzzy '/' command bar + status readout.
 
-import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Terminal } from 'lucide-react'
-import { Fragment, useRef, useState, type RefObject } from 'react'
+import { ChevronDown, ChevronUp, Terminal } from 'lucide-react'
+import { useRef, useState, type RefObject } from 'react'
 import {
 	PALETTE_COMMANDS,
 	buildDynamicLayerCommands,
@@ -15,26 +15,56 @@ import { formatUsd } from '../../lib/pricing'
 import { isDirectoryPickerSupported } from '../../lib/shootLibrary'
 import { useShootStore } from '../../store/shootStore'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
-import type { ToolId } from '../../lib/types'
-import { HISTORY_OP_ACCENT, HistoryOpIcon } from './StudioIcons'
+import type { SelectionShape, ToolId } from '../../lib/types'
+import { ProceduralTimelineBar } from './timeline/ProceduralTimelineBar'
+import { getActiveCompositor } from './Viewport'
+
+const MARQUEE_HINTS: Record<SelectionShape, string> = {
+	rect: 'Drag Rect · Shift+M cycle · Shift Add / Alt Sub · Ctrl+Shift+I Invert · Ctrl+J Layer',
+	ellipse:
+		'Drag Ellipse · Shift+M cycle · Shift Add / Alt Sub · Ctrl+Shift+I Invert · Ctrl+J Layer',
+	lasso: 'Freehand Lasso · Shift Add / Alt Sub · Ctrl+Shift+I Invert · Del Clear',
+	'poly-lasso':
+		'Click vertices or drag freehand · Shift 45° · Backspace undo · Enter/Dbl-Click close',
+	'magnetic-lasso':
+		'Trace near object contour (Sobel edge snap) · Click pins · Backspace undo · Enter/Dbl-Click close',
+	'smart-object':
+		'Click object (+) · Alt+Click exclude (−) · Drag box · Hover previews after first encode (Local $0)',
+	'smart-brush':
+		'Paint to grow edge-snapping selection · Alt subtract · [ / ] brush size · Refine Edges for hair',
+	'smart-wand':
+		'Click to select CIELAB ΔE region · Shift Add · Alt Sub · Adjust ΔE Tolerance above',
+	'smart-range':
+		'Click canvas to sample Color/Normal or set Luminosity/Depth slice above · Shift Add · Alt Sub',
+	mask: '8-bit Alpha Selection · Refine Edges · Tint preview · Ctrl+Shift+I Invert · Ctrl+J Layer'
+}
 
 const TOOL_HINTS: Record<ToolId, string> = {
 	select: 'Drag move · Corners resize (Shift aspect) · Top handle rotate · Double-click text',
-	marquee:
-		'Drag select (Shift+M Rect/Ellipse/Lasso · Shift square · Alt center) · Ctrl+J layer · Del clear',
+	'direct-select':
+		'Click anchor node (Shift multi-select) · Drag node or Bezier handles (Alt breaks corner) · Del remove node',
+	marquee: MARQUEE_HINTS.rect,
+	lasso: MARQUEE_HINTS.lasso,
+	'smart-select': MARQUEE_HINTS['smart-object'],
 	crop: 'Drag corners/edges to crop or expand · Drag inside to pan frame · Enter apply · Esc cancel',
+	'pixel-pencil':
+		'Pixel Pencil (N): Crisp integer 1px/2px strokes · Alt sample color · Right-drag or E erase · Mirror-X in bar',
+	heal: 'Spot Heal (J): Paint over blemish ($0) · Shift+J Clone Stamp (Alt+Click source) · [ / ] brush size',
+	'tone-brush':
+		'Dodge / Burn / Sponge (O): Shift+O cycle mode · Target Shadows / Midtones / Highlights · [ / ] size',
 	hand: 'Drag to pan canvas · Scroll to zoom',
 	zoom: 'Click zoom in · Alt+Click zoom out',
-	'mask-brush': 'Paint edit zone (Red Quick Mask) · [ / ] brush size',
-	'mask-eraser': 'Erase layer pixels (or red AI mask strokes) · [ / ] brush size',
-	paint: 'Paint on raster layer (supports stylus pressure & symmetry) · [ / ] size',
-	shape: 'Drag to draw crisp vector shape (Shift locks square)',
-	doodle: 'Sketch visual guide for NB3 · [ / ] size',
-	cutout: 'Click Run in AI Studio to extract RGBA cutout',
+	paint:
+		'Brush (B): Paint pixels (or Layer Mask when mask thumb focused) · X swap · D reset · [ / ] size',
+	eraser:
+		'Eraser (E): Erase raster alpha pixels (Shift+E toggles Non-Destructive Mask Eraser) · [ / ] size',
+	fill: 'Drag gradient (Shift 45°) · Click Paint Bucket (Color or Pattern) · Shift+G cycle',
+	pen: 'Pen (P): Click corner anchor · Drag Bezier handles (Alt cusp) · Click start to close · Enter finish open path',
+	shape:
+		'Drag to draw crisp vector shape (Shift locks square) · 2+ shapes unlock Pathfinder Booleans',
 	text: 'Click anywhere on canvas to place live text',
-	light: 'Drag XY · Shift+drag or Alt+wheel Z height · Double-click add light',
-	eyedropper: 'Click canvas to sample pixel HEX',
-	wipe: 'Drag divider to compare before / after'
+	light: '3D Light (K): Drag XY · Shift+drag or Alt+wheel Z height · Double-click add light',
+	eyedropper: 'Click canvas to sample pixel HEX'
 }
 
 type Props = {
@@ -45,6 +75,8 @@ export function BottomBar({ commandInputRef }: Props) {
 	const t = useT()
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const activeTool = useStudioStore((s) => s.activeTool)
+	const marqueeShape = useStudioStore((s) => s.marqueeShape)
+	const layerEditTarget = useStudioStore((s) => s.layerEditTarget)
 	const cursorPos = useStudioStore((s) => s.cursorPos)
 	const zoom = useStudioStore((s) => s.zoom)
 	const backend = useStudioStore((s) => s.compositorBackend)
@@ -52,12 +84,11 @@ export function BottomBar({ commandInputRef }: Props) {
 	const sessionSpendUsd = useStudioStore((s) => s.sessionSpendUsd)
 	const eyedropperHex = useStudioStore((s) => s.eyedropperHex)
 	const autosaveState = useStudioStore((s) => s.autosaveState)
-
-	const jumpToHistory = useStudioStore((s) => s.jumpToHistory)
-	const openHistoryFeature = useStudioStore((s) => s.openHistoryFeature)
-	const undo = useStudioStore((s) => s.undo)
-	const redo = useStudioStore((s) => s.redo)
-	const setWorkspaceMode = useStudioStore((s) => s.setWorkspaceMode)
+	const timelineVisible = useStudioStore((s) => s.dockLayout.timelineVisible)
+	const setTimelineVisible = useStudioStore((s) => s.setTimelineVisible)
+	const toggleDockPanel = useStudioStore((s) => s.toggleDockPanel)
+	const captureSnapshot = useStudioStore((s) => s.captureSnapshot)
+	const setTimelinePlaying = useStudioStore((s) => s.setTimelinePlaying)
 	const setWipeEnabled = useStudioStore((s) => s.setWipeEnabled)
 	const addTextLayer = useStudioStore((s) => s.addTextLayer)
 	const requestFitView = useStudioStore((s) => s.requestFitView)
@@ -68,6 +99,10 @@ export function BottomBar({ commandInputRef }: Props) {
 	const setNewDocOpen = useStudioStore((s) => s.setNewDocOpen)
 	const setCropDialogOpen = useStudioStore((s) => s.setCropDialogOpen)
 	const setPatternDialogOpen = useStudioStore((s) => s.setPatternDialogOpen)
+	const setProceduralDialogOpen = useStudioStore((s) => s.setProceduralDialogOpen)
+	const setCanvasWrapMode = useStudioStore((s) => s.setCanvasWrapMode)
+	const savePatternFromActiveLayer = useStudioStore((s) => s.savePatternFromActiveLayer)
+	const offsetActiveLayer50 = useStudioStore((s) => s.offsetActiveLayer50)
 	const setScopesOpen = useStudioStore((s) => s.setScopesOpen)
 	const setShortcutsOpen = useStudioStore((s) => s.setShortcutsOpen)
 	const setActiveTool = useStudioStore((s) => s.setActiveTool)
@@ -80,31 +115,10 @@ export function BottomBar({ commandInputRef }: Props) {
 	const [query, setQuery] = useState('')
 	const [openList, setOpenList] = useState(false)
 	const [activeIdx, setActiveIdx] = useState(0)
-	const [hoveredOp, setHoveredOp] = useState<{ idx: number; leftPx: number } | null>(null)
 	const footerRef = useRef<HTMLElement>(null)
 
 	const dynamicLayerCommands = buildDynamicLayerCommands(activeDoc.layers)
-	const matches = openList
-		? matchCommands(query, PALETTE_COMMANDS, dynamicLayerCommands).filter(
-				(c) => import.meta.env.DEV || (c.id !== 'demo-mug' && c.id !== 'demo-sol')
-			)
-		: []
-	const activeOp = activeDoc.history[activeDoc.historyIndex]
-	const canUndo = activeDoc.historyIndex > 0
-	const canRedo = activeDoc.historyIndex < activeDoc.history.length - 1
-
-	const accentBarClass: Record<'accent' | 'neutral', string> = {
-		accent: 'bg-accent',
-		neutral: 'bg-border-strong'
-	}
-
-	const showOpTooltip = (idx: number, el: HTMLElement) => {
-		const fRect = footerRef.current?.getBoundingClientRect()
-		const eRect = el.getBoundingClientRect()
-		const relLeft = fRect ? eRect.left - fRect.left : eRect.left
-		const maxLeft = (fRect?.width ?? 800) - 210
-		setHoveredOp({ idx, leftPx: Math.max(8, Math.min(maxLeft, relLeft)) })
-	}
+	const matches = openList ? matchCommands(query, PALETTE_COMMANDS, dynamicLayerCommands) : []
 
 	const runCommand = (cmd: PaletteCommand) => {
 		setQuery('')
@@ -142,8 +156,35 @@ export function BottomBar({ commandInputRef }: Props) {
 			case 'pattern-maker':
 				setPatternDialogOpen(true)
 				break
+			case 'open-procedural':
+				setProceduralDialogOpen(true)
+				break
+			case 'define-pattern-layer':
+				void savePatternFromActiveLayer()
+				break
+			case 'toggle-wrap-grid': {
+				const curWrap = useStudioStore.getState().canvasWrapMode
+				setCanvasWrapMode(curWrap === 'off' ? 'grid' : 'off')
+				break
+			}
+			case 'offset-50':
+				void offsetActiveLayer50()
+				break
 			case 'toggle-scopes':
 				setScopesOpen(!useStudioStore.getState().scopesOpen)
+				break
+			case 'toggle-history-panel':
+				toggleDockPanel('history')
+				break
+			case 'capture-snapshot':
+				captureSnapshot()
+				break
+			case 'toggle-procedural-timeline':
+				setTimelineVisible(!timelineVisible)
+				break
+			case 'play-build-replay':
+				if (!timelineVisible) setTimelineVisible(true)
+				setTimelinePlaying(!useStudioStore.getState().timelinePlaying)
 				break
 			case 'shortcuts':
 				setShortcutsOpen(true)
@@ -178,15 +219,60 @@ export function BottomBar({ commandInputRef }: Props) {
 					bytePreserveMask: false
 				})
 				break
-			case 'relight':
-				setWorkspaceMode('relight')
+			case 'select-subject': {
+				const st = useStudioStore.getState()
+				st.setActiveTool('smart-select')
+				void st.selectSubjectLocal(getActiveCompositor())
 				break
+			}
+			case 'smart-object':
+			case 'smart-wand':
+			case 'smart-brush': {
+				const st = useStudioStore.getState()
+				st.setSmartSelectKind(cmd.id)
+				st.setActiveTool('smart-select')
+				break
+			}
+			case 'add-ai-guide': {
+				const st = useStudioStore.getState()
+				st.addAiGuideLayer()
+				st.setActiveTool('paint')
+				break
+			}
+			case 'refine-selection':
+				void useStudioStore.getState().refineActiveSelectionEdges(getActiveCompositor())
+				break
+			case 'magic-remove':
+				void useStudioStore.getState().runMagicObjectRemoval(getActiveCompositor())
+				break
+			case 'invert-selection':
+				void useStudioStore.getState().invertActiveSelection()
+				break
+			case 'relight': {
+				const st = useStudioStore.getState()
+				st.setActiveTool('light')
+				st.setInspectorTab('relight')
+				st.setRightPanelOpen(true)
+				break
+			}
 			case 'wipe':
 				setWipeEnabled(!useStudioStore.getState().wipeEnabled)
 				break
 			case 'add-text':
 				addTextLayer('IMAGELAB')
 				break
+			case 'tool-gradient': {
+				const st = useStudioStore.getState()
+				if (st.fillToolMode === 'bucket') st.setFillOptions({ mode: 'linear' })
+				st.setActiveTool('fill')
+				break
+			}
+			case 'tool-bucket': {
+				const st = useStudioStore.getState()
+				st.setFillOptions({ mode: 'bucket' })
+				st.setActiveTool('fill')
+				break
+			}
 			case 'fit-view':
 				requestFitView()
 				break
@@ -213,151 +299,39 @@ export function BottomBar({ commandInputRef }: Props) {
 			ref={footerRef}
 			className="bg-toolbar border-border-subtle relative flex shrink-0 flex-col border-t text-[11px] select-none"
 		>
-			{/* Floating Fusion 360 Timeline Tooltip */}
-			{hoveredOp && activeDoc.history[hoveredOp.idx] && (
-				<div
-					style={{ left: hoveredOp.leftPx }}
-					className="ds-tooltip absolute bottom-[62px] z-50 flex items-center gap-2 whitespace-nowrap"
-				>
-					<span className="font-semibold">
-						{activeDoc.history[hoveredOp.idx].label}
-						{(activeDoc.history[hoveredOp.idx].mergeCount ?? 1) > 1 && (
-							<span className="font-mono-num text-ink-muted ml-1">
-								×{activeDoc.history[hoveredOp.idx].mergeCount}
-							</span>
-						)}
-					</span>
-					<span className="font-mono-num text-ink-faint text-[10px]">
-						#{hoveredOp.idx + 1}/{activeDoc.history.length}
-					</span>
-					{typeof activeDoc.history[hoveredOp.idx].costUsd === 'number' &&
-						activeDoc.history[hoveredOp.idx].costUsd! > 0 && (
-							<span className="font-mono-num text-accent text-[10px] font-semibold">
-								{formatUsd(activeDoc.history[hoveredOp.idx].costUsd!)}
-							</span>
-						)}
-					<span className="text-ink-faint text-[9.5px]">· {t('historyEditHint')}</span>
-				</div>
-			)}
-
-			{/* Row 1: Fusion 360 Parametric History Timeline */}
-			<div className="border-border-subtle flex h-8 items-center gap-1.5 border-b px-2">
-				{/* Micro transport controls */}
-				<div className="flex shrink-0 items-center gap-0.5">
-					<button
-						type="button"
-						aria-label="Jump to start"
-						title="Jump to start"
-						disabled={!canUndo}
-						onClick={() => jumpToHistory(0)}
-						className="ds-btn ds-btn-ghost h-5 w-5 rounded p-0 disabled:opacity-35"
-					>
-						<ChevronsLeft className="h-3 w-3" aria-hidden="true" />
-					</button>
-					<button
-						type="button"
-						aria-label={t('undo')}
-						title={`${t('undo')} (Ctrl+Z)`}
-						disabled={!canUndo}
-						onClick={undo}
-						className="ds-btn ds-btn-ghost h-5 w-5 rounded p-0 disabled:opacity-35"
-					>
-						<ChevronLeft className="h-3 w-3" aria-hidden="true" />
-					</button>
-					<span className="font-mono-num text-ink-muted px-1 text-[10px]">
-						{activeDoc.historyIndex + 1}/{activeDoc.history.length}
-					</span>
-					<button
-						type="button"
-						aria-label={t('redo')}
-						title={`${t('redo')} (Ctrl+Shift+Z)`}
-						disabled={!canRedo}
-						onClick={redo}
-						className="ds-btn ds-btn-ghost h-5 w-5 rounded p-0 disabled:opacity-35"
-					>
-						<ChevronRight className="h-3 w-3" aria-hidden="true" />
-					</button>
-					<button
-						type="button"
-						aria-label="Jump to latest"
-						title="Jump to latest"
-						disabled={!canRedo}
-						onClick={() => jumpToHistory(activeDoc.history.length - 1)}
-						className="ds-btn ds-btn-ghost h-5 w-5 rounded p-0 disabled:opacity-35"
-					>
-						<ChevronsRight className="h-3 w-3" aria-hidden="true" />
-					</button>
-				</div>
-
-				<span className="bg-border-subtle h-4 w-px shrink-0" aria-hidden="true" />
-
-				{/* Parametric feature icon track */}
-				<div
-					className="flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-x-auto overflow-y-hidden py-0.5"
-					onMouseLeave={() => setHoveredOp(null)}
-				>
-					{activeDoc.history.map((op, idx) => {
-						const isCurrent = idx === activeDoc.historyIndex
-						const isFuture = idx > activeDoc.historyIndex
-						const accent = HISTORY_OP_ACCENT[op.kind]
-						const hasCost = typeof op.costUsd === 'number' && op.costUsd > 0
-						return (
-							<Fragment key={op.id}>
-								<button
-									type="button"
-									aria-label={`${op.label}${hasCost ? ` (${formatUsd(op.costUsd!)})` : ''}`}
-									aria-current={isCurrent ? 'step' : undefined}
-									onClick={() => openHistoryFeature(idx)}
-									onMouseEnter={(e) => showOpTooltip(idx, e.currentTarget)}
-									onFocus={(e) => showOpTooltip(idx, e.currentTarget)}
-									onBlur={() => setHoveredOp(null)}
-									className={`ds-timeline-tile ${isCurrent ? 'is-current' : ''} ${
-										isFuture ? 'is-future' : ''
-									}`}
-								>
-									<HistoryOpIcon kind={op.kind} className="h-4 w-4" />
-									<span
-										className={`absolute right-0.5 bottom-0 left-0.5 h-[2px] rounded-full ${accentBarClass[accent]}`}
-										aria-hidden="true"
-									/>
-									{hasCost && (
-										<span
-											className="bg-accent absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full"
-											aria-hidden="true"
-										/>
-									)}
-								</button>
-								{isCurrent && <span className="ds-rollback-pin" title="Rollback marker" />}
-							</Fragment>
-						)
-					})}
-				</div>
-
-				{/* Active feature summary readout */}
-				{activeOp && (
-					<div className="ds-badge max-w-[200px] shrink-0">
-						<span className="text-ink truncate">
-							{activeOp.label}
-							{(activeOp.mergeCount ?? 1) > 1 && (
-								<span className="font-mono-num text-ink-muted ml-1">×{activeOp.mergeCount}</span>
-							)}
-						</span>
-						{typeof activeOp.costUsd === 'number' && activeOp.costUsd > 0 && (
-							<span className="font-mono-num text-accent shrink-0">
-								{formatUsd(activeOp.costUsd)}
-							</span>
-						)}
-					</div>
-				)}
-			</div>
+			{/* Row 1: Fusion 360 Procedural Feature Timeline (collapsible for extra canvas height) */}
+			{timelineVisible && <ProceduralTimelineBar />}
 
 			{/* Row 2: '/' Fuzzy Command Bar + Status Strip */}
 			<div className="relative flex h-8 items-center justify-between gap-3 px-2">
 				<div className="relative flex min-w-0 flex-1 items-center gap-1.5">
+					<button
+						type="button"
+						onClick={() => setTimelineVisible(!timelineVisible)}
+						aria-pressed={timelineVisible}
+						title={timelineVisible ? t('timelineHideBar') : t('timelineShowBar')}
+						aria-label={timelineVisible ? t('timelineHideBar') : t('timelineShowBar')}
+						className="hover:bg-hover text-ink-muted hover:text-ink flex h-5 w-5 shrink-0 items-center justify-center rounded"
+					>
+						{timelineVisible ? (
+							<ChevronDown className="h-3 w-3" aria-hidden="true" />
+						) : (
+							<ChevronUp className="h-3 w-3" aria-hidden="true" />
+						)}
+					</button>
 					<Terminal className="text-ink-muted h-3.5 w-3.5 shrink-0" aria-hidden="true" />
 					<input
 						ref={commandInputRef}
+						id="imagelab-command-input"
 						type="text"
+						role="combobox"
+						aria-label={t('commandPlaceholder')}
+						aria-autocomplete="list"
+						aria-expanded={openList && matches.length > 0}
+						aria-controls="imagelab-command-listbox"
+						aria-activedescendant={
+							openList && matches[activeIdx] ? `cmd-opt-${matches[activeIdx]!.id}` : undefined
+						}
 						name="imagelab-command-bar"
 						autoComplete="off"
 						spellCheck={false}
@@ -393,11 +367,19 @@ export function BottomBar({ commandInputRef }: Props) {
 					/>
 
 					{openList && matches.length > 0 && (
-						<div className="floating-panel absolute bottom-8 left-5 z-40 max-h-60 w-96 overflow-y-auto p-1">
+						<div
+							id="imagelab-command-listbox"
+							role="listbox"
+							aria-label={t('commandPlaceholder')}
+							className="floating-panel absolute bottom-8 left-5 z-40 max-h-60 w-96 overflow-y-auto p-1"
+						>
 							{matches.map((cmd, idx) => (
 								<button
 									key={cmd.id}
+									id={`cmd-opt-${cmd.id}`}
 									type="button"
+									role="option"
+									aria-selected={idx === activeIdx}
 									onMouseDown={(e) => {
 										e.preventDefault()
 										runCommand(cmd)
@@ -421,7 +403,25 @@ export function BottomBar({ commandInputRef }: Props) {
 
 				{/* Contextual Tool Hint */}
 				<span className="text-ink-faint hidden truncate text-[11px] xl:inline">
-					{TOOL_HINTS[activeTool]}
+					{(() => {
+						if (
+							layerEditTarget === 'mask' &&
+							activeDoc.layers.some((l) => l.id === activeDoc.selectedLayerId && l.maskDataUrl)
+						) {
+							return t('hintMaskEdit')
+						}
+						if (activeTool === 'light') return t('hintLightTool')
+						if (activeTool === 'select') return t('hintSelectTool')
+						if (activeTool === 'paint') return t('hintPaintTool')
+						if (
+							activeTool === 'marquee' ||
+							activeTool === 'lasso' ||
+							activeTool === 'smart-select'
+						) {
+							return MARQUEE_HINTS[marqueeShape]
+						}
+						return TOOL_HINTS[activeTool]
+					})()}
 				</span>
 
 				{/* Status Strip */}

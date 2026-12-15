@@ -30,4 +30,3 @@ export function resolveEffectiveLayerProps(
 		opacity: Math.max(0, Math.min(1, layer.opacity * g.opacity))
 	}
 }
-

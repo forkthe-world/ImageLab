@@ -343,4 +343,3 @@ export function CropResizeDialog() {
 		</dialog>
 	)
 }
-

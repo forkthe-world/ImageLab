@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  web-and-unit:
+    name: Web Check, Unit Tests & Bundle Guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Formatting check
+        run: npm run format:check
+
+      - name: TypeScript & Astro check
+        run: npm run check
+
+      - name: Run unit tests
+        run: npm run test:unit
+
+      - name: Build static production bundle
+        run: npm run build
+
+      - name: Verify bundle budget and zero unused ORT WASM
+        run: |
+          if find dist -name 'ort-wasm*.wasm' | grep -q .; then
+            echo "ERROR: Unused heavy ort-wasm binary leaked into dist/"
+            exit 1
+          fi
+          BIG_FILES=$(find dist -type f -size +5M)
+          if [ -n "$BIG_FILES" ]; then
+            echo "ERROR: Static file exceeds 5 MB limit:"
+            echo "$BIG_FILES"
+            exit 1
+          fi
+          du -sh dist
+
+      - name: Secret & Zero-Purple invariant scan
+        run: |
+          if grep -rnE 'sk-or-v1-[a-zA-Z0-9]{10,}|AIza[0-9A-Za-z_-]{20,}' src public docs .github; then
+            echo "ERROR: Potential hardcoded API key detected"
+            exit 1
+          fi
+          if grep -rnE 'purple-|violet-|indigo-|fuchsia-' src/components/studio src/styles; then
+            echo "ERROR: Purple/violet token found in studio chrome"
+            exit 1
+          fi
+
+  tauri-rust:
+    name: Tauri Rust Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux Tauri system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Run Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml

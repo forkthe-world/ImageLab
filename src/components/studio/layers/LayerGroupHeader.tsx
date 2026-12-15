@@ -53,6 +53,8 @@ export function LayerGroupHeader({
 			<Folder className="text-accent h-3.5 w-3.5 shrink-0" aria-hidden="true" />
 			{renaming ? (
 				<input
+					id={`layer-group-rename-${group.id}`}
+					name="layerGroupName"
 					type="text"
 					value={draft}
 					autoFocus
@@ -117,4 +119,3 @@ export function LayerGroupHeader({
 		</div>
 	)
 }
-

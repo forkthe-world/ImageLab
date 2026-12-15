@@ -21,7 +21,13 @@ function getWorker(): Worker | null {
 	try {
 		worker = new Worker(new URL('./containerWorker.ts', import.meta.url), { type: 'module' })
 		worker.onmessage = (
-			e: MessageEvent<{ id: number; ok: boolean; bytes?: Uint8Array; doc?: StudioDocument; error?: string }>
+			e: MessageEvent<{
+				id: number
+				ok: boolean
+				bytes?: Uint8Array
+				doc?: StudioDocument
+				error?: string
+			}>
 		) => {
 			const { id, ok, bytes, doc, error } = e.data
 			const entry = pending.get(id)
@@ -84,4 +90,3 @@ export async function loadProjectContainerAsync(bytes: Uint8Array): Promise<Stud
 		w.postMessage({ id, op: 'load', bytes: copy }, [copy.buffer])
 	})
 }
-

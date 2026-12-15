@@ -9,10 +9,66 @@ import {
 	migrateProjectPayload,
 	validateAndNormalizeProjectV1
 } from './containerMigrations'
-import type { Layer, PerceptionUvTransform, StudioDocument } from './types'
+import type {
+	DocumentSnapshot,
+	Layer,
+	PerceptionUvTransform,
+	ProceduralTimelineState,
+	StudioDocument
+} from './types'
 
 export const IMAGELAB_MIMETYPE = 'application/vnd.imagelab+zip'
 export const IMAGELAB_FORMAT_VERSION = 1
+const INLINE_ASSET_REF_PREFIX = '__imagelab_asset__:'
+
+async function extractDataUrlsDeep(
+	value: unknown,
+	addAsset: (dataUrl: string) => Promise<string>
+): Promise<unknown> {
+	if (typeof value === 'string') {
+		if (value.startsWith('data:')) {
+			const ref = await addAsset(value)
+			return `${INLINE_ASSET_REF_PREFIX}${ref}`
+		}
+		return value
+	}
+	if (Array.isArray(value)) {
+		const out: unknown[] = []
+		for (const item of value) out.push(await extractDataUrlsDeep(item, addAsset))
+		return out
+	}
+	if (value && typeof value === 'object') {
+		const out: Record<string, unknown> = {}
+		for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+			if (v !== undefined) out[k] = await extractDataUrlsDeep(v, addAsset)
+		}
+		return out
+	}
+	return value
+}
+
+function hydrateDataUrlsDeep(
+	value: unknown,
+	readRef: (refPath?: string) => string | undefined
+): unknown {
+	if (typeof value === 'string') {
+		if (value.startsWith(INLINE_ASSET_REF_PREFIX)) {
+			return readRef(value.slice(INLINE_ASSET_REF_PREFIX.length)) ?? ''
+		}
+		return value
+	}
+	if (Array.isArray(value)) {
+		return value.map((item) => hydrateDataUrlsDeep(item, readRef))
+	}
+	if (value && typeof value === 'object') {
+		const out: Record<string, unknown> = {}
+		for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+			out[k] = hydrateDataUrlsDeep(v, readRef)
+		}
+		return out
+	}
+	return value
+}
 
 interface ManifestV1 {
 	formatVersion: number
@@ -26,6 +82,9 @@ interface ManifestV1 {
 interface SerializedLayer extends Omit<Layer, 'srcDataUrl' | 'maskDataUrl' | 'perception'> {
 	srcRef?: string
 	maskRef?: string
+	patternTileRef?: string
+	shapePatternTileRef?: string
+	pixelRawRef?: string
 	perceptionRefs?: {
 		normalRef?: string
 		normalTransform?: PerceptionUvTransform
@@ -56,11 +115,16 @@ interface SerializedProjectV1 {
 	groups?: StudioDocument['groups']
 	guides?: StudioDocument['guides']
 	postFx?: StudioDocument['postFx']
+	domainProfile?: StudioDocument['domainProfile']
+	styleBible?: StudioDocument['styleBible']
+	pixelArtMode?: StudioDocument['pixelArtMode']
 	relight: StudioDocument['relight']
 	depthFx: StudioDocument['depthFx']
 	references: Array<Omit<StudioDocument['references'][number], 'dataUrl'> & { assetRef: string }>
 	brandKit: StudioDocument['brandKit']
 	conversation: StudioDocument['conversation']
+	timeline?: ProceduralTimelineState
+	snapshots?: DocumentSnapshot[]
 	extensions?: Record<string, unknown>
 	modifiedAt: number
 }
@@ -88,6 +152,11 @@ function bytesToBase64(bytes: Uint8Array): string {
 }
 
 export function dataUrlToBytes(dataUrl: string): { mime: string; bytes: Uint8Array; ext: string } {
+	if (/^data:image\/svg\+xml(?:;charset=[^;,]+)?,/i.test(dataUrl) && !/;base64,/i.test(dataUrl)) {
+		const idx = dataUrl.indexOf(',')
+		const decoded = decodeURIComponent(dataUrl.slice(idx + 1))
+		return { mime: 'image/svg+xml', bytes: strToU8(decoded), ext: 'svg' }
+	}
 	const m = /^data:([^;,]+)(?:;charset=[^;,]+)?;base64,(.+)$/i.exec(dataUrl)
 	if (!m) {
 		const raw = strToU8(dataUrl)
@@ -119,16 +188,99 @@ function mimeFromPath(path: string): string {
 	return 'application/octet-stream'
 }
 
-async function sha256Hex(bytes: Uint8Array): Promise<string> {
-	const copy = new Uint8Array(bytes.byteLength)
-	copy.set(bytes)
-	const digest = await globalThis.crypto.subtle.digest('SHA-256', copy)
-	const view = new Uint8Array(digest)
-	let hex = ''
-	for (let i = 0; i < view.length; i++) {
-		hex += view[i].toString(16).padStart(2, '0')
+const SHA256_K = new Uint32Array([
+	0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+	0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+	0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+	0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+	0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+	0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+	0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+	0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+])
+
+/** Pure FIPS-180-4 SHA-256 fallback for non-secure plain http:// LAN contexts where crypto.subtle is unavailable. */
+export function sha256HexSync(bytes: Uint8Array): string {
+	const len = bytes.length
+	const bitLenHi = Math.floor((len * 8) / 0x100000000)
+	const bitLenLo = (len * 8) >>> 0
+	const paddedLen = Math.ceil((len + 9) / 64) * 64
+	const padded = new Uint8Array(paddedLen)
+	padded.set(bytes)
+	padded[len] = 0x80
+	const dv = new DataView(padded.buffer)
+	dv.setUint32(paddedLen - 8, bitLenHi, false)
+	dv.setUint32(paddedLen - 4, bitLenLo, false)
+
+	let h0 = 0x6a09e667
+	let h1 = 0xbb67ae85
+	let h2 = 0x3c6ef372
+	let h3 = 0xa54ff53a
+	let h4 = 0x510e527f
+	let h5 = 0x9b05688c
+	let h6 = 0x1f83d9ab
+	let h7 = 0x5be0cd19
+	const w = new Uint32Array(64)
+
+	for (let off = 0; off < paddedLen; off += 64) {
+		for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4, false)
+		for (let i = 16; i < 64; i++) {
+			const x0 = w[i - 15]!
+			const x1 = w[i - 2]!
+			const s0 = ((x0 >>> 7) | (x0 << 25)) ^ ((x0 >>> 18) | (x0 << 14)) ^ (x0 >>> 3)
+			const s1 = ((x1 >>> 17) | (x1 << 15)) ^ ((x1 >>> 19) | (x1 << 13)) ^ (x1 >>> 10)
+			w[i] = (w[i - 16]! + s0 + w[i - 7]! + s1) >>> 0
+		}
+		let a = h0
+		let b = h1
+		let c = h2
+		let d = h3
+		let e = h4
+		let f = h5
+		let g = h6
+		let h = h7
+		for (let i = 0; i < 64; i++) {
+			const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))
+			const ch = (e & f) ^ (~e & g)
+			const t1 = (h + S1 + ch + SHA256_K[i]! + w[i]!) >>> 0
+			const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))
+			const maj = (a & b) ^ (a & c) ^ (b & c)
+			const t2 = (S0 + maj) >>> 0
+			h = g
+			g = f
+			f = e
+			e = (d + t1) >>> 0
+			d = c
+			c = b
+			b = a
+			a = (t1 + t2) >>> 0
+		}
+		h0 = (h0 + a) >>> 0
+		h1 = (h1 + b) >>> 0
+		h2 = (h2 + c) >>> 0
+		h3 = (h3 + d) >>> 0
+		h4 = (h4 + e) >>> 0
+		h5 = (h5 + f) >>> 0
+		h6 = (h6 + g) >>> 0
+		h7 = (h7 + h) >>> 0
 	}
-	return hex
+
+	return [h0, h1, h2, h3, h4, h5, h6, h7].map((v) => v.toString(16).padStart(8, '0')).join('')
+}
+
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+	if (typeof globalThis.crypto !== 'undefined' && globalThis.crypto.subtle?.digest) {
+		const copy = new Uint8Array(bytes.byteLength)
+		copy.set(bytes)
+		const digest = await globalThis.crypto.subtle.digest('SHA-256', copy)
+		const view = new Uint8Array(digest)
+		let hex = ''
+		for (let i = 0; i < view.length; i++) {
+			hex += view[i]!.toString(16).padStart(2, '0')
+		}
+		return hex
+	}
+	return sha256HexSync(bytes)
 }
 
 export async function saveProjectContainer(
@@ -175,6 +327,28 @@ export async function saveProjectContainer(
 		if (maskDataUrl) {
 			ser.maskRef = await addContentAsset('masks', maskDataUrl)
 		}
+		if (ser.patternSpec?.tileDataUrl) {
+			ser.patternTileRef = await addContentAsset('assets', ser.patternSpec.tileDataUrl)
+			const { tileDataUrl: _omitPatTile, ...patRest } = ser.patternSpec
+			ser.patternSpec = patRest
+		}
+		if (ser.shapeSpec?.patternFill?.tileDataUrl) {
+			ser.shapePatternTileRef = await addContentAsset(
+				'assets',
+				ser.shapeSpec.patternFill.tileDataUrl
+			)
+			ser.shapeSpec = {
+				...ser.shapeSpec,
+				patternFill: { ...ser.shapeSpec.patternFill, tileDataUrl: '' }
+			}
+		}
+		if (ser.pixelSpec?.rawSrcDataUrl) {
+			ser.pixelRawRef = await addContentAsset('assets', ser.pixelSpec.rawSrcDataUrl)
+			ser.pixelSpec = {
+				...ser.pixelSpec,
+				rawSrcDataUrl: ''
+			}
+		}
 		const pRefs: NonNullable<SerializedLayer['perceptionRefs']> = {}
 		if (perception.normalDataUrl) {
 			pRefs.normalRef = await addContentAsset('assets', perception.normalDataUrl)
@@ -219,6 +393,20 @@ export async function saveProjectContainer(
 		serializedRefs.push({ ...restRef, assetRef })
 	}
 
+	const serializedTimeline = doc.timeline
+		? ((await extractDataUrlsDeep(
+				{ ...doc.timeline, editingFeatureId: null, ephemeralRollback: false },
+				(dataUrl) => addContentAsset('assets', dataUrl)
+			)) as ProceduralTimelineState)
+		: undefined
+
+	const serializedSnapshots =
+		doc.snapshots && doc.snapshots.length > 0
+			? ((await extractDataUrlsDeep(doc.snapshots, (dataUrl) =>
+					addContentAsset('assets', dataUrl)
+				)) as DocumentSnapshot[])
+			: undefined
+
 	const projectObj: SerializedProjectV1 = {
 		id: doc.id,
 		name: doc.name,
@@ -233,11 +421,16 @@ export async function saveProjectContainer(
 		...(doc.groups && doc.groups.length > 0 ? { groups: doc.groups } : {}),
 		...(doc.guides && doc.guides.length > 0 ? { guides: doc.guides } : {}),
 		...(doc.postFx ? { postFx: doc.postFx } : {}),
+		...(doc.domainProfile ? { domainProfile: doc.domainProfile } : {}),
+		...(doc.styleBible ? { styleBible: doc.styleBible } : {}),
+		...(typeof doc.pixelArtMode === 'boolean' ? { pixelArtMode: doc.pixelArtMode } : {}),
 		relight: doc.relight,
 		depthFx: doc.depthFx,
 		references: serializedRefs,
 		brandKit: doc.brandKit,
 		conversation: doc.conversation,
+		...(serializedTimeline ? { timeline: serializedTimeline } : {}),
+		...(serializedSnapshots ? { snapshots: serializedSnapshots } : {}),
 		...(doc.extensions ? { extensions: doc.extensions } : {}),
 		modifiedAt: doc.modifiedAt
 	}
@@ -325,9 +518,38 @@ export async function loadProjectContainer(zipBytes: Uint8Array): Promise<Studio
 	}
 
 	const layers: Layer[] = project.layers.map((ser) => {
-		const { srcRef, maskRef, perceptionRefs, ...rest } = ser
+		const {
+			srcRef,
+			maskRef,
+			patternTileRef,
+			shapePatternTileRef,
+			pixelRawRef,
+			perceptionRefs,
+			...rest
+		} = ser
+		const patTileUrl = readRefDataUrl(patternTileRef)
+		const shapePatTileUrl = readRefDataUrl(shapePatternTileRef)
+		const pixelRawUrl = readRefDataUrl(pixelRawRef)
+		const patternSpec =
+			rest.patternSpec && patTileUrl
+				? { ...rest.patternSpec, tileDataUrl: patTileUrl }
+				: rest.patternSpec
+		const shapeSpec =
+			rest.shapeSpec && rest.shapeSpec.patternFill && shapePatTileUrl
+				? {
+						...rest.shapeSpec,
+						patternFill: { ...rest.shapeSpec.patternFill, tileDataUrl: shapePatTileUrl }
+					}
+				: rest.shapeSpec
+		const pixelSpec =
+			rest.pixelSpec && pixelRawUrl
+				? { ...rest.pixelSpec, rawSrcDataUrl: pixelRawUrl }
+				: rest.pixelSpec
 		return {
 			...rest,
+			...(patternSpec ? { patternSpec } : {}),
+			...(shapeSpec ? { shapeSpec } : {}),
+			...(pixelSpec ? { pixelSpec } : {}),
 			srcDataUrl: readRefDataUrl(srcRef),
 			maskDataUrl: readRefDataUrl(maskRef),
 			perception: {
@@ -353,6 +575,13 @@ export async function loadProjectContainer(zipBytes: Uint8Array): Promise<Studio
 		return { ...rest, dataUrl }
 	})
 
+	const hydratedTimeline = project.timeline
+		? (hydrateDataUrlsDeep(project.timeline, readRefDataUrl) as ProceduralTimelineState)
+		: undefined
+	const hydratedSnapshots = project.snapshots
+		? (hydrateDataUrlsDeep(project.snapshots, readRefDataUrl) as DocumentSnapshot[])
+		: undefined
+
 	const containerExtras: Record<string, Uint8Array> = {}
 	for (const [path, bytes] of Object.entries(entries)) {
 		if (!knownPaths.has(path)) {
@@ -368,7 +597,8 @@ export async function loadProjectContainer(zipBytes: Uint8Array): Promise<Studio
 		layers: structuredClone(layers),
 		selectedLayerId: project.selectedLayerId,
 		relight: structuredClone(project.relight),
-		depthFx: structuredClone(project.depthFx)
+		depthFx: structuredClone(project.depthFx),
+		...(hydratedTimeline ? { timeline: hydratedTimeline } : {})
 	}
 
 	const loadedModifiedAt = project.modifiedAt || Date.now()
@@ -385,12 +615,17 @@ export async function loadProjectContainer(zipBytes: Uint8Array): Promise<Studio
 		...(project.groups ? { groups: project.groups } : {}),
 		...(project.guides ? { guides: project.guides } : {}),
 		...(project.postFx ? { postFx: project.postFx } : {}),
+		...(project.domainProfile ? { domainProfile: project.domainProfile } : {}),
+		...(project.styleBible ? { styleBible: project.styleBible } : {}),
+		...(typeof project.pixelArtMode === 'boolean' ? { pixelArtMode: project.pixelArtMode } : {}),
 		selectedLayerId: project.selectedLayerId,
 		relight: project.relight,
 		depthFx: project.depthFx,
 		references,
 		brandKit: project.brandKit ?? { swatches: [], fonts: [] },
 		conversation: project.conversation ?? [],
+		...(hydratedTimeline ? { timeline: hydratedTimeline } : {}),
+		...(hydratedSnapshots ? { snapshots: hydratedSnapshots } : {}),
 		extensions: project.extensions,
 		history: [
 			{

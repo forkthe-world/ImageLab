@@ -32,4 +32,3 @@ export function computeDocumentIdsToClose(
 			return docs.map((d) => d.id)
 	}
 }
-

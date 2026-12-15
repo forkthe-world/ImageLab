@@ -1,5 +1,5 @@
 # Stage 1 — Build static Astro bundle
-FROM node:24-alpine AS builder
+FROM node:24.11-alpine AS builder
 
 WORKDIR /app
 
@@ -13,7 +13,7 @@ COPY src ./src
 RUN npm run build
 
 # Stage 2 — Minimal static Caddy runtime (no Node.js in production container)
-FROM caddy:2-alpine AS runtime
+FROM caddy:2.9-alpine AS runtime
 
 COPY --from=builder /app/dist /srv
 COPY Caddyfile /etc/caddy/Caddyfile

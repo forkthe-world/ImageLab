@@ -19,8 +19,8 @@
 		"name": { "type": "string", "minLength": 1 },
 		"formatVersion": { "type": "integer", "const": 1 },
 		"schemaRevision": { "type": "string" },
-		"width": { "type": "integer", "minimum": 64, "maximum": 16384 },
-		"height": { "type": "integer", "minimum": 64, "maximum": 16384 },
+		"width": { "type": "integer", "minimum": 8, "maximum": 16384 },
+		"height": { "type": "integer", "minimum": 8, "maximum": 16384 },
 		"aspectRatio": {
 			"type": "string",
 			"enum": [
@@ -100,6 +100,8 @@
 					"maskMode": { "type": "string", "enum": ["opacity", "ai-edit"] },
 					"maskInverted": { "type": "boolean" },
 					"maskFeather": { "type": "number", "minimum": 0 },
+					"maskDisabled": { "type": "boolean" },
+					"maskDensity": { "type": "number", "minimum": 0, "maximum": 1 },
 					"clippedToBelow": { "type": "boolean" },
 					"alphaLock": { "type": "boolean" },
 					"colorTag": {
@@ -107,7 +109,18 @@
 						"enum": ["none", "copper", "amber", "sage", "slate", "crimson"]
 					},
 					"groupId": { "type": "string" },
+					"isAiGuide": { "type": "boolean" },
 					"svgMarkup": { "type": "string" },
+					"shapeSpec": { "type": "object", "additionalProperties": true },
+					"shapePatternTileRef": { "type": "string" },
+					"proceduralSpec": { "type": "object", "additionalProperties": true },
+					"patternSpec": { "type": "object", "additionalProperties": true },
+					"patternTileRef": { "type": "string" },
+					"gradientSpec": { "type": "object", "additionalProperties": true },
+					"pixelSpec": { "type": "object", "additionalProperties": true },
+					"pixelRawRef": { "type": "string" },
+					"adjustments": { "type": "object", "additionalProperties": true },
+					"effects": { "type": "object", "additionalProperties": true },
 					"perceptionRefs": {
 						"type": "object",
 						"properties": {
@@ -143,6 +156,37 @@
 		"extensions": { "type": "object", "additionalProperties": true },
 		"groups": { "type": "array" },
 		"postFx": { "type": "object", "additionalProperties": true },
+		"domainProfile": {
+			"type": "string",
+			"enum": ["freeform", "pixel-16-cozy", "pixel-32-iso", "icon-pack", "sticker-pack"]
+		},
+		"styleBible": { "type": "object", "additionalProperties": true },
+		"pixelArtMode": { "type": "boolean" },
+		"timeline": {
+			"type": "object",
+			"properties": {
+				"baseSnapshot": { "type": "object", "additionalProperties": true },
+				"features": { "type": "array" },
+				"groups": { "type": "array" },
+				"rollbackIndex": { "type": "integer", "minimum": 0 }
+			},
+			"additionalProperties": true
+		},
+		"snapshots": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"required": ["id", "name", "createdAt", "snapshot"],
+				"properties": {
+					"id": { "type": "string" },
+					"name": { "type": "string" },
+					"createdAt": { "type": "string" },
+					"snapshot": { "type": "object", "additionalProperties": true },
+					"thumbDataUrl": { "type": "string" },
+					"isInitial": { "type": "boolean" }
+				}
+			}
+		},
 		"guides": {
 			"type": "array",
 			"items": {

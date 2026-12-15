@@ -1,11 +1,49 @@
 // Parametric History Coalescing
 // -----------------------------
-// Description: Collapses consecutive cumulative edits on the same target (e.g., dragging, nudging,
-// typing text, tweaking relighting/color sliders) into a single undoable history tile.
+// Description: Collapses consecutive cumulative parametric tweaks on the same target and property
+// family (e.g., slider scrubs, arrow-key nudging, text typing, relighting sliders) into a single
+// undoable tile, while keeping every discrete artistic gesture (brush strokes, mask strokes, fills,
+// moves, resizes, rotates, and structural ops) strictly 1:1 undoable per step.
 
 import type { HistoryOp, HistoryOpKind } from './types'
 
-const STRUCTURAL_LABEL_RE = /^(Add|Duplicate|Delete|Remove|Flatten|Clear|Invert|Copy|Preset)\b/i
+const STRUCTURAL_LABEL_RE =
+	/^(Add|Duplicate|Delete|Remove|Flatten|Clear|Invert|Copy|Preset|Reset|Crop|Rasterize|Reorder|Center|Fit|Flip|Merge|Group|Ungroup|Stamp|Offset|Pick)\b/i
+
+/**
+ * Layer edits that represent cumulative slider scrubs or repeated keyboard nudges.
+ * Discrete pixel/transform gestures (Paint Stroke, Paint Bucket Fill, Gradient Fill,
+ * Move Layer, Resize Layer, Rotate Layer, Blend, Visibility) are intentionally excluded
+ * so Ctrl+Z always steps back exactly one stroke or action.
+ */
+const COALESCING_LAYER_FAMILIES: ReadonlyArray<[RegExp, string]> = [
+	[/^Nudge Layer$/i, 'nudge'],
+	[/^(Layer Opacity|Opacity)$/i, 'opacity'],
+	[/^Color Adjust$/i, 'color-adjust'],
+	[/^Darkroom HDR$/i, 'darkroom'],
+	[/^Color Wheels$/i, 'wheels'],
+	[/^Gaussian Blur$/i, 'blur'],
+	[/^Drop Shadow$/i, 'drop-shadow'],
+	[/^Outer Glow$/i, 'outer-glow'],
+	[/^Layer FX$/i, 'layer-fx'],
+	[/^Edit Shape$/i, 'shape'],
+	[/^Edit Gradient$/i, 'gradient'],
+	[/^Edit Procedural Vector$/i, 'procedural'],
+	[/^Edit Pattern Layer$/i, 'pattern'],
+	[/^Edit Group$/i, 'group'],
+	[/^Align\b/i, 'align-map']
+]
+
+const COALESCING_MASK_FAMILIES: ReadonlyArray<[RegExp, string]> = [
+	[/^Mask Density$/i, 'density'],
+	[/^Mask Feather$/i, 'feather']
+]
+
+const COALESCING_RELIGHT_FAMILIES: ReadonlyArray<[RegExp, string]> = [
+	[/^(Relight 3D|Layer Relight|Relight\b)/i, 'scene'],
+	[/^De-Light Shadows$/i, 'delight'],
+	[/^Print-FX Filter$/i, 'print-fx']
+]
 
 export function computeHistoryCoalesceKey(
 	kind: HistoryOpKind,
@@ -16,20 +54,32 @@ export function computeHistoryCoalesceKey(
 	if (typeof costUsd === 'number' && costUsd > 0) return undefined
 	if (kind === 'create' || kind === 'import' || kind.startsWith('ai-')) return undefined
 
-	if (kind === 'text' && label === 'Add Text Layer') {
+	if (kind === 'text' && (label === 'Add Text Layer' || label === 'Edit Text')) {
 		return `text:${selectedLayerId ?? 'doc'}`
 	}
 	if (STRUCTURAL_LABEL_RE.test(label)) return undefined
 
+	const target = selectedLayerId ?? 'doc'
+
 	switch (kind) {
-		case 'text':
-			return `text:${selectedLayerId ?? 'doc'}`
-		case 'relight':
-			return 'relight:scene'
-		case 'mask':
-			return `mask:${selectedLayerId ?? 'doc'}`
-		case 'layer':
-			return `layer-edit:${selectedLayerId ?? 'doc'}`
+		case 'relight': {
+			for (const [re, family] of COALESCING_RELIGHT_FAMILIES) {
+				if (re.test(label)) return `relight:${family}`
+			}
+			return undefined
+		}
+		case 'mask': {
+			for (const [re, family] of COALESCING_MASK_FAMILIES) {
+				if (re.test(label)) return `mask-param:${family}:${target}`
+			}
+			return undefined
+		}
+		case 'layer': {
+			for (const [re, family] of COALESCING_LAYER_FAMILIES) {
+				if (re.test(label)) return `layer-param:${family}:${target}`
+			}
+			return undefined
+		}
 		default:
 			return undefined
 	}
@@ -73,4 +123,3 @@ export function pushCoalescedHistory(
 		historyIndex: nextHistory.length - 1
 	}
 }
-

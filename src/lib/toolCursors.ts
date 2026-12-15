@@ -1,7 +1,7 @@
 // Custom Atelier Tool Cursors
 // ---------------------------
 // Description: Maps each studio ToolId to its Atelier frosted-glass icon, calibrated hotspot,
-// and offscreen 26x26 CSS cursor renderer (with variant badges & SSR-safe fallbacks).
+// and progressive-resampled HiDPI (1x/2x image-set) CSS cursor renderer with safe margin padding.
 
 import type { ToolId } from './types'
 
@@ -18,8 +18,45 @@ export interface ToolCursorSpec {
 
 export const TOOL_CURSOR_SPEC: Record<ToolId, ToolCursorSpec> = {
 	select: { icon: 'select', hxRatio: 0.41, hyRatio: 0.37, fallback: 'default', mode: 'css' },
-	marquee: { icon: 'shape', hxRatio: 0.5, hyRatio: 0.5, fallback: 'crosshair', mode: 'css' },
-	crop: { icon: 'shape', hxRatio: 0.5, hyRatio: 0.5, fallback: 'crosshair', mode: 'css' },
+	'direct-select': {
+		icon: 'direct-select',
+		hxRatio: 0.16,
+		hyRatio: 0.14,
+		fallback: 'default',
+		mode: 'css'
+	},
+	marquee: {
+		icon: 'marquee',
+		hxRatio: 0.18,
+		hyRatio: 0.18,
+		fallback: 'crosshair',
+		mode: 'css',
+		badge: 'crosshair'
+	},
+	lasso: {
+		icon: 'lasso',
+		hxRatio: 0.18,
+		hyRatio: 0.18,
+		fallback: 'crosshair',
+		mode: 'css',
+		badge: 'crosshair'
+	},
+	'smart-select': {
+		icon: 'smart-select',
+		hxRatio: 0.18,
+		hyRatio: 0.18,
+		fallback: 'crosshair',
+		mode: 'css',
+		badge: 'crosshair'
+	},
+	crop: {
+		icon: 'crop',
+		hxRatio: 0.18,
+		hyRatio: 0.18,
+		fallback: 'crosshair',
+		mode: 'css',
+		badge: 'crosshair'
+	},
 	hand: { icon: 'hand', hxRatio: 0.5, hyRatio: 0.5, fallback: 'grab', mode: 'css' },
 	zoom: {
 		icon: 'zoom',
@@ -36,9 +73,15 @@ export const TOOL_CURSOR_SPEC: Record<ToolId, ToolCursorSpec> = {
 		fallback: 'crosshair',
 		mode: 'css'
 	},
-	cutout: { icon: 'cutout', hxRatio: 0.5, hyRatio: 0.5, fallback: 'crosshair', mode: 'css' },
 	text: { icon: 'text', hxRatio: 0.5, hyRatio: 0.5, fallback: 'text', mode: 'css' },
 	light: { icon: 'light', hxRatio: 0.5, hyRatio: 0.5, fallback: 'grab', mode: 'css' },
+	pen: {
+		icon: 'doodle',
+		hxRatio: 0.14,
+		hyRatio: 0.86,
+		fallback: 'crosshair',
+		mode: 'css'
+	},
 	shape: {
 		icon: 'shape',
 		hxRatio: 0.18,
@@ -47,29 +90,103 @@ export const TOOL_CURSOR_SPEC: Record<ToolId, ToolCursorSpec> = {
 		mode: 'css',
 		badge: 'crosshair'
 	},
-	wipe: { icon: 'wipe', hxRatio: 0.5, hyRatio: 0.5, fallback: 'col-resize', mode: 'css' },
-	paint: { icon: 'paint', hxRatio: 0.12, hyRatio: 0.88, fallback: 'none', mode: 'canvas-brush' },
-	'mask-brush': {
-		icon: 'mask-brush',
-		hxRatio: 0.12,
+	fill: {
+		icon: 'fill',
+		hxRatio: 0.18,
+		hyRatio: 0.18,
+		fallback: 'crosshair',
+		mode: 'css',
+		badge: 'crosshair'
+	},
+	'pixel-pencil': {
+		icon: 'pixel-pencil',
+		hxRatio: 0.14,
 		hyRatio: 0.88,
+		fallback: 'crosshair',
+		mode: 'css'
+	},
+	heal: { icon: 'heal', hxRatio: 0.5, hyRatio: 0.5, fallback: 'none', mode: 'canvas-brush' },
+	'tone-brush': {
+		icon: 'tone-brush',
+		hxRatio: 0.5,
+		hyRatio: 0.5,
 		fallback: 'none',
 		mode: 'canvas-brush'
 	},
-	'mask-eraser': {
+	paint: { icon: 'paint', hxRatio: 0.12, hyRatio: 0.88, fallback: 'none', mode: 'canvas-brush' },
+	eraser: {
 		icon: 'mask-eraser',
 		hxRatio: 0.2,
 		hyRatio: 0.84,
 		fallback: 'none',
 		mode: 'canvas-brush'
-	},
-	doodle: { icon: 'doodle', hxRatio: 0.14, hyRatio: 0.86, fallback: 'none', mode: 'canvas-brush' }
+	}
 }
 
-const CURSOR_SIZE = 26
+const ICON_SIZE = 18
+const CURSOR_PAD = 3
+const CURSOR_CANVAS_SIZE = ICON_SIZE + CURSOR_PAD * 2 // 24x24 logical px (48x48 @2x)
 const imageCache = new Map<string, HTMLImageElement>()
 const pendingCallbacks = new Map<string, Set<() => void>>()
 const cssCursorCache = new Map<string, string>()
+let cachedImageSetSupport: boolean | null = null
+
+function supportsCursorImageSet(): boolean {
+	if (cachedImageSetSupport !== null) return cachedImageSetSupport
+	if (typeof CSS === 'undefined' || typeof CSS.supports !== 'function') {
+		cachedImageSetSupport = false
+		return false
+	}
+	cachedImageSetSupport = CSS.supports(
+		'cursor',
+		'image-set(url("data:image/png;base64,AA==") 1x, url("data:image/png;base64,AA==") 2x) 0 0, auto'
+	)
+	return cachedImageSetSupport
+}
+
+/**
+ * Progressive 2x step-down canvas resample so shrinking 64px+ Atelier icons down to 18px/36px
+ * avoids single-pass bilinear stair-stepping and crunchy borders.
+ */
+function stepDownImage(img: HTMLImageElement, targetW: number, targetH: number): HTMLCanvasElement {
+	let curW = Math.max(1, img.naturalWidth || img.width)
+	let curH = Math.max(1, img.naturalHeight || img.height)
+	let src: CanvasImageSource = img
+
+	while (curW * 0.5 > targetW && curH * 0.5 > targetH) {
+		const nextW = Math.max(targetW, Math.round(curW * 0.5))
+		const nextH = Math.max(targetH, Math.round(curH * 0.5))
+		const step = document.createElement('canvas')
+		step.width = nextW
+		step.height = nextH
+		const sctx = step.getContext('2d')!
+		sctx.imageSmoothingEnabled = true
+		sctx.imageSmoothingQuality = 'high'
+		sctx.drawImage(src, 0, 0, nextW, nextH)
+		src = step
+		curW = nextW
+		curH = nextH
+	}
+
+	const out = document.createElement('canvas')
+	out.width = targetW
+	out.height = targetH
+	const octx = out.getContext('2d')!
+	octx.imageSmoothingEnabled = true
+	octx.imageSmoothingQuality = 'high'
+	octx.drawImage(src, 0, 0, targetW, targetH)
+	return out
+}
+
+export function buildHiDpiCssCursorValue(
+	url1x: string,
+	url2x: string,
+	hx: number,
+	hy: number,
+	fallback: string
+): string {
+	return `image-set(url("${url1x}") 1x, url("${url2x}") 2x) ${hx} ${hy}, ${fallback}`
+}
 
 export function computeCursorHotspot(
 	size: number,
@@ -143,21 +260,21 @@ function drawContrastCrosshair(ctx: CanvasRenderingContext2D, cx: number, cy: nu
 	ctx.save()
 	ctx.lineCap = 'round'
 	ctx.strokeStyle = 'rgba(15, 11, 8, 0.75)'
-	ctx.lineWidth = 3
+	ctx.lineWidth = 2.4
 	ctx.beginPath()
-	ctx.moveTo(cx - 4, cy)
-	ctx.lineTo(cx + 4, cy)
-	ctx.moveTo(cx, cy - 4)
-	ctx.lineTo(cx, cy + 4)
+	ctx.moveTo(cx - 3, cy)
+	ctx.lineTo(cx + 3, cy)
+	ctx.moveTo(cx, cy - 3)
+	ctx.lineTo(cx, cy + 3)
 	ctx.stroke()
 
 	ctx.strokeStyle = '#f5efe6'
-	ctx.lineWidth = 1.4
+	ctx.lineWidth = 1.2
 	ctx.beginPath()
-	ctx.moveTo(cx - 4, cy)
-	ctx.lineTo(cx + 4, cy)
-	ctx.moveTo(cx, cy - 4)
-	ctx.lineTo(cx, cy + 4)
+	ctx.moveTo(cx - 3, cy)
+	ctx.lineTo(cx + 3, cy)
+	ctx.moveTo(cx, cy - 3)
+	ctx.lineTo(cx, cy + 3)
 	ctx.stroke()
 	ctx.restore()
 }
@@ -171,27 +288,77 @@ function drawZoomSymbol(
 	ctx.save()
 	ctx.lineCap = 'round'
 	ctx.strokeStyle = 'rgba(15, 11, 8, 0.75)'
-	ctx.lineWidth = 2.6
+	ctx.lineWidth = 2.2
 	ctx.beginPath()
-	ctx.moveTo(cx - 3, cy)
-	ctx.lineTo(cx + 3, cy)
+	ctx.moveTo(cx - 2.2, cy)
+	ctx.lineTo(cx + 2.2, cy)
 	if (!zoomOut) {
-		ctx.moveTo(cx, cy - 3)
-		ctx.lineTo(cx, cy + 3)
+		ctx.moveTo(cx, cy - 2.2)
+		ctx.lineTo(cx, cy + 2.2)
 	}
 	ctx.stroke()
 
 	ctx.strokeStyle = '#c4681e'
-	ctx.lineWidth = 1.3
+	ctx.lineWidth = 1.1
 	ctx.beginPath()
-	ctx.moveTo(cx - 3, cy)
-	ctx.lineTo(cx + 3, cy)
+	ctx.moveTo(cx - 2.2, cy)
+	ctx.lineTo(cx + 2.2, cy)
 	if (!zoomOut) {
-		ctx.moveTo(cx, cy - 3)
-		ctx.lineTo(cx, cy + 3)
+		ctx.moveTo(cx, cy - 2.2)
+		ctx.lineTo(cx, cy + 2.2)
 	}
 	ctx.stroke()
 	ctx.restore()
+}
+
+function renderCursorBitmap(
+	img: HTMLImageElement,
+	tool: ToolId,
+	spec: ToolCursorSpec,
+	variant: ToolCursorVariant,
+	scale: 1 | 2
+): string {
+	const canvas = document.createElement('canvas')
+	canvas.width = CURSOR_CANVAS_SIZE * scale
+	canvas.height = CURSOR_CANVAS_SIZE * scale
+	const ctx = canvas.getContext('2d')
+	if (!ctx) return ''
+
+	ctx.save()
+	ctx.scale(scale, scale)
+	ctx.imageSmoothingEnabled = true
+	ctx.imageSmoothingQuality = 'high'
+
+	if (spec.badge === 'crosshair') {
+		const badgeIconSize = 13
+		const resampled = stepDownImage(img, badgeIconSize * scale, badgeIconSize * scale)
+		ctx.drawImage(resampled, CURSOR_PAD + 5, CURSOR_PAD + 5, badgeIconSize, badgeIconSize)
+		ctx.restore()
+		ctx.save()
+		ctx.scale(scale, scale)
+		drawContrastCrosshair(ctx, CURSOR_PAD + 3, CURSOR_PAD + 3)
+		ctx.restore()
+	} else if (tool === 'hand' && variant === 'grabbing') {
+		const resampled = stepDownImage(img, ICON_SIZE * scale, ICON_SIZE * scale)
+		const center = CURSOR_CANVAS_SIZE * 0.5
+		ctx.translate(center, center)
+		ctx.rotate((-8 * Math.PI) / 180)
+		ctx.scale(0.88, 0.88)
+		ctx.drawImage(resampled, -ICON_SIZE * 0.5, -ICON_SIZE * 0.5, ICON_SIZE, ICON_SIZE)
+		ctx.restore()
+	} else {
+		const resampled = stepDownImage(img, ICON_SIZE * scale, ICON_SIZE * scale)
+		ctx.drawImage(resampled, CURSOR_PAD, CURSOR_PAD, ICON_SIZE, ICON_SIZE)
+		ctx.restore()
+		if (spec.badge === 'zoom') {
+			ctx.save()
+			ctx.scale(scale, scale)
+			drawZoomSymbol(ctx, CURSOR_PAD + 7, CURSOR_PAD + 7, variant === 'zoom-out')
+			ctx.restore()
+		}
+	}
+
+	return canvas.toDataURL('image/png')
 }
 
 export function getToolCssCursor(
@@ -214,38 +381,28 @@ export function getToolCssCursor(
 	const img = getLoadedToolIconImage(tool, onReady)
 	if (!img) return fallback
 
-	const canvas = document.createElement('canvas')
-	canvas.width = CURSOR_SIZE
-	canvas.height = CURSOR_SIZE
-	const ctx = canvas.getContext('2d')
-	if (!ctx) return fallback
+	const url1x = renderCursorBitmap(img, tool, spec, variant, 1)
+	if (!url1x) return fallback
 
-	ctx.save()
-	ctx.shadowColor = 'rgba(15, 11, 8, 0.55)'
-	ctx.shadowBlur = 2
-	ctx.shadowOffsetX = 0
-	ctx.shadowOffsetY = 1
+	const hx =
+		spec.badge === 'crosshair'
+			? CURSOR_PAD + 3
+			: CURSOR_PAD + computeCursorHotspot(ICON_SIZE, spec.hxRatio, spec.hyRatio).x
+	const hy =
+		spec.badge === 'crosshair'
+			? CURSOR_PAD + 3
+			: CURSOR_PAD + computeCursorHotspot(ICON_SIZE, spec.hxRatio, spec.hyRatio).y
 
-	if (spec.badge === 'crosshair') {
-		ctx.drawImage(img, 8, 8, 18, 18)
-		ctx.restore()
-		drawContrastCrosshair(ctx, 5, 5)
-	} else if (tool === 'hand' && variant === 'grabbing') {
-		ctx.translate(CURSOR_SIZE / 2, CURSOR_SIZE / 2)
-		ctx.rotate((-8 * Math.PI) / 180)
-		ctx.scale(0.88, 0.88)
-		ctx.drawImage(img, -CURSOR_SIZE / 2, -CURSOR_SIZE / 2, CURSOR_SIZE, CURSOR_SIZE)
-		ctx.restore()
-	} else {
-		ctx.drawImage(img, 0, 0, CURSOR_SIZE, CURSOR_SIZE)
-		ctx.restore()
-		if (spec.badge === 'zoom') {
-			drawZoomSymbol(ctx, 10, 10, variant === 'zoom-out')
-		}
-	}
+	const value = supportsCursorImageSet()
+		? buildHiDpiCssCursorValue(
+				url1x,
+				renderCursorBitmap(img, tool, spec, variant, 2),
+				hx,
+				hy,
+				fallback
+			)
+		: buildCssCursorValue(url1x, hx, hy, fallback)
 
-	const { x: hx, y: hy } = computeCursorHotspot(CURSOR_SIZE, spec.hxRatio, spec.hyRatio)
-	const value = buildCssCursorValue(canvas.toDataURL('image/png'), hx, hy, fallback)
 	cssCursorCache.set(cacheKey, value)
 	return value
 }

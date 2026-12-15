@@ -3,6 +3,7 @@
 // Description: Generates crisp, sanitized vector shape SVG markup with optional linear gradients.
 
 import type { VectorShapeSpec } from './types'
+import { serializeVectorPathD } from './vectorPath'
 
 export type { VectorShapeSpec }
 
@@ -51,11 +52,23 @@ export function buildVectorShapeSvg(spec: VectorShapeSpec): string {
 	const fill1 = escapeXmlAttr(spec.fillColor)
 	const fill2 = escapeXmlAttr(spec.fillColor2 ?? '#e58e45')
 	const stroke = escapeXmlAttr(spec.strokeColor)
-	const fillRef = spec.useGradient ? 'url(#il-shape-grad)' : fill1
 
-	const defs = spec.useGradient
-		? `<defs><linearGradient id="il-shape-grad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${fill1}" /><stop offset="100%" stop-color="${fill2}" /></linearGradient></defs>`
-		: ''
+	let fillRef = fill1
+	let defs = ''
+	if (spec.patternFill?.tileDataUrl) {
+		const pf = spec.patternFill
+		const safeHref = pf.tileDataUrl.replace(/"/g, '&quot;').replace(/</g, '%3C')
+		const tilePx = Math.max(12, Math.round(Math.min(w, h) * Math.max(0.08, Math.min(2, pf.scale))))
+		const rotAttr =
+			pf.rotationDeg && Math.abs(pf.rotationDeg) > 1e-3
+				? ` patternTransform="rotate(${pf.rotationDeg.toFixed(1)})"`
+				: ''
+		fillRef = 'url(#il-shape-pat)'
+		defs = `<defs><pattern id="il-shape-pat" patternUnits="userSpaceOnUse" width="${tilePx}" height="${tilePx}"${rotAttr}><image href="${safeHref}" width="${tilePx}" height="${tilePx}" preserveAspectRatio="xMidYMid slice" /></pattern></defs>`
+	} else if (spec.useGradient) {
+		fillRef = 'url(#il-shape-grad)'
+		defs = `<defs><linearGradient id="il-shape-grad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${fill1}" /><stop offset="100%" stop-color="${fill2}" /></linearGradient></defs>`
+	}
 
 	let geom = ''
 	switch (spec.kind) {
@@ -96,7 +109,32 @@ export function buildVectorShapeSvg(spec: VectorShapeSpec): string {
 			geom = `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="${lsw}" stroke-linecap="round" /><polyline points="${hx1.toFixed(1)},${hy1.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)} ${hx2.toFixed(1)},${hy2.toFixed(1)}" fill="none" stroke="${stroke}" stroke-width="${lsw}" stroke-linecap="round" stroke-linejoin="round" />`
 			break
 		}
+		case 'path': {
+			const p = spec.path
+			const d = p ? serializeVectorPathD(p) : ''
+			if (d) {
+				const fillAttr =
+					fill1 === 'none' || fill1 === 'transparent' || spec.fillOpacity === 0 ? 'none' : fillRef
+				const fillOpAttr =
+					spec.fillOpacity !== undefined && spec.fillOpacity < 1 && fillAttr !== 'none'
+						? ` fill-opacity="${Math.max(0, Math.min(1, spec.fillOpacity)).toFixed(2)}"`
+						: ''
+				const ruleAttr = p?.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : ''
+				const capAttr = ` stroke-linecap="${escapeXmlAttr(p?.strokeLinecap ?? 'round')}"`
+				const joinAttr = ` stroke-linejoin="${escapeXmlAttr(p?.strokeLinejoin ?? 'round')}"`
+				const dashAttr = p?.strokeDasharray
+					? ` stroke-dasharray="${escapeXmlAttr(p.strokeDasharray)}"`
+					: ''
+				const strokeAttr = sw <= 0 || stroke === 'none' ? 'none' : stroke
+				geom = `<path d="${d}" fill="${fillAttr}"${fillOpAttr}${ruleAttr} stroke="${strokeAttr}" stroke-width="${sw}"${capAttr}${joinAttr}${dashAttr} />`
+			}
+			break
+		}
 	}
 
 	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${defs}${geom}</svg>`
+}
+
+export function buildVectorShapeSvgDataUrl(spec: VectorShapeSpec): string {
+	return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(buildVectorShapeSvg(spec))}`
 }

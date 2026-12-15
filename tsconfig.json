@@ -6,6 +6,5 @@
 		"jsxImportSource": "react"
 	},
 	"include": [".astro/types.d.ts", "**/*"],
-	"exclude": ["dist", "node_modules", ".test-dist"]
+	"exclude": ["dist", "node_modules", ".test-dist", "src-tauri"]
 }
-

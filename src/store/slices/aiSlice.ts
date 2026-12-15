@@ -1,13 +1,31 @@
-import { AiClientError, runNanoBanana } from '../../lib/aiClient'
+import { AiClientError, analyzeStyleBibleViaAi, runNanoBanana } from '../../lib/aiClient'
 import { buildDerivedAiFilterLayer, insertAiFilterLayerAbove } from '../../lib/aiLayerStack'
+import { requestStudioConfirm } from '../../lib/confirmDialog'
 import { DEFAULT_ADJUSTMENTS } from '../../lib/demoProjects'
+import { buildDomainGuidedPrompt, DOMAIN_PROFILES } from '../../lib/domainProfiles'
 import { makeId } from '../../lib/id'
+import { rasterizeVisibleAiGuides } from '../../lib/layerRasterize'
+import { estimateModelImageCostUsd, formatShortModelLabel } from '../../lib/openRouterModels'
+import {
+	decodeDataUrlToRgba,
+	encodeRgbaToDataUrl,
+	processCellGridRgba,
+	synthesizeIdleBreathingStripRgba
+} from '../../lib/pixelPipeline'
+import {
+	alphaBufferToMaskPngDataUrl,
+	buildExpandedSourceDataUrl,
+	buildOutpaintExpandPlan,
+	dilateSelectionMaskForRemoval,
+	isCropExpandingCanvas
+} from '../../lib/magicOps'
 import { applyAlphaLockPreserve, applyBytePreservingMask } from '../../lib/maskComposite'
 import {
 	autoAlignImageToSource,
 	autoAlignPerceptionMap,
 	convertUvTransformToLayerBox,
 	DEFAULT_PERCEPTION_TRANSFORM,
+	pickClosestAspectRatio,
 	prepareAlignedSource,
 	preparePerceptionSource,
 	remapPerceptionTransformBetweenBoxes,
@@ -15,23 +33,31 @@ import {
 	unpadPerceptionResult,
 	type LayerBox
 } from '../../lib/perceptionAlign'
-import { computeCanvasDims, estimateRequestCost } from '../../lib/pricing'
-import { summarizeRelightLights } from '../../lib/prompts'
+import { computeCanvasDims, estimateRequestCost, formatUsd } from '../../lib/pricing'
+import {
+	buildGenerativeExpandPrompt,
+	buildMagicRemovePrompt,
+	summarizeRelightLights
+} from '../../lib/prompts'
+import { rasterizeSelectionToAlpha } from '../../lib/selectionMask'
 import {
 	createMaskFromSegmentationClick,
 	extractCutoutDataUrlFromMask
 } from '../../lib/segmentationMask'
 import { extractEditableSvgLayers } from '../../lib/svgParser'
 import type {
+	ApiSettings,
+	BatchCandidate,
 	BlendMode,
 	IntrinsicPbrMapKind,
 	Layer,
+	LayerPixelSpec,
 	PerceptionUvTransform,
 	ReferenceSlot,
 	UsageLedgerEntry,
 	ViewChannel
 } from '../../lib/types'
-import { getActiveDocument, pushDocHistory, updateActiveDoc } from '../studioHelpers'
+import { getActiveDocument, pushDocHistory, updateActiveDoc, updateDocById } from '../studioHelpers'
 import type { StudioSliceCreator, StudioState } from '../studioTypes'
 
 export type AiSlice = Pick<
@@ -43,10 +69,36 @@ export type AiSlice = Pick<
 	| 'generatePbrMap'
 	| 'generateFullPbrPack'
 	| 'runRelightPolish'
+	| 'runMagicObjectRemoval'
+	| 'runGenerativeExpand'
 	| 'applySegmentationPick'
 	| 'abortActiveJob'
 	| 'executeAiAction'
+	| 'analyzeDocumentStyleBible'
+	| 'runBatchGeneration'
+	| 'promoteBatchCandidateToLayer'
+	| 'reprocessLayerPixelSpec'
+	| 'synthesizeLayerIdleStrip'
 >
+
+async function confirmPaidSpendIfNeeded(
+	estimatedCostUsd: number,
+	actionLabel: string,
+	settings: ApiSettings
+): Promise<boolean> {
+	const threshold = settings.spendConfirmThresholdUsd ?? 0.25
+	if (threshold <= 0 || estimatedCostUsd < threshold) return true
+	const isFr = settings.locale === 'fr'
+	const decision = await requestStudioConfirm({
+		title: isFr ? 'Confirmer le coût API' : 'Confirm API Spend',
+		message: isFr
+			? `${actionLabel} est estimé à ~${formatUsd(estimatedCostUsd)} (seuil : ${formatUsd(threshold)}). Lancer la requête ?`
+			: `${actionLabel} is estimated at ~${formatUsd(estimatedCostUsd)} (threshold: ${formatUsd(threshold)}). Continue?`,
+		confirmLabel: isFr ? 'Lancer' : 'Continue',
+		cancelLabel: isFr ? 'Annuler' : 'Cancel'
+	})
+	return decision === 'confirm'
+}
 
 export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 	autoAlignLayerPerception: async (id, kind) => {
@@ -62,7 +114,24 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 		try {
 			const res = await autoAlignPerceptionMap(layer.srcDataUrl, mapUrl, kind)
 			if (res.applied) {
-				get().updatePerceptionTransform(id, kind, res.transform, true)
+				set((s) =>
+					updateDocById(s, doc.id, (curDoc) => {
+						const field =
+							kind === 'normals'
+								? 'normalTransform'
+								: kind === 'depth'
+									? 'depthTransform'
+									: 'segmentationTransform'
+						const nextDoc = {
+							...curDoc,
+							layers: curDoc.layers.map((l) =>
+								l.id === id ? { ...l, perception: { ...l.perception, [field]: res.transform } } : l
+							),
+							modifiedAt: Date.now()
+						}
+						return pushDocHistory(nextDoc, `Align ${kind}`, 'layer')
+					})
+				)
 				const ox = (res.transform.offsetX * 100).toFixed(1)
 				const oy = (res.transform.offsetY * 100).toFixed(1)
 				get().showToast(`Aligned ${kind} (X:${ox}% Y:${oy}%)`, 'success')
@@ -110,7 +179,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 			}
 
 			set((s) =>
-				updateActiveDoc(s, (curDoc) => {
+				updateDocById(s, doc.id, (curDoc) => {
 					const nextDoc = {
 						...curDoc,
 						layers: curDoc.layers.map((l) => (l.id === layerId ? { ...l, ...nextBox } : l)),
@@ -247,6 +316,16 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 				promptChars: 360
 			}) * targets.length
 
+		if (
+			!(await confirmPaidSpendIfNeeded(
+				estimatedTotal,
+				`NB3 ${kind} ×${targets.length}`,
+				initialState.settings
+			))
+		) {
+			return
+		}
+
 		const ac = new AbortController()
 		const jobId = makeId('job')
 		const startedAt = Date.now()
@@ -318,7 +397,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 				}
 
 				set((cur) => ({
-					...updateActiveDoc(cur, (d) => {
+					...updateDocById(cur, doc.id, (d) => {
 						const nextDoc = {
 							...d,
 							layers: d.layers.map((l) =>
@@ -405,6 +484,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 			webSearch: false,
 			promptChars: 520
 		})
+		if (!(await confirmPaidSpendIfNeeded(est, `NB3 ${kind}`, st.settings))) return
 		set({
 			busyJob: {
 				id: jobId,
@@ -486,7 +566,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 			if (kind === 'albedo') {
 				const newId = makeId('layer')
 				set((cur) => ({
-					...updateActiveDoc(cur, (d) => {
+					...updateDocById(cur, doc.id, (d) => {
 						const delightLayer = buildDerivedAiFilterLayer(target, {
 							id: newId,
 							name: `${target.name} · AI De-Light`,
@@ -515,7 +595,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 							res.costUsd
 						)
 					}),
-					selectedLayerIds: [newId],
+					...(cur.activeDocId === doc.id ? { selectedLayerIds: [newId] } : {}),
 					usageLedger: [ledgerEntry, ...cur.usageLedger].slice(0, 40),
 					sessionSpendUsd: Number((cur.sessionSpendUsd + res.costUsd).toFixed(6)),
 					busyJob: null,
@@ -530,7 +610,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 			}
 
 			set((cur) => ({
-				...updateActiveDoc(cur, (d) =>
+				...updateDocById(cur, doc.id, (d) =>
 					pushDocHistory(
 						{
 							...d,
@@ -603,6 +683,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 			webSearch: false,
 			promptChars: 540
 		})
+		if (!(await confirmPaidSpendIfNeeded(est, 'NB3 Render Polish', st.settings))) return
 		set({
 			busyJob: {
 				id: jobId,
@@ -670,7 +751,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 			}
 			const newId = makeId('layer')
 			set((cur) => ({
-				...updateActiveDoc(cur, (d) => {
+				...updateDocById(cur, doc.id, (d) => {
 					const visibleIds = d.layers.filter((l) => l.visible).map((l) => l.id)
 					const polishLayer = buildDerivedAiFilterLayer(undefined, {
 						id: newId,
@@ -693,7 +774,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 						res.costUsd
 					)
 				}),
-				selectedLayerIds: [newId],
+				...(cur.activeDocId === doc.id ? { selectedLayerIds: [newId] } : {}),
 				usageLedger: [ledgerEntry, ...cur.usageLedger].slice(0, 40),
 				sessionSpendUsd: Number((cur.sessionSpendUsd + res.costUsd).toFixed(6)),
 				busyJob: null,
@@ -732,7 +813,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 			const cutoutUrl = await extractCutoutDataUrlFromMask(target.srcDataUrl, picked.maskDataUrl)
 			const newId = makeId('layer')
 			set((cur) => ({
-				...updateActiveDoc(cur, (d) =>
+				...updateDocById(cur, doc.id, (d) =>
 					pushDocHistory(
 						{
 							...d,
@@ -753,7 +834,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 						'layer'
 					)
 				),
-				selectedLayerIds: [newId],
+				...(cur.activeDocId === doc.id ? { selectedLayerIds: [newId] } : {}),
 				segPickAction: null,
 				viewChannel: 'composite',
 				toast: {
@@ -767,7 +848,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 
 		const maskMode = mode === 'opacity-mask' ? 'opacity' : 'ai-edit'
 		set((cur) => ({
-			...updateActiveDoc(cur, (d) =>
+			...updateDocById(cur, doc.id, (d) =>
 				pushDocHistory(
 					{
 						...d,
@@ -799,6 +880,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 
 	executeAiAction: async (params) => {
 		const state = get()
+		if (state.busyJob) return
 		const doc = state.documents.find((d) => d.id === state.activeDocId)
 		if (!doc) return
 		const selectedLayer =
@@ -811,6 +893,15 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 			webSearch: params.webSearch,
 			promptChars: params.prompt.length
 		})
+		if (
+			!(await confirmPaidSpendIfNeeded(
+				estimatedCostUsd,
+				`Nano Banana 3 · ${params.action}`,
+				state.settings
+			))
+		) {
+			return
+		}
 
 		const ac = new AbortController()
 		set({
@@ -865,11 +956,28 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 			}
 
 			const needsSource = prep ? prep.preparedDataUrl : rawSource
+			const autoGuideDataUrl =
+				!params.doodleDataUrl && (params.action === 'edit' || params.action === 'generate')
+					? await rasterizeVisibleAiGuides(doc)
+					: undefined
+
+			const activeDomainId = doc.domainProfile ?? 'freeform'
+			const activeDomainDef = DOMAIN_PROFILES[activeDomainId] ?? DOMAIN_PROFILES.freeform
+			const usePixelDomain = params.action === 'generate' && activeDomainDef.usesPixelPipeline
+			const domainGuided =
+				params.action === 'generate'
+					? buildDomainGuidedPrompt(
+							params.prompt,
+							activeDomainId,
+							doc.styleBible,
+							usePixelDomain ? state.pixelParamsDraft : undefined
+						)
+					: { prompt: params.prompt }
 
 			const res = await runNanoBanana(
 				{
 					action: params.action,
-					prompt: params.prompt,
+					prompt: domainGuided.prompt,
 					aspectRatio: prep ? prep.aspectRatio : params.aspectRatio,
 					resolution: params.resolution,
 					customWidth: prep ? undefined : params.customWidth,
@@ -880,7 +988,9 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 							: prep!.hasAlpha
 						: isExplodeFromSource || isCutoutFromSource
 							? true
-							: params.transparent,
+							: usePixelDomain
+								? false
+								: params.transparent,
 					effort: params.effort,
 					webSearch: isLockedGeometry ? false : params.webSearch,
 					layerCount: params.layerCount,
@@ -888,7 +998,10 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 					sourceImageDataUrl: needsSource,
 					sourcePadded: prep?.padded,
 					maskImageDataUrl: params.action === 'edit' ? selectedLayer?.maskDataUrl : undefined,
-					doodleImageDataUrl: params.action === 'edit' ? params.doodleDataUrl : undefined,
+					doodleImageDataUrl:
+						params.action === 'edit' || params.action === 'generate'
+							? (params.doodleDataUrl ?? autoGuideDataUrl)
+							: undefined,
 					references: isLockedGeometry ? [] : doc.references,
 					brandKit: isLockedGeometry ? undefined : doc.brandKit,
 					conversation: isLockedGeometry ? [] : doc.conversation,
@@ -904,6 +1017,41 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 					: computeCanvasDims(params.aspectRatio, params.resolution)
 
 			let primaryUrl = res.images[0]?.dataUrl
+			let generatedPixelSpec: LayerPixelSpec | undefined
+			let generatedPixelDims: { width: number; height: number } | undefined
+			if (usePixelDomain && primaryUrl) {
+				try {
+					const rawRgba = await decodeDataUrlToRgba(primaryUrl)
+					const draftParams = { ...state.pixelParamsDraft }
+					const activeBible = doc.styleBible ?? activeDomainDef.defaultStyleBible
+					const proc = processCellGridRgba(
+						rawRgba,
+						draftParams,
+						activeBible,
+						domainGuided.chromaKeyHex
+					)
+					const rawHDUrl = primaryUrl
+					primaryUrl = encodeRgbaToDataUrl(proc.sheet)
+					generatedPixelDims = { width: proc.sheet.width, height: proc.sheet.height }
+					generatedPixelSpec = {
+						rawSrcDataUrl: rawHDUrl,
+						chromaKeyHex: domainGuided.chromaKeyHex,
+						frameW: proc.frameW,
+						frameH: proc.frameH,
+						anchorX: proc.anchorX,
+						anchorY: proc.anchorY,
+						previewMode: draftParams.seamlessTile
+							? 'tile'
+							: draftParams.cols > 1
+								? 'strip'
+								: 'static',
+						previewFps: 6,
+						params: draftParams
+					}
+				} catch {
+					// Fallback cleanly to raw output if canvas decode unavailable
+				}
+			}
 			let alignedPerception: Awaited<ReturnType<typeof autoAlignPerceptionMap>> | null = null
 			let processedExplode: Array<{
 				dataUrl: string
@@ -1008,7 +1156,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 					reasoningText: res.reasoningText
 				}
 
-				const updatedDocs = updateActiveDoc(cur, (d) => {
+				const updatedDocs = updateDocById(cur, doc.id, (d) => {
 					let nextDoc = { ...d }
 					const conv = [
 						...d.conversation,
@@ -1238,6 +1386,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 					}
 
 					if (primaryUrl) {
+						const effGenDims = generatedPixelDims ?? dims
 						const cutoutBaseBox: LayerBox =
 							isCutoutFromSource && targetLayer
 								? {
@@ -1252,8 +1401,12 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 								: {
 										x: 0,
 										y: 0,
-										width: d.layers.length === 0 ? dims.width : d.width,
-										height: d.layers.length === 0 ? dims.height : d.height,
+										width:
+											generatedPixelDims?.width ??
+											(d.layers.length === 0 ? effGenDims.width : d.width),
+										height:
+											generatedPixelDims?.height ??
+											(d.layers.length === 0 ? effGenDims.height : d.height),
 										scaleX: 1,
 										scaleY: 1,
 										rotation: 0
@@ -1283,6 +1436,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 							rotation: box.rotation,
 							zDepth: 0.3,
 							srcDataUrl: primaryUrl,
+							...(generatedPixelSpec ? { pixelSpec: generatedPixelSpec } : {}),
 							maskInverted: false,
 							maskFeather: 0,
 							adjustments: { ...DEFAULT_ADJUSTMENTS },
@@ -1297,8 +1451,9 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 							}
 						}
 						if (!isCutoutFromSource && d.layers.length === 0) {
-							nextDoc.width = dims.width
-							nextDoc.height = dims.height
+							nextDoc.width = effGenDims.width
+							nextDoc.height = effGenDims.height
+							if (generatedPixelSpec) nextDoc.pixelArtMode = true
 						}
 						if (isCutoutFromSource) {
 							const hideIds = params.canvasSnapshotDataUrl
@@ -1315,6 +1470,11 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 						}
 						newTopLayerId = layer.id
 						nextDoc.selectedLayerId = layer.id
+						if (autoGuideDataUrl) {
+							nextDoc.layers = nextDoc.layers.map((l) =>
+								l.isAiGuide && l.visible ? { ...l, visible: false } : l
+							)
+						}
 						return pushDocHistory(
 							nextDoc,
 							params.action === 'cutout' ? 'NB3 Cutout' : 'NB3 Generate',
@@ -1338,14 +1498,17 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 
 				return {
 					...updatedDocs,
-					...(newTopLayerId ? { selectedLayerIds: [newTopLayerId] } : {}),
+					...(newTopLayerId && cur.activeDocId === doc.id
+						? { selectedLayerIds: [newTopLayerId] }
+						: {}),
 					busyJob: null,
 					abortController: null,
 					hasDoodleOverlay: false,
 					doodleClearSeq: cur.doodleClearSeq + 1,
-					...(params.action === 'normals' ||
-					params.action === 'depth' ||
-					params.action === 'segmentation'
+					...(cur.activeDocId === doc.id &&
+					(params.action === 'normals' ||
+						params.action === 'depth' ||
+						params.action === 'segmentation')
 						? { viewChannel: params.action as ViewChannel }
 						: {}),
 					usageLedger: [ledgerEntry, ...cur.usageLedger].slice(0, 40),
@@ -1373,6 +1536,917 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 				statusMessage: msg
 			})
 		}
+	},
+
+	runMagicObjectRemoval: async (compositor, hint) => {
+		const st = get()
+		if (st.busyJob) return
+		const doc = getActiveDocument(st)
+		const sel = st.activeSelection
+		if (!sel) {
+			st.showToast('Select an object or region first to run Magic Remove.', 'info')
+			return
+		}
+		if (!compositor) {
+			st.showToast('Viewport compositor is not ready yet.', 'error')
+			return
+		}
+
+		const resolution = st.settings.defaultResolution
+		const prompt = buildMagicRemovePrompt(hint)
+		const est = estimateRequestCost({
+			resolution,
+			layerCount: 1,
+			effort: st.settings.defaultEffort,
+			webSearch: false,
+			promptChars: prompt.length
+		})
+		if (!(await confirmPaidSpendIfNeeded(est, `NB3 Magic Remove (${resolution})`, st.settings))) {
+			return
+		}
+		const ac = new AbortController()
+		set({
+			busyJob: {
+				id: makeId('job'),
+				label: `NB3 Magic Remove (${resolution})`,
+				startedAt: Date.now(),
+				estimatedCostUsd: est
+			},
+			abortController: ac,
+			lastError: null
+		})
+
+		try {
+			const compositeDataUrl = await compositor.exportCanvasDataUrl(doc, false)
+			const rasterized = await rasterizeSelectionToAlpha(sel, doc.width, doc.height)
+			if (!rasterized) {
+				set({ busyJob: null, abortController: null })
+				st.showToast('Selection is empty.', 'info')
+				return
+			}
+			const dilatedAlpha = dilateSelectionMaskForRemoval(
+				rasterized.alpha,
+				rasterized.bufW,
+				rasterized.bufH,
+				6
+			)
+			const maskDataUrl = alphaBufferToMaskPngDataUrl(
+				dilatedAlpha,
+				rasterized.bufW,
+				rasterized.bufH
+			)
+
+			const prep = await prepareAlignedSource(compositeDataUrl, 'auto-black')
+			const maskPrep = prep.padded ? await prepareAlignedSource(maskDataUrl, 'black') : null
+			if (ac.signal.aborted) {
+				set({ busyJob: null, abortController: null })
+				return
+			}
+
+			const res = await runNanoBanana(
+				{
+					action: 'edit',
+					prompt,
+					aspectRatio: prep.aspectRatio,
+					resolution,
+					transparent: false,
+					effort: st.settings.defaultEffort,
+					webSearch: false,
+					sourceImageDataUrl: prep.preparedDataUrl,
+					sourcePadded: prep.padded,
+					maskImageDataUrl: maskPrep?.preparedDataUrl ?? maskDataUrl,
+					references: [],
+					conversation: [],
+					continueConversation: false
+				},
+				get().settings,
+				ac.signal
+			)
+			const rawOut = res.images[0]?.dataUrl
+			if (!rawOut) throw new Error('No image returned from Magic Remove')
+
+			const unpadded = await unpadImageResult(rawOut, prep)
+			const preserved = await applyBytePreservingMask(
+				compositeDataUrl,
+				unpadded.dataUrl,
+				maskDataUrl,
+				doc.width,
+				doc.height,
+				{ featherPx: 4 }
+			)
+
+			const newId = makeId('layer')
+			const ledgerEntry: UsageLedgerEntry = {
+				id: makeId('use'),
+				timestamp: new Date().toISOString(),
+				action: 'edit',
+				provider: res.providerUsed,
+				model: res.modelUsed,
+				resolution,
+				imageCount: res.images.length,
+				promptTokens: res.promptTokens,
+				reasoningTokens: res.reasoningTokens,
+				imageTokens: res.imageTokens,
+				costUsd: res.costUsd,
+				durationMs: res.durationMs,
+				reasoningText: res.reasoningText
+			}
+
+			set((cur) => {
+				const updated = updateDocById(cur, doc.id, (d) => {
+					const topVisible = [...d.layers].reverse().find((l) => l.visible)
+					const newLayer: Layer = {
+						id: newId,
+						name: 'Magic Remove · Clean Plate',
+						kind: 'raster',
+						visible: true,
+						locked: false,
+						opacity: 1,
+						blendMode: 'normal',
+						x: 0,
+						y: 0,
+						width: d.width,
+						height: d.height,
+						scaleX: 1,
+						scaleY: 1,
+						rotation: 0,
+						zDepth: 0.5,
+						srcDataUrl: preserved,
+						maskInverted: false,
+						maskFeather: 0,
+						adjustments: { ...DEFAULT_ADJUSTMENTS },
+						perception: {},
+						aiMeta: {
+							prompt,
+							model: res.modelUsed,
+							resolution,
+							costUsd: res.costUsd,
+							createdAt: new Date().toISOString()
+						}
+					}
+					const hideIds = d.layers.filter((l) => l.visible).map((l) => l.id)
+					const nextDoc = {
+						...d,
+						layers: insertAiFilterLayerAbove(d.layers, newLayer, {
+							anchorLayerId: topVisible?.id,
+							hideLayerIds: hideIds
+						}),
+						selectedLayerId: newId
+					}
+					return pushDocHistory(nextDoc, 'NB3 Magic Remove', 'ai-edit', res.costUsd)
+				})
+				return {
+					...updated,
+					...(cur.activeDocId === doc.id
+						? { selectedLayerIds: [newId], activeSelection: null }
+						: {}),
+					busyJob: null,
+					abortController: null,
+					usageLedger: [ledgerEntry, ...cur.usageLedger].slice(0, 40),
+					sessionSpendUsd: Number((cur.sessionSpendUsd + res.costUsd).toFixed(6)),
+					toast: {
+						id: Date.now(),
+						message: `Magic Remove complete ($${res.costUsd.toFixed(4)}) · originals hidden`,
+						tone: 'success'
+					},
+					statusMessage: `Magic Remove complete ($${res.costUsd.toFixed(4)})`
+				}
+			})
+		} catch (err) {
+			const msg =
+				err instanceof AiClientError
+					? err.message
+					: err instanceof Error
+						? err.message
+						: 'Magic Remove failed'
+			set({
+				busyJob: null,
+				abortController: null,
+				lastError: msg,
+				toast: { id: Date.now(), message: msg, tone: 'error' },
+				statusMessage: msg
+			})
+		}
+	},
+
+	runGenerativeExpand: async (compositor, hint) => {
+		const st = get()
+		if (st.busyJob) return
+		const doc = getActiveDocument(st)
+		const cropRect = st.cropRect
+		if (!cropRect || !isCropExpandingCanvas(doc.width, doc.height, cropRect)) {
+			st.showToast('Drag crop handles outside the canvas border to use Generative Expand.', 'info')
+			return
+		}
+		if (!compositor) {
+			st.showToast('Viewport compositor is not ready yet.', 'error')
+			return
+		}
+
+		const plan = buildOutpaintExpandPlan(doc.width, doc.height, cropRect, { seamOverlapPx: 10 })
+		const resolution = st.settings.defaultResolution
+		const prompt = buildGenerativeExpandPrompt(hint)
+		const est = estimateRequestCost({
+			resolution,
+			layerCount: 1,
+			effort: st.settings.defaultEffort,
+			webSearch: false,
+			promptChars: prompt.length
+		})
+		if (!(await confirmPaidSpendIfNeeded(est, 'NB3 Generative Expand', st.settings))) return
+		const ac = new AbortController()
+		set({
+			busyJob: {
+				id: makeId('job'),
+				label: `NB3 Generative Expand (${plan.outWidth}×${plan.outHeight})`,
+				startedAt: Date.now(),
+				estimatedCostUsd: est
+			},
+			abortController: ac,
+			lastError: null
+		})
+
+		try {
+			const compositeDataUrl = await compositor.exportCanvasDataUrl(doc, false)
+			const srcImg = new Image()
+			await new Promise<void>((resolve, reject) => {
+				srcImg.onload = () => resolve()
+				srcImg.onerror = () => reject(new Error('Failed to decode canvas for Generative Expand'))
+				srcImg.src = compositeDataUrl
+			})
+			const srcCanvas = document.createElement('canvas')
+			srcCanvas.width = doc.width
+			srcCanvas.height = doc.height
+			srcCanvas.getContext('2d')!.drawImage(srcImg, 0, 0, doc.width, doc.height)
+
+			const expandedSrcUrl = buildExpandedSourceDataUrl(srcCanvas, plan)
+			const maskDataUrl = alphaBufferToMaskPngDataUrl(
+				plan.maskAlpha,
+				plan.maskWidth,
+				plan.maskHeight
+			)
+			const prep = await prepareAlignedSource(expandedSrcUrl, 'auto-black')
+			const maskPrep = prep.padded ? await prepareAlignedSource(maskDataUrl, 'black') : null
+			if (ac.signal.aborted) {
+				set({ busyJob: null, abortController: null })
+				return
+			}
+
+			const res = await runNanoBanana(
+				{
+					action: 'edit',
+					prompt,
+					aspectRatio: prep.aspectRatio,
+					resolution,
+					transparent: false,
+					effort: st.settings.defaultEffort,
+					webSearch: false,
+					sourceImageDataUrl: prep.preparedDataUrl,
+					sourcePadded: prep.padded,
+					maskImageDataUrl: maskPrep?.preparedDataUrl ?? maskDataUrl,
+					references: [],
+					conversation: [],
+					continueConversation: false
+				},
+				get().settings,
+				ac.signal
+			)
+			const rawOut = res.images[0]?.dataUrl
+			if (!rawOut) throw new Error('No image returned from Generative Expand')
+
+			const unpadded = await unpadImageResult(rawOut, prep)
+			const preserved = await applyBytePreservingMask(
+				expandedSrcUrl,
+				unpadded.dataUrl,
+				maskDataUrl,
+				plan.outWidth,
+				plan.outHeight,
+				{ featherPx: 2 }
+			)
+
+			const newId = makeId('layer')
+			const nextAspect = pickClosestAspectRatio(plan.outWidth, plan.outHeight).aspectRatio
+			const ledgerEntry: UsageLedgerEntry = {
+				id: makeId('use'),
+				timestamp: new Date().toISOString(),
+				action: 'edit',
+				provider: res.providerUsed,
+				model: res.modelUsed,
+				resolution,
+				imageCount: res.images.length,
+				promptTokens: res.promptTokens,
+				reasoningTokens: res.reasoningTokens,
+				imageTokens: res.imageTokens,
+				costUsd: res.costUsd,
+				durationMs: res.durationMs,
+				reasoningText: res.reasoningText
+			}
+
+			set((cur) => {
+				const updated = updateDocById(cur, doc.id, (d) => {
+					const shiftedLayers = d.layers.map((l) => ({
+						...l,
+						x: Math.round(l.x + plan.offsetX),
+						y: Math.round(l.y + plan.offsetY)
+					}))
+					const shiftedGuides = d.guides?.map((g) => ({
+						...g,
+						pos: Math.round(g.pos + (g.axis === 'x' ? plan.offsetX : plan.offsetY))
+					}))
+					const topVisible = [...shiftedLayers].reverse().find((l) => l.visible)
+					const newLayer: Layer = {
+						id: newId,
+						name: `Generative Expand (${plan.outWidth}×${plan.outHeight})`,
+						kind: 'raster',
+						visible: true,
+						locked: false,
+						opacity: 1,
+						blendMode: 'normal',
+						x: 0,
+						y: 0,
+						width: plan.outWidth,
+						height: plan.outHeight,
+						scaleX: 1,
+						scaleY: 1,
+						rotation: 0,
+						zDepth: 0.5,
+						srcDataUrl: preserved,
+						maskInverted: false,
+						maskFeather: 0,
+						adjustments: { ...DEFAULT_ADJUSTMENTS },
+						perception: {},
+						aiMeta: {
+							prompt,
+							model: res.modelUsed,
+							resolution,
+							costUsd: res.costUsd,
+							createdAt: new Date().toISOString()
+						}
+					}
+					const hideIds = shiftedLayers.filter((l) => l.visible).map((l) => l.id)
+					const nextDoc = {
+						...d,
+						width: plan.outWidth,
+						height: plan.outHeight,
+						aspectRatio: nextAspect,
+						guides: shiftedGuides,
+						layers: insertAiFilterLayerAbove(shiftedLayers, newLayer, {
+							anchorLayerId: topVisible?.id,
+							hideLayerIds: hideIds
+						}),
+						selectedLayerId: newId
+					}
+					return pushDocHistory(nextDoc, 'NB3 Generative Expand', 'ai-edit', res.costUsd)
+				})
+				return {
+					...updated,
+					...(cur.activeDocId === doc.id
+						? {
+								selectedLayerIds: [newId],
+								cropRect: null,
+								activeTool: 'select' as const,
+								fitRequestSeq: cur.fitRequestSeq + 1
+							}
+						: {}),
+					busyJob: null,
+					abortController: null,
+					usageLedger: [ledgerEntry, ...cur.usageLedger].slice(0, 40),
+					sessionSpendUsd: Number((cur.sessionSpendUsd + res.costUsd).toFixed(6)),
+					toast: {
+						id: Date.now(),
+						message: `Expanded canvas to ${plan.outWidth}×${plan.outHeight} ($${res.costUsd.toFixed(4)})`,
+						tone: 'success'
+					},
+					statusMessage: `Generative Expand complete ($${res.costUsd.toFixed(4)})`
+				}
+			})
+		} catch (err) {
+			const msg =
+				err instanceof AiClientError
+					? err.message
+					: err instanceof Error
+						? err.message
+						: 'Generative Expand failed'
+			set({
+				busyJob: null,
+				abortController: null,
+				lastError: msg,
+				toast: { id: Date.now(), message: msg, tone: 'error' },
+				statusMessage: msg
+			})
+		}
+	},
+
+	analyzeDocumentStyleBible: async (loreNotes, visionModel) => {
+		const st = get()
+		if (st.busyJob) return
+		const doc = getActiveDocument(st)
+		const ac = new AbortController()
+		set({
+			busyJob: {
+				id: makeId('job'),
+				label: 'Vision Style Bible Analysis',
+				startedAt: Date.now(),
+				estimatedCostUsd: 0.004
+			},
+			abortController: ac,
+			lastError: null
+		})
+
+		try {
+			const res = await analyzeStyleBibleViaAi(
+				{
+					loreNotes,
+					domainProfile: doc.domainProfile ?? 'pixel-16-cozy',
+					references: doc.references,
+					visionModel
+				},
+				st.settings,
+				ac.signal
+			)
+			const ledgerEntry: UsageLedgerEntry = {
+				id: makeId('use'),
+				timestamp: new Date().toISOString(),
+				action: 'generate',
+				provider: 'openrouter',
+				model: visionModel || 'google/gemini-2.5-flash',
+				resolution: '1K',
+				imageCount: 0,
+				promptTokens: 0,
+				reasoningTokens: 0,
+				imageTokens: 0,
+				costUsd: res.costUsd,
+				durationMs: res.durationMs
+			}
+			set((cur) => ({
+				...updateDocById(cur, doc.id, (d) =>
+					pushDocHistory(
+						{
+							...d,
+							styleBible: res.bible,
+							modifiedAt: Date.now()
+						},
+						`Style Bible: ${res.bible.name}`,
+						'ai-generate',
+						res.costUsd
+					)
+				),
+				busyJob: null,
+				abortController: null,
+				usageLedger: [ledgerEntry, ...cur.usageLedger].slice(0, 40),
+				sessionSpendUsd: Number((cur.sessionSpendUsd + res.costUsd).toFixed(6)),
+				toast: {
+					id: Date.now(),
+					message: `Built Style Bible "${res.bible.name}" (${res.bible.paletteRamps.length} OKLab ramps · $${res.costUsd.toFixed(4)})`,
+					tone: 'success'
+				}
+			}))
+		} catch (err) {
+			const msg =
+				err instanceof AiClientError
+					? err.message
+					: err instanceof Error
+						? err.message
+						: 'Style Bible analysis failed'
+			set({
+				busyJob: null,
+				abortController: null,
+				lastError: msg,
+				toast: { id: Date.now(), message: msg, tone: 'error' }
+			})
+		}
+	},
+
+	runBatchGeneration: async (params) => {
+		const st = get()
+		if (st.busyJob) return
+		const doc = getActiveDocument(st)
+		const count = st.batchCount
+		const baseSeed =
+			typeof params.seed === 'number' && Number.isFinite(params.seed)
+				? Math.round(params.seed)
+				: Math.floor(100000 + Math.random() * 899999)
+		const modelsPool =
+			st.batchSweepMode === 'models' && st.pinnedShootoutModels.length > 0
+				? st.pinnedShootoutModels
+				: [st.settings.model]
+
+		const activeDomainId = doc.domainProfile ?? 'freeform'
+		const activeDomainDef = DOMAIN_PROFILES[activeDomainId] ?? DOMAIN_PROFILES.freeform
+		const usePixel = activeDomainDef.usesPixelPipeline
+		const draftParams = { ...st.pixelParamsDraft }
+		const guided = buildDomainGuidedPrompt(
+			params.prompt,
+			activeDomainId,
+			doc.styleBible,
+			usePixel ? draftParams : undefined
+		)
+
+		const initialCandidates: BatchCandidate[] = Array.from({ length: count }, (_, idx) => {
+			const modelId =
+				st.batchSweepMode === 'models' ? modelsPool[idx % modelsPool.length]! : st.settings.model
+			return {
+				id: makeId('cand'),
+				index: idx,
+				prompt: params.prompt,
+				modelId,
+				seed: st.batchSweepMode === 'models' ? baseSeed : baseSeed + idx,
+				status: 'running'
+			}
+		})
+
+		const estCost = initialCandidates.reduce(
+			(acc, c) => acc + estimateModelImageCostUsd(c.modelId, 1),
+			0
+		)
+		if (!(await confirmPaidSpendIfNeeded(estCost, `Batch ×${count}`, st.settings))) return
+		const ac = new AbortController()
+		set({
+			batchCandidates: initialCandidates,
+			generateStageMode: 'batch',
+			busyJob: {
+				id: makeId('job'),
+				label: `Batch ×${count} (${st.batchSweepMode === 'models' ? 'Model Shootout' : 'Seed Sweep'})`,
+				startedAt: Date.now(),
+				estimatedCostUsd: estCost
+			},
+			abortController: ac,
+			lastError: null
+		})
+
+		let totalCost = 0
+		const activeBible = doc.styleBible ?? activeDomainDef.defaultStyleBible
+
+		await Promise.all(
+			initialCandidates.map(async (cand) => {
+				try {
+					const res = await runNanoBanana(
+						{
+							action: 'generate',
+							prompt: guided.prompt,
+							aspectRatio: params.aspectRatio,
+							resolution: params.resolution,
+							transparent: usePixel ? false : true,
+							effort: params.effort,
+							webSearch: false,
+							seed: cand.seed,
+							references: doc.references,
+							brandKit: doc.brandKit,
+							modelOverride: cand.modelId
+						},
+						get().settings,
+						ac.signal
+					)
+					const rawUrl = res.images[0]?.dataUrl
+					if (!rawUrl) throw new Error('No image returned')
+
+					let processedUrl = rawUrl
+					let pixelSpec: LayerPixelSpec | undefined
+					if (usePixel) {
+						try {
+							const rawBuf = await decodeDataUrlToRgba(rawUrl)
+							const proc = processCellGridRgba(
+								rawBuf,
+								draftParams,
+								activeBible,
+								guided.chromaKeyHex
+							)
+							processedUrl = encodeRgbaToDataUrl(proc.sheet)
+							pixelSpec = {
+								rawSrcDataUrl: rawUrl,
+								chromaKeyHex: guided.chromaKeyHex,
+								frameW: proc.frameW,
+								frameH: proc.frameH,
+								anchorX: proc.anchorX,
+								anchorY: proc.anchorY,
+								previewMode: draftParams.seamlessTile
+									? 'tile'
+									: draftParams.cols > 1
+										? 'strip'
+										: 'static',
+								previewFps: 6,
+								params: draftParams
+							}
+						} catch {
+							processedUrl = rawUrl
+						}
+					}
+
+					totalCost += res.costUsd
+					const ledgerEntry: UsageLedgerEntry = {
+						id: makeId('use'),
+						timestamp: new Date().toISOString(),
+						action: 'generate',
+						provider: res.providerUsed,
+						model: res.modelUsed,
+						resolution: params.resolution,
+						imageCount: 1,
+						promptTokens: res.promptTokens,
+						reasoningTokens: res.reasoningTokens,
+						imageTokens: res.imageTokens,
+						costUsd: res.costUsd,
+						durationMs: res.durationMs
+					}
+
+					set((cur) => ({
+						batchCandidates: cur.batchCandidates.map((item) =>
+							item.id === cand.id
+								? {
+										...item,
+										status: 'done',
+										rawDataUrl: rawUrl,
+										processedDataUrl: processedUrl,
+										pixelSpec,
+										costUsd: res.costUsd,
+										durationMs: res.durationMs
+									}
+								: item
+						),
+						usageLedger: [ledgerEntry, ...cur.usageLedger].slice(0, 40),
+						sessionSpendUsd: Number((cur.sessionSpendUsd + res.costUsd).toFixed(6))
+					}))
+				} catch (err) {
+					const errMsg =
+						err instanceof AiClientError
+							? err.message
+							: err instanceof Error
+								? err.message
+								: 'Generation failed'
+					set((cur) => ({
+						batchCandidates: cur.batchCandidates.map((item) =>
+							item.id === cand.id ? { ...item, status: 'error', error: errMsg } : item
+						)
+					}))
+				}
+			})
+		)
+
+		const succeeded = get().batchCandidates.filter((c) => c.status === 'done').length
+		set({
+			busyJob: null,
+			abortController: null,
+			toast: {
+				id: Date.now(),
+				message:
+					succeeded > 0
+						? `Batch ready: ${succeeded}/${count} variations ($${totalCost.toFixed(4)})`
+						: 'Batch generation failed — check API key or model availability',
+				tone: succeeded > 0 ? 'success' : 'error'
+			},
+			statusMessage: `Batch ${succeeded}/${count} complete ($${totalCost.toFixed(4)})`
+		})
+	},
+
+	promoteBatchCandidateToLayer: (candidateId) => {
+		const st = get()
+		const cand = st.batchCandidates.find((c) => c.id === candidateId)
+		if (!cand || cand.status !== 'done' || (!cand.processedDataUrl && !cand.rawDataUrl)) return
+		const srcUrl = (cand.processedDataUrl ?? cand.rawDataUrl)!
+		const pxSpec = cand.pixelSpec ? structuredClone(cand.pixelSpec) : undefined
+		const newId = makeId('layer')
+		const shortModel = formatShortModelLabel(cand.modelId)
+
+		set((cur) => {
+			const doc = getActiveDocument(cur)
+			const lw = pxSpec ? pxSpec.params.targetW : doc.width
+			const lh = pxSpec ? pxSpec.params.targetH : doc.height
+			const resizeCanvas = Boolean(pxSpec && doc.layers.length === 0)
+			const nextW = resizeCanvas ? lw : doc.width
+			const nextH = resizeCanvas ? lh : doc.height
+			const layer: Layer = {
+				id: newId,
+				name: `${cand.prompt.slice(0, 18) || 'Variation'} · ${shortModel} #${cand.index + 1}`,
+				kind: 'raster',
+				visible: true,
+				locked: false,
+				opacity: 1,
+				blendMode: 'normal',
+				x: resizeCanvas ? 0 : Math.round((nextW - lw) * 0.5),
+				y: resizeCanvas ? 0 : Math.round((nextH - lh) * 0.5),
+				width: lw,
+				height: lh,
+				scaleX: 1,
+				scaleY: 1,
+				rotation: 0,
+				zDepth: 0.3,
+				srcDataUrl: srcUrl,
+				...(pxSpec ? { pixelSpec: pxSpec } : {}),
+				maskInverted: false,
+				maskFeather: 0,
+				adjustments: { ...DEFAULT_ADJUSTMENTS },
+				perception: {},
+				aiMeta: {
+					prompt: cand.prompt,
+					model: cand.modelId,
+					resolution: cur.settings.defaultResolution,
+					costUsd: cand.costUsd ?? 0,
+					seed: cand.seed,
+					createdAt: new Date().toISOString()
+				}
+			}
+
+			return {
+				...updateActiveDoc(cur, (d) =>
+					pushDocHistory(
+						{
+							...d,
+							width: nextW,
+							height: nextH,
+							...(pxSpec ? { pixelArtMode: true } : {}),
+							layers: [...d.layers, layer],
+							selectedLayerId: newId,
+							modifiedAt: Date.now()
+						},
+						`Promote Batch #${cand.index + 1}`,
+						'ai-generate'
+					)
+				),
+				selectedLayerIds: [newId],
+				generateStageMode: pxSpec ? 'pixel' : 'canvas',
+				fitRequestSeq: cur.fitRequestSeq + 1,
+				toast: {
+					id: Date.now(),
+					message: `Promoted #${cand.index + 1} (${shortModel} · seed ${cand.seed}) to layer`,
+					tone: 'success'
+				}
+			}
+		})
+	},
+
+	reprocessLayerPixelSpec: async (layerId, patch, commit = true) => {
+		const st = get()
+		const doc = getActiveDocument(st)
+		const target = doc.layers.find((l) => l.id === layerId)
+		const rawUrl = target?.pixelSpec?.rawSrcDataUrl ?? target?.srcDataUrl
+		if (!target || !rawUrl) return
+
+		const baseParams = target.pixelSpec?.params ?? st.pixelParamsDraft
+		const nextParams = { ...baseParams, ...patch }
+		const activeDomainDef = DOMAIN_PROFILES[doc.domainProfile ?? 'pixel-16-cozy']
+		const activeBible = doc.styleBible ?? activeDomainDef.defaultStyleBible
+
+		try {
+			const rawBuf = await decodeDataUrlToRgba(rawUrl)
+			const proc = processCellGridRgba(
+				rawBuf,
+				nextParams,
+				activeBible,
+				target.pixelSpec?.chromaKeyHex
+			)
+			const dataUrl = encodeRgbaToDataUrl(proc.sheet)
+			const nextSpec: LayerPixelSpec = {
+				rawSrcDataUrl: rawUrl,
+				chromaKeyHex: target.pixelSpec?.chromaKeyHex,
+				frameW: proc.frameW,
+				frameH: proc.frameH,
+				anchorX: proc.anchorX,
+				anchorY: proc.anchorY,
+				previewMode:
+					target.pixelSpec?.previewMode ??
+					(nextParams.seamlessTile ? 'tile' : nextParams.cols > 1 ? 'strip' : 'static'),
+				previewFps: target.pixelSpec?.previewFps ?? 6,
+				params: nextParams
+			}
+
+			set((cur) => ({
+				pixelParamsDraft: nextParams,
+				...updateDocById(cur, doc.id, (d) => {
+					const soleSprite = d.layers.length === 1 && d.layers[0]?.id === layerId
+					const nextDoc = {
+						...d,
+						width: soleSprite ? proc.sheet.width : d.width,
+						height: soleSprite ? proc.sheet.height : d.height,
+						pixelArtMode: true,
+						layers: d.layers.map((l) =>
+							l.id === layerId
+								? {
+										...l,
+										srcDataUrl: dataUrl,
+										width: proc.sheet.width,
+										height: proc.sheet.height,
+										x: soleSprite ? 0 : l.x,
+										y: soleSprite ? 0 : l.y,
+										pixelSpec: nextSpec
+									}
+								: l
+						),
+						modifiedAt: Date.now()
+					}
+					return commit ? pushDocHistory(nextDoc, 'Pixel Post-Process', 'layer') : nextDoc
+				})
+			}))
+		} catch (err) {
+			st.showToast(err instanceof Error ? err.message : 'Pixel reprocess failed', 'error')
+		}
+	},
+
+	synthesizeLayerIdleStrip: async (layerId) => {
+		const st = get()
+		const doc = getActiveDocument(st)
+		const target = doc.layers.find((l) => l.id === layerId)
+		if (!target?.srcDataUrl) {
+			st.showToast('Select a sprite layer first.', 'info')
+			return
+		}
+		try {
+			const srcBuf = await decodeDataUrlToRgba(target.srcDataUrl)
+			// If target is already a multi-column strip, use frame 0 as the breathing anchor
+			const baseFrameW =
+				target.pixelSpec && target.pixelSpec.frameW > 0 && target.pixelSpec.frameW < srcBuf.width
+					? target.pixelSpec.frameW
+					: srcBuf.width
+			let anchorBuf = srcBuf
+			if (baseFrameW < srcBuf.width) {
+				const frame0 = new Uint8ClampedArray(baseFrameW * srcBuf.height * 4)
+				for (let y = 0; y < srcBuf.height; y++) {
+					const sOff = y * srcBuf.width * 4
+					frame0.set(srcBuf.data.subarray(sOff, sOff + baseFrameW * 4), y * baseFrameW * 4)
+				}
+				anchorBuf = { width: baseFrameW, height: srcBuf.height, data: frame0 }
+			}
+
+			const { strip } = synthesizeIdleBreathingStripRgba(anchorBuf, 4, 0.62)
+			const stripUrl = encodeRgbaToDataUrl(strip)
+			const newId = makeId('layer')
+			const baseParams = target.pixelSpec?.params ?? st.pixelParamsDraft
+			const stripSpec: LayerPixelSpec = {
+				rawSrcDataUrl: stripUrl,
+				frameW: anchorBuf.width,
+				frameH: anchorBuf.height,
+				anchorX: Math.floor(anchorBuf.width * 0.5),
+				anchorY: Math.max(1, anchorBuf.height - 2),
+				previewMode: 'strip',
+				previewFps: 5,
+				params: {
+					...baseParams,
+					targetW: strip.width,
+					targetH: strip.height,
+					cols: 4,
+					rows: 1,
+					seamlessTile: false
+				}
+			}
+
+			set((cur) => ({
+				...updateDocById(cur, doc.id, (d) => {
+					const newW = Math.max(d.width, strip.width)
+					const newH = Math.max(d.height, strip.height)
+					const stripLayer: Layer = {
+						id: newId,
+						name: `${target.name} · Idle 4f ($0)`,
+						kind: 'raster',
+						visible: true,
+						locked: false,
+						opacity: 1,
+						blendMode: 'normal',
+						x: 0,
+						y: 0,
+						width: strip.width,
+						height: strip.height,
+						scaleX: 1,
+						scaleY: 1,
+						rotation: 0,
+						zDepth: target.zDepth,
+						srcDataUrl: stripUrl,
+						pixelSpec: stripSpec,
+						maskInverted: false,
+						maskFeather: 0,
+						adjustments: { ...DEFAULT_ADJUSTMENTS },
+						perception: {}
+					}
+					const nextLayers = d.layers.map((l) =>
+						l.id === target.id ? { ...l, visible: false } : l
+					)
+					nextLayers.push(stripLayer)
+					return pushDocHistory(
+						{
+							...d,
+							width: newW,
+							height: newH,
+							pixelArtMode: true,
+							layers: nextLayers,
+							selectedLayerId: newId,
+							modifiedAt: Date.now()
+						},
+						'Synthesize 4-Frame Idle Strip ($0)',
+						'layer'
+					)
+				}),
+				...(cur.activeDocId === doc.id
+					? {
+							selectedLayerIds: [newId],
+							generateStageMode: 'pixel' as const,
+							fitRequestSeq: cur.fitRequestSeq + 1
+						}
+					: {}),
+				toast: {
+					id: Date.now(),
+					message: `Synthesized 4-frame idle breathing strip (${strip.width}×${strip.height} · $0)`,
+					tone: 'success'
+				}
+			}))
+		} catch (err) {
+			st.showToast(err instanceof Error ? err.message : 'Idle strip synthesis failed', 'error')
+		}
 	}
 })
-
