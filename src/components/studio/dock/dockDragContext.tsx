@@ -1,7 +1,8 @@
-// Pointer-Driven Drag-to-Dock Context & Overlay
-// ---------------------------------------------
-// Description: Manages pointer-captured panel tab dragging (zero conflict with HTML5 layer
-// reorder or external file drops) and renders Burnished Copper drop-zone previews.
+// Pointer-Driven Drag-to-Dock Context & Frosted-Glass Overlay
+// -----------------------------------------------------------
+// Description: Manages pointer-captured panel tab dragging with silky live in-strip horizontal
+// sliding (no overlay), sleek 2px insertion lines when moving between tab strips, quiet frosted
+// glass drop-zone previews, and Tauri OS window tear-off past the window border.
 
 import {
 	createContext,
@@ -35,11 +36,15 @@ type PanelDragOutcome =
 interface DropPreview {
 	outcome: PanelDragOutcome
 	rect: { left: number; top: number; width: number; height: number }
-	hint: string
+	isInsertLine?: boolean
+	isTearOff?: boolean
 }
 
 interface ActiveDragState {
 	panelId: DockPanelId
+	mode: 'slide' | 'dock'
+	sourceKey: string | null
+	dragTranslateX: number
 	clientX: number
 	clientY: number
 	preview: DropPreview | null
@@ -47,16 +52,44 @@ interface ActiveDragState {
 
 interface DockDragContextValue {
 	draggingPanelId: DockPanelId | null
+	dragMode: 'slide' | 'dock' | null
+	dragSourceKey: string | null
+	dragTranslateX: number
 	startTabDrag: (panelId: DockPanelId, e: ReactPointerEvent<HTMLElement>) => void
+	consumeSuppressTabClick: () => boolean
 }
 
 const DockDragContext = createContext<DockDragContextValue>({
 	draggingPanelId: null,
-	startTabDrag: () => {}
+	dragMode: null,
+	dragSourceKey: null,
+	dragTranslateX: 0,
+	startTabDrag: () => {},
+	consumeSuppressTabClick: () => false
 })
 
 export function useDockDrag(): DockDragContextValue {
 	return useContext(DockDragContext)
+}
+
+function computeTabBarInsertPoint(
+	el: HTMLElement,
+	clientX: number
+): { index: number; insertX: number } {
+	const r = el.getBoundingClientRect()
+	const tabBtns = Array.from(el.querySelectorAll<HTMLElement>('[data-dock-tab-id]'))
+	let index = tabBtns.length
+	let insertX = r.left + 4
+	for (let i = 0; i < tabBtns.length; i += 1) {
+		const br = tabBtns[i]!.getBoundingClientRect()
+		if (clientX < br.left + br.width * 0.5) {
+			index = i
+			insertX = br.left
+			break
+		}
+		insertX = br.right
+	}
+	return { index, insertX: Math.max(r.left + 2, Math.min(r.right - 2, insertX)) }
 }
 
 function hitTestDropTarget(
@@ -64,15 +97,16 @@ function hitTestDropTarget(
 	clientY: number,
 	screenX: number,
 	screenY: number,
-	panelId: DockPanelId
+	panelId: DockPanelId,
+	sourceGroupKey: string | null,
+	sourceTabCount: number
 ): DropPreview | null {
 	// 0. Smart Tear-Off to separate OS window when dragged outside Main bounds in Tauri desktop
 	const outLeft = clientX < -18
 	const outRight = clientX > window.innerWidth + 18
 	const outTop = clientY < -18
 	const outBottom = clientY > window.innerHeight + 18
-	const outOfWindow = outLeft || outRight || outTop || outBottom
-	if (outOfWindow && isTauriRuntime()) {
+	if ((outLeft || outRight || outTop || outBottom) && isTauriRuntime()) {
 		const preferSide: 'left' | 'right' | 'top' | 'bottom' = outRight
 			? 'right'
 			: outLeft
@@ -88,55 +122,69 @@ function hitTestDropTarget(
 				preferSide
 			},
 			rect: {
-				left: Math.max(8, Math.min(window.innerWidth - 236, clientX - 114)),
-				top: Math.max(8, Math.min(window.innerHeight - 52, clientY - 20)),
-				width: 228,
-				height: 44
+				left: Math.max(8, Math.min(window.innerWidth - 200, clientX - 96)),
+				top: Math.max(8, Math.min(window.innerHeight - 44, clientY - 18)),
+				width: 192,
+				height: 36
 			},
-			hint: 'Release to Pop Out to OS Window'
+			isTearOff: true
 		}
 	}
 
 	const stageEl = document.querySelector<HTMLElement>('[data-dock-stage="true"]')
 	const stageRect = stageEl?.getBoundingClientRect()
 
-	// 1. Floating tab strips (merge into an existing floating window)
+	// 1. Floating tab strips (merge at exact index — sleek 2px insertion line)
 	const floatingTabEls = Array.from(
 		document.querySelectorAll<HTMLElement>('[data-dock-floating-tabs]')
 	)
 	for (const el of floatingTabEls) {
 		const r = el.getBoundingClientRect()
-		if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
-			const floatingId = el.dataset.dockFloatingTabs!
-			return {
-				outcome: { kind: 'dock', target: { kind: 'floating-tab', floatingId } },
-				rect: { left: r.left, top: r.top, width: r.width, height: r.height },
-				hint: 'Add tab to floating panel'
+		if (
+			clientX >= r.left &&
+			clientX <= r.right &&
+			clientY >= r.top - 6 &&
+			clientY <= r.bottom + 6
+		) {
+			const floatingId = el.dataset.dockFloatingTabs
+			if (floatingId) {
+				const { index, insertX } = computeTabBarInsertPoint(el, clientX)
+				return {
+					outcome: { kind: 'dock', target: { kind: 'floating-tab', floatingId, index } },
+					rect: {
+						left: insertX - 1,
+						top: r.top + 4,
+						width: 2,
+						height: Math.max(14, r.height - 8)
+					},
+					isInsertLine: true
+				}
 			}
 		}
 	}
 
-	// 2. Docked group tab bars (merge or reorder tab inside group)
+	// 2. Docked group tab bars (merge or reorder at exact index — sleek 2px insertion line)
 	const groupTabEls = Array.from(document.querySelectorAll<HTMLElement>('[data-dock-group-tabs]'))
 	for (const el of groupTabEls) {
 		const r = el.getBoundingClientRect()
-		if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+		if (
+			clientX >= r.left &&
+			clientX <= r.right &&
+			clientY >= r.top - 6 &&
+			clientY <= r.bottom + 6
+		) {
 			const [side, groupId] = (el.dataset.dockGroupTabs ?? '').split(':') as [DockSide, string]
 			if (side && groupId) {
-				// Compute insertion index by comparing pointer X against existing tab buttons
-				const tabBtns = Array.from(el.querySelectorAll<HTMLElement>('[data-dock-tab-id]'))
-				let index = tabBtns.length
-				for (let i = 0; i < tabBtns.length; i++) {
-					const br = tabBtns[i]!.getBoundingClientRect()
-					if (clientX < br.left + br.width * 0.5) {
-						index = i
-						break
-					}
-				}
+				const { index, insertX } = computeTabBarInsertPoint(el, clientX)
 				return {
 					outcome: { kind: 'dock', target: { kind: 'group-tab', side, groupId, index } },
-					rect: { left: r.left, top: r.top, width: r.width, height: r.height },
-					hint: 'Dock as tab'
+					rect: {
+						left: insertX - 1,
+						top: r.top + 4,
+						width: 2,
+						height: Math.max(14, r.height - 8)
+					},
+					isInsertLine: true
 				}
 			}
 		}
@@ -147,34 +195,40 @@ function hitTestDropTarget(
 	for (const el of groupEls) {
 		const r = el.getBoundingClientRect()
 		if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
-			const [side, groupId] = (el.dataset.dockGroup ?? '').split(':') as [DockSide, string]
+			const key = el.dataset.dockGroup ?? ''
+			const [side, groupId] = key.split(':') as [DockSide, string]
 			if (!side || !groupId) continue
-			const relY = (clientY - r.top) / Math.max(1, r.height)
-			if (relY < 0.28) {
-				return {
-					outcome: {
-						kind: 'dock',
-						target: { kind: 'group-split', side, groupId, position: 'above' }
-					},
-					rect: { left: r.left, top: r.top, width: r.width, height: Math.max(48, r.height * 0.45) },
-					hint: 'Split above'
+			const isSameSoleGroupTab = sourceGroupKey === key && sourceTabCount <= 1
+			if (!isSameSoleGroupTab) {
+				const relY = (clientY - r.top) / Math.max(1, r.height)
+				if (relY < 0.28) {
+					return {
+						outcome: {
+							kind: 'dock',
+							target: { kind: 'group-split', side, groupId, position: 'above' }
+						},
+						rect: {
+							left: r.left,
+							top: r.top,
+							width: r.width,
+							height: Math.max(48, r.height * 0.45)
+						}
+					}
 				}
-			}
-			if (relY > 0.72) {
-				const h = Math.max(48, r.height * 0.45)
-				return {
-					outcome: {
-						kind: 'dock',
-						target: { kind: 'group-split', side, groupId, position: 'below' }
-					},
-					rect: { left: r.left, top: r.bottom - h, width: r.width, height: h },
-					hint: 'Split below'
+				if (relY > 0.72) {
+					const h = Math.max(48, r.height * 0.45)
+					return {
+						outcome: {
+							kind: 'dock',
+							target: { kind: 'group-split', side, groupId, position: 'below' }
+						},
+						rect: { left: r.left, top: r.bottom - h, width: r.width, height: h }
+					}
 				}
 			}
 			return {
 				outcome: { kind: 'dock', target: { kind: 'group-tab', side, groupId } },
-				rect: { left: r.left, top: r.top, width: r.width, height: r.height },
-				hint: 'Merge into group'
+				rect: { left: r.left, top: r.top, width: r.width, height: r.height }
 			}
 		}
 	}
@@ -184,8 +238,8 @@ function hitTestDropTarget(
 	for (const el of railEls) {
 		const r = el.getBoundingClientRect()
 		if (
-			clientX >= r.left - 12 &&
-			clientX <= r.right + 12 &&
+			clientX >= r.left - 14 &&
+			clientX <= r.right + 14 &&
 			clientY >= r.top &&
 			clientY <= r.bottom
 		) {
@@ -193,17 +247,16 @@ function hitTestDropTarget(
 			return {
 				outcome: { kind: 'dock', target: { kind: 'column', side } },
 				rect: {
-					left: side === 'left' ? r.left : r.right - 220,
+					left: side === 'left' ? r.left : r.right - 236,
 					top: r.top,
-					width: 220,
+					width: 236,
 					height: r.height
-				},
-				hint: side === 'left' ? 'Dock to Left' : 'Dock to Right'
+				}
 			}
 		}
 	}
 
-	// 5. Left / Right outer edges of the studio stage (creates/expands side dock column)
+	// 5. Left / Right outer edges of the studio stage
 	if (stageRect) {
 		const edgeBand = 64
 		if (
@@ -215,12 +268,11 @@ function hitTestDropTarget(
 			return {
 				outcome: { kind: 'dock', target: { kind: 'column', side: 'left' } },
 				rect: {
-					left: stageRect.left + 8,
-					top: stageRect.top + 8,
-					width: 236,
-					height: Math.max(120, stageRect.height - 16)
-				},
-				hint: 'Dock to Left'
+					left: stageRect.left + 6,
+					top: stageRect.top + 6,
+					width: 244,
+					height: Math.max(120, stageRect.height - 12)
+				}
 			}
 		}
 		if (
@@ -232,12 +284,11 @@ function hitTestDropTarget(
 			return {
 				outcome: { kind: 'dock', target: { kind: 'column', side: 'right' } },
 				rect: {
-					left: stageRect.right - 252,
-					top: stageRect.top + 8,
+					left: stageRect.right - 250,
+					top: stageRect.top + 6,
 					width: 244,
-					height: Math.max(120, stageRect.height - 16)
-				},
-				hint: 'Dock to Right'
+					height: Math.max(120, stageRect.height - 12)
+				}
 			}
 		}
 	}
@@ -248,7 +299,7 @@ function hitTestDropTarget(
 		16,
 		Math.min(window.innerWidth - meta.defaultFloatingWidth - 16, clientX - 110)
 	)
-	const fy = Math.max(48, Math.min(window.innerHeight - 160, clientY - 14))
+	const fy = Math.max(44, Math.min(window.innerHeight - 160, clientY - 14))
 	return {
 		outcome: { kind: 'dock', target: { kind: 'float', x: fx, y: fy } },
 		rect: {
@@ -256,8 +307,7 @@ function hitTestDropTarget(
 			top: fy,
 			width: meta.defaultFloatingWidth,
 			height: Math.min(meta.defaultFloatingHeight, 320)
-		},
-		hint: 'Float panel'
+		}
 	}
 }
 
@@ -265,11 +315,18 @@ export function DockDragProvider({ children }: { children: ReactNode }) {
 	const moveDockTab = useStudioStore((s) => s.moveDockTab)
 	const popOutPanelGroup = useStudioStore((s) => s.popOutPanelGroup)
 	const [activeDrag, setActiveDrag] = useState<ActiveDragState | null>(null)
+	const suppressNextClickRef = useRef(false)
 	const pendingRef = useRef<{
 		panelId: DockPanelId
 		startX: number
 		startY: number
+		anchorX: number
+		dragTranslateX: number
 		active: boolean
+		sourceStripEl: HTMLElement | null
+		sourceGroupKey: string | null
+		sourceFloatingId: string | null
+		pendingSwapIndex: number | null
 		lastPreview: DropPreview | null
 	} | null>(null)
 
@@ -280,13 +337,107 @@ export function DockDragProvider({ children }: { children: ReactNode }) {
 			const dx = e.clientX - pending.startX
 			const dy = e.clientY - pending.startY
 			if (!pending.active) {
-				if (Math.hypot(dx, dy) < 7) return
+				if (Math.hypot(dx, dy) < 6) return
 				pending.active = true
+				suppressNextClickRef.current = true
 			}
-			const preview = hitTestDropTarget(e.clientX, e.clientY, e.screenX, e.screenY, pending.panelId)
+
+			// Live in-strip tab sliding when staying inside the originating tab bar corridor (zero overlay)
+			const stripEl = pending.sourceStripEl
+			if (stripEl && stripEl.isConnected) {
+				const sr = stripEl.getBoundingClientRect()
+				const inSlideCorridor =
+					e.clientY >= sr.top - 20 &&
+					e.clientY <= sr.bottom + 22 &&
+					e.clientX >= sr.left - 12 &&
+					e.clientX <= sr.right + 12
+
+				if (inSlideCorridor) {
+					const tabBtns = Array.from(stripEl.querySelectorAll<HTMLElement>('[data-dock-tab-id]'))
+					const currentIdx = tabBtns.findIndex((b) => b.dataset.dockTabId === pending.panelId)
+					if (pending.pendingSwapIndex !== null && currentIdx === pending.pendingSwapIndex) {
+						pending.pendingSwapIndex = null
+					}
+					if (pending.pendingSwapIndex === null && currentIdx !== -1 && tabBtns.length > 1) {
+						let targetIdx = currentIdx
+						for (let i = 0; i < tabBtns.length; i += 1) {
+							if (i === currentIdx) continue
+							const br = tabBtns[i]!.getBoundingClientRect()
+							const mid = br.left + br.width * 0.5
+							if (i < currentIdx && e.clientX < mid) {
+								targetIdx = i
+								break
+							}
+							if (i > currentIdx && e.clientX > mid) {
+								targetIdx = i
+							}
+						}
+						if (targetIdx !== currentIdx) {
+							const draggedRect = tabBtns[currentIdx]!.getBoundingClientRect()
+							const untransformedLeft = draggedRect.left - pending.dragTranslateX
+							const untransformedRight = draggedRect.right - pending.dragTranslateX
+							const targetRect = tabBtns[targetIdx]!.getBoundingClientRect()
+							const shift =
+								targetIdx > currentIdx
+									? targetRect.right - untransformedRight
+									: targetRect.left - untransformedLeft
+							pending.anchorX += shift
+							pending.pendingSwapIndex = targetIdx
+							if (pending.sourceGroupKey) {
+								const [side, groupId] = pending.sourceGroupKey.split(':') as [DockSide, string]
+								if (side && groupId) {
+									moveDockTab(pending.panelId, {
+										kind: 'group-tab',
+										side,
+										groupId,
+										index: targetIdx
+									})
+								}
+							} else if (pending.sourceFloatingId) {
+								moveDockTab(pending.panelId, {
+									kind: 'floating-tab',
+									floatingId: pending.sourceFloatingId,
+									index: targetIdx
+								})
+							}
+						}
+					}
+					const clampedDelta = Math.max(-42, Math.min(42, e.clientX - pending.anchorX))
+					pending.dragTranslateX = clampedDelta
+					pending.lastPreview = null
+					setActiveDrag({
+						panelId: pending.panelId,
+						mode: 'slide',
+						sourceKey: pending.sourceGroupKey ?? pending.sourceFloatingId,
+						dragTranslateX: clampedDelta,
+						clientX: e.clientX,
+						clientY: e.clientY,
+						preview: null
+					})
+					return
+				}
+			}
+
+			pending.pendingSwapIndex = null
+			pending.dragTranslateX = 0
+			const sourceTabCount = pending.sourceStripEl
+				? pending.sourceStripEl.querySelectorAll('[data-dock-tab-id]').length
+				: 1
+			const preview = hitTestDropTarget(
+				e.clientX,
+				e.clientY,
+				e.screenX,
+				e.screenY,
+				pending.panelId,
+				pending.sourceGroupKey,
+				sourceTabCount
+			)
 			pending.lastPreview = preview
 			setActiveDrag({
 				panelId: pending.panelId,
+				mode: 'dock',
+				sourceKey: pending.sourceGroupKey ?? pending.sourceFloatingId,
+				dragTranslateX: 0,
 				clientX: e.clientX,
 				clientY: e.clientY,
 				preview
@@ -296,9 +447,15 @@ export function DockDragProvider({ children }: { children: ReactNode }) {
 		const finishDrag = (commit: boolean) => {
 			const pending = pendingRef.current
 			if (!pending) return
+			const didDrag = pending.active
 			pendingRef.current = null
 			setActiveDrag(null)
-			if (commit && pending.active && pending.lastPreview) {
+			if (didDrag) {
+				setTimeout(() => {
+					suppressNextClickRef.current = false
+				}, 0)
+			}
+			if (commit && didDrag && pending.lastPreview) {
 				const { outcome } = pending.lastPreview
 				if (outcome.kind === 'tear-off') {
 					const meta = DOCK_PANEL_META[pending.panelId]
@@ -336,57 +493,100 @@ export function DockDragProvider({ children }: { children: ReactNode }) {
 		}
 	}, [moveDockTab, popOutPanelGroup])
 
+	useEffect(() => {
+		if (!activeDrag) return
+		document.body.style.userSelect = 'none'
+		if (activeDrag.mode === 'slide') {
+			document.body.style.cursor = 'grabbing'
+		}
+		return () => {
+			document.body.style.userSelect = ''
+			document.body.style.cursor = ''
+		}
+	}, [activeDrag])
+
+	const consumeSuppressTabClick = useCallback(() => {
+		if (!suppressNextClickRef.current) return false
+		suppressNextClickRef.current = false
+		return true
+	}, [])
+
 	const startTabDrag = useCallback((panelId: DockPanelId, e: ReactPointerEvent<HTMLElement>) => {
 		if (e.button !== 0) return
+		suppressNextClickRef.current = false
+		const targetEl = e.currentTarget as HTMLElement
+		const groupStrip = targetEl.closest<HTMLElement>('[data-dock-group-tabs]')
+		const floatStrip = targetEl.closest<HTMLElement>('[data-dock-floating-tabs]')
 		pendingRef.current = {
 			panelId,
 			startX: e.clientX,
 			startY: e.clientY,
+			anchorX: e.clientX,
+			dragTranslateX: 0,
 			active: false,
+			sourceStripEl: groupStrip ?? floatStrip ?? null,
+			sourceGroupKey: groupStrip?.dataset.dockGroupTabs ?? null,
+			sourceFloatingId: floatStrip?.dataset.dockFloatingTabs ?? null,
+			pendingSwapIndex: null,
 			lastPreview: null
 		}
 	}, [])
 
 	return (
 		<DockDragContext.Provider
-			value={{ draggingPanelId: activeDrag?.panelId ?? null, startTabDrag }}
+			value={{
+				draggingPanelId: activeDrag?.panelId ?? null,
+				dragMode: activeDrag?.mode ?? null,
+				dragSourceKey: activeDrag?.sourceKey ?? null,
+				dragTranslateX: activeDrag?.dragTranslateX ?? 0,
+				startTabDrag,
+				consumeSuppressTabClick
+			}}
 		>
 			{children}
 
-			{/* Imperative Drop-Zone Highlight Overlay */}
-			{activeDrag && (
+			{/* Quiet Frosted-Glass Drop-Zone Overlay (only shown when dragging OUT of a tab strip) */}
+			{activeDrag && activeDrag.mode === 'dock' && (
 				<div className="pointer-events-none fixed inset-0 z-[90] select-none">
-					{activeDrag.preview && (
-						<div
-							style={{
-								left: activeDrag.preview.rect.left,
-								top: activeDrag.preview.rect.top,
-								width: activeDrag.preview.rect.width,
-								height: activeDrag.preview.rect.height
-							}}
-							className={`fixed rounded-md border-2 transition-[left,top,width,height] duration-75 ${
-								activeDrag.preview.outcome.kind === 'tear-off'
-									? 'border-accent bg-accent/25 shadow-lg'
-									: activeDrag.preview.outcome.target.kind === 'float'
-										? 'border-accent/70 bg-accent/10 border-dashed'
-										: 'border-accent bg-accent/18 shadow-md'
-							}`}
-						>
-							<span className="bg-accent text-on-accent absolute top-2 left-2 rounded px-1.5 py-0.5 text-[10px] font-semibold shadow-sm">
-								{activeDrag.preview.hint}
-							</span>
-						</div>
-					)}
+					{activeDrag.preview &&
+						(activeDrag.preview.isInsertLine ? (
+							<div
+								style={{
+									left: activeDrag.preview.rect.left,
+									top: activeDrag.preview.rect.top,
+									width: activeDrag.preview.rect.width,
+									height: activeDrag.preview.rect.height
+								}}
+								className="ds-dock-insert-line fixed rounded-full"
+							/>
+						) : (
+							<div
+								style={{
+									left: activeDrag.preview.rect.left,
+									top: activeDrag.preview.rect.top,
+									width: activeDrag.preview.rect.width,
+									height: activeDrag.preview.rect.height
+								}}
+								className={`ds-dock-drop-preview fixed rounded-[6px] border transition-[left,top,width,height] duration-75 ${
+									activeDrag.preview.outcome.kind === 'dock' &&
+									activeDrag.preview.outcome.target.kind === 'float'
+										? 'ds-dock-drop-preview-float border-dashed'
+										: 'shadow-sm'
+								}`}
+							/>
+						))}
 
-					{/* Cursor-attached panel pill */}
 					<div
 						style={{
 							left: activeDrag.clientX + 12,
 							top: activeDrag.clientY + 12
 						}}
-						className="floating-panel border-accent text-ink fixed flex items-center gap-1.5 border px-2 py-1 text-[11px] font-semibold shadow-lg"
+						className="floating-panel text-ink fixed flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium shadow-lg"
 					>
 						<span>{getDockPanelLabel(activeDrag.panelId)}</span>
+						{activeDrag.preview?.isTearOff && (
+							<span className="text-ink-muted text-[10px]">· New window</span>
+						)}
 					</div>
 				</div>
 			)}

@@ -1,0 +1,792 @@
+{
+	"$schema": "../schema/recette.schema.json",
+	"schemaVersion": "1.0.0",
+	"page": {
+		"id": "P7",
+		"order": 7,
+		"name": "Shoot : Bibliothèque Photo, Tri Clavier, Galerie Client & Pilotage Appareil Photo",
+		"workspace": "shoot",
+		"summary": "Vérification pas à pas de l'espace de travail Shoot (import et regroupement RAW+JPG, infos photo EXIF, tri au clavier, comparaison côte à côte, copie de réglages en série, envoi vers Composer, galerie client ZIP) et du pilotage d'appareil photo connecté (caméra virtuelle démo, Canon Wi-Fi, USB Windows, USB Linux/macOS, cadrans, visée en direct Live View et déclenchement).",
+		"subModules": [
+			{
+				"id": "SM-7.1",
+				"name": "Bibliothèque photo, tri clavier, copie de réglages & galerie client",
+				"description": "Import d'une séance photo, regroupement automatique RAW+JPG, affichage EXIF, notation rapide au clavier, comparaison, harmonisation d'une série, envoi vers Composer et export galerie d'épreuves.",
+				"tools": [
+					{
+						"id": "TL-7.1.1",
+						"name": "Panneau Séance & bande de pellicule en bas",
+						"hotkey": "1-5 / P / X / U",
+						"description": "Import de dossiers, empilement RAW+JPG, infos EXIF, notation clavier, vue Comparaison, synchronisation d'ambiance et passage dans Composer.",
+						"features": [
+							{
+								"id": "FT-7.1.1.1",
+								"name": "Import d'un dossier photo & regroupement automatique RAW+JPG",
+								"summary": "Importe une séance depuis votre ordinateur et fusionne automatiquement les paires portant le même nom (ex. IMG_001.CR3 + IMG_001.JPG) en une seule vignette.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/panels/ShootSessionPanel.tsx",
+									"src/components/studio/ShootLibraryBar.tsx",
+									"src/lib/shootLibrary.ts",
+									"src/store/shootStore.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/shoot-curves-retouch.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P7-001",
+										"persona": "Photographe Reportage / Studio",
+										"story": "En tant que photographe, je veux importer un dossier de prise de vue en regroupant automatiquement les paires RAW+JPG pour ne pas voir chaque photo en double.",
+										"businessValue": "critique",
+										"acceptanceCriteria": [
+											"AC1 : Importer un dossier contenant IMG_001.CR3 et IMG_001.JPG crée une seule vignette marquée RAW+JPG.",
+											"AC2 : La bande de pellicule en bas reste fluide même avec plusieurs dizaines de photos."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P7-001",
+										"title": "Import d'un dossier photo et regroupement automatique d'une paire RAW+JPG",
+										"needIds": ["BES-P7-001"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Un dossier contenant 4 photos dont 1 paire de même nom RAW + JPG."],
+										"steps": [
+											{
+												"action": "Passer dans l'espace de travail Shoot puis importer le dossier de photos.",
+												"expected": "Les vignettes apparaissent dans la bande en bas et la paire RAW+JPG est regroupée en une seule entrée portant le badge RAW+JPG."
+											}
+										],
+										"expectedResult": "Import de séance propre et sans doublon RAW+JPG.",
+										"tags": ["shoot", "import", "raw-jpg-stack"],
+										"automatedRef": "src/lib/__tests__/shoot-curves-retouch.test.ts"
+									}
+								]
+							},
+							{
+								"id": "FT-7.1.1.2",
+								"name": "Bandeau d'infos photo (EXIF) & défilement rapide aux flèches",
+								"summary": "Affiche les réglages de prise de vue (appareil, focale, ouverture, vitesse, ISO) en surimpression discrète masquable et permet de passer d'une photo à l'autre au clavier.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/panels/ShootSessionPanel.tsx",
+									"src/components/studio/ShootLibraryBar.tsx",
+									"src/lib/raw/rawFormats.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/shoot-curves-retouch.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P7-002",
+										"persona": "Photographe Reportage",
+										"story": "En tant que photographe, je veux parcourir mes clichés avec les flèches du clavier tout en lisant les infos de prise de vue (EXIF) dans un bandeau discret que je peux masquer.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Les flèches Gauche/Droite changent immédiatement de photo et mettent en avant la bonne vignette en bas.",
+											"AC2 : Le bandeau EXIF affiche boîtier/focale/ouverture/vitesse/ISO sans gêner l'image et se masque/réaffiche d'un clic."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P7-002",
+										"title": "Navigation aux flèches dans la pellicule et affichage/masquage des infos EXIF",
+										"needIds": ["BES-P7-002"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Séance d'au moins 5 photos contenant des infos EXIF chargée dans Shoot."],
+										"steps": [
+											{
+												"action": "Parcourir les 5 clichés avec les flèches Droite et Gauche, puis cliquer sur le bouton d'affichage des infos EXIF.",
+												"expected": "Chaque photo s'affiche vite avec ses vraies données de prise de vue ; le bouton masque puis réaffiche proprement le bandeau."
+											}
+										],
+										"expectedResult": "Lecture des infos photo claire et navigation rapide.",
+										"tags": ["shoot", "exif", "filmstrip"]
+									}
+								]
+							},
+							{
+								"id": "FT-7.1.1.3",
+								"name": "Tri rapide au clavier (1–5 étoiles, P retenu, X rejeté, U neutre) & filtres",
+								"summary": "Note et trie toute une séance au clavier avec affichage immédiat des étoiles/drapeaux et filtres combinés sur la bande de pellicule.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/panels/ShootSessionPanel.tsx",
+									"src/components/studio/ShootLibraryBar.tsx",
+									"src/lib/shootLibrary.ts",
+									"src/store/shootStore.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/shoot-curves-retouch.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P7-003",
+										"persona": "Photographe Événementiel",
+										"story": "En tant que photographe triant des centaines d'images, je veux noter mes photos sans lâcher le clavier (1–5★, 0, P retenue, X rejetée, U neutre) puis filtrer mes meilleures vues.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Les touches 1 à 5 attribuent 1 à 5 étoiles, 0 remet à zéro, P marque Retenu, X marque Rejeté et U retire le drapeau.",
+											"AC2 : Activer un filtre combiné (ex. Retenues + au moins 3 étoiles) n'affiche plus que les clichés correspondants."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P7-003",
+										"title": "Notation clavier (1–5★, 0, P, X, U) et filtrage combiné de la pellicule",
+										"needIds": ["BES-P7-003"],
+										"type": "a11y-clavier",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Séance d'au moins 5 photos chargée dans Shoot."],
+										"steps": [
+											{
+												"action": "Noter successivement 5 photos au clavier : 5+P, 3+P, X, 4, U, puis activer le filtre « Retenues (P) » + « >= 3 étoiles ».",
+												"expected": "Les étoiles et drapeaux s'affichent aussitôt et seules les 2 photos retenues avec 3 étoiles ou plus restent visibles."
+											}
+										],
+										"expectedResult": "Tri photo rapide au clavier et filtrage exact.",
+										"tags": ["shoot", "culling", "keyboard", "filters"]
+									}
+								]
+							},
+							{
+								"id": "FT-7.1.1.4",
+								"name": "Vue Comparaison de 2 photos côte à côte",
+								"summary": "Affiche deux clichés côte à côte pour vérifier la netteté, l'expression ou le cadrage et choisir immédiatement le meilleur.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/panels/ShootSessionPanel.tsx",
+									"src/components/studio/ShootLibraryBar.tsx",
+									"src/store/shootStore.ts"
+								],
+								"userNeeds": [
+									{
+										"id": "BES-P7-004",
+										"persona": "Photographe Portrait / Reportage",
+										"story": "En tant que photographe, je veux afficher deux prises quasi identiques côte à côte pour éliminer la floue et noter directement la meilleure.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Passer en mode Comparaison affiche les 2 clichés côte à côte sans les déformer.",
+											"AC2 : Les notes (P / X / étoiles) appliquées en Comparaison sont bien conservées au retour en vue normale."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P7-004",
+										"title": "Comparaison de 2 clichés côte à côte et notation directe",
+										"needIds": ["BES-P7-004"],
+										"type": "visuel",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Au moins 2 clichés chargés dans Shoot."],
+										"steps": [
+											{
+												"action": "Activer la vue Comparaison, sélectionner 2 clichés proches, noter le gagnant P + 5★ puis revenir à la vue simple (Loupe).",
+												"expected": "Les 2 photos sont nettes côte à côte sans écrasement et la note 5★ + P reste appliquée."
+											}
+										],
+										"expectedResult": "Vue Comparaison pratique et bien reliée au tri.",
+										"tags": ["shoot", "compare", "culling"]
+									}
+								]
+							},
+							{
+								"id": "FT-7.1.1.5",
+								"name": "Copier et synchroniser les réglages photo sur toute une série",
+								"summary": "Copie les réglages couleur et exposition (Température, Exposition, Courbes, Roues) d'une photo réussie et les applique en un clic sur les autres photos choisies.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/panels/ShootSessionPanel.tsx",
+									"src/store/shootStore.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/shoot-curves-retouch.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P7-005",
+										"persona": "Photographe Studio",
+										"story": "En tant que photographe, je veux copier les réglages d'une première photo sur tout le reste de la série en un clic pour obtenir une lumière homogène.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : « Copier Look » puis « Sync Look » applique température, exposition et courbes aux photos sélectionnées sans modifier les fichiers originaux sur le disque."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P7-005",
+										"title": "Copie des réglages de la photo 1 vers les photos 2 et 3",
+										"needIds": ["BES-P7-005"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["3 photos chargées dans Shoot."],
+										"steps": [
+											{
+												"action": "Réchauffer la température (+600 K) et monter l'exposition (+0,5 EV) sur la photo 1, cliquer « Copier Look », sélectionner les photos 2 et 3 puis cliquer « Sync Look ».",
+												"expected": "Les photos 2 et 3 adoptent immédiatement la même teinte chaude et la même luminosité."
+											}
+										],
+										"expectedResult": "Harmonisation rapide et fidèle d'une série photo.",
+										"tags": ["shoot", "sync-look", "batch-grade"]
+									}
+								]
+							},
+							{
+								"id": "FT-7.1.1.6",
+								"name": "Envoyer une photo vers Composer en gardant tous ses réglages",
+								"summary": "Ouvre le cliché retenu dans un nouvel onglet de l'espace de travail Composer avec tous ses curseurs RAW et couleur toujours modifiables.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/panels/ShootSessionPanel.tsx",
+									"src/store/shootStore.ts",
+									"src/store/studioStore.ts"
+								],
+								"userNeeds": [
+									{
+										"id": "BES-P7-006",
+										"persona": "Photographe / Retoucheur",
+										"story": "En tant que photographe, je veux envoyer ma meilleure photo dans Composer d'un clic et y retrouver exactement mes réglages photo encore ajustables.",
+										"businessValue": "critique",
+										"acceptanceCriteria": [
+											"AC1 : Cliquer sur « Envoyer vers Composer » bascule vers l'espace Composer, ouvre le cliché en onglet et conserve tous les curseurs réglés dans Shoot."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P7-006",
+										"title": "Envoi d'une photo de Shoot vers Composer avec conservation des curseurs",
+										"needIds": ["BES-P7-006"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Une photo dont la température ou l'exposition a été ajustée dans Shoot."],
+										"steps": [
+											{
+												"action": "Cliquer sur « Envoyer vers Composer » pour cette photo.",
+												"expected": "ImageLab bascule sur Composer, ouvre la photo en nouvel onglet et les curseurs RAW/Couleur affichent exactement les valeurs choisies dans Shoot."
+											}
+										],
+										"expectedResult": "Passage continu Shoot → Composer sans perte de réglages.",
+										"tags": ["shoot", "send-to-compose", "workflow"]
+									}
+								]
+							}
+						]
+					},
+					{
+						"id": "TL-7.1.2",
+						"name": "Export de galerie d'épreuves client (ZIP hors-ligne)",
+						"description": "Création locale d'une galerie HTML autonome dans une archive ZIP à envoyer directement au client.",
+						"features": [
+							{
+								"id": "FT-7.1.2.1",
+								"name": "Export de galerie client HTML + ZIP consultable sans internet",
+								"summary": "Crée un fichier ZIP contenant les aperçus des photos retenues et une page index.html qui s'ouvre dans n'importe quel navigateur même hors connexion.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/shootProofExport.ts",
+									"src/components/studio/panels/ShootSessionPanel.tsx"
+								],
+								"automatedTests": ["src/lib/__tests__/shoot-curves-retouch.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P7-007",
+										"persona": "Photographe Indépendant",
+										"story": "En tant que photographe, je veux générer en un clic une belle galerie client autonome (ZIP) que mon client peut ouvrir chez lui sans abonnement cloud.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Le ZIP s'extrait proprement et ouvrir index.html sans internet affiche la galerie avec vignettes, noms et zoom grand format.",
+											"AC2 : Lorsque le filtre Retenues (P) est actif, seules les photos retenues sont exportées."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P7-007",
+										"title": "Export de la galerie client ZIP et ouverture hors connexion",
+										"needIds": ["BES-P7-007"],
+										"type": "interop",
+										"priority": "P2",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Au moins 2 photos marquées Retenues (P) dans Shoot."],
+										"steps": [
+											{
+												"action": "Cliquer sur « Exporter Galerie Client (ZIP) », décompresser le ZIP puis ouvrir index.html dans un navigateur (sans internet).",
+												"expected": "La galerie s'affiche proprement avec uniquement les 2 photos retenues et un affichage grand format fluide."
+											}
+										],
+										"expectedResult": "Livraison de galerie d'épreuves client soignée et autonome.",
+										"tags": ["shoot", "proof-gallery", "export", "zip"],
+										"automatedRef": "src/lib/__tests__/shoot-curves-retouch.test.ts"
+									}
+								]
+							}
+						]
+					}
+				]
+			},
+			{
+				"id": "SM-7.2",
+				"name": "Pilotage d'appareil photo connecté (Tethering), cadrans, visée en direct & capture",
+				"description": "Un test dédié par mode de connexion (Caméra virtuelle démo, Canon Wi-Fi, USB Windows, USB Linux/macOS), les cadrans d'exposition/couleur, la visée plein cadre Live View, la mise au point au clic et le déclenchement.",
+				"tools": [
+					{
+						"id": "TL-7.2.1",
+						"name": "Panneau Tether — 4 modes de connexion d'appareil photo",
+						"description": "Connexion, affichage de l'état de l'appareil et réaction propre si la liaison coupe.",
+						"features": [
+							{
+								"id": "FT-7.2.1.1",
+								"name": "Connexion Caméra Virtuelle Démo (sans appareil photo physique)",
+								"summary": "Simule un vrai boîtier photo pour tester instantanément les cadrans, la visée en direct et les déclenchements sur navigateur comme sur l'application bureau.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/panels/TetherDeckPanel.tsx",
+									"src/lib/tether/tetherClient.ts",
+									"src/lib/tether/tetherTypes.ts",
+									"src/store/tetherStore.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/tether.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P7-008",
+										"persona": "Photographe / Testeur QA",
+										"story": "En tant qu'utilisateur sans appareil branché, je veux activer la Caméra Virtuelle Démo en un clic pour essayer tout le pilotage studio.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Cliquer sur Caméra Virtuelle Démo affiche aussitôt l'état Connecté, le niveau de batterie, les vues restantes et des cadrans actifs.",
+											"AC2 : Cliquer sur Déconnecter remet proprement le panneau à l'état initial."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P7-008",
+										"title": "Connexion, lecture batterie/infos et déconnexion de la Caméra Virtuelle Démo",
+										"needIds": ["BES-P7-008"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Espace Shoot > panneau Tether ouvert."],
+										"steps": [
+											{
+												"action": "Connecter la Caméra Virtuelle Démo, vérifier l'affichage des infos boîtier et cadrans, puis cliquer sur Déconnecter.",
+												"expected": "Connexion immédiate avec batterie et cadrans renseignés ; déconnexion propre sans blocage."
+											}
+										],
+										"expectedResult": "Mode démo virtuel fiable sur navigateur et application bureau.",
+										"tags": ["tether", "virtual-cam", "transport"],
+										"automatedRef": "src/lib/__tests__/tether.test.ts"
+									}
+								]
+							},
+							{
+								"id": "FT-7.2.1.2",
+								"name": "Connexion Canon Wi-Fi (CCAPI : détection réseau ou adresse IP directe)",
+								"summary": "Détecte les boîtiers Canon compatibles Wi-Fi sur le réseau local ou se connecte via leur adresse IP (ex. 192.168.1.2:8080).",
+								"status": "beta",
+								"sourceFiles": [
+									"src/components/studio/panels/TetherDeckPanel.tsx",
+									"src/lib/tether/tetherClient.ts",
+									"src/store/tetherStore.ts",
+									"src-tauri/src/tether.rs"
+								],
+								"automatedTests": ["src/lib/__tests__/tether.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P7-009",
+										"persona": "Photographe Studio Canon Wi-Fi",
+										"story": "En tant que photographe équipé d'un Canon Wi-Fi, je veux connecter mon boîtier sans câble et obtenir un message clair si l'adresse IP ne répond pas.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Saisir une adresse IP joignable connecte le boîtier et charge ses réglages réels.",
+											"AC2 : Une adresse IP introuvable renvoie une erreur lisible sans figer l'application."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P7-009",
+										"title": "Connexion Canon Wi-Fi (CCAPI) et gestion propre d'une IP introuvable",
+										"needIds": ["BES-P7-009"],
+										"type": "interop",
+										"priority": "P2",
+										"cost": "free",
+										"runtime": "tauri",
+										"automation": "manual",
+										"preconditions": ["Application bureau ouverte ; boîtier Canon Wi-Fi sur le même réseau (sinon marquer N/A après test d'IP invalide)."],
+										"steps": [
+											{
+												"action": "Tester d'abord une adresse IP invalide, puis connecter un boîtier Canon Wi-Fi réel s'il est disponible.",
+												"expected": "L'IP invalide affiche une erreur réseau propre sans blocage ; sur boîtier réel, les infos et réglages apparaissent."
+											}
+										],
+										"expectedResult": "Connexion Wi-Fi Canon stable et tolérante aux coupures.",
+										"tags": ["tether", "canon-ccapi", "wifi", "tauri"]
+									}
+								]
+							},
+							{
+								"id": "FT-7.2.1.3",
+								"name": "Connexion USB directe sous Windows (sans pilote spécial & débranchement en direct)",
+								"summary": "Reconnaît et pilote les appareils photo branchés en USB sous Windows nativement sans installer de pilote spécial (zéro Zadig), et réagit proprement si le câble se débranche.",
+								"status": "beta",
+								"sourceFiles": [
+									"src-tauri/src/wpd_ptp.rs",
+									"src-tauri/src/tether.rs",
+									"src/components/studio/panels/TetherDeckPanel.tsx",
+									"src/store/tetherStore.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/tether.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P7-010",
+										"persona": "Photographe Studio Windows",
+										"story": "En tant que photographe sous Windows, je veux brancher mon appareil en USB directement sans bricoler les pilotes et ne jamais faire planter ImageLab si le câble se débranche.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Cliquer sur « Scanner les appareils » détecte l'appareil photo USB sans bloquer l'interface.",
+											"AC2 : Débrancher le câble en cours d'utilisation repasse proprement le panneau en état Déconnecté avec un message clair."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P7-010",
+										"title": "Connexion USB Windows : détection, pilotage et débranchement brutal du câble",
+										"needIds": ["BES-P7-010"],
+										"type": "interop",
+										"priority": "P2",
+										"cost": "free",
+										"runtime": "tauri",
+										"automation": "manual",
+										"preconditions": ["Application bureau Windows + appareil photo branché en USB (marquer N/A sans boîtier)."],
+										"steps": [
+											{
+												"action": "Cliquer sur « Scanner les appareils », connecter le boîtier USB, lire son état puis débrancher le câble USB directement.",
+												"expected": "Boîtier détecté et connecté ; au débranchement, retour propre à Déconnecté sans gel ni boucle d'erreur."
+											}
+										],
+										"expectedResult": "Connexion USB Windows fiable et résistante au débranchement.",
+										"tags": ["tether", "wpd-usb", "windows", "tauri"]
+									}
+								]
+							},
+							{
+								"id": "FT-7.2.1.4",
+								"name": "Connexion USB Linux / macOS (via gPhoto2)",
+								"summary": "Détecte et pilote les appareils photo branchés en USB sur Linux ou macOS via l'outil gPhoto2, avec message clair s'il n'est pas installé.",
+								"status": "beta",
+								"sourceFiles": [
+									"src-tauri/src/tether.rs",
+									"src/lib/tether/tetherClient.ts",
+									"src/lib/tether/tetherTypes.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/tether.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P7-011",
+										"persona": "Photographe Linux / macOS",
+										"story": "En tant que photographe sur Linux ou macOS, je veux brancher et piloter mon boîtier USB depuis l'application bureau ImageLab.",
+										"businessValue": "moyenne",
+										"acceptanceCriteria": [
+											"AC1 : Sur Linux/macOS équipé de gPhoto2, l'appareil USB est détecté et pilotable (sous Windows, marquer ce test N/A)."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P7-011",
+										"title": "Connexion USB sur Linux/macOS via gPhoto2 (marquer N/A sous Windows)",
+										"needIds": ["BES-P7-011"],
+										"type": "interop",
+										"priority": "P2",
+										"cost": "free",
+										"runtime": "tauri",
+										"automation": "manual",
+										"preconditions": ["Ordinateur Linux ou macOS avec gPhoto2 installé et appareil USB branché."],
+										"steps": [
+											{
+												"action": "Cliquer sur « Scanner les appareils » dans le panneau Tether et connecter le boîtier USB.",
+												"expected": "Boîtier connecté avec lecture et réglage des cadrans disponibles."
+											}
+										],
+										"expectedResult": "Pilotage USB fonctionnel sur Linux et macOS.",
+										"tags": ["tether", "gphoto2", "unix", "tauri"]
+									}
+								]
+							}
+						]
+					},
+					{
+						"id": "TL-7.2.2",
+						"name": "Cadrans de l'appareil photo (Exposition, Couleur & Prise de vue)",
+						"description": "Pilotage à distance des réglages de l'appareil avec cadenas visibles sur les réglages bloqués par le mode actif.",
+						"features": [
+							{
+								"id": "FT-7.2.2.1",
+								"name": "Cadrans d'exposition (Mode, Vitesse, Ouverture, ISO, Correction EV) & cadenas",
+								"summary": "Modifie Mode (M/Av/Tv/P/Fv), Vitesse (Tv), Ouverture (Av), ISO et correction d'exposition (EV) tout en affichant un cadenas sur les réglages bloqués par le mode actif.",
+								"status": "beta",
+								"sourceFiles": [
+									"src/components/studio/panels/TetherDeckPanel.tsx",
+									"src/lib/tether/tetherClient.ts",
+									"src/store/tetherStore.ts",
+									"src-tauri/src/tether.rs"
+								],
+								"automatedTests": ["src/lib/__tests__/tether.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P7-012",
+										"persona": "Photographe Studio",
+										"story": "En tant que photographe connecté, je veux régler Mode, Vitesse, Ouverture, ISO et EV depuis l'écran tout en voyant clairement quels réglages sont verrouillés par le mode choisi.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Changer ISO (100 → 800), Ouverture (f/2.8 → f/8), Vitesse et EV (+1.0) confirme la nouvelle valeur et se voit sur la visée virtuelle.",
+											"AC2 : Un cadenas apparaît sur les cadrans non modifiables dans le mode courant (ex. Vitesse en mode Av)."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P7-012",
+										"title": "Réglage des cadrans Mode/Vitesse/Ouverture/ISO/EV et vérification des cadenas",
+										"needIds": ["BES-P7-012"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Caméra Virtuelle Démo (ou boîtier réel) connectée dans le panneau Tether."],
+										"steps": [
+											{
+												"action": "Changer ISO, Ouverture (Av), Vitesse (Tv) et EV, puis passer le Mode de Av à Tv puis M.",
+												"expected": "Chaque valeur modifiée est confirmée et les icônes cadenas apparaissent exactement sur les réglages verrouillés par le mode."
+											}
+										],
+										"expectedResult": "Cadrans d'exposition réactifs et fidèles aux limites de l'appareil.",
+										"tags": ["tether", "dials", "exposure", "capabilities"],
+										"automatedRef": "src/lib/__tests__/tether.test.ts"
+									}
+								]
+							},
+							{
+								"id": "FT-7.2.2.2",
+								"name": "Cadrans Couleur & Boîtier (Balance des blancs / Kelvin, Rafale, Mesure, Qualité)",
+								"summary": "Ajuste la balance des blancs / température Kelvin, le mode rafale (Drive), la mesure de lumière, le style d'image et le format (RAW / RAW+JPG).",
+								"status": "beta",
+								"sourceFiles": [
+									"src/components/studio/panels/TetherDeckPanel.tsx",
+									"src/lib/tether/tetherClient.ts",
+									"src/store/tetherStore.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/tether.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P7-013",
+										"persona": "Photographe Studio",
+										"story": "En tant que photographe studio, je veux ajuster la température Kelvin, la mesure lumineuse, la rafale et le format RAW/JPG sans toucher aux menus du boîtier.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Changer la température Kelvin (5200K → 3400K) refroidit/réchauffe la visée et confirme la nouvelle valeur.",
+											"AC2 : Déplier les réglages avancés permet de changer Drive, Mesure, Picture Style et Qualité sans erreur."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P7-013",
+										"title": "Réglage de la température Kelvin, rafale, mesure de lumière et format RAW/JPG",
+										"needIds": ["BES-P7-013"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Caméra Virtuelle Démo (ou boîtier réel) connectée dans le panneau Tether."],
+										"steps": [
+											{
+												"action": "Changer la température Kelvin (5200K → 3400K), ouvrir les options avancées et modifier Drive, Mesure et Qualité.",
+												"expected": "Toutes les valeurs se mettent à jour proprement et la visée virtuelle reflète le changement de température couleur."
+											}
+										],
+										"expectedResult": "Contrôles couleur et boîtier complets et réactifs.",
+										"tags": ["tether", "kelvin", "drive", "metering"]
+									}
+								]
+							}
+						]
+					},
+					{
+						"id": "TL-7.2.3",
+						"name": "Visée en direct plein cadre (Live View), mise au point au clic & déclenchement",
+						"description": "Affichage grand format du retour caméra avec loupe et grilles, mise au point en cliquant sur le sujet et prise de vue enregistrée automatiquement.",
+						"features": [
+							{
+								"id": "FT-7.2.3.1",
+								"name": "Visée en direct plein cadre (Live View), Loupe 1×/5×/10×, Grilles & arrêt propre",
+								"summary": "Affiche l'image en direct dans toute la grande zone centrale de Shoot avec zoom loupe (1× / 5× / 10×), grilles de cadrage et arrêt automatique quand on quitte Shoot.",
+								"status": "experimental",
+								"sourceFiles": [
+									"src/components/studio/TetherLiveViewStage.tsx",
+									"src/components/studio/panels/TetherDeckPanel.tsx",
+									"src/store/tetherStore.ts",
+									"src-tauri/src/tether.rs",
+									"src-tauri/src/wpd_ptp.rs"
+								],
+								"automatedTests": ["src/lib/__tests__/tether.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P7-014",
+										"persona": "Photographe Produit / Portrait",
+										"story": "En tant que photographe studio, je veux voir la visée en direct en grand au centre de l'écran (avec grilles et loupe 5×/10×) et qu'elle s'arrête proprement quand je passe dans Composer.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Activer Live View affiche la vidéo en grand au centre de l'écran (et non dans un petit encart latéral).",
+											"AC2 : La loupe 1× → 5× → 10× et les grilles (tiers/centre) réagissent tout de suite ; passer sur Composer coupe proprement la visée."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P7-014",
+										"title": "Visée Live View plein cadre, loupe 1×/5×/10×, grilles et arrêt en quittant Shoot",
+										"needIds": ["BES-P7-014"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Caméra Virtuelle Démo (ou boîtier compatible) connectée dans Shoot."],
+										"steps": [
+											{
+												"action": "Activer Live View, tester la loupe 1× → 5× → 10×, afficher les grilles de cadrage, puis passer sur l'espace de travail Composer.",
+												"expected": "Image en direct fluide et en grand format, loupe nette, et visée arrêtée proprement dès le passage dans Composer."
+											}
+										],
+										"expectedResult": "Visée en direct confortable et cycle marche/arrêt propre.",
+										"tags": ["tether", "live-view", "loupe", "grids"]
+									}
+								]
+							},
+							{
+								"id": "FT-7.2.3.2",
+								"name": "Mise au point automatique au clic sur la visée (Click-to-Focus AF)",
+								"summary": "Cliquer directement sur une zone de l'image en direct y place le collimateur de visée et commande la mise au point automatique de l'appareil.",
+								"status": "experimental",
+								"sourceFiles": [
+									"src/components/studio/TetherLiveViewStage.tsx",
+									"src/store/tetherStore.ts",
+									"src-tauri/src/tether.rs",
+									"src-tauri/src/wpd_ptp.rs"
+								],
+								"automatedTests": ["src/lib/__tests__/tether.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P7-015",
+										"persona": "Photographe Produit / Portrait",
+										"story": "En tant que photographe, je veux cliquer sur l'œil du modèle ou sur un objet dans la visée en direct pour y placer la mise au point à distance.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Cliquer à 3 endroits différents de la visée déplace exactement le carré de visée à l'endroit cliqué et lance la mise au point.",
+											"AC2 : Si un boîtier ne supporte pas la mise au point distante en USB, un message clair l'indique sans couper la visée."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P7-015",
+										"title": "Mise au point au clic directement sur l'image Live View",
+										"needIds": ["BES-P7-015"],
+										"type": "nominal",
+										"priority": "P2",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Live View actif sur la Caméra Virtuelle Démo (ou un boîtier compatible)."],
+										"steps": [
+											{
+												"action": "Cliquer sur 3 zones différentes de l'image en direct, puis cliquer sur le bouton AF.",
+												"expected": "Le viseur de mise au point suit chaque clic avec précision et confirme l'action (ou affiche une explication claire selon le boîtier)."
+											}
+										],
+										"expectedResult": "Mise au point tactile sur la visée précise et claire.",
+										"tags": ["tether", "click-to-focus", "autofocus", "experimental"]
+									}
+								]
+							},
+							{
+								"id": "FT-7.2.3.3",
+								"name": "Déclenchement photo (même pendant Live View), dossier auto & arrivée en pellicule",
+								"summary": "Crée automatiquement un dossier de séance, déclenche la prise de vue sans avoir à fermer Live View et fait apparaître chaque photo aussitôt dans la bande de pellicule.",
+								"status": "beta",
+								"sourceFiles": [
+									"src/components/studio/panels/TetherDeckPanel.tsx",
+									"src/components/studio/TetherLiveViewStage.tsx",
+									"src/store/tetherStore.ts",
+									"src/store/shootStore.ts",
+									"src-tauri/src/tether.rs"
+								],
+								"automatedTests": ["src/lib/__tests__/tether.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P7-016",
+										"persona": "Photographe Studio",
+										"story": "En tant que photographe, je veux déclencher mes photos depuis ImageLab (même quand la visée en direct tourne) et les voir arriver tout de suite dans ma pellicule prêtes à retoucher.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Le dossier d'enregistrement est prêt par défaut et peut être changé en un clic.",
+											"AC2 : Enchaîner 3 prises de vue pendant Live View enregistre les 3 clichés et les affiche aussitôt dans la bande de pellicule en bas.",
+											"AC3 : Même si le boîtier tarde à répondre, le bouton Déclencher se débloque toujours proprement."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P7-016",
+										"title": "3 prises de vue pendant Live View, arrivée en pellicule et envoi vers Composer",
+										"needIds": ["BES-P7-016"],
+										"type": "e2e",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Caméra Virtuelle Démo (ou boîtier réel) connectée avec Live View actif."],
+										"steps": [
+											{
+												"action": "Déclencher 3 photos de suite sans couper manuellement Live View, puis cliquer sur « Envoyer vers Composer » sur la 3e photo.",
+												"expected": "Les 3 clichés apparaissent aussitôt dans la bande en bas et le 3e s'ouvre prêt à être retouché dans Composer."
+											}
+										],
+										"expectedResult": "Flux continu de la prise de vue jusqu'à la retouche.",
+										"tags": ["tether", "capture", "session-folder", "shoot"]
+									}
+								]
+							}
+						]
+					}
+				]
+			}
+		]
+	}
+}

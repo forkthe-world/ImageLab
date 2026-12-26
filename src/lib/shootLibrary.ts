@@ -1,7 +1,9 @@
 // Shoot Folder Library (Capture One-Style Session)
 // --------------------------------------------------
 // Description: Zero-copy folder scanning via File System Access API (with webkitdirectory fallback),
-// non-destructive .imagelab sidecar pairing, culling (1-5 stars, Pick/Reject), and Look Sync.
+// non-destructive .ilb (and legacy .imagelab) sidecar pairing, culling (1-5 stars, Pick/Reject), and Look Sync.
+
+import { IMAGELAB_MIMETYPE, isProjectFileName, PROJECT_FILE_EXT } from './container'
 
 import { stripFileExtension } from './documentFactory'
 import { detId } from './id'
@@ -14,7 +16,15 @@ import {
 	writeNativeFileBinary,
 	type NativeFileMeta
 } from './platform'
-import type { ColorAdjustments, PostFilterSettings, RelightSettings, StudioDocument } from './types'
+import { getRawFormatBadge, inferRawMime, isRawFileName } from './raw/rawFormats'
+import type {
+	ColorAdjustments,
+	PostFilterSettings,
+	RawDevelopParams,
+	RawExifMeta,
+	RelightSettings,
+	StudioDocument
+} from './types'
 
 export type ShootFlag = 'none' | 'pick' | 'reject'
 export type ShootRating = 0 | 1 | 2 | 3 | 4 | 5
@@ -57,6 +67,7 @@ export type ShootRelightLook = Pick<
 export interface ShootLookPreset {
 	name: string
 	adjustments: ColorAdjustments
+	rawDevelop?: RawDevelopParams
 	postFx?: PostFilterSettings
 	relight: ShootRelightLook
 }
@@ -91,6 +102,13 @@ export interface ScannedShootEntry {
 	mime: string
 	hasSidecar: boolean
 	sidecarFileName: string
+	nativePath?: string
+	isRaw?: boolean
+	rawFormat?: string
+	hasPairedJpeg?: boolean
+	pairedJpegFile?: File
+	pairedJpegHandle?: ShootFileHandleLike
+	exif?: RawExifMeta
 	file?: File
 	fileHandle?: ShootFileHandleLike
 	sidecarHandle?: ShootFileHandleLike
@@ -104,15 +122,85 @@ export interface ShootItem extends ScannedShootEntry {
 }
 
 const IMAGE_EXT_RE = /\.(png|jpe?g|webp|avif|gif|bmp)$/i
+const JPEG_EXT_RE = /\.jpe?g$/i
 
 export function isSupportedShootImage(filename: string): boolean {
 	const name = filename.trim()
 	if (!name || name.startsWith('.')) return false
-	if (name.toLowerCase().endsWith('.imagelab')) return false
-	return IMAGE_EXT_RE.test(name)
+	if (isProjectFileName(name)) return false
+	return IMAGE_EXT_RE.test(name) || isRawFileName(name)
+}
+
+/**
+ * Collapses sibling RAW+JPEG pairs (`IMG_0001.CR3` + `IMG_0001.JPG`) into a single RAW shot
+ * carrying the paired JPEG handle for instant filmstrip preview while developing the full RAW.
+ */
+export function stackRawJpegEntries(entries: ScannedShootEntry[]): ScannedShootEntry[] {
+	const rawByStem = new Map<string, ScannedShootEntry>()
+	const jpegByStem = new Map<string, ScannedShootEntry>()
+
+	for (const entry of entries) {
+		const isRaw = entry.isRaw ?? isRawFileName(entry.name)
+		const stem = entry.baseName.toLowerCase()
+		if (isRaw) {
+			if (!rawByStem.has(stem)) {
+				rawByStem.set(stem, {
+					...entry,
+					isRaw: true,
+					rawFormat: entry.rawFormat ?? getRawFormatBadge(entry.name)
+				})
+			}
+		} else if (JPEG_EXT_RE.test(entry.name)) {
+			if (!jpegByStem.has(stem)) {
+				jpegByStem.set(stem, entry)
+			}
+		}
+	}
+
+	const emittedStems = new Set<string>()
+	const out: ScannedShootEntry[] = []
+
+	for (const entry of entries) {
+		const stem = entry.baseName.toLowerCase()
+		const rawEntry = rawByStem.get(stem)
+		const jpegEntry = jpegByStem.get(stem)
+
+		if (rawEntry && jpegEntry) {
+			if (emittedStems.has(stem)) continue
+			emittedStems.add(stem)
+			out.push({
+				...rawEntry,
+				isRaw: true,
+				rawFormat: rawEntry.rawFormat ?? getRawFormatBadge(rawEntry.name),
+				hasPairedJpeg: true,
+				pairedJpegFile: jpegEntry.file,
+				pairedJpegHandle: jpegEntry.fileHandle,
+				hasSidecar: rawEntry.hasSidecar || jpegEntry.hasSidecar,
+				sidecarHandle: rawEntry.sidecarHandle ?? jpegEntry.sidecarHandle,
+				sidecarFile: rawEntry.sidecarFile ?? jpegEntry.sidecarFile
+			})
+			continue
+		}
+
+		if (entry.isRaw ?? isRawFileName(entry.name)) {
+			out.push({
+				...entry,
+				isRaw: true,
+				rawFormat: entry.rawFormat ?? getRawFormatBadge(entry.name)
+			})
+		} else {
+			out.push(entry)
+		}
+	}
+
+	return out
 }
 
 export function getSidecarNameForPhoto(filename: string): string {
+	return `${stripFileExtension(filename)}.${PROJECT_FILE_EXT}`
+}
+
+function getLegacySidecarNameForPhoto(filename: string): string {
 	return `${stripFileExtension(filename)}.imagelab`
 }
 
@@ -161,6 +249,7 @@ export function mergeScannedShootEntries(
 		if (prev) {
 			return {
 				...entry,
+				exif: entry.exif ?? prev.exif,
 				thumbUrl: prev.thumbUrl,
 				rating: prev.rating,
 				flag: prev.flag
@@ -210,6 +299,9 @@ export function extractLookFromDocument(doc: StudioDocument): ShootLookPreset | 
 				highlightTint: [0, 0]
 			}
 		),
+		...(fallbackRaster?.rawSpec?.develop
+			? { rawDevelop: structuredClone(fallbackRaster.rawSpec.develop) }
+			: {}),
 		postFx: doc.postFx ? structuredClone(doc.postFx) : undefined,
 		relight: {
 			enabled: r.enabled,
@@ -249,6 +341,12 @@ export function applyLookToDocument(doc: StudioDocument, look: ShootLookPreset):
 
 	for (const layer of targetLayers) {
 		layer.adjustments = structuredClone(look.adjustments)
+		if (look.rawDevelop && layer.rawSpec) {
+			layer.rawSpec = {
+				...layer.rawSpec,
+				develop: structuredClone(look.rawDevelop)
+			}
+		}
 	}
 
 	if (look.postFx) {
@@ -342,9 +440,7 @@ export function createTauriShootDirectoryHandle(
 		},
 		getFileHandle: async (name) => {
 			const targetPath = joinNativePath(folderPath, name)
-			const mime = name.toLowerCase().endsWith('.imagelab')
-				? 'application/vnd.imagelab+zip'
-				: 'application/octet-stream'
+			const mime = isProjectFileName(name) ? IMAGELAB_MIMETYPE : 'application/octet-stream'
 			return createTauriShootFileHandle(targetPath, name, mime)
 		}
 	}
@@ -395,35 +491,43 @@ export async function scanDirectoryHandle(
 		for (const sc of scanned.sidecars) {
 			sidecarByName.set(sc.name.toLowerCase(), sc)
 		}
-		return scanned.photos.map((photo) => {
-			const sidecarFileName = getSidecarNameForPhoto(photo.name)
-			const sidecarMeta = sidecarByName.get(sidecarFileName.toLowerCase())
-			return {
-				id: photo.name,
-				name: photo.name,
-				baseName: stripFileExtension(photo.name),
-				relativePath: photo.name,
-				lastModified: photo.lastModifiedMs,
-				size: photo.size,
-				mime: photo.mime || 'image/jpeg',
-				hasSidecar: Boolean(sidecarMeta),
-				sidecarFileName,
-				fileHandle: createTauriShootFileHandle(
-					photo.path,
-					photo.name,
-					photo.mime || 'image/jpeg',
-					photo.lastModifiedMs
-				),
-				sidecarHandle: sidecarMeta
-					? createTauriShootFileHandle(
-							sidecarMeta.path,
-							sidecarMeta.name,
-							sidecarMeta.mime,
-							sidecarMeta.lastModifiedMs
-						)
-					: undefined
-			}
-		})
+		return stackRawJpegEntries(
+			scanned.photos.map((photo) => {
+				const sidecarFileName = getSidecarNameForPhoto(photo.name)
+				const sidecarMeta =
+					sidecarByName.get(sidecarFileName.toLowerCase()) ??
+					sidecarByName.get(getLegacySidecarNameForPhoto(photo.name).toLowerCase())
+				const isRaw = isRawFileName(photo.name)
+				return {
+					id: photo.name,
+					name: photo.name,
+					baseName: stripFileExtension(photo.name),
+					relativePath: photo.name,
+					lastModified: photo.lastModifiedMs,
+					size: photo.size,
+					mime: photo.mime || (isRaw ? inferRawMime(photo.name) : 'image/jpeg'),
+					hasSidecar: Boolean(sidecarMeta),
+					sidecarFileName,
+					nativePath: photo.path,
+					isRaw,
+					rawFormat: isRaw ? getRawFormatBadge(photo.name) : undefined,
+					fileHandle: createTauriShootFileHandle(
+						photo.path,
+						photo.name,
+						photo.mime || (isRaw ? inferRawMime(photo.name) : 'image/jpeg'),
+						photo.lastModifiedMs
+					),
+					sidecarHandle: sidecarMeta
+						? createTauriShootFileHandle(
+								sidecarMeta.path,
+								sidecarMeta.name,
+								sidecarMeta.mime,
+								sidecarMeta.lastModifiedMs
+							)
+						: undefined
+				}
+			})
+		)
 	}
 
 	const sidecars = new Map<string, ShootFileHandleLike>()
@@ -431,7 +535,7 @@ export async function scanDirectoryHandle(
 
 	for await (const entry of dirHandle.values()) {
 		if (entry.kind !== 'file') continue
-		if (entry.name.toLowerCase().endsWith('.imagelab')) {
+		if (isProjectFileName(entry.name)) {
 			sidecars.set(entry.name.toLowerCase(), entry)
 		} else if (isSupportedShootImage(entry.name)) {
 			const file = await entry.getFile()
@@ -439,24 +543,31 @@ export async function scanDirectoryHandle(
 		}
 	}
 
-	return photos.map(({ handle, file }) => {
-		const sidecarFileName = getSidecarNameForPhoto(file.name)
-		const sidecarHandle = sidecars.get(sidecarFileName.toLowerCase())
-		return {
-			id: file.name,
-			name: file.name,
-			baseName: stripFileExtension(file.name),
-			relativePath: file.name,
-			lastModified: file.lastModified,
-			size: file.size,
-			mime: file.type || 'image/jpeg',
-			hasSidecar: Boolean(sidecarHandle),
-			sidecarFileName,
-			file,
-			fileHandle: handle,
-			sidecarHandle
-		}
-	})
+	return stackRawJpegEntries(
+		photos.map(({ handle, file }) => {
+			const sidecarFileName = getSidecarNameForPhoto(file.name)
+			const sidecarHandle =
+				sidecars.get(sidecarFileName.toLowerCase()) ??
+				sidecars.get(getLegacySidecarNameForPhoto(file.name).toLowerCase())
+			const isRaw = isRawFileName(file.name)
+			return {
+				id: file.name,
+				name: file.name,
+				baseName: stripFileExtension(file.name),
+				relativePath: file.name,
+				lastModified: file.lastModified,
+				size: file.size,
+				mime: file.type || (isRaw ? inferRawMime(file.name) : 'image/jpeg'),
+				hasSidecar: Boolean(sidecarHandle),
+				sidecarFileName,
+				isRaw,
+				rawFormat: isRaw ? getRawFormatBadge(file.name) : undefined,
+				file,
+				fileHandle: handle,
+				sidecarHandle
+			}
+		})
+	)
 }
 
 export function scanFileListForShoot(files: FileList): {
@@ -475,30 +586,37 @@ export function scanFileListForShoot(files: FileList): {
 		const depth = rel.split('/').length
 		// Keep top-level folder files (webkitRelativePath is "Folder/file.jpg" -> depth 2)
 		if (firstRel && depth > 2) continue
-		if (f.name.toLowerCase().endsWith('.imagelab')) {
+		if (isProjectFileName(f.name)) {
 			sidecars.set(f.name.toLowerCase(), f)
 		} else if (isSupportedShootImage(f.name)) {
 			photos.push(f)
 		}
 	}
 
-	const entries: ScannedShootEntry[] = photos.map((file) => {
-		const sidecarFileName = getSidecarNameForPhoto(file.name)
-		const sidecarFile = sidecars.get(sidecarFileName.toLowerCase())
-		return {
-			id: file.name,
-			name: file.name,
-			baseName: stripFileExtension(file.name),
-			relativePath: file.webkitRelativePath || file.name,
-			lastModified: file.lastModified,
-			size: file.size,
-			mime: file.type || 'image/jpeg',
-			hasSidecar: Boolean(sidecarFile),
-			sidecarFileName,
-			file,
-			sidecarFile
-		}
-	})
+	const entries: ScannedShootEntry[] = stackRawJpegEntries(
+		photos.map((file) => {
+			const sidecarFileName = getSidecarNameForPhoto(file.name)
+			const sidecarFile =
+				sidecars.get(sidecarFileName.toLowerCase()) ??
+				sidecars.get(getLegacySidecarNameForPhoto(file.name).toLowerCase())
+			const isRaw = isRawFileName(file.name)
+			return {
+				id: file.name,
+				name: file.name,
+				baseName: stripFileExtension(file.name),
+				relativePath: file.webkitRelativePath || file.name,
+				lastModified: file.lastModified,
+				size: file.size,
+				mime: file.type || (isRaw ? inferRawMime(file.name) : 'image/jpeg'),
+				hasSidecar: Boolean(sidecarFile),
+				sidecarFileName,
+				isRaw,
+				rawFormat: isRaw ? getRawFormatBadge(file.name) : undefined,
+				file,
+				sidecarFile
+			}
+		})
+	)
 
 	return { folderName, entries }
 }

@@ -1,8 +1,8 @@
 // Pointer-Driven Document Tab Drag-to-Split / Float / OS Tear-Off Context
 // -----------------------------------------------------------------------
-// Description: Drives Photoshop-style dragging of document tabs out of AppBar (hybrid mode),
-// per-pane tab strips, or floating document windows to split 2-Up/3-Up/Grid, merge, float,
-// or tear off past the main window border into a separate OS window (Tauri desktop).
+// Description: Drives silky live horizontal tab sliding inside AppBar/pane/floating tab strips
+// (zero overlay), sleek 2px insertion lines when moving between strips, quiet frosted-glass
+// drop previews for 4-way splits/float, and OS window tear-off past window bounds (Tauri desktop).
 
 import {
 	createContext,
@@ -30,13 +30,17 @@ type DocDragOutcome =
 interface DocDropPreview {
 	outcome: DocDragOutcome
 	rect: { left: number; top: number; width: number; height: number }
-	hint: string
+	isInsertLine?: boolean
+	isTearOff?: boolean
 }
 
 interface ActiveDocDrag {
 	viewId: string
 	docId: string
 	docName: string
+	mode: 'slide' | 'dock'
+	sourceContainerId: string | null
+	dragTranslateX: number
 	clientX: number
 	clientY: number
 	preview: DocDropPreview | null
@@ -44,36 +48,66 @@ interface ActiveDocDrag {
 
 interface DocTabDragContextValue {
 	draggingViewId: string | null
+	dragMode: 'slide' | 'dock' | null
+	dragSourceContainerId: string | null
+	dragTranslateX: number
 	startDocTabDrag: (
 		viewId: string,
 		docId: string,
 		docName: string,
 		e: ReactPointerEvent<HTMLElement>
 	) => void
+	consumeSuppressTabClick: () => boolean
 }
 
 const DocTabDragContext = createContext<DocTabDragContextValue>({
 	draggingViewId: null,
-	startDocTabDrag: () => {}
+	dragMode: null,
+	dragSourceContainerId: null,
+	dragTranslateX: 0,
+	startDocTabDrag: () => {},
+	consumeSuppressTabClick: () => false
 })
 
 export function useDocTabDrag(): DocTabDragContextValue {
 	return useContext(DocTabDragContext)
 }
 
+function computeTabBarInsertPoint(
+	el: HTMLElement,
+	clientX: number
+): { index: number; insertX: number } {
+	const r = el.getBoundingClientRect()
+	const tabBtns = Array.from(el.querySelectorAll<HTMLElement>('[data-doc-view-id]'))
+	let index = tabBtns.length
+	let insertX = r.left + 4
+	for (let i = 0; i < tabBtns.length; i += 1) {
+		const br = tabBtns[i]!.getBoundingClientRect()
+		if (clientX < br.left + br.width * 0.5) {
+			index = i
+			insertX = br.left
+			break
+		}
+		insertX = br.right
+	}
+	return { index, insertX: Math.max(r.left + 2, Math.min(r.right - 2, insertX)) }
+}
+
 function hitTestDocDropTarget(
 	clientX: number,
 	clientY: number,
 	screenX: number,
-	screenY: number
+	screenY: number,
+	sourceContainerId: string | null,
+	sourceVariant: 'pane' | 'floating',
+	sourceTabCount: number
 ): DocDropPreview | null {
 	// 1. Smart OS Tear-Off when dragged past Main window bounds in Tauri desktop
 	const outLeft = clientX < -18
 	const outRight = clientX > window.innerWidth + 18
 	const outTop = clientY < -18
 	const outBottom = clientY > window.innerHeight + 18
-	const outOfWindow = outLeft || outRight || outTop || outBottom
-	if (outOfWindow && isTauriRuntime()) {
+	if ((outLeft || outRight || outTop || outBottom) && isTauriRuntime()) {
 		const preferSide: 'left' | 'right' | 'top' | 'bottom' = outRight
 			? 'right'
 			: outLeft
@@ -89,107 +123,135 @@ function hitTestDocDropTarget(
 				preferSide
 			},
 			rect: {
-				left: Math.max(8, Math.min(window.innerWidth - 248, clientX - 120)),
-				top: Math.max(8, Math.min(window.innerHeight - 52, clientY - 20)),
-				width: 240,
-				height: 44
+				left: Math.max(8, Math.min(window.innerWidth - 200, clientX - 96)),
+				top: Math.max(8, Math.min(window.innerHeight - 44, clientY - 18)),
+				width: 192,
+				height: 36
 			},
-			hint: 'Release to Pop Out Fullscreen'
+			isTearOff: true
 		}
 	}
 
-	// 2. Floating document window tab bars
+	// 2. Floating document window tab bars (sleek 2px insertion line)
 	const floatingTabEls = Array.from(
 		document.querySelectorAll<HTMLElement>('[data-doc-floating-tabs]')
 	)
 	for (const el of floatingTabEls) {
 		const r = el.getBoundingClientRect()
-		if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
-			const floatingId = el.dataset.docFloatingTabs!
-			return {
-				outcome: { kind: 'dock', target: { kind: 'floating-tab', floatingId } },
-				rect: { left: r.left, top: r.top, width: r.width, height: r.height },
-				hint: 'Merge into floating view'
+		if (
+			clientX >= r.left &&
+			clientX <= r.right &&
+			clientY >= r.top - 6 &&
+			clientY <= r.bottom + 6
+		) {
+			const floatingId = el.dataset.docFloatingTabs
+			if (floatingId) {
+				const { index, insertX } = computeTabBarInsertPoint(el, clientX)
+				return {
+					outcome: { kind: 'dock', target: { kind: 'floating-tab', floatingId, index } },
+					rect: {
+						left: insertX - 1,
+						top: r.top + 4,
+						width: 2,
+						height: Math.max(14, r.height - 8)
+					},
+					isInsertLine: true
+				}
 			}
 		}
 	}
 
-	// 3. Docked pane tab bars (or AppBar doc tab strip)
+	// 3. Docked pane tab bars or AppBar doc tab strip (sleek 2px insertion line)
 	const paneTabEls = Array.from(document.querySelectorAll<HTMLElement>('[data-doc-pane-tabs]'))
 	for (const el of paneTabEls) {
 		const r = el.getBoundingClientRect()
-		if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
-			const paneId = el.dataset.docPaneTabs!
-			const tabBtns = Array.from(el.querySelectorAll<HTMLElement>('[data-doc-view-id]'))
-			let index = tabBtns.length
-			for (let i = 0; i < tabBtns.length; i++) {
-				const br = tabBtns[i]!.getBoundingClientRect()
-				if (clientX < br.left + br.width * 0.5) {
-					index = i
-					break
+		if (
+			clientX >= r.left &&
+			clientX <= r.right &&
+			clientY >= r.top - 6 &&
+			clientY <= r.bottom + 6
+		) {
+			const paneId = el.dataset.docPaneTabs
+			if (paneId) {
+				const { index, insertX } = computeTabBarInsertPoint(el, clientX)
+				return {
+					outcome: { kind: 'dock', target: { kind: 'pane-tab', paneId, index } },
+					rect: {
+						left: insertX - 1,
+						top: r.top + 4,
+						width: 2,
+						height: Math.max(14, r.height - 8)
+					},
+					isInsertLine: true
 				}
-			}
-			return {
-				outcome: { kind: 'dock', target: { kind: 'pane-tab', paneId, index } },
-				rect: { left: r.left, top: r.top, width: r.width, height: r.height },
-				hint: 'Dock tab here'
 			}
 		}
 	}
 
-	// 4. Docked viewport panes (4-edge split or center float/merge)
+	// 4. Docked viewport panes (4-edge split or center float)
 	const paneEls = Array.from(document.querySelectorAll<HTMLElement>('[data-doc-pane]'))
 	for (const el of paneEls) {
 		const r = el.getBoundingClientRect()
 		if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
 			const paneId = el.dataset.docPane!
-			const relX = (clientX - r.left) / Math.max(1, r.width)
-			const relY = (clientY - r.top) / Math.max(1, r.height)
-			if (relX < 0.25) {
-				return {
-					outcome: { kind: 'dock', target: { kind: 'pane-split', paneId, edge: 'left' } },
-					rect: { left: r.left, top: r.top, width: r.width * 0.5, height: r.height },
-					hint: 'Split Left (2-Up)'
+			const isSameSolePaneTab =
+				sourceVariant === 'pane' && paneId === sourceContainerId && sourceTabCount <= 1
+
+			if (!isSameSolePaneTab) {
+				const relX = (clientX - r.left) / Math.max(1, r.width)
+				const relY = (clientY - r.top) / Math.max(1, r.height)
+				if (relX < 0.25) {
+					return {
+						outcome: { kind: 'dock', target: { kind: 'pane-split', paneId, edge: 'left' } },
+						rect: {
+							left: r.left + 2,
+							top: r.top + 2,
+							width: r.width * 0.5 - 4,
+							height: r.height - 4
+						}
+					}
+				}
+				if (relX > 0.75) {
+					return {
+						outcome: { kind: 'dock', target: { kind: 'pane-split', paneId, edge: 'right' } },
+						rect: {
+							left: r.left + r.width * 0.5 + 2,
+							top: r.top + 2,
+							width: r.width * 0.5 - 4,
+							height: r.height - 4
+						}
+					}
+				}
+				if (relY < 0.24) {
+					return {
+						outcome: { kind: 'dock', target: { kind: 'pane-split', paneId, edge: 'top' } },
+						rect: {
+							left: r.left + 2,
+							top: r.top + 2,
+							width: r.width - 4,
+							height: r.height * 0.5 - 4
+						}
+					}
+				}
+				if (relY > 0.76) {
+					return {
+						outcome: { kind: 'dock', target: { kind: 'pane-split', paneId, edge: 'bottom' } },
+						rect: {
+							left: r.left + 2,
+							top: r.top + r.height * 0.5 + 2,
+							width: r.width - 4,
+							height: r.height * 0.5 - 4
+						}
+					}
 				}
 			}
-			if (relX > 0.75) {
-				return {
-					outcome: { kind: 'dock', target: { kind: 'pane-split', paneId, edge: 'right' } },
-					rect: {
-						left: r.left + r.width * 0.5,
-						top: r.top,
-						width: r.width * 0.5,
-						height: r.height
-					},
-					hint: 'Split Right (2-Up)'
-				}
-			}
-			if (relY < 0.24) {
-				return {
-					outcome: { kind: 'dock', target: { kind: 'pane-split', paneId, edge: 'top' } },
-					rect: { left: r.left, top: r.top, width: r.width, height: r.height * 0.5 },
-					hint: 'Split Top'
-				}
-			}
-			if (relY > 0.76) {
-				return {
-					outcome: { kind: 'dock', target: { kind: 'pane-split', paneId, edge: 'bottom' } },
-					rect: {
-						left: r.left,
-						top: r.top + r.height * 0.5,
-						width: r.width,
-						height: r.height * 0.5
-					},
-					hint: 'Split Bottom'
-				}
-			}
+
 			// Center of pane: float in window
 			const fx = Math.max(24, Math.min(window.innerWidth - 580, clientX - 240))
 			const fy = Math.max(72, Math.min(window.innerHeight - 360, clientY - 18))
 			return {
 				outcome: { kind: 'dock', target: { kind: 'float', x: fx, y: fy } },
-				rect: { left: fx, top: fy, width: 540, height: 380 },
-				hint: 'Float Document Window'
+				rect: { left: fx, top: fy, width: 540, height: 380 }
 			}
 		}
 	}
@@ -198,8 +260,7 @@ function hitTestDocDropTarget(
 	const fy = Math.max(72, Math.min(window.innerHeight - 360, clientY - 18))
 	return {
 		outcome: { kind: 'dock', target: { kind: 'float', x: fx, y: fy } },
-		rect: { left: fx, top: fy, width: 540, height: 380 },
-		hint: 'Float Document Window'
+		rect: { left: fx, top: fy, width: 540, height: 380 }
 	}
 }
 
@@ -208,13 +269,20 @@ export function DocTabDragProvider({ children }: { children: ReactNode }) {
 	const popOutDocView = useStudioStore((s) => s.popOutDocView)
 	const [activeDrag, setActiveDrag] = useState<ActiveDocDrag | null>(null)
 
+	const suppressNextClickRef = useRef(false)
 	const pendingRef = useRef<{
 		viewId: string
 		docId: string
 		docName: string
 		startX: number
 		startY: number
+		anchorX: number
+		dragTranslateX: number
 		active: boolean
+		sourceStripEl: HTMLElement | null
+		sourceContainerId: string | null
+		sourceVariant: 'pane' | 'floating'
+		pendingSwapIndex: number | null
 		lastPreview: DocDropPreview | null
 	} | null>(null)
 
@@ -223,15 +291,108 @@ export function DocTabDragProvider({ children }: { children: ReactNode }) {
 			const pending = pendingRef.current
 			if (!pending) return
 			if (!pending.active) {
-				if (Math.hypot(e.clientX - pending.startX, e.clientY - pending.startY) < 8) return
+				if (Math.hypot(e.clientX - pending.startX, e.clientY - pending.startY) < 5) return
 				pending.active = true
+				suppressNextClickRef.current = true
 			}
-			const preview = hitTestDocDropTarget(e.clientX, e.clientY, e.screenX, e.screenY)
+			e.preventDefault()
+
+			// Live in-strip horizontal tab sliding when staying inside the originating tab bar (zero overlay)
+			const stripEl = pending.sourceStripEl
+			if (stripEl && stripEl.isConnected && pending.sourceContainerId) {
+				const sr = stripEl.getBoundingClientRect()
+				const inSlideCorridor =
+					e.clientY >= sr.top - 22 &&
+					e.clientY <= sr.bottom + 24 &&
+					e.clientX >= sr.left - 16 &&
+					e.clientX <= sr.right + 16
+
+				if (inSlideCorridor) {
+					const tabEls = Array.from(stripEl.querySelectorAll<HTMLElement>('[data-doc-view-id]'))
+					const currentIdx = tabEls.findIndex((el) => el.dataset.docViewId === pending.viewId)
+					if (pending.pendingSwapIndex !== null && currentIdx === pending.pendingSwapIndex) {
+						pending.pendingSwapIndex = null
+					}
+					if (pending.pendingSwapIndex === null && currentIdx !== -1 && tabEls.length > 1) {
+						let targetIdx = currentIdx
+						for (let i = 0; i < tabEls.length; i += 1) {
+							if (i === currentIdx) continue
+							const br = tabEls[i]!.getBoundingClientRect()
+							const mid = br.left + br.width * 0.5
+							if (i < currentIdx && e.clientX < mid) {
+								targetIdx = i
+								break
+							}
+							if (i > currentIdx && e.clientX > mid) {
+								targetIdx = i
+							}
+						}
+						if (targetIdx !== currentIdx) {
+							const draggedRect = tabEls[currentIdx]!.getBoundingClientRect()
+							const untransformedLeft = draggedRect.left - pending.dragTranslateX
+							const untransformedRight = draggedRect.right - pending.dragTranslateX
+							const targetRect = tabEls[targetIdx]!.getBoundingClientRect()
+							const shift =
+								targetIdx > currentIdx
+									? targetRect.right - untransformedRight
+									: targetRect.left - untransformedLeft
+							pending.anchorX += shift
+							pending.pendingSwapIndex = targetIdx
+							if (pending.sourceVariant === 'floating') {
+								moveDocViewTab(pending.viewId, {
+									kind: 'floating-tab',
+									floatingId: pending.sourceContainerId,
+									index: targetIdx
+								})
+							} else {
+								moveDocViewTab(pending.viewId, {
+									kind: 'pane-tab',
+									paneId: pending.sourceContainerId,
+									index: targetIdx
+								})
+							}
+						}
+					}
+					const clampedDelta = Math.max(-42, Math.min(42, e.clientX - pending.anchorX))
+					pending.dragTranslateX = clampedDelta
+					pending.lastPreview = null
+					setActiveDrag({
+						viewId: pending.viewId,
+						docId: pending.docId,
+						docName: pending.docName,
+						mode: 'slide',
+						sourceContainerId: pending.sourceContainerId,
+						dragTranslateX: clampedDelta,
+						clientX: e.clientX,
+						clientY: e.clientY,
+						preview: null
+					})
+					return
+				}
+			}
+
+			pending.pendingSwapIndex = null
+			pending.dragTranslateX = 0
+			const sourceTabCount = pending.sourceStripEl
+				? pending.sourceStripEl.querySelectorAll('[data-doc-view-id]').length
+				: 1
+			const preview = hitTestDocDropTarget(
+				e.clientX,
+				e.clientY,
+				e.screenX,
+				e.screenY,
+				pending.sourceContainerId,
+				pending.sourceVariant,
+				sourceTabCount
+			)
 			pending.lastPreview = preview
 			setActiveDrag({
 				viewId: pending.viewId,
 				docId: pending.docId,
 				docName: pending.docName,
+				mode: 'dock',
+				sourceContainerId: pending.sourceContainerId,
+				dragTranslateX: 0,
 				clientX: e.clientX,
 				clientY: e.clientY,
 				preview
@@ -241,9 +402,15 @@ export function DocTabDragProvider({ children }: { children: ReactNode }) {
 		const finish = (commit: boolean) => {
 			const pending = pendingRef.current
 			if (!pending) return
+			const didDrag = pending.active
 			pendingRef.current = null
 			setActiveDrag(null)
-			if (!commit || !pending.active || !pending.lastPreview) return
+			if (didDrag) {
+				setTimeout(() => {
+					suppressNextClickRef.current = false
+				}, 0)
+			}
+			if (!commit || !didDrag || !pending.lastPreview) return
 			const { outcome } = pending.lastPreview
 			if (outcome.kind === 'tear-off') {
 				void popOutDocView(pending.viewId, {
@@ -266,7 +433,7 @@ export function DocTabDragProvider({ children }: { children: ReactNode }) {
 			}
 		}
 
-		window.addEventListener('pointermove', onMove)
+		window.addEventListener('pointermove', onMove, { passive: false })
 		window.addEventListener('pointerup', onUp)
 		window.addEventListener('pointercancel', onCancel)
 		window.addEventListener('keydown', onKeyDown)
@@ -278,16 +445,45 @@ export function DocTabDragProvider({ children }: { children: ReactNode }) {
 		}
 	}, [moveDocViewTab, popOutDocView])
 
+	useEffect(() => {
+		if (!activeDrag) return
+		document.body.style.userSelect = 'none'
+		if (activeDrag.mode === 'slide') {
+			document.body.style.cursor = 'grabbing'
+		}
+		return () => {
+			document.body.style.userSelect = ''
+			document.body.style.cursor = ''
+		}
+	}, [activeDrag])
+
+	const consumeSuppressTabClick = useCallback(() => {
+		if (!suppressNextClickRef.current) return false
+		suppressNextClickRef.current = false
+		return true
+	}, [])
+
 	const startDocTabDrag = useCallback(
 		(viewId: string, docId: string, docName: string, e: ReactPointerEvent<HTMLElement>) => {
 			if (e.button !== 0) return
+			suppressNextClickRef.current = false
+			const targetEl = e.currentTarget as HTMLElement
+			const paneStrip = targetEl.closest<HTMLElement>('[data-doc-pane-tabs]')
+			const floatStrip = targetEl.closest<HTMLElement>('[data-doc-floating-tabs]')
 			pendingRef.current = {
 				viewId,
 				docId,
 				docName,
 				startX: e.clientX,
 				startY: e.clientY,
+				anchorX: e.clientX,
+				dragTranslateX: 0,
 				active: false,
+				sourceStripEl: paneStrip ?? floatStrip ?? null,
+				sourceContainerId:
+					paneStrip?.dataset.docPaneTabs ?? floatStrip?.dataset.docFloatingTabs ?? null,
+				sourceVariant: floatStrip ? 'floating' : 'pane',
+				pendingSwapIndex: null,
 				lastPreview: null
 			}
 		},
@@ -296,39 +492,56 @@ export function DocTabDragProvider({ children }: { children: ReactNode }) {
 
 	return (
 		<DocTabDragContext.Provider
-			value={{ draggingViewId: activeDrag?.viewId ?? null, startDocTabDrag }}
+			value={{
+				draggingViewId: activeDrag?.viewId ?? null,
+				dragMode: activeDrag?.mode ?? null,
+				dragSourceContainerId: activeDrag?.sourceContainerId ?? null,
+				dragTranslateX: activeDrag?.dragTranslateX ?? 0,
+				startDocTabDrag,
+				consumeSuppressTabClick
+			}}
 		>
 			{children}
 
-			{activeDrag && (
+			{/* Quiet Frosted-Glass Drop-Zone Overlay (only shown when dragging OUT of a tab strip) */}
+			{activeDrag && activeDrag.mode === 'dock' && (
 				<div className="pointer-events-none fixed inset-0 z-[95] select-none">
-					{activeDrag.preview && (
-						<div
-							style={{
-								left: activeDrag.preview.rect.left,
-								top: activeDrag.preview.rect.top,
-								width: activeDrag.preview.rect.width,
-								height: activeDrag.preview.rect.height
-							}}
-							className={`fixed rounded-md border-2 transition-[left,top,width,height] duration-75 ${
-								activeDrag.preview.outcome.kind === 'tear-off'
-									? 'border-accent bg-accent/25 shadow-lg'
-									: activeDrag.preview.outcome.target.kind === 'float'
-										? 'border-accent/70 bg-accent/10 border-dashed'
-										: 'border-accent bg-accent/18 shadow-md'
-							}`}
-						>
-							<span className="bg-accent text-on-accent absolute top-2 left-2 rounded px-2 py-0.5 text-[10.5px] font-semibold shadow-sm">
-								{activeDrag.preview.hint}
-							</span>
-						</div>
-					)}
+					{activeDrag.preview &&
+						(activeDrag.preview.isInsertLine ? (
+							<div
+								style={{
+									left: activeDrag.preview.rect.left,
+									top: activeDrag.preview.rect.top,
+									width: activeDrag.preview.rect.width,
+									height: activeDrag.preview.rect.height
+								}}
+								className="ds-dock-insert-line fixed rounded-full"
+							/>
+						) : (
+							<div
+								style={{
+									left: activeDrag.preview.rect.left,
+									top: activeDrag.preview.rect.top,
+									width: activeDrag.preview.rect.width,
+									height: activeDrag.preview.rect.height
+								}}
+								className={`ds-dock-drop-preview fixed rounded-[6px] border transition-[left,top,width,height] duration-75 ${
+									activeDrag.preview.outcome.kind === 'dock' &&
+									activeDrag.preview.outcome.target.kind === 'float'
+										? 'ds-dock-drop-preview-float border-dashed'
+										: 'shadow-sm'
+								}`}
+							/>
+						))}
 
 					<div
 						style={{ left: activeDrag.clientX + 12, top: activeDrag.clientY + 12 }}
-						className="floating-panel border-accent text-ink fixed flex items-center gap-1.5 border px-2 py-1 text-[11px] font-semibold shadow-lg"
+						className="floating-panel text-ink fixed flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium shadow-lg"
 					>
-						<span>{activeDrag.docName}</span>
+						<span className="max-w-[180px] truncate">{activeDrag.docName}</span>
+						{activeDrag.preview?.isTearOff && (
+							<span className="text-ink-muted text-[10px]">· New window</span>
+						)}
 					</div>
 				</div>
 			)}

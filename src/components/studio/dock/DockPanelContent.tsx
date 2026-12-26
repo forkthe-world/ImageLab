@@ -7,6 +7,7 @@ import {
 	Aperture,
 	BarChart3,
 	Boxes,
+	Brush,
 	Camera,
 	History,
 	Images,
@@ -25,6 +26,7 @@ import { LayerInspectorTab } from '../inspector/LayerInspectorTab'
 import { RefsBrandTab } from '../inspector/RefsBrandTab'
 import { RelightInspectorTab } from '../inspector/RelightInspectorTab'
 import { LayersPanel } from '../LayersPanel'
+import { BrushesPanel } from '../panels/BrushesPanel'
 import { ColorPanel } from '../panels/ColorPanel'
 import { DarkroomGradingPanel } from '../panels/DarkroomGradingPanel'
 import { HistoryPanel } from '../panels/HistoryPanel'
@@ -43,7 +45,8 @@ const PANEL_LABEL_KEYS: Record<DockPanelId, { full: I18nKey; compact: I18nKey }>
 	history: { full: 'dockHistory', compact: 'dockHistoryCompact' },
 	models: { full: 'dockModelsFull', compact: 'dockModelsCompact' },
 	'shoot-session': { full: 'dockSessionFull', compact: 'dockSessionCompact' },
-	grading: { full: 'dockGradingFull', compact: 'dockGradingCompact' }
+	grading: { full: 'dockGradingFull', compact: 'dockGradingCompact' },
+	brushes: { full: 'dockBrushes', compact: 'dockBrushesCompact' }
 }
 
 export function getDockPanelLabel(
@@ -86,6 +89,8 @@ export function DockPanelIcon({
 			return <Camera className={className} aria-hidden="true" />
 		case 'grading':
 			return <Aperture className={className} aria-hidden="true" />
+		case 'brushes':
+			return <Brush className={className} aria-hidden="true" />
 	}
 }
 
@@ -98,7 +103,7 @@ export function DockPanelTabLabel({
 }) {
 	const locale = useStudioStore((s) => s.settings.locale)
 	const refCount = useStudioStore((s) =>
-		panelId === 'refs' ? getActiveDocument(s).references.length : 0
+		panelId === 'refs' ? getActiveDocument(s).references.filter((r) => r.enabled).length : 0
 	)
 	const layerCount = useStudioStore((s) =>
 		panelId === 'layers' ? getActiveDocument(s).layers.length : 0
@@ -108,17 +113,21 @@ export function DockPanelTabLabel({
 	if (panelId === 'refs' && !compact) return <>{`${base} (${refCount}/14)`}</>
 	if (panelId === 'shoot-session' && shootCount > 0) {
 		return (
-			<span className="inline-flex items-center gap-1">
+			<span className="inline-flex items-center gap-1.5">
 				<span>{base}</span>
-				<span className="font-mono-num text-ink-faint text-[9.5px]">{shootCount}</span>
+				<span className="font-mono-num bg-elevated text-ink-faint rounded-full px-1.5 py-px text-[9px] leading-none">
+					{shootCount}
+				</span>
 			</span>
 		)
 	}
 	if (panelId === 'layers' && layerCount > 0) {
 		return (
-			<span className="inline-flex items-center gap-1">
+			<span className="inline-flex items-center gap-1.5">
 				<span>{base}</span>
-				<span className="font-mono-num text-ink-faint text-[9.5px]">{layerCount}</span>
+				<span className="font-mono-num bg-elevated text-ink-faint rounded-full px-1.5 py-px text-[9px] leading-none">
+					{layerCount}
+				</span>
 			</span>
 		)
 	}
@@ -129,20 +138,27 @@ export function DockPanelBody({ panelId }: { panelId: DockPanelId }) {
 	const lastError = useStudioStore((s) => s.lastError)
 	const clearError = useStudioStore((s) => s.clearError)
 
-	// Layers & History own their full-height flex layouts, scrollers, and bottom action docks
+	// Layers, History, AI, Relight & Brushes own their full-height flex layouts, scrollers, and sticky footers
 	if (panelId === 'layers') {
 		return <LayersPanel />
+	}
+	if (panelId === 'brushes') {
+		return <BrushesPanel />
 	}
 	if (panelId === 'history') {
 		return <HistoryPanel />
 	}
+	if (panelId === 'ai') {
+		return <AiStudioTab />
+	}
+	if (panelId === 'relight') {
+		return <RelightInspectorTab />
+	}
 
-	const showErrorBanner =
-		Boolean(lastError) &&
-		(panelId === 'ai' || panelId === 'relight' || panelId === 'layer' || panelId === 'models')
+	const showErrorBanner = Boolean(lastError) && (panelId === 'layer' || panelId === 'models')
 
 	return (
-		<div key={panelId} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-2 text-xs">
+		<div key={panelId} className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-2 text-xs">
 			{showErrorBanner && lastError && (
 				<div className="border-danger/50 bg-danger/10 text-danger flex items-start justify-between gap-2 rounded border p-2 text-[11px]">
 					<span>{lastError}</span>
@@ -154,8 +170,6 @@ export function DockPanelBody({ panelId }: { panelId: DockPanelId }) {
 
 			{panelId === 'color' && <ColorPanel />}
 			{panelId === 'layer' && <LayerInspectorTab />}
-			{panelId === 'ai' && <AiStudioTab />}
-			{panelId === 'relight' && <RelightInspectorTab />}
 			{panelId === 'refs' && <RefsBrandTab />}
 			{panelId === 'scopes' && <ScopesPanel docked />}
 			{panelId === 'models' && <ModelsBiblePanel />}

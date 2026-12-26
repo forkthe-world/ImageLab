@@ -2,7 +2,7 @@
 
 @AGENTS.md
 
-The engineering rules in `AGENTS.md` are authoritative. The full technical specification lives in [docs/SPEC.md](docs/SPEC.md), the founding manifesto in [docs/MANIFESTO.md](docs/MANIFESTO.md), and the container schema in [docs/format/imagelab-v1.schema.json](docs/format/imagelab-v1.schema.json).
+The engineering rules in `AGENTS.md` are authoritative. The full technical specification lives in [docs/SPEC.md](docs/SPEC.md), the vector engine foundations in [docs/VECTOR_ARCHITECTURE.md](docs/VECTOR_ARCHITECTURE.md), the founding manifesto in [docs/MANIFESTO.md](docs/MANIFESTO.md), and the container schema in [docs/format/imagelab-v1.schema.json](docs/format/imagelab-v1.schema.json).
 
 ## Skills Routing Table
 
@@ -15,6 +15,7 @@ The engineering rules in `AGENTS.md` are authoritative. The full technical speci
 | `src/lib/webgl/*`, `Viewport.tsx`, `maskComposite.ts`                             | `.agent/skills/webgl2-compositor/SKILL.md` |
 | `src/components/studio/*`, `store/studioStore.ts`, `platform.ts`, `container*.ts` | `.agent/skills/studio-ui-shell/SKILL.md`   |
 | `.agent/skills/icon-forge/*`, `public/icons/**` (small Atelier glass UI icons)    | `.agent/skills/icon-forge/SKILL.md`        |
+| `.agent/skills/recette-qa/*`, functional QA, user needs (`BES-*`), test plans     | `.agent/skills/recette-qa/SKILL.md`        |
 
 ## Repository Layout
 
@@ -50,7 +51,7 @@ src/
 ## Commands
 
 ```sh
-npm run dev         # Astro dev server (http://localhost:4321)
+npm run dev         # Astro dev server (http://localhost:4329)
 npm run check       # astro check (TypeScript + Astro diagnostics)
 npm run test:unit   # esbuild + node --test for src/lib/__tests__/core.test.ts
 npm run build       # astro check && astro build -> dist/

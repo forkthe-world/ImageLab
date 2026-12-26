@@ -67,6 +67,10 @@ export function snapshotFromDoc(doc: StudioDocument): DocumentContentSnapshot {
 		groups: doc.groups ? cloneSmall(doc.groups) : undefined,
 		...(doc.smartSources ? { smartSources: doc.smartSources } : {}),
 		guides: doc.guides ? cloneSmall(doc.guides) : undefined,
+		artboards: doc.artboards ? cloneSmall(doc.artboards) : undefined,
+		activeArtboardId: doc.activeArtboardId,
+		vectorSymbols: doc.vectorSymbols ? cloneSmall(doc.vectorSymbols) : undefined,
+		perspectiveGrid: doc.perspectiveGrid ? cloneSmall(doc.perspectiveGrid) : undefined,
 		postFx: doc.postFx ? { ...doc.postFx } : undefined,
 		domainProfile: doc.domainProfile,
 		styleBible: doc.styleBible ? cloneSmall(doc.styleBible) : undefined,
@@ -145,6 +149,18 @@ export function computeHistoryDelta(
 	}
 	if (!deepEqualSmall(from.guides, to.guides)) {
 		delta.guides = to.guides ? cloneSmall(to.guides) : null
+	}
+	if (!deepEqualSmall(from.artboards, to.artboards)) {
+		delta.artboards = to.artboards ? cloneSmall(to.artboards) : null
+	}
+	if (from.activeArtboardId !== to.activeArtboardId) {
+		delta.activeArtboardId = to.activeArtboardId ?? null
+	}
+	if (!deepEqualSmall(from.vectorSymbols, to.vectorSymbols)) {
+		delta.vectorSymbols = to.vectorSymbols ? cloneSmall(to.vectorSymbols) : null
+	}
+	if (!deepEqualSmall(from.perspectiveGrid, to.perspectiveGrid)) {
+		delta.perspectiveGrid = to.perspectiveGrid ? cloneSmall(to.perspectiveGrid) : null
 	}
 	if (!deepEqualSmall(from.postFx, to.postFx)) {
 		delta.postFx = to.postFx ? { ...to.postFx } : null
@@ -284,6 +300,30 @@ export function applyHistoryDelta(
 				? undefined
 				: cloneSmall(delta.guides)
 
+	const nextArtboards =
+		delta.artboards === undefined
+			? base.artboards
+			: delta.artboards === null
+				? undefined
+				: cloneSmall(delta.artboards)
+
+	const nextActiveArtboardId =
+		delta.activeArtboardId === undefined ? base.activeArtboardId : delta.activeArtboardId
+
+	const nextVectorSymbols =
+		delta.vectorSymbols === undefined
+			? base.vectorSymbols
+			: delta.vectorSymbols === null
+				? undefined
+				: cloneSmall(delta.vectorSymbols)
+
+	const nextPerspectiveGrid =
+		delta.perspectiveGrid === undefined
+			? base.perspectiveGrid
+			: delta.perspectiveGrid === null
+				? undefined
+				: cloneSmall(delta.perspectiveGrid)
+
 	const nextDpi = delta.dpi === undefined ? base.dpi : delta.dpi === null ? undefined : delta.dpi
 
 	const nextPostFx =
@@ -333,6 +373,10 @@ export function applyHistoryDelta(
 		groups: nextGroups,
 		...(nextSmartSources ? { smartSources: nextSmartSources } : {}),
 		guides: nextGuides,
+		...(nextArtboards ? { artboards: nextArtboards } : {}),
+		...(nextActiveArtboardId !== undefined ? { activeArtboardId: nextActiveArtboardId } : {}),
+		...(nextVectorSymbols ? { vectorSymbols: nextVectorSymbols } : {}),
+		...(nextPerspectiveGrid ? { perspectiveGrid: nextPerspectiveGrid } : {}),
 		postFx: nextPostFx,
 		domainProfile: nextDomainProfile,
 		styleBible: nextStyleBible,
@@ -666,6 +710,13 @@ export function commitDeltaHistory(
 		// Recompute delta directly from the state BEFORE prevOp to nextSnap
 		const beforePrevSnap = materializeHistoryState(trimmed, prevIdx, prevIdx - 1, prevSnap)
 		const forward = computeHistoryDelta(beforePrevSnap, nextSnap)
+		if (!isMeaningfulHistoryDelta(forward)) {
+			// Net-zero cancellation: toggling off->on or reverting a slider back to start leaves no history clutter
+			return {
+				history: trimmed.slice(0, -1),
+				historyIndex: trimmed.length - 2
+			}
+		}
 		const backward = computeHistoryDelta(nextSnap, beforePrevSnap)
 		const mergedLabel =
 			prevOp.label === 'Add Text Layer' && meta.label === 'Edit Text' ? prevOp.label : meta.label

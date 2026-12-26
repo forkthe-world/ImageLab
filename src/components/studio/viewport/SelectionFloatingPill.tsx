@@ -3,8 +3,10 @@
 // Description: Static quick-action pill positioned beneath a single selected layer
 // (Explode, Cutout, Normals, Flip, Clip, Auto-Align, Center, Duplicate).
 
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useT } from '../../../lib/i18n'
 import type { Layer, StudioDocument } from '../../../lib/types'
+import { useSpriteWorldStore } from '../../../store/spriteWorldStore'
 import { useStudioStore } from '../../../store/studioStore'
 import { getLayerGeometry, RULER_PX, type ViewportCam } from './viewportGeometry'
 
@@ -33,13 +35,32 @@ export function SelectionFloatingPill({
 	const duplicateLayer = useStudioStore((s) => s.duplicateLayer)
 	const convertLayerShapeToPath = useStudioStore((s) => s.convertLayerShapeToPath)
 	const setActiveTool = useStudioStore((s) => s.setActiveTool)
+	const sendStudioLayerToForge = useSpriteWorldStore((s) => s.sendStudioLayerToForge)
+
+	const pillRef = useRef<HTMLDivElement>(null)
+	const [pillWidth, setPillWidth] = useState(320)
+
+	useLayoutEffect(() => {
+		const el = pillRef.current
+		if (!el) return
+		const measure = () => {
+			const w = el.offsetWidth
+			if (w > 0) setPillWidth(w)
+		}
+		measure()
+		const ro = new ResizeObserver(measure)
+		ro.observe(el)
+		return () => ro.disconnect()
+	}, [selectedLayer.id, selectedLayer.kind])
 
 	const { w: lw, h: lh, cx, cy } = getLayerGeometry(selectedLayer)
 	if (lw * cam.zoom < 24 || lh * cam.zoom < 16) return null
 
-	const screenX = Math.max(140, Math.min(containerWidth - 140, cam.panX + cx * cam.zoom))
+	const padX = 12
+	const halfW = Math.min(Math.ceil(pillWidth / 2) + padX, Math.max(padX, containerWidth / 2))
+	const screenX = Math.max(halfW, Math.min(containerWidth - halfW, cam.panX + cx * cam.zoom))
 	const rawBottomY = cam.panY + (cy + lh * 0.5) * cam.zoom + 12
-	const screenY = Math.max(RULER_PX + 10, Math.min(containerHeight - 72, rawBottomY))
+	const screenY = Math.max(RULER_PX + 10, Math.min(containerHeight - 86, rawBottomY))
 	const selIdx = activeDoc.layers.findIndex((l) => l.id === selectedLayer.id)
 	const lowerRaster =
 		selectedLayer.srcDataUrl && selIdx > 0
@@ -48,8 +69,9 @@ export function SelectionFloatingPill({
 
 	return (
 		<div
+			ref={pillRef}
 			style={{ left: screenX, top: screenY }}
-			className="floating-panel absolute z-10 flex -translate-x-1/2 items-center gap-1 px-1.5 py-1 text-[10px]"
+			className="floating-panel absolute z-10 flex max-w-[calc(100%-24px)] -translate-x-1/2 items-center gap-1 overflow-x-auto px-1.5 py-1 text-[10px] whitespace-nowrap"
 		>
 			{selectedLayer.kind === 'raster' ? (
 				<>
@@ -119,6 +141,16 @@ export function SelectionFloatingPill({
 					>
 						{t('flipH')}
 					</button>
+					{selectedLayer.srcDataUrl && (
+						<button
+							type="button"
+							title="Send this layer to Sprite Forge (auto-syncs as Anchor)"
+							onClick={() => void sendStudioLayerToForge(selectedLayer.id)}
+							className="text-accent-ink hover:bg-accent-soft rounded px-1.5 py-0.5 font-medium"
+						>
+							→ Forge
+						</button>
+					)}
 					{selIdx > 0 && (
 						<button
 							type="button"
@@ -165,6 +197,16 @@ export function SelectionFloatingPill({
 					>
 						{t('flipH')}
 					</button>
+					{selectedLayer.srcDataUrl && (
+						<button
+							type="button"
+							title="Send this layer to Sprite Forge (auto-syncs as Anchor)"
+							onClick={() => void sendStudioLayerToForge(selectedLayer.id)}
+							className="text-accent-ink hover:bg-accent-soft rounded px-1.5 py-0.5 font-medium"
+						>
+							→ Forge
+						</button>
+					)}
 					<button
 						type="button"
 						onClick={() => centerLayer(selectedLayer.id)}

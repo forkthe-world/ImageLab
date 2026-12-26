@@ -31,6 +31,7 @@ import {
 	ZoomIn,
 	ZoomOut
 } from 'lucide-react'
+import { useSyncExternalStore } from 'react'
 import type {
 	HistoryOpKind,
 	ProceduralFeatureKind,
@@ -39,7 +40,30 @@ import type {
 	ViewChannel,
 	WorkspaceMode
 } from '../../lib/types'
+import { useStudioStore } from '../../store/studioStore'
 import type { ToolSubIconId } from './toolVariants'
+
+const LIGHT_ICON_PASSTHROUGH = new Set(['fill'])
+
+function subscribeSystemDark(onChange: () => void): () => void {
+	if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+		return () => {}
+	}
+	const mq = window.matchMedia('(prefers-color-scheme: dark)')
+	mq.addEventListener('change', onChange)
+	return () => mq.removeEventListener('change', onChange)
+}
+
+function getSystemDarkSnapshot(): boolean {
+	if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+	return window.matchMedia('(prefers-color-scheme: dark)').matches
+}
+
+function useIsEffectiveDarkTheme(): boolean {
+	const colorScheme = useStudioStore((s) => s.settings.colorScheme)
+	const sysDark = useSyncExternalStore(subscribeSystemDark, getSystemDarkSnapshot, () => false)
+	return colorScheme === 'dark' || (colorScheme === 'system' && sysDark)
+}
 
 export type RelightPresetId = 'studio' | 'golden' | 'cyber' | 'noir' | 'flat'
 
@@ -65,10 +89,14 @@ export function AtelierIconImg({
 	name: string
 	className?: string
 }) {
+	const isDark = useIsEffectiveDarkTheme()
+	const useLightVariant =
+		!isDark && !name.startsWith('preset-') && !LIGHT_ICON_PASSTHROUGH.has(name)
+	const dir = useLightVariant ? '/icons/atelier/light' : '/icons/atelier'
 	return (
 		<img
-			src={`/icons/atelier/${name}.png`}
-			srcSet={`/icons/atelier/${name}@32.png 1x, /icons/atelier/${name}.png 2x`}
+			src={`${dir}/${name}.png`}
+			srcSet={`${dir}/${name}@32.png 1x, ${dir}/${name}.png 2x`}
 			alt=""
 			draggable={false}
 			decoding="async"
@@ -164,6 +192,39 @@ export function ToolIcon({ tool, className = 'h-5 w-5' }: { tool: ToolId; classN
 	}
 	if (tool === 'pen') {
 		return <AtelierIconImg name="doodle" className={className} />
+	}
+	if (tool === 'shape-builder') {
+		return <ToolSubIcon icon="shape-builder" className={className} />
+	}
+	if (tool === 'width') {
+		return <ToolSubIcon icon="width-tool" className={className} />
+	}
+	if (tool === 'blend') {
+		return <ToolSubIcon icon="blend-tool" className={className} />
+	}
+	if (tool === 'mesh') {
+		return <ToolSubIcon icon="mesh-tool" className={className} />
+	}
+	if (tool === 'live-paint') {
+		return <ToolSubIcon icon="live-paint" className={className} />
+	}
+	if (tool === 'intertwine') {
+		return <ToolSubIcon icon="intertwine" className={className} />
+	}
+	if (tool === 'touch-type') {
+		return <ToolSubIcon icon="touch-type" className={className} />
+	}
+	if (tool === 'symbol-sprayer') {
+		return <ToolSubIcon icon="symbol-sprayer" className={className} />
+	}
+	if (tool === 'artboard') {
+		return <ToolSubIcon icon="artboard" className={className} />
+	}
+	if (tool === 'perspective-grid') {
+		return <ToolSubIcon icon="perspective-grid" className={className} />
+	}
+	if (tool === 'graph') {
+		return <ToolSubIcon icon="graph-column" className={className} />
 	}
 	return <AtelierIconImg name={tool} className={className} />
 }
@@ -1215,6 +1276,84 @@ export function ToolSubIcon({
 					<circle cx="16.5" cy="15" r="1.4" fill="currentColor" />
 				</svg>
 			)
+		case 'pen-pencil':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<path
+						d="M13.8 3.6l2.6 2.6-8.6 8.6-3.6 1 1-3.6 8.6-8.6Z"
+						stroke="currentColor"
+						strokeWidth="1.4"
+						strokeLinejoin="round"
+					/>
+					<path d="M11.6 5.8l2.6 2.6" stroke="var(--ds-accent)" strokeWidth="1.5" />
+				</svg>
+			)
+		case 'pen-smooth':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<path
+						d="M3 13.5c2.2-6 4.8-6 7 0s4.8-6 7-7"
+						stroke="var(--ds-accent)"
+						strokeWidth="1.6"
+						strokeLinecap="round"
+					/>
+					<circle
+						cx="10"
+						cy="10"
+						r="2"
+						fill="var(--ds-surface)"
+						stroke="currentColor"
+						strokeWidth="1.3"
+					/>
+				</svg>
+			)
+		case 'pen-eraser':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<path d="M3 15.5h5.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+					<path
+						d="M12.2 4.4l3.6 3.6-5.2 5.2-3.6-3.6 5.2-5.2Z"
+						fill="var(--ds-accent)"
+						fillOpacity="0.22"
+						stroke="currentColor"
+						strokeWidth="1.35"
+						strokeLinejoin="round"
+					/>
+					<path d="M9.6 7l3.6 3.6" stroke="var(--ds-accent)" strokeWidth="1.4" />
+				</svg>
+			)
+		case 'pen-scissors':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<circle cx="5.6" cy="6.2" r="2.2" stroke="currentColor" strokeWidth="1.35" />
+					<circle cx="5.6" cy="13.8" r="2.2" stroke="currentColor" strokeWidth="1.35" />
+					<path
+						d="M7.5 7.4L16.2 13.5M7.5 12.6L16.2 6.5"
+						stroke="var(--ds-accent)"
+						strokeWidth="1.45"
+						strokeLinecap="round"
+					/>
+				</svg>
+			)
+		case 'pen-knife':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<path
+						d="M15.8 3.6L8.2 11.2l-4.2 5.2 5.8-3.6 7.4-7.4-1.4-1.8Z"
+						fill="var(--ds-accent)"
+						fillOpacity="0.22"
+						stroke="currentColor"
+						strokeWidth="1.35"
+						strokeLinejoin="round"
+					/>
+					<path
+						d="M4 16.4l6.2-6.2"
+						stroke="var(--ds-accent)"
+						strokeWidth="1.5"
+						strokeLinecap="round"
+					/>
+				</svg>
+			)
 		case 'pen-add':
 			return (
 				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
@@ -1333,6 +1472,557 @@ export function ToolSubIcon({
 						stroke="var(--ds-accent)"
 						strokeWidth="1.2"
 					/>
+				</svg>
+			)
+		case 'bool-divide':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<rect x="3.2" y="3.2" width="8.6" height="8.6" stroke="currentColor" strokeWidth="1.35" />
+					<rect x="8.2" y="8.2" width="8.6" height="8.6" stroke="currentColor" strokeWidth="1.35" />
+					<rect
+						x="8.2"
+						y="8.2"
+						width="3.6"
+						height="3.6"
+						fill="var(--ds-accent)"
+						fillOpacity="0.4"
+					/>
+				</svg>
+			)
+		case 'bool-trim':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<path
+						d="M3.5 3.5h8.5v4.5H8v4H3.5v-8.5Z"
+						fill="var(--ds-accent)"
+						fillOpacity="0.22"
+						stroke="currentColor"
+						strokeWidth="1.35"
+					/>
+					<rect x="8" y="8" width="8.5" height="8.5" stroke="var(--ds-accent)" strokeWidth="1.4" />
+				</svg>
+			)
+		case 'bool-merge':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<path
+						d="M3.5 3.5h8.5v4.5h4.5v8.5H8V12H3.5V3.5Z"
+						fill="var(--ds-accent)"
+						fillOpacity="0.28"
+						stroke="currentColor"
+						strokeWidth="1.35"
+						strokeLinejoin="round"
+					/>
+				</svg>
+			)
+		case 'bool-crop':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<rect
+						x="3.5"
+						y="3.5"
+						width="8.5"
+						height="8.5"
+						stroke="currentColor"
+						strokeWidth="1.2"
+						strokeDasharray="2 1.5"
+					/>
+					<rect x="8" y="8" width="8.5" height="8.5" stroke="currentColor" strokeWidth="1.35" />
+					<rect x="8" y="8" width="4" height="4" fill="var(--ds-accent)" fillOpacity="0.45" />
+				</svg>
+			)
+		case 'bool-outline':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<rect
+						x="3.5"
+						y="3.5"
+						width="8.5"
+						height="8.5"
+						stroke="var(--ds-accent)"
+						strokeWidth="1.3"
+					/>
+					<rect x="8" y="8" width="8.5" height="8.5" stroke="currentColor" strokeWidth="1.3" />
+				</svg>
+			)
+		case 'bool-minus-back':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<rect
+						x="3.5"
+						y="3.5"
+						width="8.5"
+						height="8.5"
+						stroke="var(--ds-accent)"
+						strokeWidth="1.35"
+						strokeDasharray="2 1.5"
+					/>
+					<path
+						d="M12 8h4.5v8.5H8V12h4V8Z"
+						fill="var(--ds-accent)"
+						fillOpacity="0.32"
+						stroke="currentColor"
+						strokeWidth="1.35"
+						strokeLinejoin="round"
+					/>
+				</svg>
+			)
+		case 'shape-builder':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<circle
+						cx="8"
+						cy="10"
+						r="4.8"
+						fill="var(--ds-accent)"
+						fillOpacity="0.25"
+						stroke="currentColor"
+						strokeWidth="1.35"
+					/>
+					<circle cx="12.5" cy="10" r="4.8" stroke="var(--ds-accent)" strokeWidth="1.35" />
+					<path
+						d="M13.5 12.8l3.2 3.2"
+						stroke="var(--ds-accent)"
+						strokeWidth="1.6"
+						strokeLinecap="round"
+					/>
+				</svg>
+			)
+		case 'width-tool':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<path
+						d="M3.5 15.5C6.5 13 8.5 7 16.5 4.5"
+						stroke="currentColor"
+						strokeWidth="1.4"
+						strokeLinecap="round"
+					/>
+					<path
+						d="M6.2 6.8L13.8 13.2"
+						stroke="var(--ds-accent)"
+						strokeWidth="1.35"
+						strokeLinecap="round"
+					/>
+					<circle cx="6.2" cy="6.8" r="1.9" fill="var(--ds-accent)" />
+					<circle cx="13.8" cy="13.2" r="1.9" fill="var(--ds-accent)" />
+					<rect x="8.6" y="8.6" width="2.8" height="2.8" rx="0.6" fill="currentColor" />
+				</svg>
+			)
+		case 'blend-tool':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<rect
+						x="2.8"
+						y="10.8"
+						width="5.8"
+						height="5.8"
+						rx="1"
+						stroke="currentColor"
+						strokeWidth="1.35"
+					/>
+					<rect
+						x="6.8"
+						y="7"
+						width="6"
+						height="6"
+						rx="2"
+						fill="var(--ds-accent)"
+						fillOpacity="0.22"
+						stroke="var(--ds-accent)"
+						strokeWidth="1.25"
+					/>
+					<circle
+						cx="13.6"
+						cy="6.4"
+						r="3.2"
+						fill="var(--ds-accent)"
+						fillOpacity="0.35"
+						stroke="currentColor"
+						strokeWidth="1.35"
+					/>
+				</svg>
+			)
+		case 'mesh-tool':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<rect
+						x="3"
+						y="3.5"
+						width="14"
+						height="13"
+						rx="2"
+						stroke="currentColor"
+						strokeWidth="1.3"
+					/>
+					<path
+						d="M3.2 10c4.5-2.2 9.1 2.2 13.6 0M10 3.7c-2.2 4.3 2.2 8.5 0 12.6"
+						stroke="var(--ds-accent)"
+						strokeWidth="1.3"
+					/>
+					<circle cx="10" cy="10" r="1.8" fill="var(--ds-accent)" />
+				</svg>
+			)
+		case 'live-paint':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<path
+						d="M6.5 3.2v13.6M13.5 3.2v13.6M3.2 6.5h13.6M3.2 13.5h13.6"
+						stroke="currentColor"
+						strokeWidth="1.25"
+						strokeLinecap="round"
+					/>
+					<rect
+						x="7.2"
+						y="7.2"
+						width="5.6"
+						height="5.6"
+						rx="0.8"
+						fill="var(--ds-accent)"
+						fillOpacity="0.82"
+					/>
+				</svg>
+			)
+		case 'intertwine':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<circle cx="8" cy="10" r="4.6" stroke="currentColor" strokeWidth="1.7" />
+					<path
+						d="M11.6 5.6a4.6 4.6 0 1 1-1.9 8.7"
+						stroke="var(--ds-accent)"
+						strokeWidth="1.7"
+						strokeLinecap="round"
+					/>
+					<path
+						d="M9.6 6.2a4.6 4.6 0 0 1 2.2-.8"
+						stroke="var(--ds-accent)"
+						strokeWidth="1.7"
+						strokeLinecap="round"
+					/>
+				</svg>
+			)
+		case 'touch-type':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<rect
+						x="3"
+						y="4"
+						width="11"
+						height="12"
+						rx="1.2"
+						stroke="var(--ds-accent)"
+						strokeWidth="1.3"
+						strokeDasharray="2.2 1.6"
+					/>
+					<path
+						d="M6.2 13.8L8.5 6.4L10.8 13.8M6.9 11.4h3.2"
+						stroke="currentColor"
+						strokeWidth="1.5"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+					/>
+					<circle cx="15.2" cy="5.2" r="1.8" fill="var(--ds-accent)" />
+					<path
+						d="M14 9.5l3.2 1.8-1.6 1.1-.4 1.9-1.2-4.8Z"
+						fill="currentColor"
+					/>
+				</svg>
+			)
+		case 'symbol-sprayer':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<path
+						d="M4.5 11.5h5v5.5a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-5.5Z"
+						stroke="currentColor"
+						strokeWidth="1.4"
+						strokeLinejoin="round"
+					/>
+					<path
+						d="M5.5 11.5V9.5a1.5 1.5 0 0 1 3 0v2"
+						stroke="currentColor"
+						strokeWidth="1.4"
+					/>
+					<path
+						d="M13.5 3.2l.8 2 2.1.2-1.6 1.4.5 2.1-1.8-1.1-1.8 1.1.5-2.1-1.6-1.4 2.1-.2.8-2Z"
+						fill="var(--ds-accent)"
+					/>
+					<circle cx="15.8" cy="11.4" r="1.4" fill="var(--ds-accent)" fillOpacity="0.8" />
+					<circle cx="12.2" cy="13.8" r="1.1" fill="currentColor" fillOpacity="0.65" />
+				</svg>
+			)
+		case 'artboard':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<path
+						d="M5.5 2.5v15M2.5 5.5h15"
+						stroke="var(--ds-accent)"
+						strokeWidth="1.4"
+						strokeLinecap="round"
+					/>
+					<rect
+						x="5.5"
+						y="5.5"
+						width="9.5"
+						height="9.5"
+						rx="0.8"
+						fill="var(--ds-accent)"
+						fillOpacity="0.16"
+						stroke="currentColor"
+						strokeWidth="1.5"
+					/>
+					<path
+						d="M15 5.5v12M5.5 15h12"
+						stroke="currentColor"
+						strokeWidth="1.2"
+						strokeOpacity="0.55"
+						strokeLinecap="round"
+					/>
+				</svg>
+			)
+		case 'perspective-grid':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<path
+						d="M10 3.2L17 6.8v6.8L10 17 3 13.6V6.8L10 3.2Z"
+						stroke="currentColor"
+						strokeWidth="1.35"
+						strokeLinejoin="round"
+					/>
+					<path
+						d="M10 3.2V17M3 6.8L10 10.2L17 6.8M3 10.2L10 13.5L17 10.2"
+						stroke="var(--ds-accent)"
+						strokeWidth="1.2"
+						strokeLinejoin="round"
+					/>
+					<path
+						d="M10 3.2L17 6.8v6.8L10 17V3.2Z"
+						fill="var(--ds-accent)"
+						fillOpacity="0.18"
+					/>
+				</svg>
+			)
+		case 'graph-column':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<path
+						d="M3.2 3.5v13h13.6"
+						stroke="currentColor"
+						strokeWidth="1.4"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+					/>
+					<rect x="5.4" y="10.2" width="2.4" height="5.3" rx="0.5" fill="currentColor" fillOpacity="0.65" />
+					<rect x="9.3" y="6.2" width="2.4" height="9.3" rx="0.5" fill="var(--ds-accent)" />
+					<rect x="13.2" y="8.2" width="2.4" height="7.3" rx="0.5" fill="currentColor" fillOpacity="0.85" />
+				</svg>
+			)
+		case 'graph-line':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<path
+						d="M3.2 3.5v13h13.6"
+						stroke="currentColor"
+						strokeWidth="1.35"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+					/>
+					<path
+						d="M5 13l3.6-4.2 3.4 2.2 4.2-5.4"
+						stroke="var(--ds-accent)"
+						strokeWidth="1.6"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+					/>
+					<circle cx="8.6" cy="8.8" r="1.4" fill="var(--ds-accent)" />
+					<circle cx="16.2" cy="5.6" r="1.4" fill="var(--ds-accent)" />
+				</svg>
+			)
+		case 'graph-area':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<path
+						d="M3.2 3.5v13h13.6"
+						stroke="currentColor"
+						strokeWidth="1.35"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+					/>
+					<path
+						d="M4.6 15.5v-4.2l3.8-3.4 3.6 2 4.2-4.6v10.2H4.6Z"
+						fill="var(--ds-accent)"
+						fillOpacity="0.28"
+						stroke="var(--ds-accent)"
+						strokeWidth="1.35"
+						strokeLinejoin="round"
+					/>
+				</svg>
+			)
+		case 'graph-pie':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<circle cx="10" cy="10" r="6.4" stroke="currentColor" strokeWidth="1.4" />
+					<path
+						d="M10 10V3.6A6.4 6.4 0 0 1 16.4 10H10Z"
+						fill="var(--ds-accent)"
+						fillOpacity="0.82"
+					/>
+					<path d="M10 10L6 15" stroke="currentColor" strokeWidth="1.25" />
+				</svg>
+			)
+		case 'graph-radar':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<polygon
+						points="10,3 16.5,7.8 14,15.5 6,15.5 3.5,7.8"
+						stroke="currentColor"
+						strokeWidth="1.25"
+						strokeOpacity="0.65"
+					/>
+					<polygon
+						points="10,5.2 14.2,8.8 12.6,13.6 7.4,13.2 6.2,8.5"
+						fill="var(--ds-accent)"
+						fillOpacity="0.3"
+						stroke="var(--ds-accent)"
+						strokeWidth="1.35"
+					/>
+				</svg>
+			)
+		case 'graph-scatter':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<path
+						d="M3.2 3.5v13h13.6"
+						stroke="currentColor"
+						strokeWidth="1.35"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+					/>
+					<circle cx="6.5" cy="12.5" r="1.5" fill="var(--ds-accent)" />
+					<circle cx="9.6" cy="9.2" r="1.5" fill="currentColor" />
+					<circle cx="12.8" cy="10.4" r="1.5" fill="var(--ds-accent)" />
+					<circle cx="15.2" cy="6.2" r="1.5" fill="var(--ds-accent)" />
+				</svg>
+			)
+		case 'pen-join':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<path
+						d="M3.5 14.5L10 6.5L16.5 14.5"
+						stroke="currentColor"
+						strokeWidth="1.45"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+					/>
+					<path
+						d="M8.4 4.2l3.2 0"
+						stroke="var(--ds-accent)"
+						strokeWidth="1.3"
+						strokeLinecap="round"
+						strokeDasharray="1.5 1.5"
+					/>
+					<circle cx="10" cy="6.5" r="2.1" fill="var(--ds-accent)" />
+				</svg>
+			)
+		case 'repeat-radial':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<circle cx="10" cy="10" r="1.6" fill="var(--ds-accent)" />
+					<circle cx="10" cy="4.2" r="1.7" stroke="currentColor" strokeWidth="1.25" />
+					<circle cx="15" cy="7.1" r="1.7" stroke="currentColor" strokeWidth="1.25" />
+					<circle cx="15" cy="12.9" r="1.7" stroke="currentColor" strokeWidth="1.25" />
+					<circle cx="10" cy="15.8" r="1.7" stroke="currentColor" strokeWidth="1.25" />
+					<circle cx="5" cy="12.9" r="1.7" stroke="currentColor" strokeWidth="1.25" />
+					<circle cx="5" cy="7.1" r="1.7" stroke="currentColor" strokeWidth="1.25" />
+				</svg>
+			)
+		case 'repeat-grid':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<rect x="3.5" y="3.5" width="5" height="5" rx="1" fill="var(--ds-accent)" />
+					<rect
+						x="11.5"
+						y="3.5"
+						width="5"
+						height="5"
+						rx="1"
+						stroke="currentColor"
+						strokeWidth="1.3"
+					/>
+					<rect
+						x="3.5"
+						y="11.5"
+						width="5"
+						height="5"
+						rx="1"
+						stroke="currentColor"
+						strokeWidth="1.3"
+					/>
+					<rect
+						x="11.5"
+						y="11.5"
+						width="5"
+						height="5"
+						rx="1"
+						stroke="currentColor"
+						strokeWidth="1.3"
+					/>
+				</svg>
+			)
+		case 'repeat-mirror':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<line
+						x1="10"
+						y1="2.8"
+						x2="10"
+						y2="17.2"
+						stroke="var(--ds-accent)"
+						strokeWidth="1.3"
+						strokeDasharray="2 2"
+					/>
+					<path
+						d="M7.5 5.2L3.5 10l4 4.8V5.2Z"
+						fill="var(--ds-accent)"
+						fillOpacity="0.3"
+						stroke="currentColor"
+						strokeWidth="1.25"
+						strokeLinejoin="round"
+					/>
+					<path
+						d="M12.5 5.2l4 4.8-4 4.8V5.2Z"
+						stroke="currentColor"
+						strokeWidth="1.25"
+						strokeLinejoin="round"
+					/>
+				</svg>
+			)
+		case 'recolor-artwork':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<circle cx="10" cy="10" r="6.5" stroke="currentColor" strokeWidth="1.35" />
+					<circle cx="10" cy="6.2" r="1.8" fill="var(--ds-accent)" />
+					<circle cx="6.7" cy="12" r="1.8" fill="currentColor" fillOpacity="0.7" />
+					<circle cx="13.3" cy="12" r="1.8" fill="var(--ds-accent)" fillOpacity="0.45" />
+				</svg>
+			)
+		case 'image-trace':
+			return (
+				<svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
+					<rect
+						x="3"
+						y="3.5"
+						width="14"
+						height="13"
+						rx="1.8"
+						stroke="currentColor"
+						strokeWidth="1.25"
+					/>
+					<path
+						d="M4.5 13.5C7 9 9.5 11.5 12 7.5s3.5 2 3.5 4.5"
+						stroke="var(--ds-accent)"
+						strokeWidth="1.5"
+						strokeLinecap="round"
+					/>
+					<circle cx="12" cy="7.5" r="1.5" fill="var(--ds-accent)" />
 				</svg>
 			)
 		case 'bool-exclude':
@@ -1931,6 +2621,289 @@ export function LayerActionIcon({
 						strokeWidth="1.35"
 						strokeLinecap="round"
 						strokeLinejoin="round"
+					/>
+				</svg>
+			)
+	}
+}
+
+export type RelightIconId =
+	| 'relight-power'
+	| 'light-point'
+	| 'light-dir'
+	| 'light-rim'
+	| 'lights'
+	| 'surface'
+	| 'shadows'
+	| 'delight'
+	| 'layer-mat'
+	| 'depth-fx'
+	| 'maps'
+	| 'presets-edit'
+
+export function RelightIcon({
+	icon,
+	active = false,
+	className = 'h-3.5 w-3.5 shrink-0'
+}: {
+	icon: RelightIconId
+	active?: boolean
+	className?: string
+}) {
+	const accent = 'var(--ds-accent)'
+	switch (icon) {
+		case 'relight-power':
+			return (
+				<svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+					<circle
+						cx="8"
+						cy="8"
+						r="3.2"
+						fill={active ? accent : 'none'}
+						fillOpacity={active ? '0.92' : '0'}
+						stroke={active ? accent : 'currentColor'}
+						strokeWidth="1.35"
+					/>
+					<path
+						d="M8 1.6v1.8M8 12.6v1.8M1.6 8h1.8M12.6 8h1.8M3.5 3.5l1.3 1.3M11.2 11.2l1.3 1.3M12.5 3.5l-1.3 1.3M4.8 11.2l-1.3 1.3"
+						stroke={active ? accent : 'currentColor'}
+						strokeWidth="1.3"
+						strokeLinecap="round"
+					/>
+				</svg>
+			)
+		case 'light-point':
+			return (
+				<svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+					<circle cx="8" cy="8" r="2.6" fill={accent} fillOpacity={active ? '1' : '0.88'} />
+					<path
+						d="M8 2v2M8 12v2M2 8h2M12 8h2M3.8 3.8l1.4 1.4M10.8 10.8l1.4 1.4M12.2 3.8l-1.4 1.4M5.2 10.8l-1.4 1.4"
+						stroke="currentColor"
+						strokeWidth="1.3"
+						strokeLinecap="round"
+					/>
+				</svg>
+			)
+		case 'light-dir':
+			return (
+				<svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+					<path
+						d="M3 3l4.2 4.2M6.8 2.4L11 6.6M2.4 6.8L6.6 11"
+						stroke={accent}
+						strokeWidth="1.4"
+						strokeLinecap="round"
+					/>
+					<path
+						d="M6.8 13.4h6.8M9.5 10.6l3.2 2.8"
+						stroke="currentColor"
+						strokeWidth="1.35"
+						strokeLinecap="round"
+					/>
+					<path
+						d="M7.6 7.6l-2.4-.3.3-2.4"
+						stroke={accent}
+						strokeWidth="1.25"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+					/>
+				</svg>
+			)
+		case 'light-rim':
+			return (
+				<svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+					<circle
+						cx="8.4"
+						cy="8"
+						r="4.8"
+						fill="currentColor"
+						fillOpacity="0.16"
+						stroke="currentColor"
+						strokeWidth="1.3"
+					/>
+					<path
+						d="M5.4 3.7a5.2 5.2 0 000 8.6"
+						stroke={accent}
+						strokeWidth="2.1"
+						strokeLinecap="round"
+					/>
+				</svg>
+			)
+		case 'lights':
+			return (
+				<svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+					<path
+						d="M5.2 3.4h5.6l-1.2 3.4H6.4L5.2 3.4Z"
+						stroke="currentColor"
+						strokeWidth="1.3"
+						strokeLinejoin="round"
+					/>
+					<path
+						d="M6.4 6.8L3.4 13h9.2L9.6 6.8"
+						fill={accent}
+						fillOpacity="0.22"
+						stroke={accent}
+						strokeWidth="1.3"
+						strokeLinejoin="round"
+					/>
+					<line
+						x1="8"
+						y1="1.8"
+						x2="8"
+						y2="3.4"
+						stroke="currentColor"
+						strokeWidth="1.3"
+						strokeLinecap="round"
+					/>
+				</svg>
+			)
+		case 'surface':
+			return (
+				<svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+					<circle cx="8" cy="8" r="5.4" stroke="currentColor" strokeWidth="1.35" />
+					<path
+						d="M5.2 6.2a3.4 3.4 0 013.4-2.4"
+						stroke={accent}
+						strokeWidth="1.7"
+						strokeLinecap="round"
+					/>
+					<circle cx="5.8" cy="5.8" r="1.2" fill={accent} />
+					<path
+						d="M4.2 11.4c1.6 1 4.4 1.2 6.8-.4"
+						stroke="currentColor"
+						strokeOpacity="0.5"
+						strokeWidth="1.2"
+						strokeLinecap="round"
+					/>
+				</svg>
+			)
+		case 'shadows':
+			return (
+				<svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+					<path
+						d="M7.8 9.2l5.8 3.6H6.2l-3-2.2"
+						fill={accent}
+						fillOpacity="0.26"
+						stroke={accent}
+						strokeWidth="1.2"
+						strokeLinejoin="round"
+					/>
+					<rect
+						x="2.6"
+						y="3.4"
+						width="5.6"
+						height="6.4"
+						rx="1"
+						fill="var(--ds-surface)"
+						stroke="currentColor"
+						strokeWidth="1.35"
+					/>
+				</svg>
+			)
+		case 'delight':
+			return (
+				<svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+					<rect
+						x="2.4"
+						y="2.6"
+						width="11.2"
+						height="10.8"
+						rx="1.6"
+						stroke="currentColor"
+						strokeWidth="1.35"
+					/>
+					<path d="M13.2 3L3 13.2h10.2V3Z" fill="currentColor" fillOpacity="0.16" />
+					<path d="M2.6 13.4L13.4 2.6" stroke={accent} strokeWidth="1.5" strokeLinecap="round" />
+				</svg>
+			)
+		case 'layer-mat':
+			return (
+				<svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+					<path
+						d="M2.2 7.2L8 4l5.8 3.2L8 10.4 2.2 7.2Z"
+						fill={accent}
+						fillOpacity={active ? '0.32' : '0.18'}
+						stroke={active ? accent : 'currentColor'}
+						strokeWidth="1.3"
+						strokeLinejoin="round"
+					/>
+					<path
+						d="M2.8 10.6L8 13.4l5.2-2.8"
+						stroke="currentColor"
+						strokeWidth="1.3"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+					/>
+				</svg>
+			)
+		case 'depth-fx':
+			return (
+				<svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+					<circle
+						cx="6.4"
+						cy="6.8"
+						r="3.4"
+						stroke={accent}
+						strokeWidth="1.4"
+						fill={accent}
+						fillOpacity="0.16"
+					/>
+					<circle
+						cx="10.8"
+						cy="9.2"
+						r="2.5"
+						stroke="currentColor"
+						strokeWidth="1.25"
+						strokeDasharray="2 1.6"
+					/>
+					<path
+						d="M2.4 13.2c1.8-.8 3.8-.8 5.6 0s3.8.8 5.6 0"
+						stroke="currentColor"
+						strokeWidth="1.25"
+						strokeLinecap="round"
+					/>
+				</svg>
+			)
+		case 'maps':
+			return (
+				<svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+					<path
+						d="M8 2.2L13.4 5.2v5.6L8 13.8 2.6 10.8V5.2L8 2.2Z"
+						stroke="currentColor"
+						strokeWidth="1.3"
+						strokeLinejoin="round"
+					/>
+					<path
+						d="M8 8V2.4M8 8l5.2 2.8M8 8L2.8 10.8"
+						stroke={accent}
+						strokeWidth="1.3"
+						strokeLinecap="round"
+					/>
+				</svg>
+			)
+		case 'presets-edit':
+			return (
+				<svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+					<path
+						d="M2.5 5h11M2.5 11h11"
+						stroke="currentColor"
+						strokeWidth="1.35"
+						strokeLinecap="round"
+					/>
+					<circle
+						cx="5.8"
+						cy="5"
+						r="1.7"
+						fill={accent}
+						stroke="var(--ds-surface)"
+						strokeWidth="0.6"
+					/>
+					<circle
+						cx="10.4"
+						cy="11"
+						r="1.7"
+						fill={accent}
+						stroke="var(--ds-surface)"
+						strokeWidth="0.6"
 					/>
 				</svg>
 			)

@@ -4,6 +4,7 @@
 // and imperative drag-draft composition helpers shared by Viewport and its overlay renderer.
 
 import type { CropHandleKind, CropRect } from '../../../lib/canvasCrop'
+import { normalizeSelectedIds } from '../../../lib/layerSelection'
 import type { SmartAlignGuide, SmartSpacingGuide } from '../../../lib/smartGuides'
 import type {
 	CanvasSelection,
@@ -15,6 +16,13 @@ import type {
 	VectorAnchorNode,
 	VectorPathSpec
 } from '../../../lib/types'
+import {
+	buildPlanarArrangement,
+	extractDocumentArrangementInputs,
+	isVectorCapableLayer,
+	type PlanarArrangement,
+	type VectorTargetRef
+} from '../../../lib/vector'
 
 export const RULER_PX = 17
 
@@ -61,6 +69,7 @@ export interface ViewportDraft {
 	hudText: string | null
 	loupeHex: string | null
 	marquee: { x0: number; y0: number; x1: number; y1: number } | null
+	zoomBox: { x0: number; y0: number; x1: number; y1: number } | null
 	draftSelection: CanvasSelection | null
 	polyDraft: { points: SelectionPoint[]; cursor: SelectionPoint; nearStart: boolean } | null
 	smartBrushPts: SelectionPoint[] | null
@@ -92,11 +101,55 @@ export interface ViewportDraft {
 	} | null
 	nodeMarquee: { x0: number; y0: number; x1: number; y1: number } | null
 	compareUnlit: boolean
+	shapeBuilderCache: {
+		key: string
+		targets: import('../../../lib/vector/vectorSelection').VectorTargetRef[]
+		arr: import('../../../lib/vector/planarArrangement').PlanarArrangement
+	} | null
+	shapeBuilderHoverCellId: string | null
+	shapeBuilderDragCellIds: string[]
+	shapeBuilderEraseMode: boolean
+	shapeBuilderTrail: Array<{ x: number; y: number }>
+	freehandVectorPts: Array<{ x: number; y: number }> | null
+	freehandVectorMode: 'pencil' | 'smooth' | 'join' | 'path-eraser' | 'knife' | null
+	vectorSnap: import('../../../lib/vector/pathTools').VectorSnapResult | null
+	hoverCornerWidget: { layerId: string; nodeId: string; x: number; y: number } | null
+	widthToolHover: {
+		layerId: string
+		t: number
+		ax: number
+		ay: number
+		leftAx: number
+		leftAy: number
+		rightAx: number
+		rightAy: number
+		totalPx: number
+	} | null
+	livePaintCache: {
+		key: string
+		arr: import('../../../lib/vector/livePaint').LivePaintArrangement
+	} | null
+	livePaintHoverFaceId: string | null
+	intertwineHoverCrossingId: string | null
+	intertwineLassoPts: Array<{ x: number; y: number }> | null
+	blendHoverLayerId: string | null
+	draftArtboardRect: { x: number; y: number; width: number; height: number } | null
+	draftGraphFrame: { x0: number; y0: number; x1: number; y1: number } | null
+	hoverPerspectiveHandle: import('./vectorAnnotators').PerspectiveGridHandlePart | null
 }
 
 export type ViewportDragState =
 	| null
 	| { kind: 'pan'; startX: number; startY: number; origPanX: number; origPanY: number }
+	| {
+			kind: 'zoom-box'
+			startSx: number
+			startSy: number
+			startAx: number
+			startAy: number
+			dragged: boolean
+			zoomOut: boolean
+	  }
 	| {
 			kind: 'layer'
 			primaryId: string
@@ -164,6 +217,7 @@ export type ViewportDragState =
 			layerId: string
 			maskColor?: string
 			useBrushPreset?: boolean
+			useGpuBrush?: boolean
 	  }
 	| {
 			kind: 'pen-new-node'
@@ -179,6 +233,7 @@ export type ViewportDragState =
 			basePath: VectorPathSpec
 			origPositions: Record<string, { x: number; y: number }>
 			moved: boolean
+			isVectorMask?: boolean
 	  }
 	| {
 			kind: 'vector-handle-drag'
@@ -189,6 +244,7 @@ export type ViewportDragState =
 			basePath: VectorPathSpec
 			pullFromAnchor?: boolean
 			moved?: boolean
+			isVectorMask?: boolean
 	  }
 	| {
 			kind: 'vector-segment-bend'
@@ -200,6 +256,7 @@ export type ViewportDragState =
 			startLy: number
 			basePath: VectorPathSpec
 			moved: boolean
+			isVectorMask?: boolean
 	  }
 	| {
 			kind: 'vector-node-marquee'
@@ -208,6 +265,230 @@ export type ViewportDragState =
 			startAy: number
 			additive: boolean
 			baseNodeIds: string[]
+			isVectorMask?: boolean
+	  }
+	| {
+			kind: 'live-corner-drag'
+			layerId: string
+			basePath: VectorPathSpec
+			widget: import('../../../lib/vector/liveCorners').CornerWidgetInfo
+			targetNodeIds: string[]
+			baseRadii: import('../../../lib/vector/vectorTypes').VectorCornerRadius[]
+			nextRadii: import('../../../lib/vector/vectorTypes').VectorCornerRadius[]
+			moved: boolean
+	  }
+	| {
+			kind: 'width-tool-drag'
+			layerId: string
+			t: number
+			originLx: number
+			originLy: number
+			nx: number
+			ny: number
+			baseWidth: number
+			startLeft: number
+			startRight: number
+			baseAppearance: import('../../../lib/vector/vectorTypes').VectorAppearance
+			nextAppearance: import('../../../lib/vector/vectorTypes').VectorAppearance
+			moved: boolean
+	  }
+	| {
+			kind: 'vector-gradient-annotator'
+			layerId: string
+			part: 'start' | 'end' | 'focal' | 'aspect' | 'stop' | 'midpoint'
+			stopIndex?: number
+			bounds: import('../../../lib/vector/bezierMath').RectBounds
+			baseAppearance: import('../../../lib/vector/vectorTypes').VectorAppearance
+			nextPaint: import('./vectorAnnotators').GradientPaintEditable
+			removedStop?: boolean
+			moved: boolean
+	  }
+	| {
+			kind: 'vector-freeform-drag'
+			layerId: string
+			part: 'point' | 'spread'
+			stopId: string
+			bounds: import('../../../lib/vector/bezierMath').RectBounds
+			baseAppearance: import('../../../lib/vector/vectorTypes').VectorAppearance
+			nextPaint: import('../../../lib/vector/vectorTypes').VectorFreeformGradientPaint
+			moved: boolean
+	  }
+	| {
+			kind: 'vector-mesh-drag'
+			layerId: string
+			part: 'vertex' | 'tangent'
+			vertexId: string
+			arm?: import('../../../lib/vector/gradientMesh').MeshTangentArm
+			baseMesh: import('../../../lib/vector/vectorTypes').VectorGradientMeshSpec
+			nextMesh: import('../../../lib/vector/vectorTypes').VectorGradientMeshSpec
+			moved: boolean
+	  }
+	| {
+			kind: 'vector-repeat-gizmo'
+			layerId: string
+			part: import('./vectorAnnotators').RepeatGizmoHit['part']
+			startAx: number
+			startAy: number
+			baseRepeat: import('../../../lib/vector/vectorTypes').VectorRepeatSpec
+			nextRepeat: import('../../../lib/vector/vectorTypes').VectorRepeatSpec
+			moved: boolean
+	  }
+	| {
+			kind: 'intertwine-lasso'
+			layerId: string
+			startAx: number
+			startAy: number
+			artPoints: Array<{ x: number; y: number }>
+			reverse: boolean
+			dragged: boolean
+	  }
+	| {
+			kind: 'touch-type-glyph'
+			layerId: string
+			glyphIndex: number
+			part: import('../../../lib/vector/touchType').TouchTypeHandlePart
+			startLx: number
+			startLy: number
+			centerLx: number
+			centerLy: number
+			startAngle: number
+			startDist: number
+			baseTransform: import('../../../lib/types').TouchTypeGlyphTransform
+			moved: boolean
+	  }
+	| {
+			kind: 'symbol-sprayer'
+			altReverse: boolean
+			lastAx: number
+			lastAy: number
+			moved: boolean
+	  }
+	| {
+			kind: 'artboard-move'
+			artboardId: string
+			startAx: number
+			startAy: number
+			lastAx: number
+			lastAy: number
+			origX: number
+			origY: number
+			duplicateMode: boolean
+			moved: boolean
+	  }
+	| {
+			kind: 'artboard-resize'
+			artboardId: string
+			handle: Exclude<HandleKind, 'rot'>
+			startAx: number
+			startAy: number
+			origRect: { x: number; y: number; width: number; height: number }
+			moved: boolean
+	  }
+	| {
+			kind: 'artboard-new'
+			startAx: number
+			startAy: number
+			curAx: number
+			curAy: number
+	  }
+	| {
+			kind: 'perspective-grid-handle'
+			part: import('./vectorAnnotators').PerspectiveGridHandlePart
+			startAx: number
+			startAy: number
+			origGrid: import('../../../lib/types').PerspectiveGridSpec
+			moved: boolean
+	  }
+	| {
+			kind: 'graph-frame'
+			startAx: number
+			startAy: number
+			curAx: number
+			curAy: number
+			moved: boolean
+	  }
+	| {
+			kind: 'vector-blend-spine-drag'
+			layerId: string
+			part: 'anchor' | 'handle' | 'segment'
+			subPathId: string
+			nodeId?: string
+			which?: 'in' | 'out'
+			segIndex?: number
+			t?: number
+			startSx: number
+			startSy: number
+			baseSpine: VectorPathSpec
+			nextSpine: VectorPathSpec
+			moved: boolean
+	  }
+	| {
+			kind: 'vector-gradient-annotator'
+			layerId: string
+			part: 'start' | 'end' | 'focal' | 'aspect' | 'stop' | 'midpoint'
+			stopIndex?: number
+			bounds: import('../../../lib/vector/bezierMath').RectBounds
+			baseAppearance: import('../../../lib/vector/vectorTypes').VectorAppearance
+			nextPaint: import('./vectorAnnotators').GradientPaintEditable
+			removedStop?: boolean
+			moved: boolean
+	  }
+	| {
+			kind: 'vector-freeform-drag'
+			layerId: string
+			part: 'point' | 'spread'
+			stopId: string
+			bounds: import('../../../lib/vector/bezierMath').RectBounds
+			baseAppearance: import('../../../lib/vector/vectorTypes').VectorAppearance
+			nextPaint: import('../../../lib/vector/vectorTypes').VectorFreeformGradientPaint
+			moved: boolean
+	  }
+	| {
+			kind: 'vector-mesh-drag'
+			layerId: string
+			part: 'vertex' | 'tangent'
+			vertexId: string
+			arm?: import('../../../lib/vector/gradientMesh').MeshTangentArm
+			baseMesh: import('../../../lib/vector/vectorTypes').VectorGradientMeshSpec
+			nextMesh: import('../../../lib/vector/vectorTypes').VectorGradientMeshSpec
+			moved: boolean
+	  }
+	| {
+			kind: 'vector-blend-spine-drag'
+			layerId: string
+			part: 'anchor' | 'handle' | 'segment'
+			subPathId: string
+			nodeId?: string
+			which?: 'in' | 'out'
+			segIndex?: number
+			t?: number
+			startSx: number
+			startSy: number
+			baseSpine: VectorPathSpec
+			nextSpine: VectorPathSpec
+			moved: boolean
+	  }
+	| {
+			kind: 'shape-builder'
+			targets: import('../../../lib/vector/vectorSelection').VectorTargetRef[]
+			arr: import('../../../lib/vector/planarArrangement').PlanarArrangement
+			cellIds: string[]
+			eraseMode: boolean
+			trail: Array<{ x: number; y: number }>
+	  }
+	| {
+			kind: 'vector-freehand'
+			mode: 'pencil' | 'smooth' | 'join' | 'path-eraser' | 'knife'
+			layerId: string | null
+			artPoints: Array<{ x: number; y: number }>
+	  }
+	| {
+			kind: 'vector-target-move'
+			startAx: number
+			startAy: number
+			targets: import('../../../lib/vector/vectorSelection').VectorTargetRef[]
+			origLayers: Record<string, Layer>
+			moved: boolean
 	  }
 	| { kind: 'shape'; startAx: number; startAy: number }
 	| { kind: 'gradient'; startAx: number; startAy: number; gradKind: 'linear' | 'radial' | 'conic' }
@@ -279,6 +560,7 @@ export function createInitialViewportDraft(): ViewportDraft {
 		hudText: null,
 		loupeHex: null,
 		marquee: null,
+		zoomBox: null,
 		draftSelection: null,
 		polyDraft: null,
 		smartBrushPts: null,
@@ -290,7 +572,25 @@ export function createInitialViewportDraft(): ViewportDraft {
 		penDraft: null,
 		vectorSegmentHover: null,
 		nodeMarquee: null,
-		compareUnlit: false
+		compareUnlit: false,
+		shapeBuilderCache: null,
+		shapeBuilderHoverCellId: null,
+		shapeBuilderDragCellIds: [],
+		shapeBuilderEraseMode: false,
+		shapeBuilderTrail: [],
+		freehandVectorPts: null,
+		freehandVectorMode: null,
+		vectorSnap: null,
+		hoverCornerWidget: null,
+		widthToolHover: null,
+		livePaintCache: null,
+		livePaintHoverFaceId: null,
+		intertwineHoverCrossingId: null,
+		intertwineLassoPts: null,
+		blendHoverLayerId: null,
+		draftArtboardRect: null,
+		draftGraphFrame: null,
+		hoverPerspectiveHandle: null
 	}
 }
 
@@ -437,6 +737,34 @@ export function clampViewportZoom(zoom: number): number {
 	return Math.min(MAX_VIEWPORT_ZOOM, Math.max(MIN_VIEWPORT_ZOOM, zoom))
 }
 
+export function computeZoomBoxTarget(
+	box: { x0: number; y0: number; x1: number; y1: number },
+	viewW: number,
+	viewH: number,
+	currentZoom: number,
+	zoomOut: boolean
+): { zoom: number; panX: number; panY: number } {
+	const bw = Math.max(4, Math.abs(box.x1 - box.x0))
+	const bh = Math.max(4, Math.abs(box.y1 - box.y0))
+	const midAx = (box.x0 + box.x1) * 0.5
+	const midAy = (box.y0 + box.y1) * 0.5
+	const availW = Math.max(64, viewW - RULER_PX - 24)
+	const availH = Math.max(64, viewH - RULER_PX - 24)
+	const fitZoom = Math.min(availW / bw, availH / bh)
+	const nextZoom = zoomOut
+		? clampViewportZoom(
+				currentZoom * Math.min(0.8, currentZoom / Math.max(currentZoom * 1.25, fitZoom))
+			)
+		: clampViewportZoom(fitZoom)
+	const centerSx = RULER_PX + (viewW - RULER_PX) * 0.5
+	const centerSy = RULER_PX + (viewH - RULER_PX) * 0.5
+	return {
+		zoom: nextZoom,
+		panX: centerSx - midAx * nextZoom,
+		panY: centerSy - midAy * nextZoom
+	}
+}
+
 export function computeWheelZoomFactor(deltaY: number, isPinch: boolean): number {
 	if (!Number.isFinite(deltaY) || deltaY === 0) return 1
 	const limit = isPinch ? 80 : 140
@@ -448,7 +776,7 @@ export function getWorkspaceBgHex(colorScheme: 'light' | 'dark' | 'system'): str
 	if (typeof window === 'undefined') return '#e5ded4'
 	const sysDark = window.matchMedia('(prefers-color-scheme: dark)').matches
 	const isDark = colorScheme === 'dark' || (colorScheme === 'system' && sysDark)
-	return isDark ? '#130f0c' : '#e5ded4'
+	return isDark ? '#130f0c' : '#e0d9ce'
 }
 
 export interface RulerStepSpec {
@@ -519,8 +847,8 @@ export function getRulerThemePalette(colorScheme: 'light' | 'dark' | 'system'): 
 	}
 
 	return {
-		bg: '#efe9e0',
-		cornerBg: '#e7dfd4',
+		bg: '#ebe5db',
+		cornerBg: '#e2dbd0',
 		artSpanBg: 'rgba(196, 104, 30, 0.09)',
 		border: 'rgba(44, 34, 27, 0.14)',
 		majorTick: 'rgba(44, 34, 27, 0.48)',
@@ -561,4 +889,51 @@ export function buildEffectiveDoc(baseDoc: StudioDocument, d: ViewportDraft): St
 			? { ...baseDoc.depthFx, parallaxX: d.parallaxX!, parallaxY: d.parallaxY! }
 			: baseDoc.depthFx
 	}
+}
+
+/** Lazily computes & caches the `PlanarArrangement` for active Shape Builder (`Shift+M`) targets. */
+export function resolveShapeBuilderSession(
+	doc: StudioDocument,
+	selectedLayerIds: readonly string[],
+	selectedVectorTargets: readonly VectorTargetRef[],
+	draft: ViewportDraft
+): { targets: VectorTargetRef[]; arr: PlanarArrangement } | null {
+	const docLayerSet = new Set(doc.layers.map((l) => l.id))
+	const validTargets = selectedVectorTargets.filter((t) => docLayerSet.has(t.layerId))
+	let targets: VectorTargetRef[] = []
+	if (validTargets.length >= 2) {
+		targets = validTargets
+	} else {
+		const ids = normalizeSelectedIds(
+			doc.layers.map((l) => l.id),
+			[...selectedLayerIds],
+			doc.selectedLayerId
+		)
+		const vecLayers = doc.layers.filter(
+			(l) => ids.includes(l.id) && !l.locked && isVectorCapableLayer(l, doc.brandKit)
+		)
+		if (vecLayers.length < 2) {
+			draft.shapeBuilderCache = null
+			return null
+		}
+		targets = vecLayers.map((l): VectorTargetRef => ({ kind: 'layer', layerId: l.id }))
+	}
+
+	const key =
+		doc.id +
+		':' +
+		doc.modifiedAt +
+		':' +
+		targets.map((t) => (t.kind === 'node' ? `${t.layerId}#${t.nodeId}` : t.layerId)).join(',')
+	if (draft.shapeBuilderCache && draft.shapeBuilderCache.key === key) {
+		return { targets: draft.shapeBuilderCache.targets, arr: draft.shapeBuilderCache.arr }
+	}
+	const inputs = extractDocumentArrangementInputs(doc, targets)
+	if (inputs.length < 2) {
+		draft.shapeBuilderCache = null
+		return null
+	}
+	const arr = buildPlanarArrangement(inputs)
+	draft.shapeBuilderCache = { key, targets, arr }
+	return { targets, arr }
 }

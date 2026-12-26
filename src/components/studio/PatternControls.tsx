@@ -60,7 +60,7 @@ export function PatternControls({
 									}
 									className={`checker-bg aspect-square overflow-hidden rounded border transition-colors ${
 										active
-											? 'border-accent ring-accent/35 ring-2'
+											? 'border-border-strong ring-border-strong ring-2'
 											: 'border-border-subtle hover:border-border-strong'
 									}`}
 								>
@@ -88,7 +88,7 @@ export function PatternControls({
 								onClick={() => onChange({ repeatMode: m.id }, true)}
 								className={`rounded border py-1 text-[10.5px] font-medium transition-colors ${
 									active
-										? 'bg-accent-soft border-accent text-accent'
+										? 'bg-accent-soft border-transparent text-accent'
 										: 'bg-surface border-border-subtle hover:bg-hover'
 								}`}
 							>

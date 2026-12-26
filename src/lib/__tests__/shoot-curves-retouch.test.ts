@@ -148,6 +148,44 @@ describe('retouchEngine — $0 Spot Heal, Clone Stamp & OKLab Dodge/Burn/Sponge'
 		}
 	})
 
+	it('Spot Heal preserves transparent RGBA exterior pixels without injecting opaque noise', () => {
+		const w = 48
+		const h = 48
+		const data = new Uint8ClampedArray(w * h * 4)
+		// Left half opaque warm stone, right half transparent (alpha=0)
+		for (let y = 0; y < h; y++) {
+			for (let x = 0; x < 24; x++) {
+				const idx = (y * w + x) * 4
+				data[idx] = 190
+				data[idx + 1] = 150
+				data[idx + 2] = 120
+				data[idx + 3] = 255
+			}
+		}
+		// Blemish right inside the opaque edge
+		const bIdx = (24 * w + 21) * 4
+		data[bIdx] = 20
+		data[bIdx + 1] = 15
+		data[bIdx + 2] = 12
+		data[bIdx + 3] = 255
+
+		const buf: RgbaBuffer = { width: w, height: h, data }
+		applySpotHealDab(buf, 22, 24, 6, 0.5)
+
+		// All transparent pixels on the right side stay alpha=0 and RGB=0
+		for (let y = 0; y < h; y++) {
+			for (let x = 24; x < w; x++) {
+				const idx = (y * w + x) * 4
+				assert.equal(buf.data[idx + 3], 0)
+				assert.equal(buf.data[idx], 0)
+				assert.equal(buf.data[idx + 1], 0)
+				assert.equal(buf.data[idx + 2], 0)
+			}
+		}
+		// Opaque blemish recovers warm tone rather than darkening toward transparent black
+		assert.ok(buf.data[bIdx]! > 130, `Expected healed edge pixel R > 130, got ${buf.data[bIdx]}`)
+	})
+
 	it('Clone Stamp copies donor pixels accurately and Dodge / Burn / Sponge modulate OKLab L & chroma', () => {
 		const w = 32
 		const h = 32

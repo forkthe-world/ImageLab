@@ -2,7 +2,7 @@
 // ---------------------------
 // Description: Unified single-format Export Studio with zoomable/pannable live preview,
 // draggable Original vs Compressed split comparator, progressive format controls
-// (PNG/WebP/JPEG/AVIF, .imagelab, Layered .psd, .svg, Layers ZIP, 3D AOV Pack),
+// (PNG/WebP/JPEG/AVIF, .ilb, Layered .psd, .svg, Layers ZIP, 3D AOV Pack),
 // binary DPI metadata injection, transparent-bounds trim, and inline AI Upscale.
 
 import { strToU8, zipSync } from 'fflate'
@@ -10,7 +10,12 @@ import { Columns2, Download, Link2, Link2Off, Sparkles, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { getEffectiveKey } from '../../lib/aiClient'
 import { buildAovPackZip } from '../../lib/aovExport'
-import { dataUrlToBytes } from '../../lib/container'
+import {
+	buildArtboardSvgMarkup,
+	getEffectiveArtboards,
+	sanitizeArtboardFileSlug
+} from '../../lib/artboards'
+import { dataUrlToBytes, IMAGELAB_MIMETYPE, PROJECT_FILE_EXT } from '../../lib/container'
 import { saveProjectContainerAsync } from '../../lib/containerClient'
 import {
 	computeCustomAspectDim,
@@ -30,13 +35,31 @@ import { saveBytesWithPicker } from '../../lib/localFiles'
 import { estimateRequestCost, formatUsd } from '../../lib/pricing'
 import { renderProceduralSvgMarkup } from '../../lib/proceduralSvg'
 import { exportDocumentToPsd } from '../../lib/psdInterop'
+import { decodeRawLinearBuffer } from '../../lib/raw/rawDecoder'
+import { DEFAULT_RAW_DEVELOP } from '../../lib/raw/rawFormats'
+import {
+	developLinearHalfBufferToRgb16,
+	encodePng16,
+	encodeTiff16Rgb,
+	rgba8ToRgb16
+} from '../../lib/raw/rawExportEncoders'
+import { getCachedRawBuffer } from '../../lib/raw/rawTextureCache'
 import { buildDocumentSvgMarkup } from '../../lib/svgParser'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
 import { StudioSlider } from './StudioSlider'
 import { useNativeDialog } from './useNativeDialog'
 import { getActiveCompositor } from './Viewport'
 
-type ExportTarget = ExportImageFormat | 'imagelab' | 'psd' | 'svg' | 'layers-zip' | 'aov-zip'
+type ExportTarget =
+	| ExportImageFormat
+	| 'png-16'
+	| 'tiff-16'
+	| 'imagelab'
+	| 'psd'
+	| 'svg'
+	| 'layers-zip'
+	| 'aov-zip'
+	| 'artboards-zip'
 
 type PreviewBackdrop = 'checker' | 'light' | 'dark'
 type ZoomPreset = 'fit' | 0.5 | 1 | 2 | 4
@@ -107,6 +130,14 @@ export function ExportDialog() {
 	const [psdIncludeMasks, setPsdIncludeMasks] = useState(true)
 	const [psdIncludeGroups, setPsdIncludeGroups] = useState(true)
 
+	// --- Export for Screens (Multi-Artboards) options ---
+	const effectiveArtboards = useMemo(() => getEffectiveArtboards(activeDoc), [activeDoc])
+	const [selectedArtboardIds, setSelectedArtboardIds] = useState<string[]>([])
+	const [screensFormat, setScreensFormat] = useState<'image/png' | 'image/webp' | 'svg'>(
+		'image/png'
+	)
+	const [screensScales, setScreensScales] = useState<Array<1 | 2 | 3>>([1, 2])
+
 	// --- Preview & split comparator state ---
 	const [sourceCanvas, setSourceCanvas] = useState<HTMLCanvasElement | null>(null)
 	const [sourcePreviewUrl, setSourcePreviewUrl] = useState<string | null>(null)
@@ -168,6 +199,14 @@ export function ExportDialog() {
 		setZoomMode('fit')
 		setCustomZoom(null)
 		setPan({ x: 0, y: 0 })
+		setSelectedArtboardIds(getEffectiveArtboards(activeDoc).map((a) => a.id))
+		if (
+			useStudioStore.getState().activeTool === 'artboard' &&
+			activeDoc.artboards &&
+			activeDoc.artboards.length > 1
+		) {
+			setTarget('artboards-zip')
+		}
 	}, [
 		open,
 		activeDoc.id,
@@ -535,18 +574,120 @@ export function ExportDialog() {
 			return
 		}
 
+		if (target === 'png-16' || target === 'tiff-16') {
+			setBusy(true)
+			try {
+				const visibleLayers = activeDoc.layers.filter((l) => l.visible && !l.isAiGuide)
+				const singleRawLayer =
+					visibleLayers.length === 1 &&
+					visibleLayers[0]?.rawSpec &&
+					!activeDoc.relight.enabled &&
+					(!visibleLayers[0].filters || visibleLayers[0].filters.length === 0)
+						? visibleLayers[0]
+						: null
+
+				let rgb16: Uint16Array
+				let outW: number
+				let outH: number
+
+				if (singleRawLayer?.rawSpec) {
+					const cached = getCachedRawBuffer(singleRawLayer.rawSpec.rawAssetId)
+					let halfRgba = cached?.halfFloatRgba ?? null
+					outW = cached?.width ?? singleRawLayer.rawSpec.workingWidth
+					outH = cached?.height ?? singleRawLayer.rawSpec.workingHeight
+
+					// Re-develop full sensor resolution from original RAW source when available
+					const nativePath = cached?.sourceNativePath ?? singleRawLayer.rawSpec.sourceNativePath
+					const sourceFile = cached?.sourceFile
+					if (nativePath || sourceFile) {
+						try {
+							setStatusMessage(
+								`Developing full-resolution RAW ${singleRawLayer.rawSpec.sourceFileName}…`
+							)
+							const fullDecoded = await decodeRawLinearBuffer(
+								{
+									name: singleRawLayer.rawSpec.sourceFileName,
+									nativePath,
+									file: sourceFile
+								},
+								{ maxEdge: 0, cacheBuffer: false }
+							)
+							halfRgba = fullDecoded.buffer.halfFloatRgba
+							outW = fullDecoded.buffer.width
+							outH = fullDecoded.buffer.height
+						} catch {
+							// Fall back to cached working linear buffer
+						}
+					}
+
+					if (halfRgba) {
+						rgb16 = developLinearHalfBufferToRgb16(
+							halfRgba,
+							outW,
+							outH,
+							{
+								...singleRawLayer.rawSpec,
+								develop: { ...DEFAULT_RAW_DEVELOP, ...singleRawLayer.rawSpec.develop }
+							},
+							singleRawLayer.adjustments
+						)
+					} else if (sourceCanvas) {
+						const ctx = sourceCanvas.getContext('2d')!
+						const imgData = ctx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height)
+						outW = sourceCanvas.width
+						outH = sourceCanvas.height
+						rgb16 = rgba8ToRgb16(imgData.data, outW, outH)
+					} else {
+						throw new Error('No image buffer available for 16-bit export')
+					}
+				} else if (sourceCanvas) {
+					const ctx = sourceCanvas.getContext('2d')!
+					const imgData = ctx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height)
+					outW = sourceCanvas.width
+					outH = sourceCanvas.height
+					rgb16 = rgba8ToRgb16(imgData.data, outW, outH)
+				} else {
+					throw new Error('Composite buffer is still loading')
+				}
+
+				const isTiff = target === 'tiff-16'
+				const bytes = isTiff
+					? encodeTiff16Rgb(outW, outH, rgb16, dpi)
+					: encodePng16(outW, outH, rgb16, 3, dpi)
+				const ext = isTiff ? 'tif' : 'png'
+				await saveBytesWithPicker(
+					`${baseName}.${ext}`,
+					bytes,
+					isTiff ? '16-bit TIFF Image' : '16-bit PNG Image',
+					isTiff ? 'image/tiff' : 'image/png',
+					[`.${ext}`]
+				)
+				setStatusMessage(
+					`Exported ${baseName}.${ext} (16-bit · ${outW}×${outH} · ${formatByteSize(bytes.byteLength)})`
+				)
+				dialogRef.current?.close()
+			} catch (err) {
+				setStatusMessage(
+					`16-bit export failed: ${err instanceof Error ? err.message : 'Unknown error'}`
+				)
+			} finally {
+				setBusy(false)
+			}
+			return
+		}
+
 		if (target === 'imagelab') {
 			setBusy(true)
 			try {
 				const bytes = await saveProjectContainerAsync(activeDoc)
 				await saveBytesWithPicker(
-					`${baseName}.imagelab`,
+					`${baseName}.${PROJECT_FILE_EXT}`,
 					bytes,
 					'ImageLab Project',
-					'application/vnd.imagelab+zip',
-					['.imagelab']
+					IMAGELAB_MIMETYPE,
+					[`.${PROJECT_FILE_EXT}`]
 				)
-				setStatusMessage(`Saved ${baseName}.imagelab`)
+				setStatusMessage(`Saved ${baseName}.${PROJECT_FILE_EXT}`)
 				dialogRef.current?.close()
 			} finally {
 				setBusy(false)
@@ -657,47 +798,148 @@ export function ExportDialog() {
 			} finally {
 				setBusy(false)
 			}
+			return
+		}
+
+		if (target === 'artboards-zip') {
+			setBusy(true)
+			try {
+				const chosen = effectiveArtboards.filter((ab) => selectedArtboardIds.includes(ab.id))
+				if (chosen.length === 0) throw new Error('Select at least one artboard to export')
+				const comp = getActiveCompositor()
+				const entries: Record<string, Uint8Array> = {}
+				const scales: Array<1 | 2 | 3> =
+					screensFormat === 'svg' ? [1] : screensScales.length > 0 ? screensScales : [1]
+
+				for (let i = 0; i < chosen.length; i++) {
+					const ab = chosen[i]!
+					const slug = `${String(i + 1).padStart(2, '0')}-${sanitizeArtboardFileSlug(ab.name)}`
+					if (screensFormat === 'svg') {
+						const svg = buildArtboardSvgMarkup(activeDoc, ab, {
+							renderProceduralSvg: (layer) =>
+								layer.proceduralSpec
+									? renderProceduralSvgMarkup(layer.proceduralSpec, layer.width, layer.height)
+									: null
+						})
+						entries[`${slug}.svg`] = strToU8(svg)
+						continue
+					}
+					if (!comp) throw new Error('Compositor unavailable for screen export')
+					const abDoc = {
+						...activeDoc,
+						width: Math.max(1, Math.round(ab.width)),
+						height: Math.max(1, Math.round(ab.height)),
+						backgroundColor: ab.backgroundColor ?? activeDoc.backgroundColor,
+						artboards: undefined,
+						layers: activeDoc.layers.map((l) => ({
+							...l,
+							x: l.x - ab.x,
+							y: l.y - ab.y
+						}))
+					}
+					const baseBlob = await comp.exportCompositedBlob(
+						abDoc,
+						'image/png',
+						1,
+						transparentBg
+					)
+					const abCanvas = await decodeBlobToCanvas(baseBlob)
+					const ext = formatExtensionForMime(screensFormat)
+					for (const sc of scales) {
+						const outW = Math.min(8192, Math.max(1, Math.round(ab.width * sc)))
+						const outH = Math.min(8192, Math.max(1, Math.round(ab.height * sc)))
+						const processed = await processExportCanvas(abCanvas, {
+							format: screensFormat,
+							quality,
+							targetWidth: outW,
+							targetHeight: outH,
+							dpi: dpi * sc,
+							transparentBg,
+							matteColor,
+							trimTransparent: false,
+							resampleMode
+						})
+						const bytes = new Uint8Array(await processed.blob.arrayBuffer())
+						entries[`${slug}${sc > 1 ? `@${sc}x` : ''}.${ext}`] = bytes
+					}
+				}
+
+				const zipBytes = zipSync(entries, { level: 6 })
+				await saveBytesWithPicker(
+					`${baseName}-screens.zip`,
+					zipBytes,
+					'Artboards Export for Screens',
+					'application/zip',
+					['.zip']
+				)
+				setStatusMessage(
+					`Exported ${Object.keys(entries).length} screen asset(s) to ${baseName}-screens.zip`
+				)
+				dialogRef.current?.close()
+			} catch (err) {
+				setStatusMessage(
+					`Screens export failed: ${err instanceof Error ? err.message : 'Unknown error'}`
+				)
+			} finally {
+				setBusy(false)
+			}
 		}
 	}
 
 	// Readout & naming helpers
 	const formatBadge = isRaster
 		? formatExtensionForMime(rasterFormat).toUpperCase()
-		: target === 'imagelab'
-			? 'IMAGELAB'
-			: target === 'psd'
-				? 'PSD'
-				: target === 'svg'
-					? 'SVG'
-					: target === 'aov-zip'
-						? 'AOV ZIP'
-						: 'LAYERS ZIP'
+		: target === 'png-16'
+			? 'PNG 16-BIT'
+			: target === 'tiff-16'
+				? 'TIFF 16-BIT'
+				: target === 'imagelab'
+					? 'IMAGELAB'
+					: target === 'psd'
+						? 'PSD'
+						: target === 'svg'
+							? 'SVG'
+								: target === 'aov-zip'
+									? 'AOV ZIP'
+									: target === 'artboards-zip'
+										? 'SCREENS ZIP'
+										: 'LAYERS ZIP'
 
 	const activeFileName = isRaster
 		? `${baseName}${scale && scale !== 1 ? `@${scale}x` : ''}.${formatExtensionForMime(rasterFormat)}`
-		: target === 'imagelab'
-			? `${baseName}.imagelab`
-			: target === 'psd'
-				? `${baseName}.psd`
-				: target === 'svg'
-					? `${baseName}.svg`
-					: target === 'aov-zip'
-						? `${baseName}-aov-pack.zip`
-						: `${baseName}_layers.zip`
+		: target === 'png-16'
+			? `${baseName}.png`
+			: target === 'tiff-16'
+				? `${baseName}.tif`
+				: target === 'imagelab'
+					? `${baseName}.${PROJECT_FILE_EXT}`
+					: target === 'psd'
+						? `${baseName}.psd`
+						: target === 'svg'
+							? `${baseName}.svg`
+							: target === 'aov-zip'
+								? `${baseName}-aov-pack.zip`
+								: target === 'artboards-zip'
+									? `${baseName}-screens.zip`
+									: `${baseName}_layers.zip`
 
 	const primaryCtaLabel = busy
 		? t('exportExporting')
 		: isRaster
 			? `${t('export')} ${formatBadge} (${previewDims.width}×${previewDims.height})`
-			: target === 'imagelab'
-				? t('exportCtaSaveImagelab')
-				: target === 'psd'
-					? `${t('exportCtaPsd')} (${docStats.total}L)`
-					: target === 'svg'
-						? t('exportCtaSvg')
-						: target === 'aov-zip'
-							? t('exportCtaAov')
-							: t('exportCtaLayersZip')
+			: target === 'png-16' || target === 'tiff-16'
+				? `${t('export')} ${formatBadge}`
+				: target === 'imagelab'
+					? t('exportCtaSaveImagelab')
+					: target === 'psd'
+						? `${t('exportCtaPsd')} (${docStats.total}L)`
+						: target === 'svg'
+							? t('exportCtaSvg')
+							: target === 'aov-zip'
+								? t('exportCtaAov')
+								: target === 'artboards-zip'
+									? `Export ${selectedArtboardIds.length} Artboard${selectedArtboardIds.length === 1 ? '' : 's'} (.zip)`
+									: t('exportCtaLayersZip')
 
 	const savingsLabel =
 		isRaster && previewBytes !== null && rasterFormat !== 'image/png'
@@ -804,7 +1046,7 @@ export function ExportDialog() {
 									title="Compare lossless original vs compressed output"
 									className={`flex h-6 items-center gap-1.5 rounded border px-2 text-[10.5px] font-medium transition-colors ${
 										splitCompare
-											? 'border-accent bg-accent-soft text-accent'
+											? 'border-transparent bg-accent-soft text-accent'
 											: 'border-border-subtle bg-panel text-ink-muted hover:bg-hover'
 									}`}
 								>
@@ -923,7 +1165,7 @@ export function ExportDialog() {
 								<div className="bg-surface/90 border-border-subtle text-ink pointer-events-none absolute top-2.5 left-2.5 z-10 rounded border px-2 py-0.5 text-[10px] font-medium backdrop-blur-xs">
 									{t('exportOriginalLossless')}
 								</div>
-								<div className="bg-surface/90 border-accent/60 text-accent pointer-events-none absolute top-2.5 right-2.5 z-10 rounded border px-2 py-0.5 text-[10px] font-semibold backdrop-blur-xs">
+								<div className="bg-surface/90 border-border-strong text-accent pointer-events-none absolute top-2.5 right-2.5 z-10 rounded border px-2 py-0.5 text-[10px] font-semibold backdrop-blur-xs">
 									{formatBadge}
 									{rasterFormat !== 'image/png' ? ` ${Math.round(quality * 100)}%` : ''}
 								</div>
@@ -933,9 +1175,7 @@ export function ExportDialog() {
 						{/* Compact Structure Readout for Layered Formats */}
 						{(target === 'psd' || target === 'imagelab') && (
 							<div className="bg-surface/92 border-border-subtle text-ink-muted pointer-events-none absolute right-2.5 bottom-2.5 left-2.5 flex flex-wrap items-center justify-between gap-2 rounded border px-2.5 py-1.5 text-[10.5px] backdrop-blur-xs">
-								<span className="text-ink font-semibold">
-									{target === 'psd' ? 'PSD' : '.imagelab'}
-								</span>
+								<span className="text-ink font-semibold">{target === 'psd' ? 'PSD' : '.ilb'}</span>
 								<span className="font-mono-num">
 									{docStats.rasterCount} raster · {docStats.textCount} text · {docStats.groupCount}{' '}
 									groups · {docStats.maskCount} masks
@@ -1005,6 +1245,8 @@ export function ExportDialog() {
 							>
 								<optgroup label={t('exportGroupImage')}>
 									<option value="image/png">PNG</option>
+									<option value="png-16">PNG (16-bit)</option>
+									<option value="tiff-16">TIFF (16-bit)</option>
 									<option value="image/webp">WebP</option>
 									<option value="image/jpeg">JPEG</option>
 									<option value="image/avif" disabled={!avifSupported}>
@@ -1012,11 +1254,14 @@ export function ExportDialog() {
 									</option>
 								</optgroup>
 								<optgroup label={t('exportGroupLayeredVector')}>
-									<option value="imagelab">ImageLab (.imagelab)</option>
+									<option value="imagelab">ImageLab (.ilb)</option>
 									<option value="psd">Photoshop (.psd)</option>
 									<option value="svg">SVG (.svg)</option>
 								</optgroup>
 								<optgroup label={t('exportGroupAssetPacks')}>
+									<option value="artboards-zip">
+										Artboards · Export for Screens ({effectiveArtboards.length}) (.zip)
+									</option>
 									<option value="layers-zip">Layers + Maps (.zip)</option>
 									<option value="aov-zip">3D AOV Pack (.zip)</option>
 								</optgroup>
@@ -1080,7 +1325,7 @@ export function ExportDialog() {
 												max={16384}
 												value={targetWidth}
 												onChange={(e) => handleCustomWidth(Number(e.target.value))}
-												className="bg-surface border-border-strong text-ink focus:border-accent font-mono-num h-7 w-full rounded border px-2 text-xs focus:outline-none"
+												className="bg-surface border-border-strong text-ink focus:border-border-strong font-mono-num h-7 w-full rounded border px-2 text-xs focus:outline-none"
 											/>
 										</label>
 										<button
@@ -1090,7 +1335,7 @@ export function ExportDialog() {
 											onClick={() => setAspectLocked((v) => !v)}
 											className={`mb-0.5 flex h-7 w-7 items-center justify-center rounded border ${
 												aspectLocked
-													? 'border-accent bg-accent-soft text-accent'
+													? 'border-transparent bg-accent-soft text-accent'
 													: 'border-border-subtle bg-surface text-ink-muted hover:bg-hover'
 											}`}
 										>
@@ -1112,7 +1357,7 @@ export function ExportDialog() {
 												max={16384}
 												value={targetHeight}
 												onChange={(e) => handleCustomHeight(Number(e.target.value))}
-												className="bg-surface border-border-strong text-ink focus:border-accent font-mono-num h-7 w-full rounded border px-2 text-xs focus:outline-none"
+												className="bg-surface border-border-strong text-ink focus:border-border-strong font-mono-num h-7 w-full rounded border px-2 text-xs focus:outline-none"
 											/>
 										</label>
 									</div>
@@ -1218,7 +1463,7 @@ export function ExportDialog() {
 													setDpi(Math.max(1, Math.min(2400, Math.round(val))))
 												}
 											}}
-											className="bg-surface border-border-strong text-ink focus:border-accent font-mono-num h-7 w-20 rounded border px-2 text-xs focus:outline-none"
+											className="bg-surface border-border-strong text-ink focus:border-border-strong font-mono-num h-7 w-20 rounded border px-2 text-xs focus:outline-none"
 										/>
 									</div>
 								</div>
@@ -1302,6 +1547,49 @@ export function ExportDialog() {
 									</div>
 								</div>
 							</>
+						)}
+
+						{/* 16-bit PNG / TIFF Options */}
+						{(target === 'png-16' || target === 'tiff-16') && (
+							<div className="space-y-1.5">
+								<div className="flex items-center justify-between">
+									<span className="text-ink-muted font-medium">{t('exportResDpi')}</span>
+									<span className="text-ink-faint text-[10px]">
+										{target === 'png-16' ? '16-bit RGB · pHYs' : '16-bit RGB · TIFF'}
+									</span>
+								</div>
+								<div className="flex items-center gap-2">
+									<div role="group" aria-label="16-bit DPI Presets" className="ds-segmented">
+										{DPI_PRESETS.map((preset) => (
+											<button
+												key={preset}
+												type="button"
+												aria-pressed={dpi === preset}
+												onClick={() => setDpi(preset)}
+												className="ds-segmented-btn px-2.5 text-[10.5px]"
+											>
+												{preset}
+											</button>
+										))}
+									</div>
+									<input
+										id="export-16bit-dpi"
+										name="export16BitDpi"
+										type="number"
+										min={1}
+										max={2400}
+										aria-label="Custom DPI"
+										value={dpi}
+										onChange={(e) => {
+											const val = Number(e.target.value)
+											if (Number.isFinite(val) && val > 0) {
+												setDpi(Math.max(1, Math.min(2400, Math.round(val))))
+											}
+										}}
+										className="bg-surface border-border-strong text-ink focus:border-border-strong font-mono-num h-7 w-20 rounded border px-2 text-xs focus:outline-none"
+									/>
+								</div>
+							</div>
 						)}
 
 						{/* Photoshop (.psd) Options */}
@@ -1437,7 +1725,7 @@ export function ExportDialog() {
 													setDpi(Math.max(1, Math.min(2400, Math.round(val))))
 												}
 											}}
-											className="bg-surface border-border-strong text-ink focus:border-accent font-mono-num h-7 w-20 rounded border px-2 text-xs focus:outline-none"
+											className="bg-surface border-border-strong text-ink focus:border-border-strong font-mono-num h-7 w-20 rounded border px-2 text-xs focus:outline-none"
 										/>
 										<span className="text-ink-muted text-[11px]">PPI</span>
 									</div>
@@ -1445,7 +1733,7 @@ export function ExportDialog() {
 							</>
 						)}
 
-						{/* ImageLab (.imagelab) Summary */}
+						{/* ImageLab (.ilb) Summary */}
 						{target === 'imagelab' && (
 							<div className="bg-panel border-border-subtle grid grid-cols-2 gap-2 rounded border p-3 text-[11px]">
 								<div className="flex justify-between">
@@ -1525,6 +1813,116 @@ export function ExportDialog() {
 								</label>
 								<div className="text-ink-muted font-mono-num text-[10.5px]">
 									beauty · unlit · normals · depth · layers ({docStats.total})
+								</div>
+							</div>
+						)}
+
+						{/* Artboards · Export for Screens */}
+						{target === 'artboards-zip' && (
+							<div className="bg-panel border-border-subtle space-y-3 rounded border p-3 text-[11px]">
+								<div className="flex items-center justify-between">
+									<span className="text-ink-muted font-medium">
+										Artboards ({selectedArtboardIds.length}/{effectiveArtboards.length})
+									</span>
+									<button
+										type="button"
+										onClick={() =>
+											setSelectedArtboardIds(
+												selectedArtboardIds.length === effectiveArtboards.length
+													? []
+													: effectiveArtboards.map((a) => a.id)
+											)
+										}
+										className="text-accent hover:underline text-[10.5px]"
+									>
+										{selectedArtboardIds.length === effectiveArtboards.length
+											? 'Clear'
+											: 'Select All'}
+									</button>
+								</div>
+
+								<div className="max-h-36 space-y-1 overflow-y-auto pr-1">
+									{effectiveArtboards.map((ab, idx) => {
+										const checked = selectedArtboardIds.includes(ab.id)
+										return (
+											<label
+												key={ab.id}
+												className="hover:bg-hover flex cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1"
+											>
+												<span className="flex min-w-0 items-center gap-1.5">
+													<input
+														type="checkbox"
+														checked={checked}
+														onChange={(e) =>
+															setSelectedArtboardIds((prev) =>
+																e.target.checked
+																	? [...prev, ab.id]
+																	: prev.filter((id) => id !== ab.id)
+															)
+														}
+													/>
+													<span className="truncate font-medium">
+														{String(idx + 1).padStart(2, '0')} · {ab.name}
+													</span>
+												</span>
+												<span className="font-mono-num text-ink-faint shrink-0 text-[10px]">
+													{ab.width}×{ab.height}
+												</span>
+											</label>
+										)
+									})}
+								</div>
+
+								<div className="border-border-subtle space-y-2 border-t pt-2.5">
+									<div role="group" aria-label="Screens format" className="ds-segmented w-full">
+										{(
+											[
+												['image/png', 'PNG'],
+												['image/webp', 'WebP'],
+												['svg', 'SVG']
+											] as const
+										).map(([fmt, lbl]) => (
+											<button
+												key={fmt}
+												type="button"
+												aria-pressed={screensFormat === fmt}
+												onClick={() => setScreensFormat(fmt)}
+												className="ds-segmented-btn flex-1 px-2 text-[10.5px]"
+											>
+												{lbl}
+											</button>
+										))}
+									</div>
+
+									{screensFormat !== 'svg' && (
+										<div className="flex items-center justify-between gap-2">
+											<span className="text-ink-muted">Scales</span>
+											<div className="flex items-center gap-2">
+												{([1, 2, 3] as const).map((sc) => {
+													const on = screensScales.includes(sc)
+													return (
+														<label
+															key={sc}
+															className="flex cursor-pointer items-center gap-1 font-mono text-[10.5px]"
+														>
+															<input
+																type="checkbox"
+																checked={on}
+																onChange={(e) =>
+																	setScreensScales((prev) =>
+																		e.target.checked
+																			? [...prev, sc].sort()
+																			: prev.filter((v) => v !== sc)
+																	)
+																}
+															/>
+															<span>@{sc}x</span>
+														</label>
+													)
+												})}
+											</div>
+										</div>
+									)}
 								</div>
 							</div>
 						)}

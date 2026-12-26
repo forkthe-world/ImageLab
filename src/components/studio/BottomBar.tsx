@@ -15,6 +15,7 @@ import { formatUsd } from '../../lib/pricing'
 import { isDirectoryPickerSupported } from '../../lib/shootLibrary'
 import { useShootStore } from '../../store/shootStore'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
+import type { LayerFilterId } from '../../lib/filterCatalog'
 import type { SelectionShape, ToolId } from '../../lib/types'
 import { ProceduralTimelineBar } from './timeline/ProceduralTimelineBar'
 import { getActiveCompositor } from './Viewport'
@@ -62,7 +63,28 @@ const TOOL_HINTS: Record<ToolId, string> = {
 	pen: 'Pen (P): Click corner anchor · Drag Bezier handles (Alt cusp) · Click start to close · Enter finish open path',
 	shape:
 		'Drag to draw crisp vector shape (Shift locks square) · 2+ shapes unlock Pathfinder Booleans',
-	text: 'Click anywhere on canvas to place live text',
+	'shape-builder':
+		'Shape Builder (Shift+M): Drag across overlapping regions to merge · Alt+Click/Drag to erase',
+	width:
+		'Width Tool (Shift+W): Drag perpendicular to stroke to sculpt width · Alt = asymmetric side · Double-click removes stop',
+	blend:
+		'Blend Tool (W / Shift+B): Click 1st shape then 2nd shape to morph · Drag Blend Spine directly on canvas',
+	mesh: 'Gradient Mesh (Shift+U): Click inside vector shape to split grid lines · Drag vertices & cubic tangents',
+	'live-paint':
+		'Live Paint (K / Shift+K): Hover & click any enclosed region between visible vector strokes to fill',
+	intertwine:
+		'Intertwine: Auto-weaves crossings over/under · Click or drag a lasso around any crossing to flip (Alt reverses)',
+	text: 'Click anywhere on canvas to place live text · Ctrl+Shift+O Create Outlines',
+	'touch-type':
+		'Touch Type (Shift+T): Click any letter to move, scale corners, or drag top handle to rotate — text stays live',
+	'symbol-sprayer':
+		'Symbol Sprayer (Shift+S): Drag to Spray / Shift / Size / Spin / Stain / Screen linked symbols · Alt reverses',
+	artboard:
+		'Artboard Tool (Shift+O): Drag artboard to move (Alt+Drag duplicates) · Drag handles to resize · Drag desk for new',
+	'perspective-grid':
+		'Perspective Grid (Shift+P): Drag VP-L/R/V, Horizon, Ground or Spine · Keys 1/2/3/4 switch plane · Draw with Shape (U) straight in perspective',
+	graph:
+		'Vector Graph (J): Drag frame on canvas to insert live chart · Click existing chart to edit data, paste CSV/TSV, or Sync Brand Kit',
 	light: '3D Light (K): Drag XY · Shift+drag or Alt+wheel Z height · Double-click add light',
 	eyedropper: 'Click canvas to sample pixel HEX'
 }
@@ -75,6 +97,7 @@ export function BottomBar({ commandInputRef }: Props) {
 	const t = useT()
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const activeTool = useStudioStore((s) => s.activeTool)
+	const penMode = useStudioStore((s) => s.penMode)
 	const marqueeShape = useStudioStore((s) => s.marqueeShape)
 	const layerEditTarget = useStudioStore((s) => s.layerEditTarget)
 	const cursorPos = useStudioStore((s) => s.cursorPos)
@@ -136,6 +159,21 @@ export function BottomBar({ commandInputRef }: Props) {
 			applyLightingPreset(cmd.payload as 'studio' | 'golden' | 'cyber' | 'noir' | 'flat')
 			return
 		}
+		if (cmd.id === 'filter-gallery') {
+			useStudioStore.getState().setFilterGalleryOpen(true)
+			return
+		}
+		if (cmd.id.startsWith('filter:') && cmd.payload) {
+			const st = useStudioStore.getState()
+			const targetId =
+				activeDoc.selectedLayerId ?? activeDoc.layers[activeDoc.layers.length - 1]?.id
+			if (targetId) {
+				st.addLayerFilter(targetId, cmd.payload as LayerFilterId)
+				st.activateDockPanel('layer')
+				st.setActiveOpCard('filters')
+			}
+			return
+		}
 		switch (cmd.id) {
 			case 'ai-delight':
 				if (activeDoc.selectedLayerId) {
@@ -169,6 +207,12 @@ export function BottomBar({ commandInputRef }: Props) {
 			}
 			case 'offset-50':
 				void offsetActiveLayer50()
+				break
+			case 'toggle-outline-view':
+				useStudioStore.getState().toggleOutlineView()
+				break
+			case 'toggle-pixel-preview':
+				useStudioStore.getState().togglePixelPreview()
 				break
 			case 'toggle-scopes':
 				setScopesOpen(!useStudioStore.getState().scopesOpen)
@@ -284,6 +328,12 @@ export function BottomBar({ commandInputRef }: Props) {
 				break
 			case 'demo-sol':
 				void initDemo('sol')
+				break
+			case 'demo-neon':
+				void initDemo('neon')
+				break
+			case 'demo-sticker':
+				void initDemo('sticker')
 				break
 			case 'export':
 				setExportOpen(true)
@@ -413,6 +463,16 @@ export function BottomBar({ commandInputRef }: Props) {
 						if (activeTool === 'light') return t('hintLightTool')
 						if (activeTool === 'select') return t('hintSelectTool')
 						if (activeTool === 'paint') return t('hintPaintTool')
+						if (activeTool === 'pen' && penMode === 'join') return t('hintJoinTool')
+						if (activeTool === 'pen' && penMode === 'scissors') {
+							return 'Scissors: Click any anchor or path segment to split open'
+						}
+						if (activeTool === 'pen' && penMode === 'knife') {
+							return 'Knife: Drag freehand across closed shapes to slice cleanly'
+						}
+						if (activeTool === 'pen' && penMode === 'path-eraser') {
+							return 'Path Eraser: Scrub along any segment to erase it cleanly'
+						}
 						if (
 							activeTool === 'marquee' ||
 							activeTool === 'lasso' ||

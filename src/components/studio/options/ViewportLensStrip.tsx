@@ -57,7 +57,7 @@ export function ViewportLensStrip() {
 					onChange={(e) => setViewChannel(e.target.value as ViewChannel)}
 					className={`h-[22px] rounded border px-1.5 text-[11px] ${
 						isNonComposite
-							? 'bg-accent-soft border-accent text-accent font-medium'
+							? 'bg-accent-soft border-transparent text-accent font-medium'
 							: 'bg-well border-border-subtle text-ink'
 					}`}
 				>
@@ -79,7 +79,7 @@ export function ViewportLensStrip() {
 						title={inspectSoloSelected ? t('inspectSolo') : t('inspectAllLayers')}
 						className={`rounded border px-1.5 text-[10.5px] whitespace-nowrap ${
 							inspectSoloSelected
-								? 'bg-accent-soft border-accent text-accent font-medium'
+								? 'bg-accent-soft border-transparent text-accent font-medium'
 								: 'border-border-subtle hover:bg-hover'
 						}`}
 					>
@@ -104,7 +104,7 @@ export function ViewportLensStrip() {
 							title={t('normalDiagTitle')}
 							className={`rounded border px-1.5 text-[10.5px] whitespace-nowrap ${
 								normalDiagOverlay
-									? 'bg-accent-soft border-accent text-accent font-medium'
+									? 'bg-accent-soft border-transparent text-accent font-medium'
 									: 'border-border-subtle hover:bg-hover'
 							}`}
 						>
@@ -131,7 +131,7 @@ export function ViewportLensStrip() {
 				title={`${t('splitWipe')} (Before / After divider)`}
 				className={`flex items-center gap-1 rounded border px-1.5 text-[10.5px] whitespace-nowrap ${
 					wipeEnabled
-						? 'bg-accent-soft border-accent text-accent font-medium'
+						? 'bg-accent-soft border-transparent text-accent font-medium'
 						: 'border-border-subtle hover:bg-hover text-ink-muted hover:text-ink'
 				}`}
 			>

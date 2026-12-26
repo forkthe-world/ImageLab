@@ -1,10 +1,14 @@
 // Native Crop & Resize <dialog>
 // ------------------------------
-// Description: Non-destructive canvas crop (aspect presets + tight trim) and proportional canvas resize.
+// Description: Non-destructive canvas crop (aspect presets + tight trim) and anchored canvas/image resize.
 
 import { Crop, Maximize, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { computeVisibleLayersBounds } from '../../lib/canvasCrop'
+import {
+	computeVisibleLayersBounds,
+	resolveAnchorOffset,
+	type CanvasAnchor
+} from '../../lib/canvasCrop'
 import { useT } from '../../lib/i18n'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
 import { useNativeDialog } from './useNativeDialog'
@@ -20,6 +24,56 @@ const CROP_RATIOS: Array<{ id: string; ratio: number | null }> = [
 	{ id: '21:9', ratio: 21 / 9 }
 ]
 
+const ANCHOR_CELLS: CanvasAnchor[] = ['tl', 'tc', 'tr', 'ml', 'mc', 'mr', 'bl', 'bc', 'br']
+
+function clampDim(raw: string, fallback: number): number {
+	const n = Number(raw)
+	if (!Number.isFinite(n)) return fallback
+	return Math.max(64, Math.min(16384, Math.round(n)))
+}
+
+function parseIntOr(raw: string, fallback: number): number {
+	const n = Number(raw)
+	return Number.isFinite(n) ? Math.round(n) : fallback
+}
+
+function AnchorGrid({
+	value,
+	onChange
+}: {
+	value: CanvasAnchor
+	onChange: (a: CanvasAnchor) => void
+}) {
+	return (
+		<div
+			role="radiogroup"
+			aria-label="Anchor point"
+			className="bg-well border-border-subtle grid h-[60px] w-[60px] shrink-0 grid-cols-3 gap-0.5 rounded border p-1"
+		>
+			{ANCHOR_CELLS.map((cell) => {
+				const active = value === cell
+				return (
+					<button
+						key={cell}
+						type="button"
+						role="radio"
+						aria-checked={active}
+						aria-label={`Anchor ${cell.toUpperCase()}`}
+						onClick={() => onChange(cell)}
+						className={`flex items-center justify-center rounded-sm transition-colors ${
+							active ? 'bg-accent text-on-accent' : 'hover:bg-hover text-ink-faint'
+						}`}
+					>
+						<span
+							className={`h-1.5 w-1.5 rounded-full ${active ? 'bg-white' : 'bg-current opacity-55'}`}
+						/>
+					</button>
+				)
+			})}
+		</div>
+	)
+}
+
 export function CropResizeDialog() {
 	const t = useT()
 	const open = useStudioStore((s) => s.cropDialogOpen)
@@ -33,23 +87,43 @@ export function CropResizeDialog() {
 	useNativeDialog(dialogRef, open, () => setCropDialogOpen(false))
 
 	const [tab, setTab] = useState<'crop' | 'resize'>('crop')
-	const [cropX, setCropX] = useState(0)
-	const [cropY, setCropY] = useState(0)
-	const [cropW, setCropW] = useState(activeDoc.width)
-	const [cropH, setCropH] = useState(activeDoc.height)
-	const [resW, setResW] = useState(activeDoc.width)
-	const [resH, setResH] = useState(activeDoc.height)
+	const [cropXStr, setCropXStr] = useState('0')
+	const [cropYStr, setCropYStr] = useState('0')
+	const [cropWStr, setCropWStr] = useState(String(activeDoc.width))
+	const [cropHStr, setCropHStr] = useState(String(activeDoc.height))
+	const [resWStr, setResWStr] = useState(String(activeDoc.width))
+	const [resHStr, setResHStr] = useState(String(activeDoc.height))
+	const [anchor, setAnchor] = useState<CanvasAnchor>('mc')
+	const [resizeMode, setResizeMode] = useState<'scale' | 'canvas'>('scale')
 	const [lockAspect, setLockAspect] = useState(true)
 
 	useEffect(() => {
 		if (!open) return
-		setCropX(0)
-		setCropY(0)
-		setCropW(activeDoc.width)
-		setCropH(activeDoc.height)
-		setResW(activeDoc.width)
-		setResH(activeDoc.height)
+		setCropXStr('0')
+		setCropYStr('0')
+		setCropWStr(String(activeDoc.width))
+		setCropHStr(String(activeDoc.height))
+		setResWStr(String(activeDoc.width))
+		setResHStr(String(activeDoc.height))
 	}, [open, activeDoc.id, activeDoc.width, activeDoc.height])
+
+	const cropX = parseIntOr(cropXStr, 0)
+	const cropY = parseIntOr(cropYStr, 0)
+	const cropW = clampDim(cropWStr, activeDoc.width)
+	const cropH = clampDim(cropHStr, activeDoc.height)
+	const resW = clampDim(resWStr, activeDoc.width)
+	const resH = clampDim(resHStr, activeDoc.height)
+
+	const applyCropAnchor = (nextAnchor: CanvasAnchor) => {
+		setAnchor(nextAnchor)
+		const { ox, oy } = resolveAnchorOffset(
+			activeDoc.width - cropW,
+			activeDoc.height - cropH,
+			nextAnchor
+		)
+		setCropXStr(String(ox))
+		setCropYStr(String(oy))
+	}
 
 	const applyAspectPreset = (ratio: number | null) => {
 		if (!ratio) return
@@ -61,34 +135,39 @@ export function CropResizeDialog() {
 			nextH = maxH
 			nextW = Math.round(nextH * ratio)
 		}
-		setCropW(Math.max(64, nextW))
-		setCropH(Math.max(64, nextH))
-		setCropX(Math.round((activeDoc.width - nextW) * 0.5))
-		setCropY(Math.round((activeDoc.height - nextH) * 0.5))
+		const w = Math.max(64, nextW)
+		const h = Math.max(64, nextH)
+		const { ox, oy } = resolveAnchorOffset(activeDoc.width - w, activeDoc.height - h, anchor)
+		setCropWStr(String(w))
+		setCropHStr(String(h))
+		setCropXStr(String(ox))
+		setCropYStr(String(oy))
 	}
 
 	const handleTrimToVisible = () => {
 		const bounds = computeVisibleLayersBounds(activeDoc.layers)
 		if (!bounds) return
-		setCropX(bounds.x)
-		setCropY(bounds.y)
-		setCropW(bounds.width)
-		setCropH(bounds.height)
+		setCropXStr(String(bounds.x))
+		setCropYStr(String(bounds.y))
+		setCropWStr(String(bounds.width))
+		setCropHStr(String(bounds.height))
 	}
 
-	const handleResizeWChange = (val: number) => {
-		const w = Math.max(64, Math.min(16384, val || 64))
-		setResW(w)
-		if (lockAspect && activeDoc.width > 0) {
-			setResH(Math.max(64, Math.min(16384, Math.round((w * activeDoc.height) / activeDoc.width))))
+	const handleResizeWChange = (raw: string) => {
+		setResWStr(raw)
+		const n = Number(raw)
+		if (lockAspect && Number.isFinite(n) && n >= 1 && activeDoc.width > 0) {
+			const h = Math.max(64, Math.min(16384, Math.round((n * activeDoc.height) / activeDoc.width)))
+			setResHStr(String(h))
 		}
 	}
 
-	const handleResizeHChange = (val: number) => {
-		const h = Math.max(64, Math.min(16384, val || 64))
-		setResH(h)
-		if (lockAspect && activeDoc.height > 0) {
-			setResW(Math.max(64, Math.min(16384, Math.round((h * activeDoc.width) / activeDoc.height))))
+	const handleResizeHChange = (raw: string) => {
+		setResHStr(raw)
+		const n = Number(raw)
+		if (lockAspect && Number.isFinite(n) && n >= 1 && activeDoc.height > 0) {
+			const w = Math.max(64, Math.min(16384, Math.round((n * activeDoc.width) / activeDoc.height)))
+			setResWStr(String(w))
 		}
 	}
 
@@ -121,7 +200,7 @@ export function CropResizeDialog() {
 			ref={dialogRef}
 			closedby="any"
 			aria-labelledby="crop-resize-title"
-			className="w-[440px]"
+			className="w-[460px]"
 		>
 			<div className="border-border-subtle flex items-center justify-between border-b px-4 py-2.5">
 				<h1 id="crop-resize-title" className="text-[13.5px] font-semibold tracking-tight">
@@ -161,7 +240,7 @@ export function CropResizeDialog() {
 
 				{tab === 'crop' ? (
 					<>
-						<div className="flex items-center gap-4">
+						<div className="flex items-center gap-3">
 							<div className="bg-well border-border-subtle relative h-[124px] w-[124px] shrink-0 overflow-hidden rounded border">
 								<div
 									style={previewBox.docStyle}
@@ -190,13 +269,16 @@ export function CropResizeDialog() {
 										</button>
 									))}
 								</div>
-								<button
-									type="button"
-									onClick={handleTrimToVisible}
-									className="ds-btn ds-btn-secondary h-7 w-full px-2.5 text-[11px]"
-								>
-									{t('trimToLayers')}
-								</button>
+								<div className="flex items-center gap-2">
+									<AnchorGrid value={anchor} onChange={applyCropAnchor} />
+									<button
+										type="button"
+										onClick={handleTrimToVisible}
+										className="ds-btn ds-btn-secondary h-7 flex-1 px-2.5 text-[11px]"
+									>
+										{t('trimToLayers')}
+									</button>
+								</div>
 							</div>
 						</div>
 
@@ -205,8 +287,9 @@ export function CropResizeDialog() {
 								<span className="text-ink-muted block text-[10px]">X (px)</span>
 								<input
 									type="number"
-									value={cropX}
-									onChange={(e) => setCropX(Number(e.target.value))}
+									value={cropXStr}
+									onChange={(e) => setCropXStr(e.target.value)}
+									onBlur={() => setCropXStr(String(cropX))}
 									className="bg-surface border-border-strong font-mono-num w-full rounded border px-2 py-1"
 								/>
 							</label>
@@ -214,8 +297,9 @@ export function CropResizeDialog() {
 								<span className="text-ink-muted block text-[10px]">Y (px)</span>
 								<input
 									type="number"
-									value={cropY}
-									onChange={(e) => setCropY(Number(e.target.value))}
+									value={cropYStr}
+									onChange={(e) => setCropYStr(e.target.value)}
+									onBlur={() => setCropYStr(String(cropY))}
 									className="bg-surface border-border-strong font-mono-num w-full rounded border px-2 py-1"
 								/>
 							</label>
@@ -225,8 +309,9 @@ export function CropResizeDialog() {
 									type="number"
 									min={64}
 									max={16384}
-									value={cropW}
-									onChange={(e) => setCropW(Math.max(64, Number(e.target.value)))}
+									value={cropWStr}
+									onChange={(e) => setCropWStr(e.target.value)}
+									onBlur={() => setCropWStr(String(cropW))}
 									className="bg-surface border-border-strong font-mono-num w-full rounded border px-2 py-1"
 								/>
 							</label>
@@ -236,8 +321,9 @@ export function CropResizeDialog() {
 									type="number"
 									min={64}
 									max={16384}
-									value={cropH}
-									onChange={(e) => setCropH(Math.max(64, Number(e.target.value)))}
+									value={cropHStr}
+									onChange={(e) => setCropHStr(e.target.value)}
+									onBlur={() => setCropHStr(String(cropH))}
 									className="bg-surface border-border-strong font-mono-num w-full rounded border px-2 py-1"
 								/>
 							</label>
@@ -245,33 +331,56 @@ export function CropResizeDialog() {
 					</>
 				) : (
 					<>
-						<div className="grid grid-cols-2 gap-3">
-							<label className="space-y-1">
-								<span className="text-ink-muted block font-medium">Width (px)</span>
-								<input
-									type="number"
-									min={64}
-									max={16384}
-									value={resW}
-									onChange={(e) => handleResizeWChange(Number(e.target.value))}
-									className="bg-surface border-border-strong font-mono-num w-full rounded border px-2 py-1.5"
-								/>
-							</label>
-							<label className="space-y-1">
-								<span className="text-ink-muted block font-medium">Height (px)</span>
-								<input
-									type="number"
-									min={64}
-									max={16384}
-									value={resH}
-									onChange={(e) => handleResizeHChange(Number(e.target.value))}
-									className="bg-surface border-border-strong font-mono-num w-full rounded border px-2 py-1.5"
-								/>
-							</label>
+						<div className="flex items-center gap-3">
+							<div className="grid flex-1 grid-cols-2 gap-3">
+								<label className="space-y-1">
+									<span className="text-ink-muted block font-medium">Width (px)</span>
+									<input
+										type="number"
+										min={64}
+										max={16384}
+										value={resWStr}
+										onChange={(e) => handleResizeWChange(e.target.value)}
+										onBlur={() => setResWStr(String(resW))}
+										className="bg-surface border-border-strong font-mono-num w-full rounded border px-2 py-1.5"
+									/>
+								</label>
+								<label className="space-y-1">
+									<span className="text-ink-muted block font-medium">Height (px)</span>
+									<input
+										type="number"
+										min={64}
+										max={16384}
+										value={resHStr}
+										onChange={(e) => handleResizeHChange(e.target.value)}
+										onBlur={() => setResHStr(String(resH))}
+										className="bg-surface border-border-strong font-mono-num w-full rounded border px-2 py-1.5"
+									/>
+								</label>
+							</div>
+							{resizeMode === 'canvas' && <AnchorGrid value={anchor} onChange={setAnchor} />}
 						</div>
 
-						<div className="flex items-center justify-between">
-							<label className="flex items-center gap-2">
+						<div className="flex items-center justify-between gap-2">
+							<div className="ds-segmented">
+								<button
+									type="button"
+									aria-pressed={resizeMode === 'scale'}
+									onClick={() => setResizeMode('scale')}
+									className="ds-segmented-btn h-6 px-2 text-[10.5px]"
+								>
+									Scale
+								</button>
+								<button
+									type="button"
+									aria-pressed={resizeMode === 'canvas'}
+									onClick={() => setResizeMode('canvas')}
+									className="ds-segmented-btn h-6 px-2 text-[10.5px]"
+								>
+									Canvas
+								</button>
+							</div>
+							<label className="flex items-center gap-1.5">
 								<input
 									type="checkbox"
 									checked={lockAspect}
@@ -285,8 +394,12 @@ export function CropResizeDialog() {
 										key={mult}
 										type="button"
 										onClick={() => {
-											setResW(Math.max(64, Math.min(16384, Math.round(activeDoc.width * mult))))
-											setResH(Math.max(64, Math.min(16384, Math.round(activeDoc.height * mult))))
+											setResWStr(
+												String(Math.max(64, Math.min(16384, Math.round(activeDoc.width * mult))))
+											)
+											setResHStr(
+												String(Math.max(64, Math.min(16384, Math.round(activeDoc.height * mult))))
+											)
 										}}
 										className="bg-surface border-border-subtle hover:bg-hover font-mono-num rounded border px-2 py-0.5 text-[10px]"
 									>
@@ -323,7 +436,7 @@ export function CropResizeDialog() {
 					<button
 						type="button"
 						onClick={() => {
-							resizeDocumentCanvas(resW, resH)
+							resizeDocumentCanvas(resW, resH, resizeMode === 'canvas' ? anchor : undefined)
 							requestFitView()
 							dialogRef.current?.close()
 						}}

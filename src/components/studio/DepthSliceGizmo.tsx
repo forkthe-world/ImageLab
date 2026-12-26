@@ -64,28 +64,31 @@ export function DepthSliceGizmo({
 					/>
 				))}
 
-				{/* Layer Z planes */}
+				{/* Layer Z planes (clean ticks; show active layer label only so close planes never overlap) */}
 				{layers.map((layer) => {
 					if (!layer.visible) return null
 					const baseZ = computeLayerBaseZ(layer.zDepth, spread)
 					const leftPct = Math.max(2, Math.min(98, (baseZ / MAX_Z) * 100))
 					const isSel = layer.id === selectedLayerId
+					const alignRight = leftPct > 72
 					return (
 						<div
 							key={layer.id}
 							style={{ left: `${leftPct}%` }}
 							title={`${layer.name} · Plane Z: ${baseZ.toFixed(2)}`}
 							className={`pointer-events-none absolute top-1 bottom-1 -translate-x-1/2 border-l-2 ${
-								isSel ? 'border-accent' : 'border-ink-faint/55'
+								isSel ? 'border-border-strong z-10' : 'border-ink-faint/45'
 							}`}
 						>
-							<span
-								className={`ml-0.5 block max-w-[54px] truncate text-[8.5px] leading-none ${
-									isSel ? 'text-accent font-semibold' : 'text-ink-faint'
-								}`}
-							>
-								{layer.name}
-							</span>
+							{isSel && (
+								<span
+									className={`text-accent bg-well/85 block max-w-[82px] truncate rounded px-1 text-[8.5px] leading-tight font-semibold ${
+										alignRight ? '-translate-x-full pr-1.5' : 'ml-1'
+									}`}
+								>
+									{layer.name}
+								</span>
+							)}
 						</div>
 					)
 				})}
@@ -123,7 +126,7 @@ export function DepthSliceGizmo({
 							}}
 							style={{ left: `${leftPct}%`, backgroundColor: light.color }}
 							className={`absolute bottom-1.5 h-3.5 w-3.5 -translate-x-1/2 cursor-ew-resize rounded-full border shadow-xs transition-transform ${
-								isSel ? 'border-surface ring-accent scale-115 ring-2' : 'border-ink/60'
+								isSel ? 'border-surface ring-border-strong scale-115 ring-2' : 'border-ink/60'
 							} ${light.enabled ? 'opacity-100' : 'opacity-40'}`}
 						/>
 					)

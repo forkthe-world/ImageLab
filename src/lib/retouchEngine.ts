@@ -135,6 +135,7 @@ export function applySpotHealDab(
 			const py = Math.round(cy) + bestOffY + pt.dy
 			if (px < 0 || py < 0 || px >= w || py >= h) continue
 			const pIdx = (py * w + px) * 4
+			if (snapshot[pIdx + 3]! < 32) continue
 			sr += snapshot[pIdx]!
 			sg += snapshot[pIdx + 1]!
 			sb += snapshot[pIdx + 2]!
@@ -159,14 +160,19 @@ export function applySpotHealDab(
 			if (wMask <= 0) continue
 
 			const dIdx = (y * w + x) * 4
+			// Preserve transparent RGBA exterior so healing across cutouts never injects opaque noise
+			if (snapshot[dIdx + 3]! < 16) continue
 			let healR: number
 			let healG: number
 			let healB: number
 
-			if (Number.isFinite(bestCost) && (bestOffX !== 0 || bestOffY !== 0)) {
-				const sx = Math.max(0, Math.min(w - 1, x + bestOffX))
-				const sy = Math.max(0, Math.min(h - 1, y + bestOffY))
-				const sIdx = (sy * w + sx) * 4
+			const sx = Math.max(0, Math.min(w - 1, x + bestOffX))
+			const sy = Math.max(0, Math.min(h - 1, y + bestOffY))
+			const sIdx = (sy * w + sx) * 4
+			const hasOpaqueDonor =
+				Number.isFinite(bestCost) && (bestOffX !== 0 || bestOffY !== 0) && snapshot[sIdx + 3]! >= 32
+
+			if (hasOpaqueDonor) {
 				// Inverse-distance boundary harmonic shading + donor high-frequency detail
 				let bR = 0
 				let bG = 0

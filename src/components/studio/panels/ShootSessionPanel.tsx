@@ -14,18 +14,23 @@ import {
 	Trash2
 } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { formatExifSummary } from '../../../lib/raw/rawFormats'
 import { isDirectoryPickerSupported, type ShootLookPreset } from '../../../lib/shootLibrary'
 import { useShootStore } from '../../../store/shootStore'
 import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
+import { useTetherStore } from '../../../store/tetherStore'
+import { TetherDeckPanel } from './TetherDeckPanel'
 
 export function ShootSessionPanel() {
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const updateLayerAdjustments = useStudioStore((s) => s.updateLayerAdjustments)
+	const updateLayerRawDevelop = useStudioStore((s) => s.updateLayerRawDevelop)
 	const commitHistory = useStudioStore((s) => s.commitHistory)
 	const showToast = useStudioStore((s) => s.showToast)
 
 	const folderName = useShootStore((s) => s.folderName)
 	const items = useShootStore((s) => s.items)
+	const activeItemId = useShootStore((s) => s.activeItemId)
 	const selectedItemIds = useShootStore((s) => s.selectedItemIds)
 	const filter = useShootStore((s) => s.filter)
 	const liveWatch = useShootStore((s) => s.liveWatch)
@@ -45,6 +50,9 @@ export function ShootSessionPanel() {
 	const saveCurrentLookPreset = useShootStore((s) => s.saveCurrentLookPreset)
 	const deleteSavedLookPreset = useShootStore((s) => s.deleteSavedLookPreset)
 	const applyLookPresetToItems = useShootStore((s) => s.applyLookPresetToItems)
+	const tetherConnected = useTetherStore((s) => s.cameraState.connected)
+	const tetherTransport = useTetherStore((s) => s.cameraState.device?.transport ?? null)
+	const isPhysicalTether = tetherConnected && tetherTransport !== 'virtual-demo'
 
 	const folderInputRef = useRef<HTMLInputElement>(null)
 	const [addingLook, setAddingLook] = useState(false)
@@ -54,6 +62,10 @@ export function ShootSessionPanel() {
 	const rejectedCount = items.filter((i) => i.flag === 'reject').length
 	const rated3PlusCount = items.filter((i) => i.rating >= 3 && i.flag !== 'reject').length
 	const selectedLayer = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId)
+	const activeShootItem = items.find((i) => i.id === activeItemId)
+	const activeExif = selectedLayer?.rawSpec?.exif ?? activeShootItem?.exif
+	const activeExifLine = formatExifSummary(activeExif)
+	const activeRawBadge = selectedLayer?.rawSpec?.format ?? activeShootItem?.rawFormat
 
 	const handleOpenFolder = async () => {
 		if (isDirectoryPickerSupported()) {
@@ -67,6 +79,9 @@ export function ShootSessionPanel() {
 		// Always apply directly to the active document's selected raster layer so Looks work even without a folder open
 		if (selectedLayer) {
 			updateLayerAdjustments(selectedLayer.id, { ...look.adjustments }, false)
+			if (look.rawDevelop && selectedLayer.rawSpec) {
+				updateLayerRawDevelop(selectedLayer.id, { ...look.rawDevelop }, false)
+			}
 			commitHistory(`Look: ${look.name}`, 'layer')
 		}
 		if (items.length > 0) {
@@ -101,11 +116,22 @@ export function ShootSessionPanel() {
 				}}
 			/>
 
-			{/* Tether & Shoot Folder */}
+			{/* Live Camera Tethering Deck */}
+			<TetherDeckPanel />
+
+			{/* Shoot Folder & Watch */}
 			<section className="space-y-2">
 				<div className="flex items-center justify-between">
-					<span className="text-ink-muted text-[10px] font-semibold tracking-wide uppercase">
-						Capture Session
+					<span className="text-ink-muted flex items-center gap-1.5 text-[10px] font-semibold tracking-wide uppercase">
+						<span>Capture Session</span>
+						{isPhysicalTether && folderName && (
+							<span
+								title="Camera tether automatically saves incoming RAW/JPEG shots here"
+								className="bg-accent-soft text-accent-ink rounded px-1 py-px text-[8.5px] font-semibold normal-case"
+							>
+								Auto-Linked
+							</span>
+						)}
 					</span>
 					{folderName && (
 						<button
@@ -126,6 +152,9 @@ export function ShootSessionPanel() {
 
 				<button
 					type="button"
+					title={
+						folderName ? `${folderName} — click to change folder` : 'Pick a Shoot Session folder'
+					}
 					onClick={() => void handleOpenFolder()}
 					className="border-border-strong bg-surface hover:bg-hover flex h-7 w-full items-center justify-between gap-2 rounded border px-2.5 text-[11px] font-medium"
 				>
@@ -133,38 +162,48 @@ export function ShootSessionPanel() {
 						<FolderOpen className="text-accent h-3.5 w-3.5 shrink-0" aria-hidden="true" />
 						<span className="truncate">{folderName || 'Open Shoot Folder…'}</span>
 					</span>
-					{items.length > 0 && (
+					{items.length > 0 ? (
 						<span className="font-mono-num text-ink-muted shrink-0 text-[10px]">
 							{items.length}
 						</span>
-					)}
+					) : folderName ? (
+						<span className="text-ink-faint shrink-0 text-[9.5px]">Change</span>
+					) : null}
 				</button>
 
-				<div className="flex items-center justify-between gap-2">
-					<button
-						type="button"
-						aria-pressed={liveWatch}
-						disabled={!folderName}
-						onClick={() => setLiveWatch(!liveWatch)}
-						className={`flex h-6 flex-1 items-center justify-center gap-1 rounded border px-1.5 text-[10.5px] disabled:opacity-45 ${
-							liveWatch
-								? 'bg-accent-soft border-accent text-accent font-medium'
-								: 'border-border-subtle bg-surface hover:bg-hover'
-						}`}
-					>
-						<Radio className="h-3 w-3" aria-hidden="true" />
-						<span>Tether Watch</span>
-					</button>
-					<label className="flex cursor-pointer items-center gap-1.5 text-[10.5px]">
-						<input
-							type="checkbox"
-							checked={autoSelectNewest}
+				{!isPhysicalTether && (
+					<div className="flex items-center justify-between gap-2">
+						<button
+							type="button"
+							aria-pressed={liveWatch}
 							disabled={!folderName}
-							onChange={(e) => setAutoSelectNewest(e.target.checked)}
-						/>
-						<span>Auto-Newest</span>
-					</label>
-				</div>
+							title="Poll the open folder every 2s for photos written by external apps"
+							onClick={() => setLiveWatch(!liveWatch)}
+							className={`flex h-6 flex-1 items-center justify-center gap-1 rounded border px-1.5 text-[10.5px] transition-colors disabled:opacity-45 ${
+								liveWatch
+									? 'bg-accent-soft text-accent-ink border-transparent font-medium'
+									: 'border-border-subtle bg-surface hover:bg-hover'
+							}`}
+						>
+							<Radio className={`h-3 w-3 ${liveWatch ? 'animate-pulse' : ''}`} aria-hidden="true" />
+							<span>Watch Folder</span>
+						</button>
+						<label
+							htmlFor="shoot-auto-newest"
+							className="flex cursor-pointer items-center gap-1.5 text-[10.5px]"
+						>
+							<input
+								id="shoot-auto-newest"
+								name="shootAutoNewest"
+								type="checkbox"
+								checked={autoSelectNewest}
+								disabled={!folderName}
+								onChange={(e) => setAutoSelectNewest(e.target.checked)}
+							/>
+							<span>Auto-Newest</span>
+						</label>
+					</div>
+				)}
 
 				{/* Culling Filter Counters */}
 				<div className="grid grid-cols-4 gap-1">
@@ -172,9 +211,9 @@ export function ShootSessionPanel() {
 						type="button"
 						aria-pressed={filter.flag === 'all' && filter.minRating === 0}
 						onClick={() => setFilter({ flag: 'all', minRating: 0 })}
-						className={`flex flex-col items-center rounded border py-1 ${
+						className={`flex flex-col items-center rounded border py-1 transition-colors ${
 							filter.flag === 'all' && filter.minRating === 0
-								? 'bg-accent-soft border-accent text-accent font-semibold'
+								? 'bg-accent-soft text-accent-ink border-transparent font-semibold'
 								: 'border-border-subtle bg-surface hover:bg-hover'
 						}`}
 					>
@@ -185,9 +224,9 @@ export function ShootSessionPanel() {
 						type="button"
 						aria-pressed={filter.flag === 'pick'}
 						onClick={() => setFilter({ flag: filter.flag === 'pick' ? 'all' : 'pick' })}
-						className={`flex flex-col items-center rounded border py-1 ${
+						className={`flex flex-col items-center rounded border py-1 transition-colors ${
 							filter.flag === 'pick'
-								? 'bg-accent-soft border-accent text-accent font-semibold'
+								? 'bg-accent-soft text-accent-ink border-transparent font-semibold'
 								: 'border-border-subtle bg-surface hover:bg-hover'
 						}`}
 					>
@@ -198,9 +237,9 @@ export function ShootSessionPanel() {
 						type="button"
 						aria-pressed={filter.minRating >= 3}
 						onClick={() => setFilter({ minRating: filter.minRating >= 3 ? 0 : 3 })}
-						className={`flex flex-col items-center rounded border py-1 ${
+						className={`flex flex-col items-center rounded border py-1 transition-colors ${
 							filter.minRating >= 3
-								? 'bg-accent-soft border-accent text-accent font-semibold'
+								? 'bg-accent-soft text-accent-ink border-transparent font-semibold'
 								: 'border-border-subtle bg-surface hover:bg-hover'
 						}`}
 					>
@@ -213,7 +252,7 @@ export function ShootSessionPanel() {
 						onClick={() => setFilter({ flag: filter.flag === 'reject' ? 'all' : 'reject' })}
 						className={`flex flex-col items-center rounded border py-1 ${
 							filter.flag === 'reject'
-								? 'bg-accent-soft border-accent text-accent font-semibold'
+								? 'bg-accent-soft border-transparent text-accent font-semibold'
 								: 'border-border-subtle bg-surface hover:bg-hover'
 						}`}
 					>
@@ -221,6 +260,23 @@ export function ShootSessionPanel() {
 						<span className="text-[9px]">Rej (X)</span>
 					</button>
 				</div>
+
+				{(activeExifLine || activeRawBadge) && (
+					<div
+						className="border-border-subtle bg-surface/70 flex items-center justify-between gap-1.5 rounded border px-2 py-1 text-[10px]"
+						title={activeExifLine || activeShootItem?.name}
+					>
+						<span className="text-ink-muted min-w-0 truncate">
+							{activeExifLine || activeShootItem?.name}
+						</span>
+						{activeRawBadge && (
+							<span className="font-mono-num text-accent bg-accent-soft shrink-0 rounded px-1 py-0.5 text-[9px] font-semibold">
+								{activeRawBadge}
+								{activeShootItem?.hasPairedJpeg ? '+JPG' : ''}
+							</span>
+						)}
+					</div>
+				)}
 			</section>
 
 			{/* Session Looks & Batch Sync */}

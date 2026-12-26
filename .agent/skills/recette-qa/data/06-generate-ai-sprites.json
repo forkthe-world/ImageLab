@@ -1,0 +1,1335 @@
+{
+	"$schema": "../schema/recette.schema.json",
+	"schemaVersion": "1.0.0",
+	"page": {
+		"id": "P6",
+		"order": 6,
+		"name": "Générer : Création IA, Références, Variantes & Atelier Sprites 2D",
+		"workspace": "generate",
+		"summary": "Vérification pas à pas des réglages de clé API personnelle et du plafond de dépense, des 8 fonctions de création IA testées une par une, des images de référence (jusqu'à 14), de la charte visuelle, du comparateur de variantes et de l'atelier Sprites 2D (Sprite Forge, village jouable Cloverpatch et export ZIP).",
+		"subModules": [
+			{
+				"id": "SM-6.1",
+				"name": "Paramètres de clé API personnelle & garde-fou de dépense",
+				"description": "Saisie locale des clés OpenRouter et Gemini sans créer de compte ImageLab, choix de mémorisation limitée à la session, effacement rapide et plafond de coût.",
+				"tools": [
+					{
+						"id": "TL-6.1.1",
+						"name": "Fenêtre Paramètres & suivi des coûts IA",
+						"description": "Configuration de la clé API personnelle, choix du modèle, langue, thème et limite de coût par opération.",
+						"features": [
+							{
+								"id": "FT-6.1.1.1",
+								"name": "Saisie sécurisée de la clé API, mode Session uniquement & bouton d'effacement",
+								"summary": "Enregistre la clé uniquement sur votre ordinateur avec saisie masquée, option d'oubli automatique à la fermeture de l'onglet, bouton d'effacement complet et aucune clé copiée dans vos fichiers projet .ilb.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/SettingsDialog.tsx",
+									"src/lib/aiClient.ts",
+									"src/lib/openRouterModels.ts",
+									"src/lib/platform.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/core.test.ts"],
+								"coverageRefs": {
+									"dialogs": ["SettingsDialog.tsx"]
+								},
+								"userNeeds": [
+									{
+										"id": "BES-P6-001",
+										"persona": "Créateur soucieux de sa vie privée",
+										"story": "En tant qu'utilisateur des fonctions IA, je veux saisir ma clé OpenRouter ou Gemini localement sans créer de compte, pouvoir choisir de ne pas la garder après fermeture et l'effacer en un clic.",
+										"businessValue": "critique",
+										"acceptanceCriteria": [
+											"AC1 : La fenêtre Paramètres se ferme avec Échap ou en cliquant à l'extérieur, et les champs de clé masquent la saisie par des points.",
+											"AC2 : Si l'option « Session uniquement » est cochée, la clé n'est plus présente après fermeture et réouverture de l'onglet.",
+											"AC3 : Cliquer sur « Effacer les clés » (Wipe Keys) vide immédiatement les champs ; aucune clé n'est enregistrée dans un fichier .ilb."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-001",
+										"title": "Saisie masquée de clé API, oubli en mode Session et effacement complet",
+										"needIds": ["BES-P6-001"],
+										"type": "securite",
+										"priority": "P0",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["ImageLab ouvert dans le navigateur ou l'application."],
+										"steps": [
+											{
+												"action": "Ouvrir Paramètres, saisir une clé factice « ma-cle-test-factice-0000 », cocher « Session uniquement », valider puis fermer et rouvrir l'onglet ImageLab.",
+												"expected": "La saisie est masquée par des points et, après réouverture de l'onglet, la clé n'est pas mémorisée."
+											},
+											{
+												"action": "Saisir de nouveau la clé factice sans l'option Session, enregistrer un projet .ilb, puis cliquer sur « Effacer les clés » dans Paramètres.",
+												"expected": "Les champs de clé se vident immédiatement et le fichier .ilb enregistré ne contient jamais votre clé."
+											}
+										],
+										"expectedResult": "Gestion locale des clés propre, discrète et effaçable instantanément.",
+										"tags": ["security", "byok", "settings", "p0"]
+									}
+								]
+							},
+							{
+								"id": "FT-6.1.1.2",
+								"name": "Prix estimé avant lancement & alerte de plafond de dépense (0,25 $)",
+								"summary": "Affiche le coût estimé en dollars avant de lancer une génération, demande une confirmation si le coût dépasse le plafond réglé (0,25 $ par défaut) et empêche tout lancement sans clé.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/pricing.ts",
+									"src/lib/aiClient.ts",
+									"src/components/studio/SettingsDialog.tsx",
+									"src/store/slices/aiSlice.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/core.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P6-002",
+										"persona": "Utilisateur des fonctions IA",
+										"story": "En tant qu'utilisateur payant mes propres appels IA, je veux voir le prix estimé avant de cliquer et recevoir une alerte de confirmation si une action dépasse mon plafond.",
+										"businessValue": "critique",
+										"acceptanceCriteria": [
+											"AC1 : Changer la résolution (0.5K → 4K → 8K), activer la recherche Web (+0,014 $) ou augmenter le nombre de variantes met aussitôt à jour le prix estimé affiché.",
+											"AC2 : Dépasser le plafond ouvre une fenêtre de confirmation ; cliquer sur « Annuler » annule totalement l'action.",
+											"AC3 : Sans clé saisie, cliquer sur Générer affiche un message clair invitant à configurer une clé."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-002",
+										"title": "Prix estimé en direct, blocage au plafond (0,25 $) et message si aucune clé",
+										"needIds": ["BES-P6-002"],
+										"type": "limite",
+										"priority": "P0",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Une clé factice saisie dans Paramètres (ou aucune clé pour l'étape 2)."],
+										"steps": [
+											{
+												"action": "Dans l'onglet IA, passer la résolution de 1K à 4K puis 8K, activer la recherche Web, lancer une action dépassant 0,25 $ puis cliquer sur « Annuler » dans la confirmation.",
+												"expected": "Le montant en dollars évolue à chaque réglage et, après « Annuler », aucune génération ne démarre."
+											},
+											{
+												"action": "Effacer la clé dans Paramètres puis cliquer sur Générer.",
+												"expected": "Un message clair demande de configurer une clé personnelle, sans plantage."
+											}
+										],
+										"expectedResult": "Contrôle des dépenses IA clair et protecteur.",
+										"tags": ["pricing", "spend-guard", "byok", "p0"],
+										"automatedRef": "src/lib/__tests__/core.test.ts"
+									}
+								]
+							}
+						]
+					}
+				]
+			},
+			{
+				"id": "SM-6.2",
+				"name": "Les 8 fonctions IA, images de référence & comparateur de variantes",
+				"description": "Un test séparé pour chaque action IA (Générer, Modifier, Retoucher une zone, Agrandir, Sublimer l'éclairage, Séparer en calques, Détourer, Extraire relief/profondeur), plus les 14 références, la charte de marque et le comparateur de variantes.",
+				"tools": [
+					{
+						"id": "TL-6.2.1",
+						"name": "Onglet IA — 8 opérations testées une par une",
+						"description": "Vérification individuelle de chacune des 8 actions disponibles dans l'onglet IA.",
+						"features": [
+							{
+								"id": "FT-6.2.1.1",
+								"name": "Générer une image depuis un texte (14 formats, 0.5K à 8K & recherche Web)",
+								"summary": "Crée un nouveau calque à partir d'une description écrite avec choix du format (14 proportions), de la qualité, du niveau de réflexion et de la recherche Web (+0,014 $).",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/inspector/AiStudioTab.tsx",
+									"src/lib/aiClient.ts",
+									"src/lib/prompts.ts",
+									"src/store/slices/aiSlice.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/core.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P6-003",
+										"persona": "Concept Artist / Directeur Artistique",
+										"story": "En tant que créatif, je veux générer une image à partir d'un texte dans le format et la définition souhaités directement comme nouveau calque, avec annulation instantanée sans repayer.",
+										"businessValue": "critique",
+										"acceptanceCriteria": [
+											"AC1 : Cliquer dans la zone de texte ne fait apparaître aucune bordure orange vive et Ctrl+Entrée lance bien la création.",
+											"AC2 : L'image créée arrive en nouveau calque avec un point de coût dans la frise en bas ; Ctrl+Z / Ctrl+Y fonctionne aussitôt sans relancer l'IA.",
+											"AC3 : En cas de clé invalide ou de quota dépassé, un message d'erreur lisible s'affiche et le bouton redevient cliquable."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-003",
+										"title": "Génération IA 1K depuis texte, ajout en calque et Ctrl+Z / Ctrl+Y immédiat",
+										"needIds": ["BES-P6-003"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "byok",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Clé API valide configurée dans Paramètres."],
+										"steps": [
+											{
+												"action": "Cliquer dans le champ de description (vérifier qu'aucun contour orange vif n'apparaît), écrire « Tasse à espresso en céramique minimaliste sur lin chaud », choisir 1:1 en 1K et lancer Générer.",
+												"expected": "Une progression s'affiche puis l'image apparaît comme nouveau calque avec une pastille de coût dans la frise en bas."
+											},
+											{
+												"action": "Appuyer sur Ctrl+Z puis Ctrl+Y.",
+												"expected": "Le calque disparaît puis réapparaît instantanément sans relancer de génération."
+											}
+										],
+										"expectedResult": "Création IA fluide, réversible et visuellement propre.",
+										"tags": ["ai", "generate", "nb3", "byok"]
+									}
+								]
+							},
+							{
+								"id": "FT-6.2.1.2",
+								"name": "Modifier l'image par instruction écrite (Calque ou Image complète)",
+								"summary": "Transforme le calque actif ou toute l'image selon votre consigne tout en gardant la composition et en laissant le calque d'origine intact dessous.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/inspector/AiStudioTab.tsx",
+									"src/lib/aiClient.ts",
+									"src/lib/prompts.ts",
+									"src/store/slices/aiSlice.ts"
+								],
+								"userNeeds": [
+									{
+										"id": "BES-P6-004",
+										"persona": "Directeur Artistique / Retoucheur",
+										"story": "En tant que retoucheur, je veux demander un changement de matière ou d'ambiance sur mon image sans écraser mon calque original.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Le choix de source (Calque actif ou Image complète) modifie bien l'élément demandé.",
+											"AC2 : Le résultat est ajouté sur un nouveau calque au-dessus de l'original intact."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-004",
+										"title": "Modification IA sur un calque en gardant le cadrage et l'original intact",
+										"needIds": ["BES-P6-004"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "byok",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Image ouverte dans Composer et clé API valide configurée."],
+										"steps": [
+											{
+												"action": "Choisir le mode Modifier (Edit), source « Calque actif », écrire « Transformer la matière en cuivre brossé en gardant la forme exacte » puis lancer.",
+												"expected": "Un nouveau calque transformé se pose exactement par-dessus l'original qui reste intact si on masque le nouveau calque."
+											}
+										],
+										"expectedResult": "Modification contextuelle fidèle au cadrage et non destructive.",
+										"tags": ["ai", "edit", "multi-turn", "byok"]
+									}
+								]
+							},
+							{
+								"id": "FT-6.2.1.3",
+								"name": "Retouche ciblée par masque rouge (Inpaint sans toucher au reste de l'image)",
+								"summary": "Remplace uniquement la zone peinte au masque IA rouge en garantissant que tout le reste de l'image demeure strictement identique au pixel près.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/inspector/AiStudioTab.tsx",
+									"src/lib/maskComposite.ts",
+									"src/lib/aiClient.ts",
+									"src/store/slices/aiSlice.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/core.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P6-005",
+										"persona": "Retoucheur Photo / Illustrateur",
+										"story": "En tant que retoucheur, je veux peindre en rouge une petite zone à modifier par l'IA avec la certitude absolue que rien ne bouge en dehors de cette zone.",
+										"businessValue": "critique",
+										"acceptanceCriteria": [
+											"AC1 : En mode Masque IA, le pinceau dépose un voile rouge translucide bien distinct d'un coup de pinceau normal.",
+											"AC2 : Après lancement, seule la zone peinte en rouge change ; le reste de l'image reste identique au pixel près."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-005",
+										"title": "Retouche IA localisée au masque rouge sans altérer le reste de l'image",
+										"needIds": ["BES-P6-005"],
+										"type": "visuel",
+										"priority": "P1",
+										"cost": "byok",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Image ouverte dans Composer et clé API valide configurée."],
+										"steps": [
+											{
+												"action": "Prendre le Pinceau (B) en mode Masque IA, peindre une petite zone (environ 15 % de l'image), écrire « ajouter une petite cuillère en laiton » et lancer Inpaint.",
+												"expected": "Seule la zone rouge change ; en mettant le nouveau calque en mode de fusion Différence au-dessus de l'original, tout l'extérieur du masque est parfaitement noir (zéro changement)."
+											}
+										],
+										"expectedResult": "Retouche locale chirurgicale avec protection absolue hors masque.",
+										"tags": ["ai", "inpaint", "mask-composite", "byok"],
+										"automatedRef": "src/lib/__tests__/core.test.ts"
+									}
+								]
+							},
+							{
+								"id": "FT-6.2.1.4",
+								"name": "Agrandissement Haute Définition (Upscale IA)",
+								"summary": "Augmente la netteté et la définition (2K ou 4K) d'une petite image sans décaler le cadrage, sur un nouveau calque séparé.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/inspector/AiStudioTab.tsx",
+									"src/lib/prompts.ts",
+									"src/store/slices/aiSlice.ts"
+								],
+								"userNeeds": [
+									{
+										"id": "BES-P6-006",
+										"persona": "Photographe / Designer Print",
+										"story": "En tant que graphiste, je veux agrandir et affiner une image petite ou un peu floue sans déformer sa composition ni perdre l'original.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : L'agrandissement garde exactement le même cadrage, ajoute des détails fins et se place sur un nouveau calque."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-006",
+										"title": "Agrandissement IA 2K/4K en gardant exactement le cadrage d'origine",
+										"needIds": ["BES-P6-006"],
+										"type": "visuel",
+										"priority": "P2",
+										"cost": "byok",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Petite image (ex. 512×512) ouverte et clé API valide configurée."],
+										"steps": [
+											{
+												"action": "Sélectionner le mode Upscale, choisir 2K et lancer.",
+												"expected": "Un nouveau calque plus net apparaît, parfaitement aligné sur l'image d'origine."
+											}
+										],
+										"expectedResult": "Agrandissement net, aligné et réversible.",
+										"tags": ["ai", "upscale", "byok"]
+									}
+								]
+							},
+							{
+								"id": "FT-6.2.1.5",
+								"name": "Finition Photoréaliste après éclairage 3D (Render Polish)",
+								"summary": "Harmonise les reflets, ombres de contact et textures après un éclairage 3D Relight tout en pouvant figer l'arrière-plan.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/inspector/AiStudioTab.tsx",
+									"src/lib/prompts.ts",
+									"src/store/slices/aiSlice.ts"
+								],
+								"userNeeds": [
+									{
+										"id": "BES-P6-007",
+										"persona": "Directeur Artistique / Retoucheur 3D",
+										"story": "En tant que créatif, je veux lancer Render Polish après mon éclairage 3D pour unifier les reflets et les ombres de contact en un rendu photo réaliste.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : La passe Render Polish respecte la direction de la lumière posée dans Relight et crée un nouveau calque au-dessus de la scène."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-007",
+										"title": "Finition Render Polish sur le projet démo Mug avec éclairage latéral",
+										"needIds": ["BES-P6-007"],
+										"type": "visuel",
+										"priority": "P2",
+										"cost": "byok",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Projet démo « Mug 3D Relight » avec une lumière latérale visible et clé API valide."],
+										"steps": [
+											{
+												"action": "Lancer Render Polish avec l'option de verrouillage du fond activée.",
+												"expected": "Un nouveau calque sublimé apparaît en respectant la forme du mug et le côté d'où vient la lumière."
+											}
+										],
+										"expectedResult": "Finition photoréaliste fidèle à l'éclairage 3D choisi.",
+										"tags": ["ai", "render-polish", "relight", "byok"]
+									}
+								]
+							},
+							{
+								"id": "FT-6.2.1.6",
+								"name": "Séparation automatique en plusieurs calques (Explode)",
+								"summary": "Découpe ou crée directement une scène en plusieurs calques transparents séparés (fond, sujet, premier plan) prêts à être déplacés indépendamment.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/inspector/AiStudioTab.tsx",
+									"src/lib/aiLayerStack.ts",
+									"src/lib/prompts.ts",
+									"src/store/slices/aiSlice.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/core.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P6-008",
+										"persona": "Compositeur / Motion Designer",
+										"story": "En tant que créatif, je veux séparer une image (ou créer une affiche) directement en 3 calques superposés pour déplacer le sujet séparément du fond.",
+										"businessValue": "critique",
+										"acceptanceCriteria": [
+											"AC1 : L'opération produit 3 calques nommés dans le bon ordre avec transparence propre sur le sujet.",
+											"AC2 : Déplacer le sujet révèle un fond propre derrière lui sans trou noir."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-008",
+										"title": "Création en 3 calques séparés (Explode) déplaçables individuellement",
+										"needIds": ["BES-P6-008"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "byok",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Clé API valide configurée, mode Explode sélectionné (3 calques)."],
+										"steps": [
+											{
+												"action": "Lancer le modèle « 3-Layer Poster » en mode Explode, puis déplacer le calque sujet avec l'outil Déplacer (V).",
+												"expected": "3 calques distincts et nommés apparaissent dans le panneau Calques ; le sujet a un fond transparent propre et laisse voir le fond intact quand on le bouge."
+											}
+										],
+										"expectedResult": "Scène multi-calques transparente immédiatement exploitable.",
+										"tags": ["ai", "explode", "layers", "byok"]
+									}
+								]
+							},
+							{
+								"id": "FT-6.2.1.7",
+								"name": "Détourage automatique sur fond transparent (Cutout)",
+								"summary": "Extrait le sujet principal d'une photo sur un nouveau calque transparent propre, sans halo blanc autour des bords.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/inspector/AiStudioTab.tsx",
+									"src/lib/aiClient.ts",
+									"src/lib/prompts.ts",
+									"src/store/slices/aiSlice.ts"
+								],
+								"userNeeds": [
+									{
+										"id": "BES-P6-009",
+										"persona": "Photographe Produit / Graphiste",
+										"story": "En tant que graphiste, je veux détourer un sujet sur fond transparent en un clic sans frange opaque autour de la silhouette.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Cutout crée un nouveau calque transparent net, propre sur fond clair comme sur fond sombre."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-009",
+										"title": "Détourage IA d'un sujet photo et contrôle de la transparence",
+										"needIds": ["BES-P6-009"],
+										"type": "visuel",
+										"priority": "P1",
+										"cost": "byok",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Photo avec un sujet bien visible ouverte, clé API valide configurée."],
+										"steps": [
+											{
+												"action": "Lancer Cutout sur le calque photo puis masquer le calque original.",
+												"expected": "Le sujet apparaît seul sur le damier de transparence, avec des bords propres sans halo opaque."
+											}
+										],
+										"expectedResult": "Détourage propre prêt pour le montage.",
+										"tags": ["ai", "cutout", "alpha", "byok"]
+									}
+								]
+							},
+							{
+								"id": "FT-6.2.1.8",
+								"name": "Extraction des cartes de relief & profondeur pour débloquer l'éclairage 3D",
+								"summary": "Calcule automatiquement le relief (Normals) et la profondeur (Depth) d'une photo plate, les recale au pixel près sur la silhouette et active aussitôt l'éclairage 3D Relight.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/inspector/AiStudioTab.tsx",
+									"src/lib/perceptionAlign.ts",
+									"src/lib/prompts.ts",
+									"src/store/slices/aiSlice.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/core.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P6-010",
+										"persona": "Compositeur / Créatif 3D",
+										"story": "En tant que créatif, je veux extraire le relief et la profondeur d'une photo ordinaire pour pouvoir aussitôt la rééclairer en 3D sans décalage.",
+										"businessValue": "critique",
+										"acceptanceCriteria": [
+											"AC1 : Les cartes créées s'alignent exactement sur les contours de la photo sans décalage.",
+											"AC2 : Les petits badges N et D apparaissent sur le calque et déplacer une lumière (K) dans l'onglet Relight rééclaire aussitôt le sujet."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-010",
+										"title": "Extraction relief/profondeur sur photo plate puis rééclairage 3D immédiat",
+										"needIds": ["BES-P6-010"],
+										"type": "e2e",
+										"priority": "P1",
+										"cost": "byok",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Photo d'objet importée (sans cartes 3D au départ) et clé API valide."],
+										"steps": [
+											{
+												"action": "Lancer « Perception Maps » (Normals + Depth) sur le calque actif, puis ouvrir l'onglet Relight et bouger une lumière (K).",
+												"expected": "Les badges N/D s'affichent, l'éclairage suit parfaitement la forme de l'objet sans décalage et reste fluide."
+											}
+										],
+										"expectedResult": "Passage fluide d'une photo 2D plate à un éclairage 3D aligné.",
+										"tags": ["ai", "perception", "normals", "depth", "byok"]
+									}
+								]
+							}
+						]
+					},
+					{
+						"id": "TL-6.2.2",
+						"name": "Références visuelles (14 emplacements), Charte de marque & Comparateur de variantes",
+						"description": "Gestion de jusqu'à 14 images guides, mémorisation d'une palette de marque / bible de style et comparaison côte à côte de plusieurs résultats.",
+						"features": [
+							{
+								"id": "FT-6.2.2.1",
+								"name": "Images de référence (jusqu'à 14, rôles Sujet/Style/Texture/Cadrage)",
+								"summary": "Permet d'épingler jusqu'à 14 images de référence (depuis l'ordinateur ou un calque du document), de choisir leur rôle et de les activer ou désactiver une par une.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/inspector/RefsBrandTab.tsx",
+									"src/components/studio/inspector/AiStudioTab.tsx"
+								],
+								"userNeeds": [
+									{
+										"id": "BES-P6-011",
+										"persona": "Concept Artist / Directeur Artistique",
+										"story": "En tant que directeur artistique, je veux épingler jusqu'à 14 images de référence (issues de mes calques ou fichiers), préciser leur rôle et les activer/désactiver en un clic.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Ajouter le calque actif ou des fichiers PNG affiche leur vignette et augmente le compteur (x/14).",
+											"AC2 : Cliquer sur le badge de rôle change Sujet → Style → Texture → Cadrage ; désactiver une image baisse aussitôt le compteur actif."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-011",
+										"title": "Ajout de références (calque + fichiers), changement de rôle et compteur x/14",
+										"needIds": ["BES-P6-011"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Espace Générer ou onglets IA et Références visibles."],
+										"steps": [
+											{
+												"action": "Ajouter le calque actif puis 2 fichiers PNG en référence, changer le rôle de la 1re image en Style et désactiver la 2e.",
+												"expected": "Les 3 vignettes apparaissent, le rôle change bien et le compteur actif indique 2/14."
+											}
+										],
+										"expectedResult": "Gestion des références claire et synchronisée avec l'onglet IA.",
+										"tags": ["ai", "refs", "14-slots"]
+									}
+								]
+							},
+							{
+								"id": "FT-6.2.2.2",
+								"name": "Charte de marque (couleurs), Bible de style & profils de création",
+								"summary": "Mémorise des couleurs de marque, des consignes de style et un profil prédéfini (Libre, Pixel 16 Cozy, Pixel 32 Iso, Pack d'icônes, Stickers) réutilisés à chaque génération.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/inspector/RefsBrandTab.tsx",
+									"src/components/studio/panels/ModelsBiblePanel.tsx",
+									"src/lib/domainProfiles.ts",
+									"src/lib/seamlessAi.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/core.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P6-012",
+										"persona": "Designer de marque / Directeur Artistique",
+										"story": "En tant que designer, je veux définir ma palette de couleurs, ma bible de style et un profil créatif pour garder une unité visuelle sur toute une série.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Les couleurs ajoutées et le profil sélectionné restent mémorisés quand on change d'onglet."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-012",
+										"title": "Ajout de couleurs de marque, bible de style et changement de profil créatif",
+										"needIds": ["BES-P6-012"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Panneaux Références/Charte et Modèles/Bible ouverts."],
+										"steps": [
+											{
+												"action": "Ajouter 3 couleurs (#c4681e, #f9f6f1, #1e1815) dans la charte et changer le profil vers « Icon Pack » puis « Pixel 16 Cozy ».",
+												"expected": "Les pastilles de couleur et le profil choisi restent enregistrés même après un aller-retour sur un autre onglet."
+											}
+										],
+										"expectedResult": "Charte visuelle et profils de création conservés proprement.",
+										"tags": ["ai", "brand-kit", "style-bible", "domain-profiles"]
+									}
+								]
+							},
+							{
+								"id": "FT-6.2.2.3",
+								"name": "Comparateur de variantes (Batch) & envoi de la gagnante vers Composer",
+								"summary": "Lance 2 à 4 propositions en parallèle, les affiche côte à côte avec leur coût et durée, puis ouvre la meilleure directement dans Composer.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/viewport/BatchGridStage.tsx",
+									"src/store/slices/aiSlice.ts"
+								],
+								"userNeeds": [
+									{
+										"id": "BES-P6-013",
+										"persona": "Directeur Artistique",
+										"story": "En tant que directeur artistique, je veux comparer plusieurs variantes côte à côte et envoyer ma préférée dans l'espace Composer en un clic.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : La grille affiche chaque variante proprement avec son coût et son temps de création.",
+											"AC2 : Cliquer sur « Envoyer dans Composer » ouvre la variante en pleine résolution dans l'espace Composer."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-013",
+										"title": "Comparaison de 2 variantes IA côte à côte et envoi vers Composer",
+										"needIds": ["BES-P6-013"],
+										"type": "nominal",
+										"priority": "P2",
+										"cost": "byok",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Espace Générer ouvert sur le mode Comparateur (Batch) avec clé API valide."],
+										"steps": [
+											{
+												"action": "Lancer 2 variantes sur une description courte, puis cliquer pour promouvoir la variante n° 2 vers Composer.",
+												"expected": "Les 2 variantes apparaissent côte à côte avec leur coût total, puis la n° 2 s'ouvre comme calque pleine résolution dans Composer."
+											}
+										],
+										"expectedResult": "Comparaison de propositions et passage vers la retouche fluides.",
+										"tags": ["ai", "batch", "shootout", "byok"]
+									}
+								]
+							}
+						]
+					}
+				]
+			},
+			{
+				"id": "SM-6.3",
+				"name": "Sprite Forge — Ancres visuelles, retouche pixel, catalogue & détourage rose",
+				"description": "Vérification de chaque étape de l'atelier Sprites 2D : ancre Héros, tuile d'herbe raccordable, import PNG vérifié, échanges avec Composer, catalogue complet (76 objets / 97 images), raccords de terrain, recoloration gratuite, suppression du fond rose, contrôle qualité et survie après F5.",
+				"tools": [
+					{
+						"id": "TL-6.3.1",
+						"name": "Ancres Héros, tuile d'herbe & échanges avec l'espace Composer",
+						"description": "Étape 1 de Sprite Forge : choix du style, tuile sol sans couture, import d'images locales et aller-retour avec l'outil Crayon Pixel.",
+						"features": [
+							{
+								"id": "FT-6.3.1.1",
+								"name": "Écran Ancres Héros & Bible de style (clarté et verrouillage)",
+								"summary": "Permet de définir et verrouiller l'apparence du héros et le style du jeu dans une vue épurée, sans réglages en double dans les panneaux latéraux.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/sprite-forge/SpriteForgeStage.tsx",
+									"src/components/studio/sprite-forge/HeroAnchorsStage.tsx",
+									"src/components/studio/sprite-forge/SpriteStyleBibleView.tsx",
+									"src/lib/spriteForge.ts",
+									"src/store/spriteForgeStore.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/sprite-forge.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P6-014",
+										"persona": "Créateur de jeu indépendant / Pixel Artist",
+										"story": "En tant que créateur de jeu 2D, je veux définir et verrouiller mon personnage héros et mon style dans une interface claire, sans voir les mêmes boutons répétés deux fois.",
+										"businessValue": "critique",
+										"acceptanceCriteria": [
+											"AC1 : Aucun bouton ni réglage n'est dupliqué entre la zone centrale et le panneau droit ; les 3 étapes (Ancres → Catalogue → Monde) se lisent clairement.",
+											"AC2 : Verrouiller l'ancre Héros reflète bien cet état sur les étapes suivantes."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-014",
+										"title": "Lisibilité de l'étape Ancres Héros (sans doublons) et verrouillage du style",
+										"needIds": ["BES-P6-014"],
+										"type": "visuel",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Espace Générer ouvert sur Sprite Forge."],
+										"steps": [
+											{
+												"action": "Parcourir l'écran d'ancres et la bible de style, modifier une consigne puis verrouiller l'ancre Héros.",
+												"expected": "Présentation aérée, aucun réglage en double entre centre et colonne droite, et verrouillage conservé en passant au Catalogue."
+											}
+										],
+										"expectedResult": "Étape 1 Ancres claire, fluide et cohérente.",
+										"tags": ["sprite-forge", "anchors", "style-bible"],
+										"automatedRef": "src/lib/__tests__/sprite-forge.test.ts"
+									}
+								]
+							},
+							{
+								"id": "FT-6.3.1.2",
+								"name": "Tuile d'herbe / sol vue du dessus raccordable sans couture",
+								"summary": "Prépare une tuile de terrain vue strictement du dessus, conçue pour se répéter en grille continue sans ligne de raccord visible.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/spriteForge.ts",
+									"src/components/studio/sprite-forge/HeroAnchorsStage.tsx"
+								],
+								"automatedTests": ["src/lib/__tests__/sprite-forge.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P6-015",
+										"persona": "Pixel Artist / Créateur de niveaux 2D",
+										"story": "En tant que créateur de carte 2D, je veux vérifier ma tuile d'herbe répétée en mosaïque pour m'assurer qu'il n'y a aucune couture ni bordure parasite.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : L'aperçu répété en grille montre une texture d'herbe vue du dessus continue, sans ligne brutale entre deux tuiles."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-015",
+										"title": "Contrôle de la tuile sol/herbe en aperçu mosaïque sans couture",
+										"needIds": ["BES-P6-015"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Sprite Forge ouvert sur l'étape Ancres avec une tuile de sol chargée ou par défaut."],
+										"steps": [
+											{
+												"action": "Inspecter la tuile d'herbe dans l'aperçu répété en grille.",
+												"expected": "La texture vue du dessus couvre tout le carré et se répète proprement sans ligne de démarcation choquante."
+											}
+										],
+										"expectedResult": "Tuile de sol prête pour un décor de jeu 2D.",
+										"tags": ["sprite-forge", "grass-tile", "seamless"],
+										"automatedRef": "src/lib/__tests__/sprite-forge.test.ts"
+									}
+								]
+							},
+							{
+								"id": "FT-6.3.1.3",
+								"name": "Import d'une image PNG personnelle dans Sprite Forge (contrôle de validité)",
+								"summary": "Permet d'importer son propre dessin PNG dans un emplacement tout en refusant proprement un fichier corrompu ou aux proportions aberrantes.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/sprite-forge/pickImageFiles.ts",
+									"src/components/studio/sprite-forge/HeroAnchorsStage.tsx",
+									"src/store/spriteForgeStore.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/sprite-forge-expansion.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P6-016",
+										"persona": "Pixel Artist",
+										"story": "En tant que pixel artist, je veux importer mes propres sprites PNG dans Sprite Forge en étant averti si je choisis un fichier invalide ou mal proportionné.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Un PNG carré valide (ex. 64×64) s'affiche aussitôt dans l'emplacement choisi.",
+											"AC2 : Un fichier texte renommé en .png (ou d'une forme extrême) affiche un avertissement clair sans effacer l'image précédente."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-016",
+										"title": "Import d'un PNG valide 64×64 puis rejet propre d'un faux fichier .png",
+										"needIds": ["BES-P6-016"],
+										"type": "limite",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Sur votre ordinateur : un vrai PNG 64×64 et un fichier texte renommé « faux.png »."],
+										"steps": [
+											{
+												"action": "Importer le vrai PNG 64×64 dans l'ancre Héros, puis tenter d'importer « faux.png ».",
+												"expected": "Le vrai PNG s'affiche nettement ; « faux.png » est refusé avec un message explicite et le héros précédent reste intact."
+											}
+										],
+										"expectedResult": "Import PNG protégé contre les fichiers invalides.",
+										"tags": ["sprite-forge", "png-import", "dim-check"]
+									}
+								]
+							},
+							{
+								"id": "FT-6.3.1.4",
+								"name": "Envoi direct d'un calque Composer vers Sprite Forge",
+								"summary": "Transfère le calque actif dessiné dans Composer directement dans un emplacement de Sprite Forge, sans avoir à enregistrer de fichier intermédiaire.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/store/studioStore.ts",
+									"src/store/spriteForgeStore.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/sprite-forge-expansion.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P6-017",
+										"persona": "Pixel Artist / Illustrateur",
+										"story": "En tant qu'illustrateur, je veux envoyer un dessin fait dans Composer directement vers Sprite Forge pour m'en servir de référence sans exporter de PNG temporaire.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Lancer « Envoyer vers Sprite Forge » transfère le calque avec sa transparence intacte dans l'emplacement choisi."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-017",
+										"title": "Transfert direct d'un calque peint dans Composer vers Sprite Forge",
+										"needIds": ["BES-P6-017"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Un dessin pixel-art peint sur fond transparent dans Composer."],
+										"steps": [
+											{
+												"action": "Cliquer sur « Envoyer vers Sprite Forge » puis aller dans l'espace Générer > Sprite Forge.",
+												"expected": "Le dessin arrive dans la Forge avec son fond transparent intact."
+											}
+										],
+										"expectedResult": "Transfert Composer → Sprite Forge direct et fidèle.",
+										"tags": ["sprite-forge", "bridge", "studio-to-forge"]
+									}
+								]
+							},
+							{
+								"id": "FT-6.3.1.5",
+								"name": "Retouche au Crayon Pixel (N) avec mise à jour automatique dans Sprite Forge",
+								"summary": "Ouvre un sprite de la Forge dans Composer avec l'outil Crayon Pixel (N) et met automatiquement à jour la vignette dans Sprite Forge dès votre retour.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/sprite-forge/HeroAnchorsStage.tsx",
+									"src/store/spriteForgeStore.ts",
+									"src/store/studioStore.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/sprite-forge-expansion.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P6-018",
+										"persona": "Pixel Artist",
+										"story": "En tant que pixel artist, je veux cliquer sur « Pixel Paint » sur mon héros, corriger quelques pixels à la main dans Composer et retrouver aussitôt mes retouches dans Sprite Forge.",
+										"businessValue": "critique",
+										"acceptanceCriteria": [
+											"AC1 : Cliquer sur « Pixel Paint » ouvre le sprite dans Composer avec le Crayon Pixel (N) déjà sélectionné.",
+											"AC2 : Peindre une marque visible puis revenir dans Sprite Forge met automatiquement à jour l'ancre sans réimport."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-018",
+										"title": "Aller-retour Pixel Paint (N) avec mise à jour automatique du héros dans la Forge",
+										"needIds": ["BES-P6-018"],
+										"type": "e2e",
+										"priority": "P0",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Une image chargée dans l'emplacement Héros de Sprite Forge."],
+										"steps": [
+											{
+												"action": "Cliquer sur « Pixel Paint » sur le héros, dessiner un détail rouge vif au Crayon Pixel (N) dans Composer, puis revenir dans Générer > Sprite Forge.",
+												"expected": "L'image du héros dans Sprite Forge affiche aussitôt le détail rouge dessiné, sans aucune manipulation de fichier."
+											}
+										],
+										"expectedResult": "Boucle de retouche pixel-art transparente et sans friction.",
+										"tags": ["sprite-forge", "pixel-repaint", "auto-sync", "p0"],
+										"automatedRef": "src/lib/__tests__/sprite-forge-expansion.test.ts"
+									}
+								]
+							}
+						]
+					},
+					{
+						"id": "TL-6.3.2",
+						"name": "Catalogue 76 objets / 97 images, raccords de terrain, recoloration, fond rose & sauvegarde",
+						"description": "Vérification individuelle de chaque outil du catalogue de sprites et de sa sauvegarde automatique locale.",
+						"features": [
+							{
+								"id": "FT-6.3.2.1",
+								"name": "Catalogue complet de 76 objets / 97 images (animations 4 directions, personnages, bâtiments)",
+								"summary": "Présente tous les éléments d'un jeu 2D (héros animé dans 4 directions, villageois, terrains, maisons, arbres et objets) avec leurs dimensions et leur avancement.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/sprite-forge/AssetCatalogStage.tsx",
+									"src/components/studio/sprite-forge/SpritePackGridView.tsx",
+									"src/components/studio/sprite-forge/SpriteInspectorView.tsx",
+									"src/lib/spriteCatalog.ts",
+									"src/lib/spriteBlueprint.ts"
+								],
+								"automatedTests": [
+									"src/lib/__tests__/sprite-forge-expansion.test.ts",
+									"src/lib/__tests__/sprite-world-full.test.ts"
+								],
+								"userNeeds": [
+									{
+										"id": "BES-P6-019",
+										"persona": "Développeur Jeu 2D",
+										"story": "En tant que créateur de jeu 2D, je veux parcourir et filtrer tout mon catalogue de 76 éléments / 97 images et voir chaque animation 4 directions en aperçu.",
+										"businessValue": "critique",
+										"acceptanceCriteria": [
+											"AC1 : Toutes les catégories (Personnages, Animations, Terrains, Bâtiments, Décors) s'ouvrent proprement avec leurs tailles attendues et un aperçu lisible."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-019",
+										"title": "Navigation dans le catalogue complet (76 objets / 97 images) et aperçu animé",
+										"needIds": ["BES-P6-019"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Sprite Forge ouvert sur l'étape Catalogue."],
+										"steps": [
+											{
+												"action": "Parcourir et filtrer chaque catégorie du catalogue, puis cliquer sur une planche d'animation 4 directions pour l'inspecter.",
+												"expected": "Toutes les catégories sont présentes (76 éléments / 97 images), les dimensions sont affichées et l'aperçu animé tourne proprement."
+											}
+										],
+										"expectedResult": "Catalogue complet clair, navigable et cohérent.",
+										"tags": ["sprite-forge", "catalog", "76-items"],
+										"automatedRef": "src/lib/__tests__/sprite-world-full.test.ts"
+									}
+								]
+							},
+							{
+								"id": "FT-6.3.2.2",
+								"name": "Raccords automatiques de terrain (Auto-Tile 16 formes)",
+								"summary": "Assemble automatiquement les coins, virages et bords des chemins, pelouses et plans d'eau sans cassure visuelle.",
+								"status": "stable",
+								"sourceFiles": ["src/lib/spriteAutotile.ts"],
+								"automatedTests": ["src/lib/__tests__/sprite-world-full.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P6-020",
+										"persona": "Créateur de niveaux 2D",
+										"story": "En tant que créateur de carte, je veux que les chemins, bords d'eau et pelouses se raccordent proprement dans tous les virages et coins.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Dans l'aperçu du village, les coins, virages et bords de chemins/eau s'emboîtent sans coupure ni trou."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-020",
+										"title": "Continuité visuelle des raccords chemins, herbe et eau dans le village",
+										"needIds": ["BES-P6-020"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Aperçu du village Cloverpatch ouvert dans Sprite Forge."],
+										"steps": [
+											{
+												"action": "Observer les intersections, coins et bordures entre chemins, herbe et eau dans le village.",
+												"expected": "Chaque coin et bordure se raccorde proprement sans décalage ni carreau inversé."
+											}
+										],
+										"expectedResult": "Raccords automatiques de terrain nets et cohérents.",
+										"tags": ["sprite-forge", "autotile", "tilemap"],
+										"automatedRef": "src/lib/__tests__/sprite-world-full.test.ts"
+									}
+								]
+							},
+							{
+								"id": "FT-6.3.2.3",
+								"name": "Recoloration locale par palette (gratuite, sans appel IA)",
+								"summary": "Crée instantanément des variantes de couleur (vêtements, toits, saisons) localement à 0 € tout en gardant les contours et les ombres intacts.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/spriteRecolor.ts",
+									"src/components/studio/sprite-forge/SpriteInspectorView.tsx"
+								],
+								"automatedTests": ["src/lib/__tests__/sprite-forge-expansion.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P6-021",
+										"persona": "Développeur Jeu Indépendant",
+										"story": "En tant que créateur de jeu, je veux décliner mes personnages et décors en plusieurs palettes de couleurs instantanément et gratuitement.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Choisir une palette de recoloration transforme le sprite en moins d'une seconde sans clé API, en gardant des contours et ombres propres."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-021",
+										"title": "Recoloration gratuite d'un sprite avec conservation des contours et ombres",
+										"needIds": ["BES-P6-021"],
+										"type": "visuel",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Un sprite sélectionné dans l'inspecteur de Sprite Forge (même sans clé API)."],
+										"steps": [
+											{
+												"action": "Appliquer une palette de recoloration sur le sprite sélectionné.",
+												"expected": "La nouvelle variante colorée apparaît instantanément, avec la transparence, les contours et les ombres intacts."
+											}
+										],
+										"expectedResult": "Recoloration locale rapide, gratuite et soignée.",
+										"tags": ["sprite-forge", "recolor", "palette"],
+										"automatedRef": "src/lib/__tests__/sprite-forge-expansion.test.ts"
+									}
+								]
+							},
+							{
+								"id": "FT-6.3.2.4",
+								"name": "Suppression automatique du fond rose/magenta sans liseré",
+								"summary": "Efface totalement le fond rose vif utilisé lors de la génération (y compris entre les bras ou les jambes) et nettoie le liseré rose autour des bords sans abîmer les vêtements rouges ou cuivres.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/spriteWorldPipeline.ts",
+									"src/lib/spriteForge.ts"
+								],
+								"automatedTests": [
+									"src/lib/__tests__/sprite-world-full.test.ts",
+									"src/lib/__tests__/sprite-forge.test.ts"
+								],
+								"userNeeds": [
+									{
+										"id": "BES-P6-022",
+										"persona": "Développeur Jeu 2D",
+										"story": "En tant que créateur de sprites, je veux que le fond rose vif soit complètement effacé (même dans les trous fermés) sans aucun contour rose visible dans le jeu.",
+										"businessValue": "critique",
+										"acceptanceCriteria": [
+											"AC1 : Le fond rose extérieur et les zones roses fermées (ex. entre les jambes) deviennent 100 % transparents.",
+											"AC2 : Aucun liseré rose ne reste visible sur fond sombre ni sur l'herbe du village, et les habits rouges/cuivres restent intacts."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-022",
+										"title": "Détourage du fond rose/magenta (trous fermés et zéro halo rose)",
+										"needIds": ["BES-P6-022"],
+										"type": "visuel",
+										"priority": "P0",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Un sprite détouré depuis un fond rose affiché sur fond sombre et dans le village Cloverpatch."],
+										"steps": [
+											{
+												"action": "Zoomer sur les bords et les espaces fermés (entre bras/jambes) du sprite sur fond sombre puis dans le village sur l'herbe.",
+												"expected": "Fond et trous intérieurs totalement transparents, zéro liseré magenta, et teintes rouges/chaudes du personnage intactes."
+											}
+										],
+										"expectedResult": "Suppression du fond rose propre et sans frange résiduelle.",
+										"tags": ["sprite-forge", "chroma-key", "pink-removal", "defringe", "p0"],
+										"automatedRef": "src/lib/__tests__/sprite-world-full.test.ts"
+									}
+								]
+							},
+							{
+								"id": "FT-6.3.2.5",
+								"name": "Contrôle qualité automatique de chaque sprite",
+								"summary": "Vérifie automatiquement que chaque sprite n'est ni vide, ni coupé au bord, ni bloqué sur un fond opaque, et affiche un indicateur clair.",
+								"status": "stable",
+								"sourceFiles": ["src/lib/spriteWorldQa.ts"],
+								"automatedTests": ["src/lib/__tests__/sprite-world-full.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P6-023",
+										"persona": "Développeur Jeu 2D",
+										"story": "En tant que créateur produisant près de 100 sprites, je veux qu'un contrôle qualité automatique signale immédiatement ceux qui sont vides, coupés au bord ou mal détourés.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Un sprite défectueux (vide, rogné au bord ou sans transparence) affiche une alerte précise dans l'inspecteur.",
+											"AC2 : Un sprite centré et propre affiche un voyant validé."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-023",
+										"title": "Affichage des voyants de contrôle qualité automatique des sprites",
+										"needIds": ["BES-P6-023"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Sprite Forge ouvert sur l'inspecteur du monde avec des sprites chargés."],
+										"steps": [
+											{
+												"action": "Inspecter les badges qualité sur un sprite bien détouré, puis importer temporairement une image opaque sans transparence pour observer la réaction.",
+												"expected": "Le sprite propre est marqué valide ; l'image opaque remonte immédiatement un avertissement clair sur l'absence de transparence."
+											}
+										],
+										"expectedResult": "Garde-fou qualité fiable et compréhensible sur tout le pack.",
+										"tags": ["sprite-forge", "qa", "deterministic"],
+										"automatedRef": "src/lib/__tests__/sprite-world-full.test.ts"
+									}
+								]
+							},
+							{
+								"id": "FT-6.3.2.6",
+								"name": "Sauvegarde automatique de Sprite Forge (survie après F5)",
+								"summary": "Mémorise automatiquement vos ancres, consignes de style et sprites dans le navigateur pour qu'un rafraîchissement (F5) ne perde rien, avec confirmation avant réinitialisation.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/spriteForgePersistence.ts",
+									"src/lib/spriteWorldPersistence.ts",
+									"src/store/spriteForgeStore.ts",
+									"src/store/spriteWorldStore.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/sprite-forge-expansion.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P6-024",
+										"persona": "Développeur Jeu Indépendant",
+										"story": "En tant qu'utilisateur de Sprite Forge, je veux que mes ancres et sprites survivent à un rechargement de page (F5) sans rien perdre.",
+										"businessValue": "critique",
+										"acceptanceCriteria": [
+											"AC1 : Importer une ancre et modifier le style, attendre 1 seconde puis appuyer sur F5 restitue tout à l'identique.",
+											"AC2 : Le bouton de réinitialisation demande une confirmation avant d'effacer."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-024",
+										"title": "Persistance complète des ancres et sprites après rechargement F5",
+										"needIds": ["BES-P6-024"],
+										"type": "persistance",
+										"priority": "P0",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Sprite Forge ouvert."],
+										"steps": [
+											{
+												"action": "Modifier le texte de style, importer une image d'ancre Héros, attendre 1 seconde, appuyer sur F5 puis rouvrir Générer > Sprite Forge.",
+												"expected": "Le texte de style, l'image du héros et le contenu du pack reviennent intacts."
+											}
+										],
+										"expectedResult": "Aucune perte de travail lors d'un rechargement de page.",
+										"tags": ["sprite-forge", "persistence", "indexeddb", "p0"]
+									}
+								]
+							}
+						]
+					}
+				]
+			},
+			{
+				"id": "SM-6.4",
+				"name": "Village jouable Cloverpatch & export du pack jeu (ZIP)",
+				"description": "Inspection du village par catégorie, test en direct du personnage dans le village (clavier et clic) et export ZIP prêt pour un moteur de jeu.",
+				"tools": [
+					{
+						"id": "TL-6.4.1",
+						"name": "Inspecteur du village & scène jouable Cloverpatch",
+						"description": "Gestion de chaque élément du village avec régénération à l'unité, et terrain d'essai interactif pour promener le héros.",
+						"features": [
+							{
+								"id": "FT-6.4.1.1",
+								"name": "Inspecteur du village & régénération d'un seul élément",
+								"summary": "Affiche chaque bâtiment, personnage ou décor avec son état qualité et permet de refaire ou retoucher un seul élément raté sans tout recommencer.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/sprite-forge/CloverpatchWorldStage.tsx",
+									"src/components/studio/sprite-forge/SpriteWorldInspector.tsx",
+									"src/lib/spriteWorldGenerator.ts",
+									"src/lib/spriteWorldPipeline.ts",
+									"src/store/spriteWorldStore.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/sprite-world-full.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P6-025",
+										"persona": "Créateur de Jeu 2D",
+										"story": "En tant que créateur de jeu, je veux inspecter chaque bâtiment ou personnage de mon village et pouvoir refaire uniquement celui qui ne me plaît pas.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : L'inspecteur affiche chaque catégorie avec l'état qualité, les dimensions et les boutons Régénérer / Retoucher.",
+											"AC2 : Interrompre une génération en cours garde tous les sprites déjà réussis."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-025",
+										"title": "Navigation dans l'inspecteur du village et actions par élément",
+										"needIds": ["BES-P6-025"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Étape Monde / Cloverpatch ouverte dans Sprite Forge."],
+										"steps": [
+											{
+												"action": "Parcourir les catégories dans l'inspecteur du village, cliquer sur une maison puis sur un villageois et vérifier les actions disponibles.",
+												"expected": "Les dimensions, l'indicateur qualité et les boutons pour retoucher ou régénérer cet élément seul sont clairs et accessibles."
+											}
+										],
+										"expectedResult": "Gestion claire et individuelle de chaque élément du village.",
+										"tags": ["sprite-world", "cloverpatch", "inspector"],
+										"automatedRef": "src/lib/__tests__/sprite-world-full.test.ts"
+									}
+								]
+							},
+							{
+								"id": "FT-6.4.1.2",
+								"name": "Test jouable du village Cloverpatch (clavier, clic, profondeur et pixels nets)",
+								"summary": "Permet de faire marcher le héros dans le village au clavier ou en cliquant à l'écran, avec contournement des obstacles, passage devant/derrière les arbres et affichage pixel-art net.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/sprite-forge/SpriteWorldPreviewView.tsx",
+									"src/lib/cloverpatch/world.ts",
+									"src/lib/cloverpatch/renderer.ts",
+									"src/lib/cloverpatch/pathfinding.ts",
+									"src/lib/cloverpatch/village.ts",
+									"src/lib/cloverpatch/previewController.ts",
+									"src/lib/cloverpatch/assets.ts",
+									"src/lib/cloverpatch/catalog.ts",
+									"src/lib/cloverpatch/types.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/sprite-world-full.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P6-026",
+										"persona": "Créateur de Jeu 2D",
+										"story": "En tant que créateur, je veux promener mon personnage dans le village pour vérifier la netteté des pixels, les collisions avec les maisons et le passage devant/derrière les arbres avant d'exporter.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Les flèches / ZQSD / WASD déplacent le personnage et un clic lointain le fait contourner les obstacles automatiquement.",
+											"AC2 : Les pixels restent nets sans flou et le personnage passe bien derrière puis devant un arbre selon sa hauteur.",
+											"AC3 : Revenir dans l'espace Composer arrête proprement la scène sans ralentir l'application."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-026",
+										"title": "Promenade dans le village Cloverpatch (clavier, clic, obstacles et retour Composer)",
+										"needIds": ["BES-P6-026"],
+										"type": "perf-gpu",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Aperçu jouable du village Cloverpatch ouvert."],
+										"steps": [
+											{
+												"action": "Déplacer le héros au clavier autour d'une maison et derrière un arbre, puis cliquer sur un point éloigné de la place.",
+												"expected": "Le personnage s'arrête contre les murs, contourne les obstacles en marchant vers le clic, passe correctement derrière/devant les arbres et reste net et fluide."
+											},
+											{
+												"action": "Basculer vers l'espace de travail Composer.",
+												"expected": "Transition propre et fluide sans ralentissement résiduel."
+											}
+										],
+										"expectedResult": "Terrain d'essai jouable fluide et fidèle à un vrai jeu 2D.",
+										"tags": ["cloverpatch", "playable", "pathfinding", "pixel-crisp"]
+									}
+								]
+							}
+						]
+					},
+					{
+						"id": "TL-6.4.2",
+						"name": "Export du pack jeu complet (archive ZIP)",
+						"description": "Création locale d'une archive ZIP contenant toutes les images PNG transparentes rangées et le fichier récapitulatif pack.json.",
+						"features": [
+							{
+								"id": "FT-6.4.2.1",
+								"name": "Export de l'archive ZIP complète (pack.json + images PNG transparentes)",
+								"summary": "Télécharge une archive ZIP prête à l'emploi pour Godot, Unity ou Phaser contenant tous les PNG détourés et le fichier pack.json.",
+								"status": "stable",
+								"sourceFiles": ["src/lib/spriteWorldZip.ts"],
+								"automatedTests": ["src/lib/__tests__/sprite-world-full.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P6-027",
+										"persona": "Développeur Jeu 2D",
+										"story": "En tant que développeur jeu, je veux exporter tout mon pack en un ZIP propre contenant mes PNG transparents et pack.json prêts à importer dans mon moteur de jeu.",
+										"businessValue": "critique",
+										"acceptanceCriteria": [
+											"AC1 : Le fichier ZIP se décompresse sans erreur sous Windows ou macOS.",
+											"AC2 : Le dossier extrait contient pack.json et les images PNG transparentes sans fond rose."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P6-027",
+										"title": "Export ZIP du pack de sprites, décompression et contrôle des PNG",
+										"needIds": ["BES-P6-027"],
+										"type": "interop",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Un pack Sprite Forge / Cloverpatch contenant des sprites prêts."],
+										"steps": [
+											{
+												"action": "Cliquer sur « Exporter Pack ZIP », décompresser le fichier sur votre ordinateur, vérifier la présence de pack.json et ouvrir 2 images PNG dans ImageLab.",
+												"expected": "Archive décompressée sans erreur, pack.json lisible et PNG propres sur fond transparent sans trace rose."
+											}
+										],
+										"expectedResult": "Export ZIP propre et directement utilisable dans un moteur 2D.",
+										"tags": ["sprite-world", "zip", "export", "pack-json"],
+										"automatedRef": "src/lib/__tests__/sprite-world-full.test.ts"
+									}
+								]
+							}
+						]
+					}
+				]
+			}
+		]
+	}
+}

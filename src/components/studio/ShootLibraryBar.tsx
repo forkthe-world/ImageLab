@@ -2,7 +2,7 @@
 // -----------------------------------------------------------------
 // Description: Capture One-style shoot folder browser with progressive thumbnails,
 // 1-5 star ratings, Pick/Reject flags, Live Tether Watch, Session Look Sync, and
-// non-destructive .imagelab sidecars.
+// non-destructive .ilb sidecars.
 
 import {
 	Check,
@@ -179,7 +179,7 @@ function ShootToolbar({ isGrid }: { isGrid: boolean }) {
 							className={`ds-btn h-6 gap-1 px-2 text-[10.5px] ${
 								liveWatch ? 'ds-btn-primary' : 'ds-btn-secondary'
 							}`}
-							title="Poll folder every 2s for new tethered shots"
+							title="Watch folder every 2s for newly saved shots"
 						>
 							<Radio className={`h-3 w-3 ${liveWatch ? 'animate-pulse' : ''}`} aria-hidden="true" />
 							<span>{t('shootLiveWatch')}</span>
@@ -239,7 +239,7 @@ function ShootToolbar({ isGrid }: { isGrid: boolean }) {
 						type="button"
 						onClick={() => void saveActiveSidecar()}
 						className="ds-btn ds-btn-secondary h-6 gap-1 px-2 text-[10.5px]"
-						title="Save non-destructive .imagelab sidecar into shoot folder"
+						title="Save non-destructive .ilb sidecar into shoot folder"
 					>
 						<Save className="h-3 w-3" aria-hidden="true" />
 						<span>{t('shootSaveSidecar')}</span>
@@ -397,7 +397,7 @@ export function ShootContactSheet({ forceVisible = false }: { forceVisible?: boo
 								}}
 								className={`bg-surface flex flex-col overflow-hidden rounded border text-left transition-colors ${
 									isAct
-										? 'border-accent ring-accent ring-1'
+										? 'border-border-strong ring-border-strong ring-1'
 										: 'border-border-subtle hover:border-border-strong'
 								}`}
 							>
@@ -458,9 +458,9 @@ export function ShootContactSheet({ forceVisible = false }: { forceVisible?: boo
 									}}
 									className={`bg-surface group relative flex cursor-pointer flex-col overflow-hidden rounded border transition-colors ${
 										isActive
-											? 'border-accent ring-accent ring-1'
+											? 'border-border-strong ring-border-strong ring-1'
 											: isSelected
-												? 'border-accent/70 bg-accent-soft'
+												? 'border-transparent bg-accent-soft'
 												: 'border-border-subtle hover:border-border-strong'
 									} ${item.flag === 'reject' ? 'opacity-50' : ''}`}
 								>
@@ -488,9 +488,22 @@ export function ShootContactSheet({ forceVisible = false }: { forceVisible?: boo
 												}
 											/>
 										</div>
+										{item.isRaw && (
+											<span
+												title={
+													item.hasPairedJpeg
+														? `${item.rawFormat ?? 'RAW'} + paired JPEG stacked`
+														: `${item.rawFormat ?? 'RAW'} sensor file`
+												}
+												className="bg-surface/90 text-accent border-border-strong font-mono-num absolute bottom-1.5 left-1.5 rounded border px-1 py-0.5 text-[8.5px] font-semibold tracking-tight backdrop-blur-xs"
+											>
+												{item.rawFormat ?? 'RAW'}
+												{item.hasPairedJpeg ? '+JPG' : ''}
+											</span>
+										)}
 										{item.hasSidecar && (
 											<span
-												title="Has .imagelab sidecar"
+												title="Has .ilb sidecar"
 												className="bg-accent text-on-accent absolute top-1.5 right-1.5 rounded px-1 py-0.5 text-[9px] font-semibold"
 											>
 												IL
@@ -570,7 +583,7 @@ export function ShootFilmstripDrawer() {
 								onClick={() => switchDocument(doc.id)}
 								className={`bg-surface flex h-[50px] w-[76px] shrink-0 flex-col overflow-hidden rounded border ${
 									isAct
-										? 'border-accent ring-accent ring-1'
+										? 'border-border-strong ring-border-strong ring-1'
 										: 'border-border-subtle hover:border-border-strong'
 								}`}
 							>
@@ -685,9 +698,9 @@ export function ShootFilmstripDrawer() {
 									}}
 									className={`bg-surface relative flex h-[92px] w-[112px] shrink-0 cursor-pointer flex-col overflow-hidden rounded border transition-colors ${
 										isActive
-											? 'border-accent ring-accent ring-1'
+											? 'border-border-strong ring-border-strong ring-1'
 											: isSelected
-												? 'border-accent/70 bg-accent-soft'
+												? 'border-transparent bg-accent-soft'
 												: 'border-border-subtle hover:border-border-strong'
 									} ${item.flag === 'reject' ? 'opacity-45' : ''}`}
 								>
@@ -715,9 +728,22 @@ export function ShootFilmstripDrawer() {
 												}
 											/>
 										</div>
+										{item.isRaw && (
+											<span
+												title={
+													item.hasPairedJpeg
+														? `${item.rawFormat ?? 'RAW'} + paired JPEG stacked`
+														: `${item.rawFormat ?? 'RAW'} sensor file`
+												}
+												className="bg-surface/90 text-accent border-border-strong font-mono-num absolute bottom-1 left-1 rounded border px-1 text-[8px] font-semibold tracking-tight backdrop-blur-xs"
+											>
+												{item.rawFormat ?? 'RAW'}
+												{item.hasPairedJpeg ? '+JPG' : ''}
+											</span>
+										)}
 										{item.hasSidecar && (
 											<span
-												title="Has .imagelab sidecar"
+												title="Has .ilb sidecar"
 												className="bg-accent text-on-accent absolute top-1 right-1 rounded px-1 text-[8.5px] font-semibold"
 											>
 												IL

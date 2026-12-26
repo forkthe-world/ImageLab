@@ -183,7 +183,7 @@ export function ProceduralControls({
 					value={spec.seed}
 					onChange={(e) => onChange({ seed: e.target.value }, false)}
 					onBlur={() => onChange({ seed: spec.seed || makeRandomSeed(generator.id) }, true)}
-					className="bg-surface border-border-subtle focus:border-accent h-7 min-w-0 flex-1 rounded border px-2 font-mono text-[11px] outline-none"
+					className="bg-surface border-border-subtle focus:border-border-strong h-7 min-w-0 flex-1 rounded border px-2 font-mono text-[11px] outline-none"
 				/>
 				<button
 					type="button"
@@ -208,7 +208,7 @@ export function ProceduralControls({
 								key={preset.id}
 								type="button"
 								onClick={() => handleApplyPreset(idx)}
-								className="bg-surface border-border-subtle hover:bg-hover hover:border-accent/60 rounded border px-2 py-0.5 text-[10.5px] transition-colors"
+								className="bg-surface border-border-subtle hover:bg-hover hover:border-border-strong rounded border px-2 py-0.5 text-[10.5px] transition-colors"
 							>
 								{preset.name}
 							</button>

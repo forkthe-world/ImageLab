@@ -1,7 +1,9 @@
 // Native & File System Access Handle Registry
 // ----------------------------------------------
 // Description: Tracks per-document native Tauri paths and browser FileSystemFileHandle references
-// so Ctrl+S saves directly in-place into an open .imagelab file, while Save As prompts a new file.
+// so Ctrl+S saves directly in-place into an open .ilb/.imagelab file, while Save As prompts a new file.
+
+import { IMAGELAB_MIMETYPE, PROJECT_FILE_EXT } from './container'
 
 import { saveBytesWithPicker } from './localFiles'
 import {
@@ -54,7 +56,7 @@ export async function openProjectWithHandle(): Promise<{
 				{
 					description: 'ImageLab Project, PSD, or Image',
 					accept: {
-						'application/vnd.imagelab+zip': ['.imagelab'],
+						'application/vnd.imagelab+zip': ['.ilb', '.imagelab'],
 						'image/vnd.adobe.photoshop': ['.psd'],
 						'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.avif', '.svg']
 					}
@@ -94,7 +96,7 @@ export async function saveBytesToDocHandle(
 		const picked = await pickNativeSaveFile({
 			filename: suggestedName,
 			description: 'ImageLab Project',
-			extensions: ['.imagelab']
+			extensions: [`.${PROJECT_FILE_EXT}`]
 		})
 		if (!picked) return { saved: false }
 		await writeNativeFileBinary(picked.path, bytes)
@@ -124,7 +126,7 @@ export async function saveBytesToDocHandle(
 				types: [
 					{
 						description: 'ImageLab Project',
-						accept: { 'application/vnd.imagelab+zip': ['.imagelab'] }
+						accept: { [IMAGELAB_MIMETYPE]: [`.${PROJECT_FILE_EXT}`] }
 					}
 				]
 			})
@@ -144,8 +146,8 @@ export async function saveBytesToDocHandle(
 		suggestedName,
 		bytes,
 		'ImageLab Project',
-		'application/vnd.imagelab+zip',
-		['.imagelab']
+		IMAGELAB_MIMETYPE,
+		[`.${PROJECT_FILE_EXT}`]
 	)
 	return { saved: ok, fileName: ok ? suggestedName : undefined }
 }

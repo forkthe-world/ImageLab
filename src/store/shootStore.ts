@@ -10,7 +10,15 @@ import { CURATED_DARKROOM_PRESETS, evaluateDarkroomRgb } from '../lib/darkroomMa
 import { DEFAULT_ADJUSTMENTS } from '../lib/demoProjects'
 import { createDocumentFromImages, stripFileExtension } from '../lib/documentFactory'
 import { fileToDataUrl, measureImageDataUrl } from '../lib/localFiles'
-import { saveBinaryFile } from '../lib/platform'
+import { ensureDefaultShootFolderNative, saveBinaryFile } from '../lib/platform'
+import {
+	decodeRawLinearBuffer,
+	ensureRawLayerHydrated,
+	extractRawPreviewAndExif
+} from '../lib/raw/rawDecoder'
+import { DEFAULT_RAW_DEVELOP, type RawExifMeta } from '../lib/raw/rawFormats'
+import { evaluateRawDevelopPixel, float16ToFloat32 } from '../lib/raw/rawMath'
+import { getCachedRawBuffer } from '../lib/raw/rawTextureCache'
 import { buildShootProofZip, type ProofExportItem } from '../lib/shootProofExport'
 import {
 	applyLookToDocument,
@@ -58,6 +66,7 @@ export interface ShootStoreState {
 
 	openFolderWithPicker: () => Promise<boolean>
 	openFolderByNativePath: (folderPath: string, folderName: string) => Promise<boolean>
+	ensureAutoSessionFolder: (cameraLabel?: string) => Promise<boolean>
 	openFolderFromFileList: (files: FileList) => Promise<void>
 	refreshFolder: (silent?: boolean) => Promise<void>
 	openShootItem: (itemId: string) => Promise<void>
@@ -142,7 +151,55 @@ async function renderGradedDocumentBytes(
 		doc.layers.find((l) => l.id === doc.selectedLayerId && l.visible && l.srcDataUrl) ??
 		doc.layers.find((l) => l.visible && l.srcDataUrl) ??
 		doc.layers[0]
-	if (!raster?.srcDataUrl) return null
+	if (!raster) return null
+	const rawBuf = raster.rawSpec ? getCachedRawBuffer(raster.rawSpec.rawAssetId) : null
+	if (rawBuf && raster.rawSpec) {
+		const srcW = Math.max(1, rawBuf.width)
+		const srcH = Math.max(1, rawBuf.height)
+		const scale = Math.min(1, maxEdge / Math.max(srcW, srcH))
+		const outW = Math.max(1, Math.round(srcW * scale))
+		const outH = Math.max(1, Math.round(srcH * scale))
+		const canvas = document.createElement('canvas')
+		canvas.width = outW
+		canvas.height = outH
+		const ctx = canvas.getContext('2d', { willReadFrequently: true })
+		if (!ctx) return null
+		const imgData = ctx.createImageData(outW, outH)
+		const d = imgData.data
+		const dev = { ...DEFAULT_RAW_DEVELOP, ...raster.rawSpec.develop }
+		const asShotK = raster.rawSpec.asShotKelvin ?? 5500
+		const asShotT = raster.rawSpec.asShotTint ?? 0
+		const adj = raster.adjustments
+		for (let y = 0; y < outH; y++) {
+			const sy = Math.min(srcH - 1, Math.floor((y / outH) * srcH))
+			const uvY = (y + 0.5) / outH
+			for (let x = 0; x < outW; x++) {
+				const sx = Math.min(srcW - 1, Math.floor((x / outW) * srcW))
+				const uvX = (x + 0.5) / outW
+				const si = (sy * srcW + sx) * 4
+				const lin: [number, number, number] = [
+					float16ToFloat32(rawBuf.halfFloatRgba[si] ?? 0),
+					float16ToFloat32(rawBuf.halfFloatRgba[si + 1] ?? 0),
+					float16ToFloat32(rawBuf.halfFloatRgba[si + 2] ?? 0)
+				]
+				const srgb = evaluateRawDevelopPixel(lin, dev, asShotK, asShotT, uvX, uvY)
+				const [nr, ng, nb] = evaluateDarkroomRgb(srgb, adj)
+				const di = (y * outW + x) * 4
+				d[di] = Math.round(nr * 255)
+				d[di + 1] = Math.round(ng * 255)
+				d[di + 2] = Math.round(nb * 255)
+				d[di + 3] = 255
+			}
+		}
+		ctx.putImageData(imgData, 0, 0)
+		const blob = await new Promise<Blob | null>((resolve) =>
+			canvas.toBlob((b) => resolve(b), format, format === 'image/jpeg' ? 0.91 : undefined)
+		)
+		if (!blob) return null
+		const ab = await blob.arrayBuffer()
+		return { bytes: new Uint8Array(ab), width: outW, height: outH }
+	}
+	if (!raster.srcDataUrl) return null
 
 	const img = new Image()
 	await new Promise<void>((resolve, reject) => {
@@ -226,17 +283,46 @@ async function hydrateThumbnailsProgressively(
 		if (thumbSessionSeq !== seq) return
 		const batchIds = targetIds.slice(i, i + BATCH)
 		const currentItems = get().items
-		const updates = new Map<string, string>()
+		const updates = new Map<string, { thumbUrl?: string; exif?: RawExifMeta }>()
 
 		await Promise.all(
 			batchIds.map(async (id) => {
 				const item = currentItems.find((it) => it.id === id)
 				if (!item || item.thumbUrl) return
 				try {
+					if (item.isRaw) {
+						// Stacked RAW+JPEG: instant thumbnail from sibling JPEG
+						if (item.hasPairedJpeg && (item.pairedJpegFile || item.pairedJpegHandle)) {
+							const jpgFile =
+								item.pairedJpegFile ??
+								(item.pairedJpegHandle ? await item.pairedJpegHandle.getFile() : undefined)
+							if (jpgFile) {
+								const url = await createThumbnailObjectUrl(jpgFile, 320)
+								if (url) {
+									updates.set(id, { thumbUrl: url })
+									return
+								}
+							}
+						}
+						// Standalone RAW: extract embedded JPEG preview + EXIF (~5-20ms in Tauri, WASM in browser)
+						const file = item.nativePath
+							? undefined
+							: (item.file ?? (item.fileHandle ? await item.fileHandle.getFile() : undefined))
+						const preview = await extractRawPreviewAndExif(
+							{ name: item.name, nativePath: item.nativePath, file },
+							360
+						)
+						if (preview.thumbUrl) {
+							updates.set(id, { thumbUrl: preview.thumbUrl, exif: preview.exif })
+						} else if (preview.exif) {
+							updates.set(id, { exif: preview.exif })
+						}
+						return
+					}
 					const file = item.file ?? (item.fileHandle ? await item.fileHandle.getFile() : undefined)
 					if (!file) return
 					const url = await createThumbnailObjectUrl(file, 320)
-					if (url) updates.set(id, url)
+					if (url) updates.set(id, { thumbUrl: url })
 				} catch {
 					// Skip unreadable thumbnails
 				}
@@ -246,8 +332,13 @@ async function hydrateThumbnailsProgressively(
 		if (thumbSessionSeq !== seq || updates.size === 0) continue
 		set((s) => ({
 			items: s.items.map((it) => {
-				const nextUrl = updates.get(it.id)
-				return nextUrl && !it.thumbUrl ? { ...it, thumbUrl: nextUrl } : it
+				const upd = updates.get(it.id)
+				if (!upd) return it
+				return {
+					...it,
+					thumbUrl: !it.thumbUrl && upd.thumbUrl ? upd.thumbUrl : it.thumbUrl,
+					exif: upd.exif ?? it.exif
+				}
 			})
 		}))
 	}
@@ -259,10 +350,66 @@ async function loadDocumentForShootItem(item: ShootItem): Promise<StudioDocument
 		try {
 			const loaded = await loadProjectContainerAsync(sidecarBytes)
 			loaded.sourceFileName = item.sidecarFileName
+			if (item.isRaw) {
+				const rawLayer = loaded.layers.find((l) => Boolean(l.rawSpec))
+				if (rawLayer?.rawSpec) {
+					const file = item.nativePath
+						? undefined
+						: (item.file ?? (item.fileHandle ? await item.fileHandle.getFile() : undefined))
+					try {
+						await ensureRawLayerHydrated(
+							{
+								...rawLayer.rawSpec,
+								sourceNativePath: item.nativePath ?? rawLayer.rawSpec.sourceNativePath
+							},
+							file
+						)
+					} catch {
+						// Fallback to embedded preview dataUrl stored in the sidecar
+					}
+				}
+			}
 			return loaded
 		} catch {
 			// Fall back to raw photo if sidecar is invalid
 		}
+	}
+	if (item.isRaw) {
+		const file = item.nativePath
+			? undefined
+			: (item.file ?? (item.fileHandle ? await item.fileHandle.getFile() : undefined))
+		if (!item.nativePath && !file) return null
+		useStudioStore.getState().setStatusMessage(`Developing RAW ${item.name}…`)
+		const decoded = await decodeRawLinearBuffer(
+			{ name: item.name, nativePath: item.nativePath, file },
+			{ maxEdge: 2560 }
+		)
+		const doc = createDocumentFromImages([
+			{
+				name: item.name,
+				srcDataUrl: decoded.previewDataUrl,
+				width: decoded.rawSpec.fullWidth,
+				height: decoded.rawSpec.fullHeight
+			}
+		])
+		if (doc.layers[0]) {
+			doc.layers[0].rawSpec = {
+				...decoded.rawSpec,
+				format: item.rawFormat ?? decoded.rawSpec.format
+			}
+		}
+		if (decoded.rawSpec.exif) {
+			useShootStore.setState((s) => ({
+				items: s.items.map((it) => (it.id === item.id ? { ...it, exif: decoded.rawSpec.exif } : it))
+			}))
+		}
+		doc.sourceFileName = item.sidecarFileName
+		useStudioStore
+			.getState()
+			.setStatusMessage(
+				`RAW ${item.rawFormat ?? decoded.rawSpec.format} (${decoded.rawSpec.fullWidth}×${decoded.rawSpec.fullHeight})`
+			)
+		return doc
 	}
 	const file = item.file ?? (item.fileHandle ? await item.fileHandle.getFile() : undefined)
 	if (!file) return null
@@ -363,6 +510,14 @@ export const useShootStore = create<ShootStoreState>((set, get) => ({
 	openFolderByNativePath: async (folderPath, folderName) => {
 		const handle = createTauriShootDirectoryHandle(folderPath, folderName)
 		return loadPickedShootDirectory(handle, true, get, set)
+	},
+
+	ensureAutoSessionFolder: async (cameraLabel) => {
+		if (get().dirHandle?.nativeFolderPath) return true
+		const meta = await ensureDefaultShootFolderNative(cameraLabel)
+		if (!meta) return false
+		set({ autoSelectNewest: true })
+		return get().openFolderByNativePath(meta.path, meta.name)
 	},
 
 	openFolderFromFileList: async (files) => {

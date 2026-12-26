@@ -45,6 +45,7 @@ import {
 	LAYER_MODULE_CATALOG
 } from '../../../lib/layerModules'
 import { normalizeSelectedIds } from '../../../lib/layerSelection'
+import { computeLayerScaleInfo } from '../../../lib/layerScaleBake'
 import { countSmartSourceInstances } from '../../../lib/smartContainer'
 import { buildStarterProceduralSwatches } from '../../../lib/patternLibrary'
 import { estimateRequestCost, formatUsd } from '../../../lib/pricing'
@@ -56,8 +57,11 @@ import { PatternControls } from '../PatternControls'
 import { ProceduralControls } from '../ProceduralControls'
 import { LayerActionIcon } from '../StudioIcons'
 import { StudioSlider } from '../StudioSlider'
+import { FilterStackControls } from './FilterStackControls'
+import { VectorAppearanceSection } from './VectorAppearanceSection'
 import { GradientControls } from './GradientControls'
 import { LayerFxControls } from './LayerFxControls'
+import { RawDevelopControls } from './RawDevelopControls'
 import { ToneCurveEditor } from './ToneCurveEditor'
 
 type SectionKey = LayerModuleId | 'transform'
@@ -83,6 +87,7 @@ export function LayerInspectorTab() {
 	const savePatternFromActiveLayer = useStudioStore((s) => s.savePatternFromActiveLayer)
 	const setPatternDialogOpen = useStudioStore((s) => s.setPatternDialogOpen)
 	const rasterizeLayer = useStudioStore((s) => s.rasterizeLayer)
+	const bakeLayerScale = useStudioStore((s) => s.bakeLayerScale)
 	const openConvertLayerDialog = useStudioStore((s) => s.openConvertLayerDialog)
 	const extractAdjustmentsToLayer = useStudioStore((s) => s.extractAdjustmentsToLayer)
 	const enterSmartContainer = useStudioStore((s) => s.enterSmartContainer)
@@ -217,10 +222,31 @@ export function LayerInspectorTab() {
 	const isNearestSampling =
 		selectedLayer.pixelSampling === 'nearest' ||
 		(selectedLayer.pixelSampling !== 'smooth' && Boolean(selectedLayer.pixelSpec))
+	const filterCount = selectedLayer.filters?.length ?? 0
+	const perceptionMapFlags = [
+		selectedLayer.perception.normalDataUrl ? 'N' : null,
+		selectedLayer.perception.depthDataUrl ? 'D' : null,
+		selectedLayer.perception.segmentationDataUrl ? 'S' : null,
+		selectedLayer.perception.albedoDataUrl ? 'A' : null
+	].filter(Boolean) as string[]
+	const hasAnyPerceptionMap =
+		perceptionMapFlags.length > 0 ||
+		Boolean(
+			selectedLayer.perception.roughnessDataUrl ||
+			selectedLayer.perception.metallicDataUrl ||
+			selectedLayer.perception.aoDataUrl ||
+			selectedLayer.perception.emissiveDataUrl
+		)
 
-	const isOpen = (key: SectionKey) => !collapsed[key]
+	const isOpen = (key: SectionKey) => {
+		if (collapsed[key] !== undefined) return !collapsed[key]
+		// Keep empty optional modules collapsed by default so Props never opens to empty boxes
+		if (key === 'filters' && filterCount === 0) return false
+		if (key === 'perception' && !hasAnyPerceptionMap) return false
+		return true
+	}
 	const toggleSection = (key: SectionKey) =>
-		setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }))
+		setCollapsed((prev) => ({ ...prev, [key]: isOpen(key) }))
 
 	const sectionClass = (mod?: LayerModuleId) =>
 		`border-border-subtle border-t py-2 first:border-t-0 first:pt-0 ${
@@ -309,13 +335,14 @@ export function LayerInspectorTab() {
 	const traitPillClass = (active: boolean) =>
 		`inline-flex h-5 items-center gap-1 rounded border px-1.5 text-[9.5px] transition-colors ${
 			active
-				? 'bg-accent-soft border-accent text-accent font-medium'
+				? 'bg-accent-soft border-transparent text-accent-ink font-medium'
 				: 'border-border-subtle bg-well/60 hover:bg-hover text-ink-muted hover:text-ink'
 		}`
 
 	// Computed effective pixel size (W x H) for Transform inputs
 	const effW = Math.max(1, Math.round(selectedLayer.width * Math.abs(selectedLayer.scaleX || 1)))
 	const effH = Math.max(1, Math.round(selectedLayer.height * Math.abs(selectedLayer.scaleY || 1)))
+	const scaleInfo = computeLayerScaleInfo(selectedLayer, Boolean(activeDoc.pixelArtMode))
 
 	const handleWidthChange = (nextW: number) => {
 		if (!Number.isFinite(nextW) || nextW < 1) return
@@ -383,96 +410,123 @@ export function LayerInspectorTab() {
 				</div>
 			</div>
 			{isOpen('transform') && (
-				<div className="mt-1.5 grid grid-cols-3 gap-1">
-					<label htmlFor="props-x" className="ds-num-field">
-						<span className="text-ink-faint shrink-0 text-[9.5px]">X</span>
-						<input
-							id="props-x"
-							name="layerX"
-							type="number"
-							disabled={selectedLayer.locked}
-							value={Math.round(selectedLayer.x)}
-							onChange={(e) => updateLayer(selectedLayer.id, { x: Number(e.target.value) })}
-							onBlur={() => commitHistory('Move Layer', 'layer')}
-							className="ds-num-input"
-						/>
-					</label>
-					<label htmlFor="props-y" className="ds-num-field">
-						<span className="text-ink-faint shrink-0 text-[9.5px]">Y</span>
-						<input
-							id="props-y"
-							name="layerY"
-							type="number"
-							disabled={selectedLayer.locked}
-							value={Math.round(selectedLayer.y)}
-							onChange={(e) => updateLayer(selectedLayer.id, { y: Number(e.target.value) })}
-							onBlur={() => commitHistory('Move Layer', 'layer')}
-							className="ds-num-input"
-						/>
-					</label>
-					<label htmlFor="props-rot" title="Rotation (degrees)" className="ds-num-field">
-						<span className="text-ink-faint shrink-0 text-[9.5px]">∠</span>
-						<input
-							id="props-rot"
-							name="layerRot"
-							type="number"
-							disabled={selectedLayer.locked}
-							value={Math.round(selectedLayer.rotation)}
-							onChange={(e) => updateLayer(selectedLayer.id, { rotation: Number(e.target.value) })}
-							onBlur={() => commitHistory('Rotate Layer', 'layer')}
-							className="ds-num-input"
-						/>
-					</label>
-					<label htmlFor="props-w" title="Effective pixel width" className="ds-num-field">
-						<span className="text-ink-faint shrink-0 text-[9.5px]">W</span>
-						<input
-							id="props-w"
-							name="layerW"
-							type="number"
-							min={1}
-							disabled={selectedLayer.locked}
-							value={effW}
-							onChange={(e) => handleWidthChange(Number(e.target.value))}
-							onBlur={() => commitHistory('Resize Layer', 'layer')}
-							className="ds-num-input"
-						/>
-					</label>
-					<label htmlFor="props-h" title="Effective pixel height" className="ds-num-field">
-						<span className="text-ink-faint shrink-0 text-[9.5px]">H</span>
-						<input
-							id="props-h"
-							name="layerH"
-							type="number"
-							min={1}
-							disabled={selectedLayer.locked}
-							value={effH}
-							onChange={(e) => handleHeightChange(Number(e.target.value))}
-							onBlur={() => commitHistory('Resize Layer', 'layer')}
-							className="ds-num-input"
-						/>
-					</label>
-					<label htmlFor="props-scale" title="Uniform scale multiplier" className="ds-num-field">
-						<span className="text-ink-faint shrink-0 text-[9.5px]">S</span>
-						<input
-							id="props-scale"
-							name="layerScale"
-							type="number"
-							step={0.05}
-							min={0.05}
-							max={20}
-							disabled={selectedLayer.locked}
-							value={Number(Math.abs(selectedLayer.scaleX || 1).toFixed(2))}
-							onChange={(e) => {
-								const v = Math.max(0.05, Number(e.target.value))
-								const sx = (selectedLayer.scaleX || 1) < 0 ? -v : v
-								const sy = (selectedLayer.scaleY || 1) < 0 ? -v : v
-								updateLayer(selectedLayer.id, { scaleX: sx, scaleY: sy })
-							}}
-							onBlur={() => commitHistory('Scale Layer', 'layer')}
-							className="ds-num-input"
-						/>
-					</label>
-				</div>
+				<>
+					<div className="mt-1.5 grid grid-cols-3 gap-1">
+						<label htmlFor="props-x" className="ds-num-field">
+							<span className="text-ink-faint shrink-0 text-[9.5px]">X</span>
+							<input
+								id="props-x"
+								name="layerX"
+								type="number"
+								disabled={selectedLayer.locked}
+								value={Math.round(selectedLayer.x)}
+								onChange={(e) => updateLayer(selectedLayer.id, { x: Number(e.target.value) })}
+								onBlur={() => commitHistory('Move Layer', 'layer')}
+								className="ds-num-input"
+							/>
+						</label>
+						<label htmlFor="props-y" className="ds-num-field">
+							<span className="text-ink-faint shrink-0 text-[9.5px]">Y</span>
+							<input
+								id="props-y"
+								name="layerY"
+								type="number"
+								disabled={selectedLayer.locked}
+								value={Math.round(selectedLayer.y)}
+								onChange={(e) => updateLayer(selectedLayer.id, { y: Number(e.target.value) })}
+								onBlur={() => commitHistory('Move Layer', 'layer')}
+								className="ds-num-input"
+							/>
+						</label>
+						<label htmlFor="props-rot" title="Rotation (degrees)" className="ds-num-field">
+							<span className="text-ink-faint shrink-0 text-[9.5px]">∠</span>
+							<input
+								id="props-rot"
+								name="layerRot"
+								type="number"
+								disabled={selectedLayer.locked}
+								value={Math.round(selectedLayer.rotation)}
+								onChange={(e) =>
+									updateLayer(selectedLayer.id, { rotation: Number(e.target.value) })
+								}
+								onBlur={() => commitHistory('Rotate Layer', 'layer')}
+								className="ds-num-input"
+							/>
+						</label>
+						<label htmlFor="props-w" title="Effective pixel width" className="ds-num-field">
+							<span className="text-ink-faint shrink-0 text-[9.5px]">W</span>
+							<input
+								id="props-w"
+								name="layerW"
+								type="number"
+								min={1}
+								disabled={selectedLayer.locked}
+								value={effW}
+								onChange={(e) => handleWidthChange(Number(e.target.value))}
+								onBlur={() => commitHistory('Resize Layer', 'layer')}
+								className="ds-num-input"
+							/>
+						</label>
+						<label htmlFor="props-h" title="Effective pixel height" className="ds-num-field">
+							<span className="text-ink-faint shrink-0 text-[9.5px]">H</span>
+							<input
+								id="props-h"
+								name="layerH"
+								type="number"
+								min={1}
+								disabled={selectedLayer.locked}
+								value={effH}
+								onChange={(e) => handleHeightChange(Number(e.target.value))}
+								onBlur={() => commitHistory('Resize Layer', 'layer')}
+								className="ds-num-input"
+							/>
+						</label>
+						<label htmlFor="props-scale" title="Uniform scale multiplier" className="ds-num-field">
+							<span className="text-ink-faint shrink-0 text-[9.5px]">S</span>
+							<input
+								id="props-scale"
+								name="layerScale"
+								type="number"
+								step={0.05}
+								min={0.05}
+								max={20}
+								disabled={selectedLayer.locked}
+								value={Number(Math.abs(selectedLayer.scaleX || 1).toFixed(2))}
+								onChange={(e) => {
+									const v = Math.max(0.05, Number(e.target.value))
+									const sx = (selectedLayer.scaleX || 1) < 0 ? -v : v
+									const sy = (selectedLayer.scaleY || 1) < 0 ? -v : v
+									updateLayer(selectedLayer.id, { scaleX: sx, scaleY: sy })
+								}}
+								onBlur={() => commitHistory('Scale Layer', 'layer')}
+								className="ds-num-input"
+							/>
+						</label>
+					</div>
+					{selectedLayer.kind === 'raster' && scaleInfo.isScaled && (
+						<div className="mt-1.5 flex items-center justify-between gap-1.5">
+							<span
+								className={`min-w-0 truncate font-mono text-[9.5px] ${
+									scaleInfo.isUpscaled && !scaleInfo.isPixelArt ? 'text-accent' : 'text-ink-faint'
+								}`}
+								title={`Native buffer ${scaleInfo.nativeW}×${scaleInfo.nativeH}px · Displayed ${scaleInfo.effW}×${scaleInfo.effH}px`}
+							>
+								{scaleInfo.nativeW}×{scaleInfo.nativeH} · ×{scaleInfo.maxScale.toFixed(1)}
+							</span>
+							{scaleInfo.canBake && (
+								<button
+									type="button"
+									disabled={selectedLayer.locked}
+									title={`Resample layer buffer to ${scaleInfo.targetW}×${scaleInfo.targetH}px`}
+									onClick={() => void bakeLayerScale(selectedLayer.id, true)}
+									className="border-border-subtle bg-well/70 hover:bg-hover text-ink-muted hover:text-ink h-5 shrink-0 rounded border px-1.5 font-mono text-[9.5px] transition-colors disabled:opacity-40"
+								>
+									Bake {scaleInfo.targetW}×{scaleInfo.targetH}
+								</button>
+							)}
+						</div>
+					)}
+				</>
 			)}
 		</div>
 	) : null
@@ -487,6 +541,18 @@ export function LayerInspectorTab() {
 
 	const primaryCraftSections = (
 		<>
+			{/* Camera RAW Linear Develop Module */}
+			{activeModules.includes('raw') && selectedLayer.rawSpec && (
+				<div className={sectionClass('raw')}>
+					{renderModuleHeader('raw', `RAW Develop · ${selectedLayer.rawSpec.format}`)}
+					{isOpen('raw') && (
+						<div className="mt-1.5">
+							<RawDevelopControls layer={selectedLayer} />
+						</div>
+					)}
+				</div>
+			)}
+
 			{/* Vector Shape or Cubic Bézier Path Module */}
 			{activeModules.includes('shape') && selectedLayer.shapeSpec && (
 				<div className={sectionClass('shape')}>
@@ -735,6 +801,11 @@ export function LayerInspectorTab() {
 						</div>
 					)}
 				</div>
+			)}
+
+			{/* Phase 3 Illustrator-Class Appearance Stack, Live Vector Effects & Graphic Styles */}
+			{(selectedLayer.shapeSpec || selectedLayer.vectorScene) && (
+				<VectorAppearanceSection layer={selectedLayer} />
 			)}
 
 			{/* Live Procedural Vector Module (blob-creator) */}
@@ -1008,7 +1079,7 @@ export function LayerInspectorTab() {
 			<div className="space-y-1.5 pb-2">
 				<div className="flex items-center justify-between gap-1">
 					<div className="flex min-w-0 items-center gap-1.5">
-						<span className="bg-accent-soft border-accent/40 text-accent shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase">
+						<span className="bg-accent-soft text-accent shrink-0 rounded border border-transparent px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase">
 							{layerTypeInfo.shortBadge}
 						</span>
 						<span className="truncate text-[11px] font-medium">{layerTypeInfo.label}</span>
@@ -1020,7 +1091,7 @@ export function LayerInspectorTab() {
 								disabled={selectedLayer.locked}
 								onClick={() => extractAdjustmentsToLayer(selectedLayer.id)}
 								title="Extract inline color adjustments to a clipped Adjustment Layer"
-								className="border-accent/40 bg-accent-soft text-accent hover:bg-accent/20 inline-flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] font-medium disabled:opacity-40"
+								className="bg-accent-soft text-accent hover:bg-accent/20 inline-flex h-6 items-center gap-1 rounded border border-transparent px-1.5 text-[10px] font-medium disabled:opacity-40"
 							>
 								<LayerActionIcon name="extract-adj" active className="h-3 w-3" />
 								<span>ADJ</span>
@@ -1046,7 +1117,7 @@ export function LayerInspectorTab() {
 								onClick={() => setAddMenuOpen((o) => !o)}
 								className={`flex h-6 items-center gap-0.5 rounded border px-1.5 text-[10px] font-medium transition-colors ${
 									addMenuOpen
-										? 'bg-accent-soft border-accent text-accent'
+										? 'bg-accent-soft text-accent-ink border-transparent'
 										: 'border-border-subtle bg-well hover:bg-hover text-ink'
 								}`}
 							>
@@ -1187,7 +1258,7 @@ export function LayerInspectorTab() {
 										type="button"
 										onClick={() => enterSmartContainer(selectedLayer.id)}
 										title="Edit Smart Container contents in isolation (double-click on canvas)"
-										className="border-accent/45 bg-accent-soft text-accent hover:bg-accent/20 inline-flex h-5 items-center gap-1 rounded border px-1.5 text-[10px] font-medium"
+										className="bg-accent-soft text-accent hover:bg-accent/20 inline-flex h-5 items-center gap-1 rounded border border-transparent px-1.5 text-[10px] font-medium"
 									>
 										<span>Edit</span>
 									</button>
@@ -1289,6 +1360,33 @@ export function LayerInspectorTab() {
 					{transformSection}
 					{primaryCraftSections}
 				</>
+			)}
+
+			{/* Non-Destructive Live GPU Filter Stack */}
+			{activeModules.includes('filters') && (
+				<div className={sectionClass('filters')}>
+					{renderModuleHeader('filters', 'Live Filters', {
+						removable: true,
+						badge: filterCount > 0 ? String(filterCount) : undefined,
+						extraAction:
+							filterCount === 0
+								? {
+										label: '+ Gallery',
+										title: 'Open Filter Gallery (42 live GPU filters)',
+										onClick: () => useStudioStore.getState().setFilterGalleryOpen(true)
+									}
+								: undefined,
+						onReset:
+							filterCount > 0
+								? () => useStudioStore.getState().clearLayerFilters(selectedLayer.id)
+								: undefined
+					})}
+					{isOpen('filters') && (
+						<div className="mt-1.5">
+							<FilterStackControls layer={selectedLayer} compact />
+						</div>
+					)}
+				</div>
 			)}
 
 			{/* Non-Destructive Live Layer FX Module (Blur, Drop Shadow, Outer Glow, Stroke) */}
@@ -1588,12 +1686,12 @@ export function LayerInspectorTab() {
 									type="button"
 									aria-pressed={maskRubylithOverlay}
 									onClick={toggleMaskRubylithOverlay}
-									title="Press \ to toggle Rubylith overlay"
+									title="Press Q to toggle Rubylith overlay"
 									className={`ds-btn ds-btn-secondary justify-center py-1 text-[10px] ${
-										maskRubylithOverlay ? 'border-accent bg-accent-soft text-accent' : ''
+										maskRubylithOverlay ? 'bg-accent-soft text-accent-ink border-transparent' : ''
 									}`}
 								>
-									Rubylith (\)
+									Rubylith (Q)
 								</button>
 								<button
 									type="button"
@@ -1601,7 +1699,9 @@ export function LayerInspectorTab() {
 									onClick={() => toggleInspectChannel('mask', selectedLayer.id)}
 									title="Alt+Click mask thumbnail"
 									className={`ds-btn ds-btn-secondary justify-center py-1 text-[10px] ${
-										viewChannel === 'mask' ? 'border-accent bg-accent-soft text-accent' : ''
+										viewChannel === 'mask'
+											? 'bg-accent-soft text-accent-ink border-transparent'
+											: ''
 									}`}
 								>
 									{t('soloMaskView')}
@@ -1659,7 +1759,10 @@ export function LayerInspectorTab() {
 			{/* Dense Perception & PBR Maps Module */}
 			{activeModules.includes('perception') && !isAdjustmentLayer && (
 				<div className={sectionClass('perception')}>
-					{renderModuleHeader('perception', t('perceptionMaps'), { removable: true })}
+					{renderModuleHeader('perception', t('perceptionMaps'), {
+						removable: true,
+						badge: perceptionMapFlags.length > 0 ? perceptionMapFlags.join('·') : undefined
+					})}
 					{isOpen('perception') && (
 						<div className="mt-1.5 space-y-2">
 							{viewChannel !== 'composite' && (
@@ -1693,7 +1796,9 @@ export function LayerInspectorTab() {
 										<div
 											key={kind}
 											className={`bg-elevated flex flex-col rounded border p-1 ${
-												isViewing ? 'border-accent ring-accent ring-1' : 'border-border-subtle'
+												isViewing
+													? 'border-border-strong ring-border-strong ring-1'
+													: 'border-border-subtle'
 											}`}
 										>
 											{url ? (
@@ -1830,7 +1935,7 @@ export function LayerInspectorTab() {
 													onClick={() => void generatePbrMap(selectedLayer.id, kind, '1K')}
 													className={`w-full rounded border px-1 py-1 text-center text-[9px] font-medium disabled:opacity-40 ${
 														url
-															? 'bg-accent-soft border-accent text-accent-ink'
+															? 'bg-accent-soft text-accent-ink border-transparent'
 															: 'bg-elevated border-border-subtle text-ink-muted hover:text-ink'
 													}`}
 												>

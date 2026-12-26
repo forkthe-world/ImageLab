@@ -17,7 +17,14 @@ import {
 	stepBrushSize
 } from '../brushGeometry'
 import { loadProjectContainer, saveProjectContainer } from '../container'
+import { applyCanvasResize, resolveAnchorOffset } from '../canvasCrop'
 import { createBlankDocument, DEFAULT_ADJUSTMENTS } from '../demoProjects'
+import {
+	angleDistanceToOffset,
+	type DropShadowFxItem,
+	type OuterGlowFxItem,
+	type StrokeFxItem
+} from '../layerFx/fxSchema'
 import {
 	ATELIER_GRADIENT_PRESETS,
 	computeFloodFillRgba,
@@ -233,8 +240,8 @@ test('fillEngine & toolVariants: Atelier zero-purple gradients, 45° snap, CIELA
 	assert.equal(patFilled[(5 * w + 2) * 4 + 1], 180, 'Selected pixel receives pattern green')
 	assert.equal(patFilled[(5 * w + 3) * 4 + 1], 235, 'Unselected pixel remains untouched')
 
-	// 19 tool cursors + fill flyout cycling
-	assert.equal(Object.keys(TOOL_CURSOR_SPEC).length, 19)
+	// 30 tool cursors (19 base + 6 M1 + 3 M2 + 2 M3 vector tools) + fill flyout cycling
+	assert.equal(Object.keys(TOOL_CURSOR_SPEC).length, 30)
 	assert.ok(TOOL_CURSOR_SPEC.fill)
 	assert.equal(cycleFillToolMode('linear'), 'radial')
 	assert.equal(cycleFillToolMode('bucket'), 'linear')
@@ -276,7 +283,8 @@ test('fillEngine & toolVariants: Atelier zero-purple gradients, 45° snap, CIELA
 		addLight: () => {},
 		applyEyedropperTo: () => {}
 	})
-	assert.equal(flyout.length, 4)
+	// Linear, Radial, Conic, Paint Bucket, Gradient Mesh (Shift+U), Live Paint Bucket (Shift+K)
+	assert.equal(flyout.length, 6)
 })
 
 test('layerEffects & gradientSpec: module inference, history routing, schema, and .imagelab ZIP round-trip', async () => {
@@ -365,9 +373,16 @@ test('layerEffects & gradientSpec: module inference, history routing, schema, an
 	assert.ok(restored)
 	assert.equal(restored.gradientSpec?.kind, 'radial')
 	assert.equal(restored.effects?.blurRadius, 4.5)
-	assert.equal(restored.effects?.dropShadow?.offsetY, 14)
-	assert.equal(restored.effects?.outerGlow?.color, '#e58e45')
-	assert.equal(restored.effects?.stroke?.position, 'outside')
+	const restoredDs = restored.effects?.items?.find((i) => i.kind === 'drop-shadow') as
+		DropShadowFxItem | undefined
+	const restoredOg = restored.effects?.items?.find((i) => i.kind === 'outer-glow') as
+		OuterGlowFxItem | undefined
+	const restoredSt = restored.effects?.items?.find((i) => i.kind === 'stroke') as
+		StrokeFxItem | undefined
+	assert.ok(restoredDs)
+	assert.ok(Math.abs(angleDistanceToOffset(restoredDs.angle, restoredDs.distance).y - 14) < 0.6)
+	assert.equal(restoredOg?.color, '#e58e45')
+	assert.equal(restoredSt?.position, 'outside')
 
 	const schemaText = fs.readFileSync('docs/format/imagelab-v1.schema.json', 'utf8')
 	assert.ok(schemaText.includes('"gradientSpec"'))
@@ -430,4 +445,52 @@ test('adaptiveBrush & sliderCurve: scales ceilings to canvas, expands fine range
 	assert.ok(quick1000.includes(4) && quick1000.includes(700))
 	const quick2400 = buildQuickBrushSizes(2400)
 	assert.ok(quick2400.includes(1400))
+})
+
+test('applyCanvasResize: 9-point anchor shifts layer origin without scaling', () => {
+	const doc = createBlankDocument('Anchor Test', '1:1', '1K', '#f9f6f1')
+	doc.width = 1000
+	doc.height = 1000
+	doc.layers.push({
+		id: 'l-anchor',
+		name: 'Square',
+		kind: 'raster',
+		visible: true,
+		locked: false,
+		opacity: 1,
+		blendMode: 'normal',
+		x: 100,
+		y: 120,
+		width: 200,
+		height: 200,
+		scaleX: 1,
+		scaleY: 1,
+		rotation: 0,
+		zDepth: 0,
+		maskInverted: false,
+		maskFeather: 0,
+		adjustments: { ...DEFAULT_ADJUSTMENTS },
+		perception: {}
+	})
+
+	assert.deepEqual(resolveAnchorOffset(200, 400, 'tl'), { ox: 0, oy: 0 })
+	assert.deepEqual(resolveAnchorOffset(200, 400, 'mc'), { ox: 100, oy: 200 })
+	assert.deepEqual(resolveAnchorOffset(200, 400, 'br'), { ox: 200, oy: 400 })
+
+	const expandedCenter = applyCanvasResize(doc, 1200, 1400, 'mc')
+	assert.equal(expandedCenter.width, 1200)
+	assert.equal(expandedCenter.height, 1400)
+	assert.equal(expandedCenter.layers[0]?.x, 200)
+	assert.equal(expandedCenter.layers[0]?.y, 320)
+	assert.equal(expandedCenter.layers[0]?.scaleX, 1)
+	assert.equal(expandedCenter.layers[0]?.scaleY, 1)
+
+	const expandedBR = applyCanvasResize(doc, 1200, 1400, 'br')
+	assert.equal(expandedBR.layers[0]?.x, 300)
+	assert.equal(expandedBR.layers[0]?.y, 520)
+
+	// Without anchor, proportional scaling behavior stays unchanged
+	const scaled = applyCanvasResize(doc, 2000, 1000)
+	assert.equal(scaled.layers[0]?.scaleX, 2)
+	assert.equal(scaled.layers[0]?.x, 200)
 })

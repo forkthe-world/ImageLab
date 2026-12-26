@@ -1,9 +1,10 @@
 // Native Keyboard Shortcuts <dialog>
 // ----------------------------------
-// Description: Compact reference dialog listing all ImageLab canvas, layer, and AI shortcuts.
+// Description: Compact searchable reference dialog listing all ImageLab canvas, view,
+// layer, brush, and file shortcuts in 3 focused columns.
 
-import { X } from 'lucide-react'
-import { useRef } from 'react'
+import { Search, X } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
 import { useT } from '../../lib/i18n'
 import { formatShortcut } from '../../lib/shortcuts'
 import { useStudioStore } from '../../store/studioStore'
@@ -11,50 +12,80 @@ import { useNativeDialog } from './useNativeDialog'
 
 const SHORTCUT_GROUPS = [
 	{
-		titleKey: 'shortcutsGroupTools' as const,
+		id: 'tools',
+		title: 'Tools',
 		items: [
 			['V', 'Move & Transform'],
-			['A', 'Direct Select (Bezier Nodes & Handles)'],
-			['M / Shift+M', 'Rectangular / Elliptical Marquee'],
-			['L / Shift+L', 'Freehand / Polygonal / Magnetic Lasso'],
-			['W / Shift+W', 'Smart Object / Quick Brush / Wand / Range'],
-			['C', 'Crop & Generative Expand'],
-			['N / Shift+N', 'Pixel Pencil (1px / 2px + Mirror-X)'],
-			['J / Shift+J', 'Spot Healing Brush / Clone Stamp'],
-			['O / Shift+O', 'Dodge / Burn / Sponge Tonal Brush'],
-			['B', 'Brush (Layer Pixels / Mask / AI Mask)'],
-			['E / Shift+E', 'Pixel Alpha Eraser / Mask Eraser'],
-			['G / Shift+G', 'Linear / Radial / Conic Gradient & Bucket'],
-			['P / Shift+P', 'Bezier Pen / Curvature / Anchor +/-'],
-			['U / Shift+U', 'Vector Shapes & Pathfinder Booleans'],
-			['T', 'Click-to-Place Live Text'],
-			['K', '3D Light Gizmo (Shift+Drag Z)'],
-			['I / Alt+Click', 'Eyedropper Color Sampler'],
-			['H / Space', 'Hand Pan Canvas'],
-			['Z', 'Zoom In / Alt+Click Zoom Out']
+			['A', 'Direct Select (Nodes)'],
+			['M / Shift+M', 'Marquee'],
+			['L / Shift+L', 'Lasso (Free / Poly / Mag)'],
+			['W / Shift+W', 'Smart Select / Wand'],
+			['C', 'Crop & Expand'],
+			['N / Shift+N', 'Pixel Pencil'],
+			['J / Shift+J', 'Spot Heal / Clone · Vector Graph'],
+			['O / Shift+O', 'Dodge / Burn · Artboards'],
+			['B', 'Brush'],
+			['E / Shift+E', 'Eraser (Pixel / Mask)'],
+			['G / Shift+G', 'Gradient / Bucket'],
+			['P / Shift+P', 'Bezier Pen · Perspective Grid'],
+			['U / Shift+U', 'Vector Shapes · Gradient Mesh'],
+			['T / Shift+T', 'Text · Touch Type'],
+			['Shift+S', 'Symbol Sprayer'],
+			['K / Shift+K', '3D Light · Live Paint'],
+			['I / Alt+Click', 'Eyedropper'],
+			['H / Space', 'Hand Pan'],
+			['Z / Alt+Click', 'Zoom In / Out']
 		]
 	},
 	{
-		titleKey: 'shortcutsGroupWorkspace' as const,
+		id: 'view',
+		title: 'View & Selection',
 		items: [
-			['X', 'Swap Foreground / Background Colors'],
-			['D', 'Reset Default Colors (or White/Black on Mask)'],
-			['\\', 'Toggle Rubylith Mask Overlay'],
-			['[ / ]', 'Decrease / Increase Brush Size'],
-			['{ / }', 'Decrease / Increase Brush Hardness'],
+			['Ctrl+R', 'Toggle Rulers'],
+			['Ctrl+H', 'Toggle Extras (All Overlays)'],
+			['Ctrl+;', 'Toggle Guides Only'],
+			['Ctrl+Shift+;', 'Toggle Snap'],
+			["Ctrl+'", 'Toggle Grid'],
+			['Ctrl+0 / Ctrl+1', 'Fit Canvas / 100%'],
+			['Ctrl++ / Ctrl+-', 'Zoom In / Out'],
+			['Ctrl+\\', 'Focus Mode'],
+			['Ctrl+Shift+\\', 'Toggle Side Docks'],
+			['Ctrl+A', 'Select All (Nodes / Pixels / Layers)'],
+			['Ctrl+D', 'Deselect (or Duplicate Layer)'],
+			['Ctrl+Shift+I', 'Invert Selection'],
+			['Alt+Del / Ctrl+Del', 'Fill FG / BG in Selection'],
+			['Q', 'Rubylith Mask Overlay'],
+			['Hold \\', 'Before / After (Unlit)'],
+			['/', 'Command Palette'],
+			['?', 'Keyboard Shortcuts']
+		]
+	},
+	{
+		id: 'layers',
+		title: 'Layers, Brush & Files',
+		items: [
+			['Ctrl+Shift+N', 'New Blank Layer'],
+			['Ctrl+C / Ctrl+X / Ctrl+V', 'Copy / Cut / Paste Layer'],
+			['Ctrl+Shift+C', 'Copy Merged PNG'],
+			['Ctrl+J', 'Duplicate Layer / Selection'],
+			['Ctrl+G / Ctrl+Shift+G', 'Group / Ungroup'],
+			['Ctrl+E', 'Merge Down / Selected'],
+			['Ctrl+Alt+Shift+E', 'Stamp Visible Layer'],
+			['Ctrl+[ / Ctrl+]', 'Move Layer Down / Up'],
+			['Ctrl+Shift+[ / ]', 'Send to Back / Bring to Front'],
+			['Ctrl+Alt+G', 'Toggle Clipping Mask'],
+			['Ctrl+I', 'Invert Active Mask'],
+			['Arrows / Shift+Arrows', 'Nudge 1 / 10 px'],
+			['[ / ] · { / }', 'Brush Size / Hardness'],
 			['Alt+Right-Drag', 'Live Brush Size & Hardness'],
-			['Right-Click Canvas', 'Active Tool Parameters Helper'],
-			['Ctrl+D', 'Deselect Active Selection'],
-			['Ctrl+J', 'Duplicate Layer / Selection to Layer'],
-			['Ctrl+Shift+I', 'Invert Active Selection'],
-			['Ctrl+I', 'Invert Active Layer Mask'],
-			['Arrows / Shift+Arrows', 'Nudge Layer or Vector Node 1 / 10 px'],
-			['Enter / Esc (Pen)', 'Finish Open Bezier Path'],
-			['Delete / Backspace', 'Delete Selected Node or Layer'],
-			['Ctrl+Z / Ctrl+Shift+Z', 'Undo / Redo (also Ctrl+Y)'],
-			['Ctrl+S / Ctrl+Shift+E', 'Save .imagelab / Export Studio'],
-			['Ctrl+\\ / Ctrl+Shift+\\', 'Focus Mode / Toggle Side Docks'],
-			['/', 'Focus Command Palette']
+			['X / D', 'Swap / Reset Colors'],
+			['Ctrl+Z / Ctrl+Shift+Z', 'Undo / Redo'],
+			['Ctrl+Y', 'Outline View (Vector Wireframe)'],
+			['Alt+Ctrl+Y', 'Pixel Preview (1×)'],
+			['Ctrl+S / Ctrl+Shift+S', 'Save / Save As (.ilb)'],
+			['Ctrl+Shift+E', 'Export Studio'],
+			['Ctrl+N / Ctrl+K', 'New Project / Settings'],
+			['Ctrl+Alt+C', 'Crop & Canvas Resize']
 		]
 	}
 ] as const
@@ -63,21 +94,50 @@ export function ShortcutsDialog() {
 	const t = useT()
 	const open = useStudioStore((s) => s.shortcutsOpen)
 	const setShortcutsOpen = useStudioStore((s) => s.setShortcutsOpen)
+	const [query, setQuery] = useState('')
 
 	const dialogRef = useRef<HTMLDialogElement>(null)
-	useNativeDialog(dialogRef, open, () => setShortcutsOpen(false))
+	useNativeDialog(dialogRef, open, () => {
+		setQuery('')
+		setShortcutsOpen(false)
+	})
+
+	const filtered = useMemo(() => {
+		const q = query.trim().toLowerCase()
+		if (!q) return SHORTCUT_GROUPS
+		return SHORTCUT_GROUPS.map((grp) => ({
+			...grp,
+			items: grp.items.filter(
+				([key, desc]) => key.toLowerCase().includes(q) || desc.toLowerCase().includes(q)
+			)
+		})).filter((grp) => grp.items.length > 0)
+	}, [query])
 
 	return (
 		<dialog
 			ref={dialogRef}
 			closedby="any"
 			aria-labelledby="shortcuts-dialog-title"
-			className="w-[540px]"
+			className="w-[780px] max-w-[95vw]"
 		>
-			<div className="border-border-subtle flex items-center justify-between border-b px-4 py-3">
+			<div className="border-border-subtle flex items-center justify-between gap-3 border-b px-4 py-2.5">
 				<h1 id="shortcuts-dialog-title" className="text-[13.5px] font-semibold tracking-tight">
 					{t('shortcutsTitle')}
 				</h1>
+				<div className="relative flex max-w-[240px] min-w-0 flex-1 items-center">
+					<Search
+						className="text-ink-faint pointer-events-none absolute left-2 h-3 w-3"
+						aria-hidden="true"
+					/>
+					<input
+						type="search"
+						value={query}
+						onChange={(e) => setQuery(e.target.value)}
+						placeholder="Filter shortcuts…"
+						aria-label="Filter shortcuts"
+						className="ds-select h-6 w-full pr-2 pl-6 text-[11px]"
+					/>
+				</div>
 				<button
 					type="button"
 					aria-label={t('close')}
@@ -88,17 +148,15 @@ export function ShortcutsDialog() {
 				</button>
 			</div>
 
-			<div className="grid grid-cols-2 gap-4 p-4 text-xs">
-				{SHORTCUT_GROUPS.map((grp) => (
-					<div key={grp.titleKey} className="space-y-2">
-						<h2 className="text-ink-muted text-[10px] font-semibold uppercase">
-							{t(grp.titleKey)}
-						</h2>
-						<div className="space-y-1">
+			<div className="grid max-h-[72vh] grid-cols-1 gap-4 overflow-y-auto p-4 text-[11.5px] md:grid-cols-3">
+				{filtered.map((grp) => (
+					<div key={grp.id} className="space-y-1.5">
+						<h2 className="text-ink-muted text-[10px] font-semibold uppercase">{grp.title}</h2>
+						<div className="space-y-0.5">
 							{grp.items.map(([key, desc]) => (
 								<div key={key} className="flex items-center justify-between gap-2 py-0.5">
-									<span className="text-ink-muted">{desc}</span>
-									<kbd className="bg-panel border-border-subtle shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px]">
+									<span className="text-ink-muted truncate">{desc}</span>
+									<kbd className="bg-panel border-border-subtle shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9.5px]">
 										{formatShortcut(key)}
 									</kbd>
 								</div>
@@ -106,6 +164,11 @@ export function ShortcutsDialog() {
 						</div>
 					</div>
 				))}
+				{filtered.length === 0 && (
+					<div className="text-ink-faint col-span-full py-8 text-center text-xs">
+						No matching shortcuts
+					</div>
+				)}
 			</div>
 		</dialog>
 	)

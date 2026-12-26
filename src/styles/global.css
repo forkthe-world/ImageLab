@@ -22,20 +22,20 @@
 	--ds-font-body: 'Raleway', 'Segoe UI', system-ui, -apple-system, sans-serif;
 	--ds-font-mono: 'Source Code Pro', ui-monospace, 'Cascadia Mono', monospace;
 
-	--ds-app-bar: light-dark(#ede7de, #17120f);
-	--ds-toolbar: light-dark(#f4efe8, #1b1511);
-	--ds-canvas-well: light-dark(#e5ded4, #130f0c);
-	--ds-surface: light-dark(#ffffff, #261d18);
-	--ds-panel: light-dark(#f9f6f1, #201815);
-	--ds-elevated: light-dark(#eee8df, #2f241d);
-	--ds-hover: light-dark(#e6dfd4, #382b22);
+	--ds-app-bar: light-dark(#e9e2d7, #17120f);
+	--ds-toolbar: light-dark(#eee8de, #1b1511);
+	--ds-canvas-well: light-dark(#e0d9ce, #130f0c);
+	--ds-surface: light-dark(#f8f4ed, #261d18);
+	--ds-panel: light-dark(#f2ece3, #201815);
+	--ds-elevated: light-dark(#e7e0d4, #2f241d);
+	--ds-hover: light-dark(#ded6c8, #382b22);
 
-	--ds-border-subtle: light-dark(#dad1c5, #342820);
-	--ds-border-strong: light-dark(#b0a394, #524034);
+	--ds-border-subtle: light-dark(#d4cabd, #342820);
+	--ds-border-strong: light-dark(#b2a493, #524034);
 
-	--ds-text-primary: light-dark(#221b16, #f0e7de);
-	--ds-text-secondary: light-dark(#5e5248, #a8988a);
-	--ds-text-muted: light-dark(#887b6f, #7c6d61);
+	--ds-text-primary: light-dark(#251e18, #f0e7de);
+	--ds-text-secondary: light-dark(#594d43, #a8988a);
+	--ds-text-muted: light-dark(#75685c, #7c6d61);
 
 	--ds-accent: #c4681e;
 	--ds-accent-ink: light-dark(#9a4c11, #e58e45);
@@ -61,22 +61,53 @@
 	--ds-ease-standard: cubic-bezier(0.2, 0, 0, 1);
 	--ds-icon-stroke: 1.65px;
 
-	--ds-shadow-xs: light-dark(0 1px 2px rgba(34, 27, 22, 0.06), 0 1px 2px rgba(10, 6, 4, 0.36));
-	--ds-shadow-sm: light-dark(
-		0 2px 6px -1px rgba(34, 27, 22, 0.1),
-		0 3px 10px -2px rgba(10, 6, 4, 0.46)
-	);
-	--ds-shadow-md: light-dark(
-		0 8px 18px -4px rgba(34, 27, 22, 0.14),
-		0 10px 24px -6px rgba(10, 6, 4, 0.56)
-	);
+	--ds-shadow-xs: 0 1px 2px light-dark(rgba(34, 27, 22, 0.06), rgba(10, 6, 4, 0.36));
+	--ds-shadow-sm: 0 2px 8px -1px light-dark(rgba(34, 27, 22, 0.08), rgba(10, 6, 4, 0.44));
+	--ds-shadow-md: 0 8px 20px -4px light-dark(rgba(34, 27, 22, 0.11), rgba(10, 6, 4, 0.54));
 
-	--ds-panel-shadow: light-dark(
-		0 2px 10px rgba(34, 27, 22, 0.12),
-		0 0 0 1px rgba(34, 27, 22, 0.07),
-		0 6px 20px rgba(10, 6, 4, 0.5),
-		0 0 0 1px rgba(240, 231, 222, 0.06)
+	--ds-panel-shadow:
+		0 4px 16px -2px light-dark(rgba(34, 27, 22, 0.09), rgba(10, 6, 4, 0.48)),
+		0 1px 3px light-dark(rgba(34, 27, 22, 0.05), rgba(10, 6, 4, 0.32));
+
+	/* Tactile Atelier Glass (specular bevel + hairline rim, zero blur spam) */
+	--in-oklab: ;
+	--ds-glass-top: light-dark(#fdfbf7, #322620);
+	--ds-glass-bottom: light-dark(#f3ede4, #241b16);
+	--ds-glass-sheen: linear-gradient(
+		to bottom var(--in-oklab),
+		var(--ds-glass-top),
+		var(--ds-glass-bottom)
 	);
+	--ds-glass-accent-sheen: linear-gradient(
+		to bottom var(--in-oklab),
+		color-mix(in oklab, var(--ds-accent) 90%, #fffaf5),
+		color-mix(in oklab, var(--ds-accent) 90%, #130f0c)
+	);
+	--ds-glass-border: light-dark(rgba(68, 52, 36, 0.15), rgba(255, 234, 212, 0.11));
+	--ds-glass-border-strong: light-dark(rgba(68, 52, 36, 0.24), rgba(255, 234, 212, 0.18));
+	--ds-glass-specular: inset 0 1px 0
+		light-dark(rgba(255, 255, 255, 0.88), rgba(255, 238, 220, 0.13));
+	--ds-glass-specular-strong: inset 0 1px 0
+		light-dark(rgba(255, 255, 255, 0.96), rgba(255, 242, 228, 0.2));
+	--ds-glass-specular-accent: inset 0 1px 0 rgba(255, 246, 235, 0.34);
+	--ds-glass-wash: linear-gradient(
+		to bottom var(--in-oklab),
+		light-dark(rgba(196, 104, 30, 0.13), rgba(196, 104, 30, 0.26)),
+		light-dark(rgba(196, 104, 30, 0.07), rgba(196, 104, 30, 0.14))
+	);
+	--ds-glass-cap-shadow:
+		var(--ds-glass-specular), 0 1px 2px light-dark(rgba(34, 27, 22, 0.08), rgba(8, 5, 3, 0.44)),
+		0 3px 8px -3px light-dark(rgba(34, 27, 22, 0.08), rgba(0, 0, 0, 0.36));
+	--ds-glass-tab-shadow:
+		var(--ds-glass-specular-strong),
+		0 -1px 6px -2px light-dark(rgba(34, 27, 22, 0.06), rgba(0, 0, 0, 0.34)),
+		0 1px 3px light-dark(rgba(34, 27, 22, 0.06), rgba(0, 0, 0, 0.32));
+}
+
+@supports (background: linear-gradient(in oklab, white, black)) {
+	:root {
+		--in-oklab: in oklab;
+	}
 }
 
 @theme inline {
@@ -135,20 +166,26 @@ textarea {
 	color: inherit;
 }
 
-:focus-visible {
-	outline: 2px solid var(--ds-accent);
-	outline-offset: 2px;
+@layer base {
+	button {
+		border-color: transparent;
+	}
+
+	:focus-visible {
+		outline: 1px solid color-mix(in srgb, var(--ds-text-secondary) 52%, transparent);
+		outline-offset: 1px;
+	}
 }
 
 /* Native <dialog> top-layer rules (never set display on bare dialog) */
 dialog[open] {
 	margin: auto;
 	padding: 0;
-	border: 1px solid var(--ds-border-strong);
+	border: 1px solid var(--ds-glass-border-strong);
 	border-radius: 8px;
 	background: var(--ds-surface);
 	color: var(--ds-text-primary);
-	box-shadow: var(--ds-panel-shadow);
+	box-shadow: var(--ds-glass-specular), var(--ds-panel-shadow);
 	max-width: min(94vw, 640px);
 	max-height: 88dvh;
 	overflow: auto;
@@ -183,11 +220,11 @@ dialog::backdrop {
 [popover] {
 	margin: 0;
 	padding: 4px;
-	border: 1px solid var(--ds-border-strong);
+	border: 1px solid var(--ds-glass-border-strong);
 	border-radius: 6px;
 	background: var(--ds-surface);
 	color: var(--ds-text-primary);
-	box-shadow: var(--ds-panel-shadow);
+	box-shadow: var(--ds-glass-specular), var(--ds-panel-shadow);
 	inset: auto;
 	position-area: block-end span-inline-end;
 	position-try-fallbacks: flip-block, flip-inline;
@@ -270,8 +307,8 @@ dialog::backdrop {
 
 [role='toolbar'] button:not(.ds-segmented-btn):not(.ds-chrome-toggle)[aria-pressed='true'] {
 	background-color: var(--ds-accent-soft);
-	border-color: var(--ds-accent);
-	color: var(--ds-accent);
+	border-color: transparent;
+	color: var(--ds-accent-ink);
 }
 
 [role='toolbar'] button[aria-disabled='true'] {
@@ -307,10 +344,12 @@ dialog::backdrop {
 }
 
 .floating-panel {
-	background: var(--ds-panel);
-	border: 1px solid var(--ds-border-subtle);
+	background: color-mix(in oklab, var(--ds-panel) 90%, transparent);
+	backdrop-filter: blur(12px);
+	-webkit-backdrop-filter: blur(12px);
+	border: 1px solid var(--ds-glass-border);
 	border-radius: 6px;
-	box-shadow: var(--ds-panel-shadow);
+	box-shadow: var(--ds-glass-specular), var(--ds-panel-shadow);
 }
 
 .checker-bg {
@@ -405,6 +444,18 @@ input[type='range']:hover::-webkit-slider-thumb {
 	transform: scale(1.14);
 }
 
+input[type='range']:focus-visible {
+	outline: none;
+}
+
+input[type='range']:focus-visible::-webkit-slider-thumb {
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--ds-text-secondary) 28%, transparent);
+}
+
+input[type='range']:focus-visible::-moz-range-thumb {
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--ds-text-secondary) 28%, transparent);
+}
+
 input[type='range']::-moz-range-track {
 	block-size: var(--slider-track-size);
 	border-radius: 999px;
@@ -435,10 +486,11 @@ input[type='range']::-moz-range-thumb {
 /* Unified Atelier select + progressive base-select picker (all studio dropdowns) */
 select:not([multiple]):not([size]),
 .ds-select {
-	background-color: var(--ds-surface);
+	background: var(--ds-glass-sheen);
 	color: var(--ds-text-primary);
-	border: 1px solid var(--ds-border-subtle);
+	border: 1px solid var(--ds-glass-border);
 	border-radius: var(--ds-radius-sm);
+	box-shadow: var(--ds-glass-specular), var(--ds-shadow-xs);
 	accent-color: var(--ds-accent);
 	cursor: pointer;
 	transition:
@@ -449,15 +501,15 @@ select:not([multiple]):not([size]),
 
 select:not([multiple]):not([size]):hover:not(:disabled),
 .ds-select:hover:not(:disabled) {
-	border-color: var(--ds-border-strong);
-	background-color: var(--ds-elevated);
+	border-color: var(--ds-glass-border-strong);
+	background: var(--ds-elevated);
 }
 
 select:not([multiple]):not([size]):focus-visible,
 .ds-select:focus-visible {
 	outline: none;
-	border-color: var(--ds-accent);
-	box-shadow: 0 0 0 2px color-mix(in srgb, var(--ds-accent) 24%, transparent);
+	border-color: var(--ds-border-strong);
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ds-text-secondary) 22%, transparent);
 }
 
 select:not([multiple]):not([size]):disabled,
@@ -501,8 +553,8 @@ select optgroup,
 }
 
 .ds-num-field:focus-within {
-	border-color: var(--ds-accent);
-	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ds-accent) 35%, transparent);
+	border-color: var(--ds-border-strong);
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--ds-text-secondary) 24%, transparent);
 }
 
 .ds-num-input {
@@ -550,9 +602,9 @@ select optgroup,
 	}
 
 	select:not([multiple]):not([size]):open {
-		border-color: var(--ds-accent);
+		border-color: var(--ds-border-strong);
 		background-color: var(--ds-elevated);
-		box-shadow: 0 0 0 2px color-mix(in srgb, var(--ds-accent) 20%, transparent);
+		box-shadow: 0 0 0 1px color-mix(in srgb, var(--ds-text-secondary) 20%, transparent);
 	}
 
 	select:not([multiple]):not([size])::picker-icon {
@@ -688,54 +740,112 @@ select optgroup,
 	}
 }
 
-/* Segmented Controls (Fusion 360 / Design System Studio style) */
-.ds-segmented {
-	display: inline-flex;
-	align-items: center;
-	gap: 2px;
-	padding: 2px;
-	background-color: var(--ds-canvas-well);
-	border: 1px solid var(--ds-border-subtle);
-	border-radius: var(--ds-radius-sm);
-}
+/* Segmented Controls (in @layer components so Tailwind grid/h-auto/p-0/px-* utilities override cleanly) */
+@layer components {
+	.ds-segmented {
+		display: inline-flex;
+		align-items: center;
+		gap: 2px;
+		padding: 2px;
+		background-color: var(--ds-canvas-well);
+		border: 1px solid var(--ds-border-subtle);
+		border-radius: var(--ds-radius-sm);
+	}
 
-.ds-segmented-btn {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	gap: 5px;
-	height: 22px;
-	min-inline-size: 0;
-	min-block-size: 22px;
-	padding: 0 8px;
-	font-size: 11px;
-	font-weight: 500;
-	line-height: 1;
-	border: 1px solid transparent;
-	border-radius: var(--ds-radius-xs);
-	background: transparent;
-	color: var(--ds-text-secondary);
-	cursor: pointer;
-	white-space: nowrap;
-	transition:
-		background-color var(--ds-duration-fast) var(--ds-ease-standard),
-		color var(--ds-duration-fast) var(--ds-ease-standard),
-		border-color var(--ds-duration-fast) var(--ds-ease-standard);
-}
+	.ds-segmented-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 5px;
+		height: 22px;
+		min-inline-size: 0;
+		min-block-size: 22px;
+		padding: 0 8px;
+		font-size: 11px;
+		font-weight: 500;
+		line-height: 1;
+		border: 1px solid transparent;
+		border-radius: var(--ds-radius-xs);
+		background: transparent;
+		color: var(--ds-text-secondary);
+		cursor: pointer;
+		white-space: nowrap;
+		transition:
+			background-color var(--ds-duration-fast) var(--ds-ease-standard),
+			color var(--ds-duration-fast) var(--ds-ease-standard),
+			border-color var(--ds-duration-fast) var(--ds-ease-standard);
+	}
 
-.ds-segmented-btn:hover:not([aria-pressed='true']):not([aria-selected='true']) {
-	color: var(--ds-text-primary);
-	background-color: color-mix(in srgb, var(--ds-surface) 55%, transparent);
-}
+	.ds-segmented-btn:hover:not([aria-pressed='true']):not([aria-selected='true']) {
+		color: var(--ds-text-primary);
+		background-color: color-mix(in srgb, var(--ds-surface) 55%, transparent);
+	}
 
-.ds-segmented-btn[aria-pressed='true'],
-.ds-segmented-btn[aria-selected='true'],
-.ds-segmented-btn.is-active {
-	background-color: var(--ds-surface);
-	color: var(--ds-text-primary);
-	border-color: var(--ds-border-subtle);
-	font-weight: 600;
-	box-shadow: var(--ds-shadow-xs);
+	.ds-segmented-btn[aria-pressed='true'],
+	.ds-segmented-btn[aria-selected='true'],
+	.ds-segmented-btn.is-active {
+		background: var(--ds-glass-sheen);
+		color: var(--ds-text-primary);
+		border-color: var(--ds-glass-border);
+		font-weight: 600;
+		box-shadow: var(--ds-glass-specular-strong), var(--ds-shadow-xs);
+	}
+
+	/* Tactile Atelier Glass Primitives (used selectively on active tabs & key caps) */
+	.ds-glass-cap {
+		background: var(--ds-glass-sheen);
+		border: 1px solid var(--ds-glass-border);
+		box-shadow: var(--ds-glass-cap-shadow);
+	}
+
+	.ds-glass-tab {
+		background: var(--ds-glass-sheen);
+		color: var(--ds-text-primary);
+		border-top: 1px solid var(--ds-glass-border);
+		border-inline: 1px solid var(--ds-glass-border);
+		border-bottom: 0;
+		box-shadow: var(--ds-glass-tab-shadow);
+	}
+
+	.ds-glass-tab-muted {
+		background: color-mix(in oklab, var(--ds-panel) 72%, var(--ds-surface));
+		color: var(--ds-text-secondary);
+		border-top: 1px solid color-mix(in oklab, var(--ds-glass-border) 70%, transparent);
+		border-inline: 1px solid color-mix(in oklab, var(--ds-glass-border) 70%, transparent);
+		border-bottom: 0;
+		box-shadow: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.55), rgba(255, 238, 220, 0.06));
+	}
+
+	.ds-glass-active-row {
+		background: var(--ds-glass-wash);
+		border-color: var(--ds-glass-border);
+		box-shadow: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.42), rgba(255, 234, 212, 0.09));
+	}
+
+	/* Quiet Frosted-Glass Drag & Drop Previews (zero loud orange boxes) */
+	.ds-dock-drop-preview {
+		border-color: var(--ds-border-strong);
+		background: color-mix(
+			in oklab,
+			var(--ds-surface) 32%,
+			color-mix(in oklab, var(--ds-accent) 6%, transparent)
+		);
+		backdrop-filter: blur(4px);
+		-webkit-backdrop-filter: blur(4px);
+		box-shadow: var(--ds-glass-specular), var(--ds-shadow-xs);
+	}
+
+	.ds-dock-drop-preview-float {
+		border-color: color-mix(in oklab, var(--ds-border-strong) 78%, transparent);
+		background: color-mix(in oklab, var(--ds-surface) 24%, transparent);
+		backdrop-filter: blur(3px);
+		-webkit-backdrop-filter: blur(3px);
+	}
+
+	.ds-dock-insert-line {
+		background-color: var(--ds-accent);
+		box-shadow: 0 0 6px color-mix(in oklab, var(--ds-accent) 45%, transparent);
+	}
 }
 
 /* Subtle Chrome Toggle (panel visibility, view toggles) */
@@ -764,10 +874,10 @@ select optgroup,
 }
 
 .ds-chrome-toggle[aria-pressed='true'] {
-	background-color: var(--ds-surface);
-	border-color: var(--ds-border-subtle);
+	background: var(--ds-glass-sheen);
+	border-color: var(--ds-glass-border);
 	color: var(--ds-text-primary);
-	box-shadow: var(--ds-shadow-xs);
+	box-shadow: var(--ds-glass-specular), var(--ds-shadow-xs);
 }
 
 /* Compact Icon Button (Design System Studio primitive) */
@@ -779,9 +889,10 @@ select optgroup,
 	height: 26px;
 	padding: 0;
 	border-radius: var(--ds-radius-sm);
-	border: 1px solid var(--ds-border-subtle);
-	background-color: var(--ds-surface);
+	border: 1px solid var(--ds-glass-border);
+	background: var(--ds-glass-sheen);
 	color: var(--ds-text-primary);
+	box-shadow: var(--ds-glass-specular), var(--ds-shadow-xs);
 	cursor: pointer;
 	transition:
 		background-color var(--ds-duration-fast) var(--ds-ease-standard),
@@ -790,8 +901,8 @@ select optgroup,
 }
 
 .ds-icon-button:hover:not(:disabled) {
-	background-color: var(--ds-elevated);
-	border-color: var(--ds-border-strong);
+	background: var(--ds-elevated);
+	border-color: var(--ds-glass-border-strong);
 }
 
 /* Button Tokens (in @layer components so Tailwind px/py/h/p-0 utilities override defaults cleanly) */
@@ -816,24 +927,29 @@ select optgroup,
 	}
 
 	.ds-btn-primary {
-		background-color: var(--ds-accent);
+		background: var(--ds-glass-accent-sheen);
 		color: var(--ds-on-accent);
-		border-color: var(--ds-accent);
+		border-color: color-mix(in oklab, var(--ds-accent) 72%, #130f0c);
+		box-shadow:
+			var(--ds-glass-specular-accent),
+			0 1px 2px light-dark(rgba(34, 27, 22, 0.18), rgba(8, 5, 3, 0.52));
 	}
 
 	.ds-btn-primary:hover:not(:disabled) {
-		background-color: color-mix(in srgb, var(--ds-accent) 84%, var(--ds-text-primary));
+		background: color-mix(in oklab, var(--ds-accent) 84%, var(--ds-text-primary));
+		border-color: color-mix(in oklab, var(--ds-accent) 60%, #130f0c);
 	}
 
 	.ds-btn-secondary {
-		background-color: var(--ds-elevated);
+		background: var(--ds-glass-sheen);
 		color: var(--ds-text-primary);
-		border-color: color-mix(in srgb, var(--ds-border-strong) 72%, var(--ds-border-subtle));
+		border-color: var(--ds-glass-border);
+		box-shadow: var(--ds-glass-specular), var(--ds-shadow-xs);
 	}
 
 	.ds-btn-secondary:hover:not(:disabled) {
-		background-color: var(--ds-hover);
-		border-color: var(--ds-border-strong);
+		background: var(--ds-hover);
+		border-color: var(--ds-glass-border-strong);
 	}
 
 	.ds-btn-ghost {
@@ -919,21 +1035,21 @@ select optgroup,
 
 .ds-timeline-tile.is-current {
 	background-color: var(--ds-accent-soft);
-	border-color: var(--ds-accent);
-	color: var(--ds-accent);
+	border-color: transparent;
+	color: var(--ds-accent-ink);
 	box-shadow: var(--ds-shadow-xs);
 }
 
 .ds-timeline-tile.is-editing {
-	background-color: var(--ds-accent-soft);
-	border-color: var(--ds-accent);
-	color: var(--ds-accent);
-	box-shadow: 0 0 0 1.5px var(--ds-accent);
+	background-color: color-mix(in srgb, var(--ds-accent) 20%, var(--ds-surface));
+	border-color: transparent;
+	color: var(--ds-accent-ink);
+	box-shadow: 0 0 0 1px var(--ds-border-strong);
 }
 
 .ds-timeline-tile.is-selected {
-	border-color: var(--ds-accent);
-	background-color: color-mix(in srgb, var(--ds-accent) 16%, var(--ds-surface));
+	border-color: transparent;
+	background-color: color-mix(in srgb, var(--ds-accent) 18%, var(--ds-surface));
 }
 
 .ds-timeline-tile.is-layer-match::before {

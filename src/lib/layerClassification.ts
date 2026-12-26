@@ -94,6 +94,16 @@ export function getLayerTypeInfo(layer: Layer): LayerTypeInfo {
 				targets: ['vector', 'raster', 'pixel-art', 'pattern']
 			}
 		}
+		if (layer.vectorScene && layer.vectorScene.sourceKind === 'native') {
+			return {
+				family: 'vector',
+				subtype: 'svg',
+				label: 'Vector Group',
+				shortBadge: 'VGRP',
+				isPathOnly: false,
+				targets: ['vector', 'raster', 'pixel-art', 'pattern']
+			}
+		}
 		return {
 			family: 'vector',
 			subtype: 'svg',
@@ -135,6 +145,17 @@ export function getLayerTypeInfo(layer: Layer): LayerTypeInfo {
 			shortBadge: 'PXL',
 			isPathOnly: false,
 			targets: ['raster', 'vector', 'pattern']
+		}
+	}
+
+	if (Array.isArray(layer.vectorBrushStrokes)) {
+		return {
+			family: 'vector',
+			subtype: 'vector-ink',
+			label: 'Vector Ink',
+			shortBadge: 'INK',
+			isPathOnly: false,
+			targets: ['raster', 'pixel-art', 'pattern']
 		}
 	}
 

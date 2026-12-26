@@ -229,7 +229,7 @@ export function BatchGridStage() {
 											}}
 											className={`flex h-6 items-center gap-1 rounded px-2 text-[10.5px] font-medium ${
 												cand.promotedLayerId
-													? 'bg-accent-soft text-accent border-accent/40 border'
+													? 'bg-accent-soft text-accent border-transparent border'
 													: 'ds-btn ds-btn-primary'
 											}`}
 										>

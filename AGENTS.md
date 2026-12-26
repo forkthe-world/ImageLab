@@ -1,6 +1,6 @@
 # ImageLab Engineering Rules
 
-ImageLab is a local-first, web-native AI-native & geometry-aware layered image studio built on **Astro + React 19 + Tailwind CSS v4 + Zustand 5 + Raw WebGL2 GLSL ES 3.00 + TypeScript**, powered by Google's **Nano Banana 3** (`gemini-nano-banana-3`). The authoritative technical specification lives in [docs/SPEC.md](docs/SPEC.md) and the founding philosophy in [docs/MANIFESTO.md](docs/MANIFESTO.md).
+ImageLab is a local-first, web-native AI-native & geometry-aware layered image studio built on **Astro + React 19 + Tailwind CSS v4 + Zustand 5 + Raw WebGL2 GLSL ES 3.00 + TypeScript**, powered by Google's **Nano Banana 3** (`gemini-nano-banana-3`). The authoritative technical specification lives in [docs/SPEC.md](docs/SPEC.md), the unified vector engine architecture in [docs/VECTOR_ARCHITECTURE.md](docs/VECTOR_ARCHITECTURE.md), and the founding philosophy in [docs/MANIFESTO.md](docs/MANIFESTO.md).
 
 ## 0. Open Labs Philosophy & Agency Stance (`forkthe.world`)
 
@@ -49,3 +49,4 @@ ImageLab is a local-first, web-native AI-native & geometry-aware layered image s
 - `webgl2-compositor` — GLSL ES 3.00 ping-pong FBO pipeline, 12 blend modes, Cook-Torrance GGX PBR, layer-Z backlighting, 2.5D cast shadows, DoF bokeh, fog, and Canvas2D fallback.
 - `studio-ui-shell` — Fusion-style desktop chrome, Browser + Tauri v2 adapter, `.imagelab` Web Worker ZIP persistence, imperative canvas bridge, and native `<dialog>`/`popover`/`toolbar` a11y.
 - `icon-forge` — Frosted-acrylic Atelier icon & squircle tile generator via Nano Banana 3 (`google/gemini-nano-banana-3`) on OpenRouter, with pure-Node alpha trimming and premultiplied downscaling.
+- `recette-qa` — 4-level functional QA & user requirements system (`Grande Page -> Sous-module -> Outil -> Feature`), JSON Schema + live codebase coverage validator (`19 tools, 35 blends, 45 filters, 16 brushes, 24 RAW, 12 dialogs`), and standalone offline interactive HTML QA Studio (`recette-studio.html`).

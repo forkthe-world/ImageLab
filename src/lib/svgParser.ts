@@ -4,6 +4,14 @@
 
 import { makeId } from './id'
 import type { ColorAdjustments, Layer, StudioDocument } from './types'
+import {
+	hasCustomTypography,
+	importSvgMarkupToVectorScene,
+	layoutTextGlyphs,
+	resolveLayerVectorScene,
+	serializeVectorSceneFragment,
+	svgNeedsBrowserImageFallback
+} from './vector'
 import { buildVectorShapeSvg } from './vectorShapes'
 
 const DEFAULT_ADJUSTMENTS: ColorAdjustments = {
@@ -268,12 +276,15 @@ export function extractEditableSvgLayers(
 		return ''
 	})
 
-	// Keep remaining vector geometry as backdrop SVG layer if any shapes remain
+	// Keep remaining vector geometry as a canonical editable VectorScene layer
 	const hasShapes = /<(path|rect|circle|ellipse|polygon|polyline|line)\b/i.test(residual)
 	if (hasShapes || layers.length === 0) {
+		const scene = !svgNeedsBrowserImageFallback(residual)
+			? importSvgMarkupToVectorScene(residual, canvasW, canvasH, 'ai-svg')
+			: undefined
 		layers.unshift({
 			id: makeId('layer'),
-			name: 'Vector Backdrop',
+			name: 'Vector Artwork',
 			kind: 'svg',
 			visible: true,
 			locked: false,
@@ -287,6 +298,7 @@ export function extractEditableSvgLayers(
 			scaleY: 1,
 			rotation: 0,
 			zDepth: 0.85,
+			vectorScene: scene,
 			svgMarkup: residual,
 			maskInverted: false,
 			maskFeather: 0,
@@ -370,13 +382,35 @@ export function buildDocumentSvgMarkup(
 
 		if (layer.kind === 'text' && layer.textStyle) {
 			const ts = layer.textStyle
+			const italicAttr = ts.italic ? ' font-style="italic"' : ''
+			const spacingAttr = ts.letterSpacing ? ` letter-spacing="${ts.letterSpacing}"` : ''
+			if (hasCustomTypography(ts)) {
+				const glyphs = layoutTextGlyphs(ts, layer.width, layer.height)
+				const sx = drawW / Math.max(1, layer.width)
+				const sy = drawH / Math.max(1, layer.height)
+				const gParts = glyphs
+					.filter((g) => !g.clipped && g.char !== ' ' && g.char !== '\t' && g.char !== '\n')
+					.map((g) => {
+						const gx = drawX + g.cx * sx
+						const gy = drawY + g.cy * sy
+						const tfParts = [`translate(${gx.toFixed(2)} ${gy.toFixed(2)})`]
+						if (Math.abs(g.rotationDeg) > 0.05) tfParts.push(`rotate(${g.rotationDeg.toFixed(2)})`)
+						if (
+							Math.abs(g.scaleX * sx - 1) > 0.005 ||
+							Math.abs(g.scaleY * sy - 1) > 0.005
+						) {
+							tfParts.push(`scale(${(g.scaleX * sx).toFixed(3)} ${(g.scaleY * sy).toFixed(3)})`)
+						}
+						return `\t\t<text transform="${tfParts.join(' ')}" x="0" y="0" text-anchor="middle" dominant-baseline="central" font-family="${escapeXml(ts.fontFamily)}" font-size="${ts.fontSize}" font-weight="${ts.fontWeight}"${italicAttr} fill="${escapeXml(ts.color)}">${escapeXml(g.char)}</text>`
+					})
+				parts.push(`\t<g${transformAttr} opacity="${opacity}">\n${gParts.join('\n')}\n\t</g>`)
+				continue
+			}
 			const anchor = ts.align === 'center' ? 'middle' : ts.align === 'right' ? 'end' : 'start'
 			const tx =
 				ts.align === 'center' ? drawX + drawW * 0.5 : ts.align === 'right' ? drawX + drawW : drawX
 			const lines = (ts.text || '').split(/\r?\n/)
 			const lineStep = Math.max(ts.fontSize, Math.round(ts.fontSize * (ts.lineHeight || 1.15)))
-			const italicAttr = ts.italic ? ' font-style="italic"' : ''
-			const spacingAttr = ts.letterSpacing ? ` letter-spacing="${ts.letterSpacing}"` : ''
 			const inner =
 				lines.length <= 1
 					? escapeXml(lines[0] ?? '')
@@ -413,6 +447,45 @@ export function buildDocumentSvgMarkup(
 			}
 			parts.push(
 				`\t<rect${transformAttr} x="${drawX.toFixed(2)}" y="${drawY.toFixed(2)}" width="${drawW.toFixed(2)}" height="${drawH.toFixed(2)}" fill="url(#${gId})" opacity="${opacity}" />`
+			)
+			continue
+		}
+
+		// True inline SVG export for VectorScene / Shapes / Procedural / SVG layers (zero <image data:image/svg+xml> wrapping!)
+		const resolvedScene =
+			layer.vectorScene ??
+			resolveLayerVectorScene(layer, doc.brandKit) ??
+			(layer.proceduralSpec && opts?.renderProceduralSvg
+				? (() => {
+						const raw = opts.renderProceduralSvg!(layer)
+						return raw ? importSvgMarkupToVectorScene(raw, layer.width, layer.height, 'procedural') : null
+					})()
+				: null)
+
+		if (resolvedScene) {
+			const frag = serializeVectorSceneFragment(resolvedScene, `ilv-${++gradSeq}`)
+			for (const def of frag.defs) defs.push(`\t\t${def}`)
+			const vb = resolvedScene.viewBox
+			const sxScale = drawW / Math.max(1e-4, vb.width)
+			const syScale = drawH / Math.max(1e-4, vb.height)
+			const placeParts: string[] = []
+			if (transformAttr) {
+				const rawTf = transformAttr.replace(/^\s*transform="/, '').replace(/"$/, '')
+				if (rawTf) placeParts.push(rawTf)
+			}
+			if (drawX !== 0 || drawY !== 0) {
+				placeParts.push(`translate(${drawX.toFixed(2)} ${drawY.toFixed(2)})`)
+			}
+			if (Math.abs(sxScale - 1) > 1e-4 || Math.abs(syScale - 1) > 1e-4) {
+				placeParts.push(`scale(${sxScale.toFixed(4)} ${syScale.toFixed(4)})`)
+			}
+			if (vb.x !== 0 || vb.y !== 0) {
+				placeParts.push(`translate(${(-vb.x).toFixed(2)} ${(-vb.y).toFixed(2)})`)
+			}
+			const grpTf = placeParts.length > 0 ? ` transform="${placeParts.join(' ')}"` : ''
+			const grpOp = opacity < 0.999 ? ` opacity="${opacity}"` : ''
+			parts.push(
+				`\t<g id="${escapeXml(layer.id)}" data-name="${escapeXml(layer.name)}"${grpTf}${grpOp}>\n${frag.markup}\n\t</g>`
 			)
 			continue
 		}

@@ -74,35 +74,67 @@ export const CURATED_IMAGE_MODELS: readonly OpenRouterModelInfo[] = [
 	}
 ]
 
+export const DEFAULT_VISION_MODEL = 'google/gemini-3.8-flash'
+
 export const CURATED_VISION_MODELS: readonly OpenRouterModelInfo[] = [
 	{
-		id: 'google/gemini-2.5-pro',
-		name: 'Google: Gemini 2.5 Pro (Style Bible Vision)',
+		id: 'google/gemini-3.8-flash',
+		name: 'Google: Gemini 3.8 Flash (Fast Vision)',
 		contextLength: 1048576,
 		inputModalities: ['text', 'image'],
 		outputModalities: ['text'],
-		promptPricePer1M: 1.25,
-		completionPricePer1M: 10.0
+		promptPricePer1M: 0.825,
+		completionPricePer1M: 4.125
 	},
 	{
-		id: 'google/gemini-2.5-flash',
-		name: 'Google: Gemini 2.5 Flash (Fast Vision)',
+		id: 'google/gemini-4-hydrogen',
+		name: 'Google: Gemini 4 Hydrogen (Style Bible Vision)',
 		contextLength: 1048576,
 		inputModalities: ['text', 'image'],
 		outputModalities: ['text'],
-		promptPricePer1M: 0.3,
-		completionPricePer1M: 2.5
+		promptPricePer1M: 1.5,
+		completionPricePer1M: 7.5
 	},
 	{
-		id: 'anthropic/claude-sonnet-4.5',
-		name: 'Anthropic: Claude Sonnet 4.5 (Vision)',
-		contextLength: 200000,
+		id: 'google/gemini-4-neon',
+		name: 'Google: Gemini 4 Neon (Deep Vision)',
+		contextLength: 1048576,
 		inputModalities: ['text', 'image'],
 		outputModalities: ['text'],
 		promptPricePer1M: 3.0,
 		completionPricePer1M: 15.0
+	},
+	{
+		id: 'anthropic/claude-sonnet-5.5',
+		name: 'Anthropic: Claude Sonnet 5.5 (Vision)',
+		contextLength: 1000000,
+		inputModalities: ['text', 'image'],
+		outputModalities: ['text'],
+		promptPricePer1M: 2.0,
+		completionPricePer1M: 10.0
 	}
 ]
+
+/**
+ * Picks the best currently available non-batch vision model from a live or curated catalog.
+ */
+export function pickBestAvailableVisionModel(catalog: OpenRouterModelCatalog): string {
+	const preferred = [
+		'google/gemini-3.8-flash',
+		'google/gemini-4-hydrogen',
+		'google/gemini-4-neon',
+		'anthropic/claude-sonnet-5.5',
+		'anthropic/claude-haiku-5.5'
+	]
+	const liveIds = new Set(
+		catalog.visionModels.filter((m) => !m.id.includes(':batch')).map((m) => m.id)
+	)
+	for (const id of preferred) {
+		if (liveIds.has(id)) return id
+	}
+	const firstLive = catalog.visionModels.find((m) => !m.id.includes(':batch'))
+	return firstLive?.id ?? DEFAULT_VISION_MODEL
+}
 
 const CATALOG_TTL_MS = 15 * 60 * 1000
 

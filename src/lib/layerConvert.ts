@@ -23,6 +23,13 @@ import type {
 import { convertShapeSpecToPath, reframeVectorPathBounds } from './vectorPath'
 import { buildVectorShapeSvg, buildVectorShapeSvgDataUrl } from './vectorShapes'
 import {
+	computeVectorSceneStats,
+	createTextOutlinesScene,
+	importSvgMarkupToVectorScene,
+	renderVectorSceneToCanvas,
+	serializeVectorSceneToSvg
+} from './vector'
+import {
 	parseSvgMarkupToVectorRegions,
 	type TracedVectorRegion,
 	traceRgbaMulticolorToVectorRegions,
@@ -301,50 +308,124 @@ export async function computeLayerConversion(
 			}
 		}
 
-		// 2b. Procedural SVG (blob-creator) or raw SVG -> Direct Editable Bézier Paths
+		// 2b. Procedural SVG (blob-creator) or raw SVG -> Hierarchical Editable VectorScene
 		if (layer.kind === 'svg' && (layer.proceduralSpec || layer.svgMarkup) && !layer.shapeSpec) {
 			const rawSvg = layer.proceduralSpec
 				? renderProceduralSvgMarkup(layer.proceduralSpec, layer.width, layer.height)
 				: layer.svgMarkup!
-			const regions = parseSvgMarkupToVectorRegions(rawSvg, layer.width, layer.height)
-			if (regions.length === 0) {
-				throw new Error('No vector shapes found in SVG markup')
-			}
-			const baseName = stripDerivedLayerSuffix(layer.name)
-			const vecLayers = regions.map((reg, idx) =>
-				buildVectorLayerFromRegion(
-					layer,
-					reg,
-					regions.length === 1
-						? nextDerivedLayerName(layer.name, 'Path')
-						: `${baseName} · Path ${idx + 1}`,
-					Boolean(options.strokeOnly)
-				)
-			)
-			const preview = await renderVectorLayersPreview(
-				vecLayers,
+			const scene = importSvgMarkupToVectorScene(
+				rawSvg,
 				layer.width,
 				layer.height,
-				layer.x,
-				layer.y,
-				layer.scaleX,
-				layer.scaleY
+				layer.proceduralSpec ? 'procedural' : 'svg-import'
 			)
-			const totalNodes = regions.reduce(
-				(acc, r) => acc + r.path.subPaths.reduce((s, sp) => s + sp.nodes.length, 0),
-				0
+			const stats = computeVectorSceneStats(scene)
+			if (stats.nodeCount === 0) {
+				throw new Error('No vector shapes found in SVG markup')
+			}
+
+			// Optionally convert fills to stroke-only wireframe when requested
+			const applyStrokeOnly = (
+				node: import('./vector/vectorTypes').VectorNode
+			): import('./vector/vectorTypes').VectorNode => {
+				if (node.type === 'group') {
+					return { ...node, children: node.children.map(applyStrokeOnly) }
+				}
+				const primaryFill = node.appearance.fills.find((f) => f.visible && f.paint.kind !== 'none')
+				const strokePaint =
+					node.appearance.strokes[0]?.paint ?? primaryFill?.paint ?? { kind: 'solid' as const, color: '#201815' }
+				return {
+					...node,
+					appearance: {
+						fills: [],
+						strokes: [
+							{
+								id: makeId('str'),
+								visible: true,
+								paint: strokePaint,
+								width: Math.max(1.5, node.appearance.strokes[0]?.width ?? 2),
+								opacity: 1,
+								blendMode: 'normal',
+								align: 'center',
+								cap: 'round',
+								join: 'round',
+								miterLimit: 4
+							}
+						]
+					}
+				}
+			}
+			const finalScene = options.strokeOnly
+				? { ...scene, root: applyStrokeOnly(scene.root) as import('./vector/vectorTypes').VectorGroupNode }
+				: scene
+
+			const inlineSvg = serializeVectorSceneToSvg(finalScene)
+			const previewCanvas = renderVectorSceneToCanvas(
+				finalScene,
+				Math.max(1, Math.round(layer.width)),
+				Math.max(1, Math.round(layer.height))
 			)
+			const previewDataUrl = previewCanvas.toDataURL('image/png')
+
+			const nextLayer: Layer = {
+				...layer,
+				id: makeId('vec'),
+				name: nextDerivedLayerName(layer.name, 'Vector'),
+				kind: 'svg',
+				vectorScene: finalScene,
+				svgMarkup: inlineSvg,
+				srcDataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(inlineSvg)}`,
+				enabledModules: ['shape']
+			}
+			delete nextLayer.proceduralSpec
+			delete nextLayer.shapeSpec
+			delete nextLayer.textStyle
+			delete nextLayer.patternSpec
+			delete nextLayer.gradientSpec
+			delete nextLayer.pixelSpec
+
 			return {
-				previewDataUrl: preview,
-				layers: vecLayers,
-				groupName: regions.length > 1 ? nextDerivedLayerName(layer.name, 'Vector') : undefined,
-				summary: `${regions.length} editable path${regions.length > 1 ? 's' : ''} · ${totalNodes} anchors`,
+				previewDataUrl,
+				layers: [nextLayer],
+				summary: `${stats.pathCount} editable path${stats.pathCount > 1 ? 's' : ''} · ${stats.anchorCount} anchors`,
 				historyLabel: 'Convert SVG to Vector Paths'
 			}
 		}
 
-		// 2c. Live Text -> 4x Supersampled Cubic Bézier Outlines
+		// 2c. Live Text -> Exact OpenType Bézier Outlines (falls back to 4x supersampled trace if font unavailable)
 		if (layer.kind === 'text' && layer.textStyle) {
+			const otScene = await createTextOutlinesScene(layer.textStyle, layer.width, layer.height)
+			if (otScene && otScene.root.children.length > 0) {
+				const stats = computeVectorSceneStats(otScene)
+				const inlineSvg = serializeVectorSceneToSvg(otScene)
+				const previewCanvas = renderVectorSceneToCanvas(
+					otScene,
+					Math.max(1, Math.round(layer.width)),
+					Math.max(1, Math.round(layer.height))
+				)
+				const previewDataUrl = previewCanvas
+					? previewCanvas.toDataURL('image/png')
+					: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(inlineSvg)}`
+				const nextLayer: Layer = {
+					...layer,
+					id: makeId('vec'),
+					name: nextDerivedLayerName(layer.name, 'Outlines'),
+					kind: 'svg',
+					vectorScene: otScene,
+					svgMarkup: inlineSvg,
+					srcDataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(inlineSvg)}`,
+					enabledModules: ['shape']
+				}
+				delete nextLayer.textStyle
+				delete nextLayer.shapeSpec
+				return {
+					previewDataUrl,
+					layers: [nextLayer],
+					summary: `Exact OpenType outlines · ${stats.pathCount} glyph paths · ${stats.anchorCount} anchors`,
+					historyLabel: 'Create Outlines'
+				}
+			}
+
 			const superScale = 4
 			const rendered = await renderLayerAtScale(layer, superScale)
 			if (!rendered) throw new Error('Could not render text for outline tracing')

@@ -187,7 +187,8 @@ export function removeBackgroundRgba(
 	bgRgb: readonly [number, number, number],
 	tolerance = 0.14,
 	alphaMode: 'binary' | 'soft' = 'binary',
-	defringeStrength = 1
+	defringeStrength = 1,
+	stripInteriorChroma = false
 ): RgbaBuffer {
 	const { width: w, height: h } = src
 	const out = cloneRgbaBuffer(src)
@@ -202,6 +203,9 @@ export function removeBackgroundRgba(
 
 	const dist = new Float32Array(n)
 	const candidate = new Uint8Array(n)
+	const interiorSeed = stripInteriorChroma ? new Uint8Array(n) : null
+	const strictSeedThresh = tolerance * 0.55
+	const pocketSeedThresh = Math.max(tolerance * 0.78, 0.11)
 
 	for (let i = 0; i < n; i++) {
 		const li = i * 3
@@ -212,18 +216,24 @@ export function removeBackgroundRgba(
 		dist[i] = d
 		if (d <= tolerance || data[i * 4 + 3]! < 24) {
 			candidate[i] = 1
+			if (interiorSeed && data[i * 4 + 3]! >= 24 && d <= pocketSeedThresh) {
+				interiorSeed[i] = 1
+			}
 			continue
 		}
 		if (checkChromaShadow) {
 			const pixC = Math.hypot(a, b)
 			const cosSim = (a * bgLab[1] + b * bgLab[2]) / Math.max(1e-6, pixC * bgChroma)
 			if (
-				cosSim >= 0.96 &&
-				pixC >= Math.max(0.11, 0.42 * bgChroma) &&
-				L <= bgLab[0] + 0.04 &&
+				cosSim >= 0.84 &&
+				pixC >= Math.max(0.13, 0.44 * bgChroma) &&
+				L <= Math.min(0.95, bgLab[0] + 0.12) &&
 				L >= 0.25 * bgLab[0]
 			) {
 				candidate[i] = 1
+				if (interiorSeed && pixC >= Math.max(0.14, 0.46 * bgChroma)) {
+					interiorSeed[i] = 1
+				}
 			}
 		}
 	}
@@ -258,6 +268,60 @@ export function removeBackgroundRgba(
 		if (px + 1 < w) enqueueIf(pos + 1)
 	}
 
+	// Enclosed interior chroma-key pocket pass (e.g. open Market Stall window, Well arch, Fence ring)
+	if (interiorSeed) {
+		const visited = new Uint8Array(n)
+		const compQueue = new Int32Array(n)
+		for (let i = 0; i < n; i++) {
+			if (!interiorSeed[i] || bgMask[i] || visited[i]) continue
+			let cHead = 0
+			let cTail = 0
+			let hasStrictPixel = false
+			visited[i] = 1
+			compQueue[cTail++] = i
+			while (cHead < cTail) {
+				const pos = compQueue[cHead++]!
+				if (dist[pos]! <= strictSeedThresh) hasStrictPixel = true
+				const px = pos % w
+				const py = (pos - px) / w
+				if (py > 0) {
+					const nb = pos - w
+					if (candidate[nb] && !bgMask[nb] && !visited[nb]) {
+						visited[nb] = 1
+						compQueue[cTail++] = nb
+					}
+				}
+				if (py + 1 < h) {
+					const nb = pos + w
+					if (candidate[nb] && !bgMask[nb] && !visited[nb]) {
+						visited[nb] = 1
+						compQueue[cTail++] = nb
+					}
+				}
+				if (px > 0) {
+					const nb = pos - 1
+					if (candidate[nb] && !bgMask[nb] && !visited[nb]) {
+						visited[nb] = 1
+						compQueue[cTail++] = nb
+					}
+				}
+				if (px + 1 < w) {
+					const nb = pos + 1
+					if (candidate[nb] && !bgMask[nb] && !visited[nb]) {
+						visited[nb] = 1
+						compQueue[cTail++] = nb
+					}
+				}
+			}
+			// Clear enclosed pockets of >= 4 px (or exact chroma-key hits matching sprite_creator)
+			if (cTail >= 4 || hasStrictPixel) {
+				for (let k = 0; k < cTail; k++) {
+					bgMask[compQueue[k]!] = 1
+				}
+			}
+		}
+	}
+
 	if (alphaMode === 'soft') {
 		const softSpan = Math.max(0.08, tolerance * 1.45)
 		const softBorder = dilate4Mask(dilate4Mask(bgMask, w, h), w, h)
@@ -280,6 +344,7 @@ export function removeBackgroundRgba(
 
 	if (defringeStrength > 0 && alphaMode === 'binary') {
 		const fringeThresh = tolerance * 1.55
+		const chromaFringeThresh = tolerance * 1.9
 		for (let step = 0; step < defringeStrength; step++) {
 			const transparent = new Uint8Array(n)
 			for (let i = 0; i < n; i++) {
@@ -288,9 +353,22 @@ export function removeBackgroundRgba(
 			const dilated = dilate4Mask(transparent, w, h)
 			let anyFringe = false
 			for (let i = 0; i < n; i++) {
-				if (!transparent[i] && dilated[i] && dist[i]! <= fringeThresh) {
+				if (transparent[i] || !dilated[i]) continue
+				if (dist[i]! <= fringeThresh) {
 					data[i * 4 + 3] = 0
 					anyFringe = true
+					continue
+				}
+				if (checkChromaShadow && dist[i]! <= chromaFringeThresh) {
+					const li = i * 3
+					const a = lab[li + 1]!
+					const b = lab[li + 2]!
+					const pixC = Math.hypot(a, b)
+					const cosSim = (a * bgLab[1] + b * bgLab[2]) / Math.max(1e-6, pixC * bgChroma)
+					if (cosSim >= 0.82 && pixC >= 0.11) {
+						data[i * 4 + 3] = 0
+						anyFringe = true
+					}
 				}
 			}
 			if (!anyFringe) break

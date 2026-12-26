@@ -3,8 +3,20 @@
 // Description: Compact, cursor-anchored quick parameter helper opened on canvas right-click
 // for every parametric studio tool, with one-click fallback to the Layer context menu.
 
-import { AlignCenter, AlignLeft, AlignRight, Copy, Italic, Layers, X } from 'lucide-react'
+import {
+	AlignCenter,
+	AlignLeft,
+	AlignRight,
+	Copy,
+	Italic,
+	Layers,
+	RotateCcw,
+	SlidersHorizontal,
+	X
+} from 'lucide-react'
 import { useEffect, useRef } from 'react'
+import { useBrushLibraryStore } from '../../../lib/brush/brushLibraryStore'
+import { renderBrushStrokePreviewDataUrl } from '../../../lib/brush/brushTextures'
 import {
 	BRUSH_SLIDER_CURVE,
 	buildQuickBrushSizes,
@@ -16,7 +28,6 @@ import { ATELIER_GRADIENT_PRESETS } from '../../../lib/fillEngine'
 import { useT } from '../../../lib/i18n'
 import { clampSelectionToCanvas, normalizeLassoSelection } from '../../../lib/selectionOps'
 import type {
-	BrushPresetId,
 	Layer,
 	Light3D,
 	SelectionBooleanOp,
@@ -42,7 +53,6 @@ import { useStudioStore } from '../../../store/studioStore'
 import { ToolIcon } from '../StudioIcons'
 import { StudioSlider } from '../StudioSlider'
 import {
-	BRUSH_PRESETS,
 	ERASER_MODES,
 	FILL_MODES,
 	HEAL_MODES,
@@ -91,7 +101,18 @@ const TOOL_HELPER_TITLE: Record<ToolId, string> = {
 	fill: 'Gradient & Fill',
 	pen: 'Bezier Pen',
 	shape: 'Vector Shape',
+	'shape-builder': 'Shape Builder',
+	width: 'Variable Width',
+	blend: 'Live Blend',
+	mesh: 'Gradient Mesh',
+	'live-paint': 'Live Paint Bucket',
+	intertwine: 'Intertwine',
 	text: 'Text',
+	'touch-type': 'Touch Type',
+	'symbol-sprayer': 'Symbol Sprayer',
+	artboard: 'Artboards',
+	'perspective-grid': 'Perspective Grid',
+	graph: 'Vector Graph',
 	light: '3D Light',
 	eyedropper: 'Eyedropper'
 }
@@ -127,8 +148,6 @@ export function ToolQuickPopover({
 	const brushHardness = useStudioStore((s) => s.brushHardness)
 	const brushOpacity = useStudioStore((s) => s.brushOpacity)
 	const brushFlow = useStudioStore((s) => s.brushFlow)
-	const brushSmoothing = useStudioStore((s) => s.brushSmoothing)
-	const brushPreset = useStudioStore((s) => s.brushPreset)
 	const symmetryMode = useStudioStore((s) => s.symmetryMode)
 	const brushColor = useStudioStore((s) => s.brushColor)
 	const maskBrushColor = useStudioStore((s) => s.maskBrushColor)
@@ -254,6 +273,35 @@ export function ToolQuickPopover({
 	const selectedLight =
 		activeDoc.relight.lights.find((l) => l.id === selectedLightId) ?? activeDoc.relight.lights[0]
 
+	const colorScheme = useStudioStore((s) => s.settings.colorScheme)
+	const brushPresets = useBrushLibraryStore((s) => s.presets)
+	const activeBrushPresetId = useBrushLibraryStore((s) => s.activePresetId)
+	const activeBrushDraft = useBrushLibraryStore((s) => s.activeDraft)
+	const brushIsDirty = useBrushLibraryStore((s) => s.isDirty)
+	const sameBrushEraser = useBrushLibraryStore((s) => s.sameBrushEraser)
+	const selectBrushPreset = useBrushLibraryStore((s) => s.selectPreset)
+	const updateBrushDraft = useBrushLibraryStore((s) => s.updateDraft)
+	const resetBrushDraft = useBrushLibraryStore((s) => s.resetDraftToPreset)
+	const setSameBrushEraser = useBrushLibraryStore((s) => s.setSameBrushEraser)
+	const setBrushStudioOpen = useBrushLibraryStore((s) => s.setBrushStudioOpen)
+	const isLightScheme =
+		colorScheme === 'light' ||
+		(colorScheme === 'system' &&
+			typeof window !== 'undefined' &&
+			!window.matchMedia('(prefers-color-scheme: dark)').matches)
+	const quickPreviewInk = isLightScheme ? '#251e18' : '#f0e7de'
+	const favoriteBrushes = brushPresets.filter((p) => p.favorite).slice(0, 6)
+	const QUICK_SWATCHES = [
+		'#1f1916',
+		'#f6efe6',
+		'#c4681e',
+		'#b83a2d',
+		'#d6a336',
+		'#3f7a4f',
+		'#2f618a',
+		'#7d746b'
+	]
+
 	const isBrushTool = activeTool === 'paint' || activeTool === 'eraser'
 
 	return (
@@ -292,20 +340,113 @@ export function ToolQuickPopover({
 				</div>
 			</div>
 
-			{/* Brush / Mask Brush / Mask Eraser / Doodle */}
+			{/* Brush / Mask Brush / Mask Eraser Radial Quick Palette */}
 			{isBrushTool && (
 				<div className="flex flex-col gap-2">
+					{/* Active Preset Header + Reset + Studio */}
+					<div className="flex items-center justify-between gap-1.5">
+						<div className="flex min-w-0 items-center gap-1.5">
+							<span className="truncate font-medium">{activeBrushDraft.name}</span>
+							{brushIsDirty && (
+								<span
+									className="bg-accent inline-block h-1.5 w-1.5 shrink-0 rounded-full"
+									title="Modified"
+								/>
+							)}
+						</div>
+						<div className="flex shrink-0 items-center gap-1">
+							{brushIsDirty && (
+								<button
+									type="button"
+									onClick={() => {
+										resetBrushDraft()
+										const fresh = useBrushLibraryStore.getState().activeDraft
+										setBrush({
+											size: fresh.tip.size,
+											hardness: fresh.tip.hardness,
+											opacity: fresh.opacity,
+											flow: fresh.flow,
+											spacing: fresh.tip.spacing,
+											smoothing: fresh.stabilization.strength
+										})
+									}}
+									title="Reset to saved preset"
+									className="text-ink-muted hover:text-ink hover:bg-hover rounded p-1"
+								>
+									<RotateCcw className="h-3 w-3" aria-hidden="true" />
+								</button>
+							)}
+							<button
+								type="button"
+								onClick={() => {
+									setBrushStudioOpen(true)
+									onClose()
+								}}
+								className="border-border-subtle bg-panel hover:bg-hover flex h-5 items-center gap-1 rounded border px-1.5 text-[10px] font-medium"
+							>
+								<SlidersHorizontal className="text-accent h-2.5 w-2.5" aria-hidden="true" />
+								<span>Studio</span>
+							</button>
+						</div>
+					</div>
+
+					{/* Favorite Brushes Quick Grid */}
+					{favoriteBrushes.length > 0 && (
+						<div className="grid grid-cols-2 gap-1">
+							{favoriteBrushes.map((bp) => {
+								const preview = renderBrushStrokePreviewDataUrl(bp, 128, 22, quickPreviewInk)
+								const isSel = bp.id === activeBrushPresetId
+								return (
+									<button
+										key={bp.id}
+										type="button"
+										aria-pressed={isSel}
+										onClick={() => {
+											selectBrushPreset(bp.id)
+											setBrush({
+												size: bp.tip.size,
+												hardness: bp.tip.hardness,
+												opacity: bp.opacity,
+												flow: bp.flow,
+												spacing: bp.tip.spacing,
+												smoothing: bp.stabilization.strength
+											})
+										}}
+										className={`flex flex-col gap-0.5 rounded border px-1.5 py-1 text-left transition-colors ${
+											isSel
+												? 'bg-accent-soft text-accent border-transparent'
+												: 'border-border-subtle bg-well hover:bg-hover'
+										}`}
+									>
+										{preview && (
+											<img src={preview} alt="" className="h-4 w-full object-contain opacity-90" />
+										)}
+										<div className="flex w-full items-center justify-between gap-1 text-[9.5px]">
+											<span className="truncate font-medium">{bp.name}</span>
+											{bp.hotkey && (
+												<span className="font-mono-num text-ink-muted shrink-0">{bp.hotkey}</span>
+											)}
+										</div>
+									</button>
+								)
+							})}
+						</div>
+					)}
+
 					<StudioSlider
 						label={t('brushSize')}
 						value={brushSize}
-						defaultValue={42}
+						defaultValue={activeBrushDraft.tip.size}
 						min={1}
 						max={adaptiveBrushMax}
 						step={1}
 						curve={BRUSH_SLIDER_CURVE}
 						decimals={0}
 						unit="px"
-						onChange={(v) => setBrush({ size: v })}
+						onChange={(v) => {
+							setBrush({ size: v })
+							updateBrushDraft((c) => ({ ...c, tip: { ...c.tip, size: v } }))
+						}}
 						labelClassName="text-ink-muted w-16 shrink-0"
 						readoutClassName="font-mono-num w-12 shrink-0 text-right"
 					/>
@@ -315,10 +456,13 @@ export function ToolQuickPopover({
 								key={sz}
 								type="button"
 								aria-pressed={brushSize === sz}
-								onClick={() => setBrush({ size: sz })}
+								onClick={() => {
+									setBrush({ size: sz })
+									updateBrushDraft((c) => ({ ...c, tip: { ...c.tip, size: sz } }))
+								}}
 								className={`font-mono-num h-5 rounded border px-1.5 text-[10px] ${
 									brushSize === sz
-										? 'bg-accent-soft border-accent text-accent font-semibold'
+										? 'bg-accent-soft text-accent border-transparent font-semibold'
 										: 'border-border-subtle hover:bg-hover text-ink-muted'
 								}`}
 							>
@@ -327,61 +471,112 @@ export function ToolQuickPopover({
 						))}
 					</div>
 					<StudioSlider
-						label={t('hardness')}
-						value={brushHardness}
-						defaultValue={0.72}
-						min={0}
-						max={1}
-						step={0.01}
-						displayScale={100}
-						decimals={0}
-						unit="%"
-						onChange={(v) => setBrush({ hardness: v })}
-						labelClassName="text-ink-muted w-16 shrink-0"
-						readoutClassName="font-mono-num w-12 shrink-0 text-right"
-					/>
-					<StudioSlider
 						label={t('opacity')}
 						value={brushOpacity}
-						defaultValue={1}
+						defaultValue={activeBrushDraft.opacity}
 						min={0.01}
 						max={1}
 						step={0.01}
 						displayScale={100}
 						decimals={0}
 						unit="%"
-						onChange={(v) => setBrush({ opacity: v })}
+						onChange={(v) => {
+							setBrush({ opacity: v })
+							updateBrushDraft((c) => ({ ...c, opacity: v }))
+						}}
 						labelClassName="text-ink-muted w-16 shrink-0"
 						readoutClassName="font-mono-num w-12 shrink-0 text-right"
 					/>
 					<StudioSlider
 						label="Flow"
 						value={brushFlow}
-						defaultValue={1}
+						defaultValue={activeBrushDraft.flow}
 						min={0.05}
 						max={1}
 						step={0.01}
 						displayScale={100}
 						decimals={0}
 						unit="%"
-						onChange={(v) => setBrush({ flow: v })}
+						onChange={(v) => {
+							setBrush({ flow: v })
+							updateBrushDraft((c) => ({ ...c, flow: v }))
+						}}
 						labelClassName="text-ink-muted w-16 shrink-0"
 						readoutClassName="font-mono-num w-12 shrink-0 text-right"
 					/>
 					<StudioSlider
-						label="Smooth"
-						value={brushSmoothing}
+						label="Stab."
+						value={activeBrushDraft.stabilization.strength}
 						defaultValue={0.15}
 						min={0}
-						max={0.9}
-						step={0.05}
+						max={0.95}
+						step={0.01}
 						displayScale={100}
 						decimals={0}
 						unit="%"
-						onChange={(v) => setBrush({ smoothing: v })}
+						onChange={(v) => {
+							setBrush({ smoothing: v })
+							updateBrushDraft((c) => ({
+								...c,
+								stabilization: { ...c.stabilization, strength: v }
+							}))
+						}}
 						labelClassName="text-ink-muted w-16 shrink-0"
 						readoutClassName="font-mono-num w-12 shrink-0 text-right"
 					/>
+					<StudioSlider
+						label={t('hardness')}
+						value={brushHardness}
+						defaultValue={activeBrushDraft.tip.hardness}
+						min={0}
+						max={1}
+						step={0.01}
+						displayScale={100}
+						decimals={0}
+						unit="%"
+						onChange={(v) => {
+							setBrush({ hardness: v })
+							updateBrushDraft((c) => ({ ...c, tip: { ...c.tip, hardness: v } }))
+						}}
+						labelClassName="text-ink-muted w-16 shrink-0"
+						readoutClassName="font-mono-num w-12 shrink-0 text-right"
+					/>
+
+					{/* Quick Color Swatches + Same-Brush Eraser Toggle */}
+					{!isEditingMask && brushTargetMode === 'auto' && (
+						<div className="border-border-subtle flex items-center justify-between gap-1.5 border-t pt-1.5">
+							<div className="flex items-center gap-1">
+								{QUICK_SWATCHES.map((hex) => (
+									<button
+										key={hex}
+										type="button"
+										aria-label={`Color ${hex}`}
+										onClick={() => setBrush({ color: hex })}
+										style={{ backgroundColor: hex }}
+										className={`h-4 w-4 rounded-full border ${
+											brushColor.toLowerCase() === hex
+												? 'border-border-strong ring-border-strong ring-1'
+												: 'border-border-strong'
+										}`}
+									/>
+								))}
+							</div>
+							<button
+								type="button"
+								aria-pressed={sameBrushEraser}
+								title="Same-Brush Eraser (E)"
+								onClick={() => setSameBrushEraser(!sameBrushEraser)}
+								className={`h-5 rounded border px-1.5 text-[9.5px] font-medium whitespace-nowrap ${
+									sameBrushEraser
+										? 'bg-accent-soft text-accent border-transparent'
+										: 'border-border-subtle text-ink-muted hover:bg-hover'
+								}`}
+							>
+								Same-E
+							</button>
+						</div>
+					)}
+
 					{activeTool === 'eraser' && (
 						<div className="ds-segmented w-full">
 							{ERASER_MODES.map((m) => (
@@ -397,23 +592,6 @@ export function ToolQuickPopover({
 							))}
 						</div>
 					)}
-					<div className="flex items-center gap-1 pt-0.5">
-						{BRUSH_PRESETS.map((p) => (
-							<button
-								key={p.id}
-								type="button"
-								aria-pressed={brushPreset === p.id}
-								onClick={() => setBrush({ preset: p.id as BrushPresetId })}
-								className={`h-6 flex-1 rounded border px-1 text-[10px] whitespace-nowrap ${
-									brushPreset === p.id
-										? 'bg-accent-soft border-accent text-accent font-medium'
-										: 'border-border-subtle hover:bg-hover'
-								}`}
-							>
-								{p.label.replace(' Brush', '').replace(' Airbrush', '')}
-							</button>
-						))}
-					</div>
 					{activeTool === 'paint' && (
 						<>
 							<div className="ds-segmented w-full">
@@ -464,7 +642,7 @@ export function ToolQuickPopover({
 										onClick={toggleMaskRubylithOverlay}
 										className={`h-6 rounded border px-2 text-[10.5px] ${
 											maskRubylithOverlay
-												? 'bg-accent-soft border-accent text-accent font-medium'
+												? 'bg-accent-soft text-accent border-transparent font-medium'
 												: 'border-border-subtle hover:bg-hover'
 										}`}
 									>
@@ -480,9 +658,11 @@ export function ToolQuickPopover({
 								</div>
 							) : (
 								<div className="flex items-center justify-between gap-2 pt-0.5">
-									<label className="flex items-center gap-1.5">
+									<label htmlFor="quick-brush-color" className="flex items-center gap-1.5">
 										<span className="text-ink-muted">Color</span>
 										<input
+											id="quick-brush-color"
+											name="quickBrushColor"
 											type="color"
 											aria-label={t('brushColor')}
 											value={brushColor}
@@ -490,9 +670,11 @@ export function ToolQuickPopover({
 											className="h-5 w-6 cursor-pointer rounded border-0 bg-transparent"
 										/>
 									</label>
-									<label className="flex items-center gap-1">
+									<label htmlFor="quick-brush-symmetry" className="flex items-center gap-1">
 										<span className="text-ink-muted">{t('symmetryLabel')}</span>
 										<select
+											id="quick-brush-symmetry"
+											name="quickBrushSymmetry"
 											value={symmetryMode}
 											onChange={(e) => setBrush({ symmetry: e.target.value as SymmetryMode })}
 											className="bg-well border-border-subtle h-6 rounded border px-1.5 text-[10.5px]"
@@ -726,7 +908,7 @@ export function ToolQuickPopover({
 													updateLayerGradientSpec(selectedLayer.id, { stops: nextStops }, true)
 												}
 											}}
-											className="checker-bg border-border-subtle hover:border-accent relative h-5 overflow-hidden rounded border"
+											className="checker-bg border-border-subtle hover:border-border-strong relative h-5 overflow-hidden rounded border"
 										>
 											<span className="absolute inset-0 block" style={{ background: css }} />
 										</button>
@@ -814,7 +996,7 @@ export function ToolQuickPopover({
 									}}
 									className={`h-6 rounded border px-1.5 text-[10.5px] ${
 										active
-											? 'bg-accent-soft border-accent text-accent font-medium'
+											? 'bg-accent-soft text-accent border-transparent font-medium'
 											: 'border-border-subtle hover:bg-hover'
 									}`}
 								>
@@ -835,6 +1017,14 @@ export function ToolQuickPopover({
 							</button>
 							<button
 								type="button"
+								aria-pressed={shapeDrawMode === 'group'}
+								onClick={() => setShapeOptions({ drawMode: 'group' })}
+								className="ds-segmented-btn h-6 px-2 text-[10.5px]"
+							>
+								Group
+							</button>
+							<button
+								type="button"
 								aria-pressed={shapeDrawMode === 'pixels'}
 								onClick={() => setShapeOptions({ drawMode: 'pixels' })}
 								className="ds-segmented-btn h-6 px-2 text-[10.5px]"
@@ -848,7 +1038,11 @@ export function ToolQuickPopover({
 								<input
 									type="color"
 									aria-label="Shape fill"
-									value={selectedLayer?.shapeSpec?.fillColor ?? shapeFill}
+									value={
+										/^#[0-9a-f]{6}$/i.test(selectedLayer?.shapeSpec?.fillColor ?? '')
+											? selectedLayer!.shapeSpec!.fillColor
+											: shapeFill
+									}
 									onChange={(e) => {
 										setShapeOptions({ fill: e.target.value })
 										if (selectedLayer?.shapeSpec) {
@@ -863,7 +1057,11 @@ export function ToolQuickPopover({
 								<input
 									type="color"
 									aria-label="Shape stroke"
-									value={selectedLayer?.shapeSpec?.strokeColor ?? shapeStroke}
+									value={
+										/^#[0-9a-f]{6}$/i.test(selectedLayer?.shapeSpec?.strokeColor ?? '')
+											? selectedLayer!.shapeSpec!.strokeColor
+											: shapeStroke
+									}
 									onChange={(e) => {
 										setShapeOptions({ stroke: e.target.value })
 										if (selectedLayer?.shapeSpec) {
@@ -957,7 +1155,7 @@ export function ToolQuickPopover({
 										}
 										className={`h-6 rounded border px-1.5 ${
 											selectedLayer.textStyle.italic
-												? 'bg-accent-soft border-accent text-accent'
+												? 'bg-accent-soft text-accent border-transparent'
 												: 'border-border-subtle hover:bg-hover'
 										}`}
 									>
@@ -977,7 +1175,7 @@ export function ToolQuickPopover({
 											onClick={() => updateTextStyle(selectedLayer.id, { align: al }, true)}
 											className={`h-6 rounded border px-1.5 ${
 												selectedLayer.textStyle!.align === al
-													? 'bg-accent-soft border-accent text-accent'
+													? 'bg-accent-soft text-accent border-transparent'
 													: 'border-border-subtle hover:bg-hover'
 											}`}
 										>
@@ -1092,7 +1290,7 @@ export function ToolQuickPopover({
 								onClick={() => setCropAspect(a.id)}
 								className={`h-6 rounded border text-[10.5px] ${
 									cropAspect === a.id
-										? 'bg-accent-soft border-accent text-accent font-medium'
+										? 'bg-accent-soft text-accent border-transparent font-medium'
 										: 'border-border-subtle hover:bg-hover'
 								}`}
 							>
@@ -1536,7 +1734,7 @@ export function ToolQuickPopover({
 											onClick={() => setPenMode(m.id)}
 											className={`h-6 rounded border px-1.5 text-[10px] ${
 												penMode === m.id
-													? 'bg-accent-soft border-accent text-accent font-medium'
+													? 'bg-accent-soft text-accent border-transparent font-medium'
 													: 'border-border-subtle hover:bg-hover'
 											}`}
 										>
@@ -1557,7 +1755,11 @@ export function ToolQuickPopover({
 												name="quickPathFill"
 												type="color"
 												aria-label="Path fill"
-												value={selectedLayer?.shapeSpec?.fillColor ?? shapeFill}
+												value={
+													/^#[0-9a-f]{6}$/i.test(selectedLayer?.shapeSpec?.fillColor ?? '')
+														? selectedLayer!.shapeSpec!.fillColor
+														: shapeFill
+												}
 												onChange={(e) => {
 													setShapeOptions({ fill: e.target.value })
 													if (selectedLayer?.shapeSpec) {
@@ -1578,7 +1780,11 @@ export function ToolQuickPopover({
 												name="quickPathStroke"
 												type="color"
 												aria-label="Path stroke"
-												value={selectedLayer?.shapeSpec?.strokeColor ?? shapeStroke}
+												value={
+													/^#[0-9a-f]{6}$/i.test(selectedLayer?.shapeSpec?.strokeColor ?? '')
+														? selectedLayer!.shapeSpec!.strokeColor
+														: shapeStroke
+												}
 												onChange={(e) => {
 													setShapeOptions({ stroke: e.target.value })
 													if (selectedLayer?.shapeSpec) {

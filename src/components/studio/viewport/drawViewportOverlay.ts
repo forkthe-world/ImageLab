@@ -4,6 +4,7 @@
 // 3D light gizmos, split wipe divider, symmetry axes, live brush ring, eyedropper loupe,
 // drag HUD pill, and pixel rulers onto the viewport overlay canvas.
 
+import { getActiveBrushTether } from '../../../lib/brush/viewportBrushSession'
 import type { CropRect } from '../../../lib/canvasCrop'
 import { normalizeSelectedIds } from '../../../lib/layerSelection'
 import { mirrorCoordX } from '../../../lib/pixelPipeline'
@@ -22,6 +23,19 @@ import {
 	isCurvedSegment
 } from '../../../lib/vectorPath'
 import {
+	arrangementCellToPath2D,
+	computeCornerWidgets,
+	drawVectorSceneOutline,
+	multiplyMatrix,
+	resolveLayerVectorScene,
+	rotateMatrix,
+	sampleSpineAtT,
+	sampleSubPathWithArcLength,
+	scaleMatrix,
+	translateMatrix,
+	type Matrix2D
+} from '../../../lib/vector'
+import {
 	buildEffectiveDoc,
 	computeRulerStep,
 	getLayerGeometry,
@@ -29,10 +43,30 @@ import {
 	getRulerThemePalette,
 	isLightsVisible,
 	layerPxToArt,
+	resolveShapeBuilderSession,
 	RULER_PX,
 	type ViewportCam,
 	type ViewportDraft
 } from './viewportGeometry'
+import {
+	drawArtboardsOverlay,
+	drawBlendPickOverlay,
+	drawBlendSpineOverlay,
+	drawFreeformAnnotator,
+	drawGradientMeshAnnotator,
+	drawIntertwineOverlay,
+	drawLivePaintOverlay,
+	drawPerspectiveDraftQuad,
+	drawPerspectiveGridOverlay,
+	drawSymbolSprayerOverlay,
+	drawTouchTypeOverlay,
+	drawVectorGradientAnnotator,
+	drawVectorRepeatGizmo,
+	getLayerActiveRepeat,
+	getPrimaryVectorFillPaint,
+	getShapeLocalBounds,
+	resolveLivePaintSession
+} from './vectorAnnotators'
 
 export interface OverlayStoreSnapshot {
 	activeTool: ToolId
@@ -50,7 +84,21 @@ export interface OverlayStoreSnapshot {
 	maskBrushColor: string
 	brushTargetMode: 'auto' | 'ai-mask'
 	eraserMode: 'pixel' | 'mask'
-	layerEditTarget: 'content' | 'mask'
+	layerEditTarget: 'content' | 'mask' | 'vector-mask'
+	shapeBuilderActive?: boolean
+	widthToolActive?: boolean
+	vectorMeshMode?: boolean
+	selectedMeshVertexId?: string | null
+	selectedFreeformStopId?: string | null
+	selectedGradientStopIndex?: number | null
+	livePaintActive?: boolean
+	livePaintGapPx?: number
+	blendPickFirstLayerId?: string | null
+	scrubJoinRadius?: number
+	selectedGlyphIndex?: number | null
+	symbolSprayerRadius?: number
+	symbolSprayerMode?: import('../../../lib/types').SymbolSprayerMode
+	fillToolMode?: import('../../../lib/types').FillToolMode
 	activeSelection: import('../../../lib/types').CanvasSelection | null
 	marqueeShape: import('../../../lib/types').SelectionShape
 	selectionOverlayTint: boolean
@@ -63,6 +111,13 @@ export interface OverlayStoreSnapshot {
 	pixelPencilSize?: 1 | 2
 	pixelMirrorX?: boolean
 	pixelGridVisible?: boolean
+	rulersVisible?: boolean
+	extrasVisible?: boolean
+	guidesVisible?: boolean
+	outlineView?: boolean
+	pixelPreview?: boolean
+	vectorIsolation?: import('../../../lib/vector/vectorTypes').VectorIsolationState | null
+	selectedVectorTargets?: import('../../../lib/vector/vectorSelection').VectorTargetRef[]
 	healMode?: import('../../../lib/types').HealToolMode
 	cloneSourcePt?: { x: number; y: number } | null
 }
@@ -154,6 +209,10 @@ export function drawViewportOverlay({
 	ctx.clearRect(0, 0, w, h)
 
 	const doc = buildEffectiveDoc(baseDoc, d)
+	const showRulers = st.rulersVisible !== false
+	const showExtras = st.extrasVisible !== false
+	const showGuides = showExtras && st.guidesVisible !== false
+	const rulerPx = showRulers ? RULER_PX : 0
 
 	// Seamless Tile Wrap-Around primary tile frame + subtle label
 	if (st.canvasWrapMode !== 'off') {
@@ -175,8 +234,8 @@ export function drawViewportOverlay({
 					: 'WRAP · SEAMLESS GRID'
 		ctx.font = '600 9.5px "Source Code Pro", monospace'
 		const bw = ctx.measureText(badge).width + 12
-		const bx = Math.max(RULER_PX + 4, ax0 + 6)
-		const by = Math.max(RULER_PX + 4, ay0 + 6)
+		const bx = Math.max(rulerPx + 4, ax0 + 6)
+		const by = Math.max(rulerPx + 4, ay0 + 6)
 		ctx.fillStyle = 'rgba(19, 15, 12, 0.84)'
 		ctx.beginPath()
 		ctx.roundRect(bx, by, bw, 18, 4)
@@ -186,35 +245,258 @@ export function drawViewportOverlay({
 		ctx.restore()
 	}
 
+	// Vector Outline / Wireframe View (Ctrl+Y) — crisp 1px vector skeletons across all visible vector layers
+	if (st.outlineView) {
+		const isDark =
+			colorScheme === 'dark' ||
+			(colorScheme === 'system' &&
+				typeof window !== 'undefined' &&
+				window.matchMedia('(prefers-color-scheme: dark)').matches)
+		const wireStroke = isDark ? 'rgba(244, 239, 232, 0.85)' : 'rgba(32, 24, 21, 0.82)'
+		const selectedLayerSet = new Set(
+			normalizeSelectedIds(
+				doc.layers.map((l) => l.id),
+				st.selectedLayerIds,
+				doc.selectedLayerId
+			)
+		)
+		const buildLayerSceneMat = (
+			layer: StudioDocument['layers'][number],
+			vb: { x: number; y: number; width: number; height: number }
+		): Matrix2D => {
+			const absSx = Math.max(0.01, Math.abs(layer.scaleX || 1))
+			const absSy = Math.max(0.01, Math.abs(layer.scaleY || 1))
+			const cx = layer.x + layer.width * absSx * 0.5
+			const cy = layer.y + layer.height * absSy * 0.5
+			const sx = (layer.scaleX < 0 ? -1 : 1) * absSx
+			const sy = (layer.scaleY < 0 ? -1 : 1) * absSy
+			let m: Matrix2D = scaleMatrix(dpr, dpr)
+			m = multiplyMatrix(m, translateMatrix(cam.panX, cam.panY))
+			m = multiplyMatrix(m, scaleMatrix(cam.zoom, cam.zoom))
+			m = multiplyMatrix(m, translateMatrix(cx, cy))
+			if (layer.rotation) m = multiplyMatrix(m, rotateMatrix(layer.rotation))
+			m = multiplyMatrix(m, scaleMatrix(sx, sy))
+			m = multiplyMatrix(m, translateMatrix(-layer.width * 0.5, -layer.height * 0.5))
+			m = multiplyMatrix(
+				m,
+				scaleMatrix(
+					layer.width / Math.max(1e-4, vb.width),
+					layer.height / Math.max(1e-4, vb.height)
+				)
+			)
+			if (vb.x !== 0 || vb.y !== 0) m = multiplyMatrix(m, translateMatrix(-vb.x, -vb.y))
+			return m
+		}
+		ctx.save()
+		for (const layer of doc.layers) {
+			if (!layer.visible) continue
+			const scene = resolveLayerVectorScene(layer, doc.brandKit)
+			if (!scene) continue
+			const mat = buildLayerSceneMat(layer, scene.viewBox)
+			const isSelLayer = selectedLayerSet.has(layer.id)
+			drawVectorSceneOutline(ctx, scene, mat, {
+				strokeColor: isSelLayer ? '#c4681e' : wireStroke,
+				selectedStrokeColor: '#c4681e',
+				lineWidth: (isSelLayer ? 1.25 : 1) * dpr
+			})
+		}
+		ctx.restore()
+		ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+	}
+
+	// Vector Isolation Mode: soft non-isolated dim + crisp Burnished Copper highlight on selected isolated child
+	if (st.vectorIsolation) {
+		const isoLayer = doc.layers.find((l) => l.id === st.vectorIsolation!.layerId)
+		const isoScene = isoLayer ? resolveLayerVectorScene(isoLayer, doc.brandKit) : null
+		if (isoLayer && isoScene) {
+			const { w: lw, h: lh, cx, cy, rad } = getLayerGeometry(isoLayer)
+			ctx.save()
+			ctx.fillStyle = 'rgba(19, 15, 12, 0.22)'
+			ctx.beginPath()
+			ctx.rect(rulerPx, rulerPx, w - rulerPx, h - rulerPx)
+			// Punch out the isolated layer's frame so the isolated artwork pops clearly
+			ctx.translate(cam.panX + cx * cam.zoom, cam.panY + cy * cam.zoom)
+			ctx.rotate(rad)
+			ctx.rect((-lw * cam.zoom) / 2, (-lh * cam.zoom) / 2, lw * cam.zoom, lh * cam.zoom)
+			ctx.fill('evenodd')
+			ctx.restore()
+
+			if (st.vectorIsolation.selectedNodeIds.length > 0) {
+				const absSx = Math.max(0.01, Math.abs(isoLayer.scaleX || 1))
+				const absSy = Math.max(0.01, Math.abs(isoLayer.scaleY || 1))
+				const lcx = isoLayer.x + isoLayer.width * absSx * 0.5
+				const lcy = isoLayer.y + isoLayer.height * absSy * 0.5
+				const lsx = (isoLayer.scaleX < 0 ? -1 : 1) * absSx
+				const lsy = (isoLayer.scaleY < 0 ? -1 : 1) * absSy
+				const vb = isoScene.viewBox
+				let m: Matrix2D = scaleMatrix(dpr, dpr)
+				m = multiplyMatrix(m, translateMatrix(cam.panX, cam.panY))
+				m = multiplyMatrix(m, scaleMatrix(cam.zoom, cam.zoom))
+				m = multiplyMatrix(m, translateMatrix(lcx, lcy))
+				if (isoLayer.rotation) m = multiplyMatrix(m, rotateMatrix(isoLayer.rotation))
+				m = multiplyMatrix(m, scaleMatrix(lsx, lsy))
+				m = multiplyMatrix(m, translateMatrix(-isoLayer.width * 0.5, -isoLayer.height * 0.5))
+				m = multiplyMatrix(
+					m,
+					scaleMatrix(
+						isoLayer.width / Math.max(1e-4, vb.width),
+						isoLayer.height / Math.max(1e-4, vb.height)
+					)
+				)
+				if (vb.x !== 0 || vb.y !== 0) m = multiplyMatrix(m, translateMatrix(-vb.x, -vb.y))
+				const selSet = new Set(st.vectorIsolation.selectedNodeIds)
+				ctx.save()
+				drawVectorSceneOutline(ctx, isoScene, m, {
+					strokeColor: '#c4681e',
+					selectedStrokeColor: '#c4681e',
+					selectedNodeIds: selSet,
+					onlyNodeIds: selSet,
+					lineWidth: 2 * dpr
+				})
+				ctx.restore()
+				ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+			}
+		}
+	}
+
+	// Direct Pierce / Inline Tree Selected Vector Targets: crisp dual-contrast outline (only in Select mode so Shape drawing strokes stay 100% clear!)
+	const validDocLayerIds = new Set(doc.layers.map((l) => l.id))
+	const validVectorTargets = (st.selectedVectorTargets ?? []).filter((t) =>
+		validDocLayerIds.has(t.layerId)
+	)
+	const hasNodeVectorTargets = Boolean(
+		showExtras &&
+		!st.vectorIsolation &&
+		st.activeTool === 'select' &&
+		validVectorTargets.some((t) => t.kind === 'node')
+	)
+	if (hasNodeVectorTargets) {
+		const nodesByLayer = new Map<string, Set<string>>()
+		const wholeLayers = new Set<string>()
+		for (const ref of validVectorTargets) {
+			if (ref.kind === 'node') {
+				const s = nodesByLayer.get(ref.layerId) ?? new Set<string>()
+				s.add(ref.nodeId)
+				nodesByLayer.set(ref.layerId, s)
+			} else {
+				wholeLayers.add(ref.layerId)
+			}
+		}
+		const buildTargetSceneMat = (
+			layer: StudioDocument['layers'][number],
+			vb: { x: number; y: number; width: number; height: number }
+		): Matrix2D => {
+			const absSx = Math.max(0.01, Math.abs(layer.scaleX || 1))
+			const absSy = Math.max(0.01, Math.abs(layer.scaleY || 1))
+			const lcx = layer.x + layer.width * absSx * 0.5
+			const lcy = layer.y + layer.height * absSy * 0.5
+			const lsx = (layer.scaleX < 0 ? -1 : 1) * absSx
+			const lsy = (layer.scaleY < 0 ? -1 : 1) * absSy
+			let m: Matrix2D = scaleMatrix(dpr, dpr)
+			m = multiplyMatrix(m, translateMatrix(cam.panX, cam.panY))
+			m = multiplyMatrix(m, scaleMatrix(cam.zoom, cam.zoom))
+			m = multiplyMatrix(m, translateMatrix(lcx, lcy))
+			if (layer.rotation) m = multiplyMatrix(m, rotateMatrix(layer.rotation))
+			m = multiplyMatrix(m, scaleMatrix(lsx, lsy))
+			m = multiplyMatrix(m, translateMatrix(-layer.width * 0.5, -layer.height * 0.5))
+			m = multiplyMatrix(
+				m,
+				scaleMatrix(
+					layer.width / Math.max(1e-4, vb.width),
+					layer.height / Math.max(1e-4, vb.height)
+				)
+			)
+			if (vb.x !== 0 || vb.y !== 0) m = multiplyMatrix(m, translateMatrix(-vb.x, -vb.y))
+			return m
+		}
+
+		for (const [layerId, nodeSet] of nodesByLayer.entries()) {
+			const grpLayer = doc.layers.find((l) => l.id === layerId)
+			const grpScene = grpLayer ? resolveLayerVectorScene(grpLayer, doc.brandKit) : null
+			if (!grpLayer || !grpScene) continue
+			// Subtle dashed parent group frame so group boundaries remain legible without modal dimming
+			const { w: lw, h: lh, cx, cy, rad } = getLayerGeometry(grpLayer)
+			ctx.save()
+			ctx.translate(cam.panX + cx * cam.zoom, cam.panY + cy * cam.zoom)
+			ctx.rotate(rad)
+			ctx.strokeStyle = 'rgba(196, 104, 30, 0.36)'
+			ctx.lineWidth = 1
+			ctx.setLineDash([4, 3])
+			ctx.strokeRect((-lw * cam.zoom) / 2, (-lh * cam.zoom) / 2, lw * cam.zoom, lh * cam.zoom)
+			ctx.restore()
+
+			const sceneMat = buildTargetSceneMat(grpLayer, grpScene.viewBox)
+			ctx.save()
+			// High-contrast light halo underneath so pierced Burnished Copper shapes never camouflage their own stroke
+			drawVectorSceneOutline(ctx, grpScene, sceneMat, {
+				strokeColor: 'rgba(249, 246, 241, 0.88)',
+				selectedStrokeColor: 'rgba(249, 246, 241, 0.88)',
+				selectedNodeIds: nodeSet,
+				onlyNodeIds: nodeSet,
+				lineWidth: 2.5 * dpr
+			})
+			drawVectorSceneOutline(ctx, grpScene, sceneMat, {
+				strokeColor: '#c4681e',
+				selectedStrokeColor: '#c4681e',
+				selectedNodeIds: nodeSet,
+				onlyNodeIds: nodeSet,
+				lineWidth: 1.25 * dpr
+			})
+			ctx.restore()
+			ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+		}
+
+		for (const layerId of wholeLayers) {
+			const l = doc.layers.find((it) => it.id === layerId)
+			const sc = l ? resolveLayerVectorScene(l, doc.brandKit) : null
+			if (!l || !sc) continue
+			const sceneMat = buildTargetSceneMat(l, sc.viewBox)
+			ctx.save()
+			drawVectorSceneOutline(ctx, sc, sceneMat, {
+				strokeColor: 'rgba(249, 246, 241, 0.88)',
+				selectedStrokeColor: 'rgba(249, 246, 241, 0.88)',
+				lineWidth: 2.5 * dpr
+			})
+			drawVectorSceneOutline(ctx, sc, sceneMat, {
+				strokeColor: '#c4681e',
+				selectedStrokeColor: '#c4681e',
+				lineWidth: 1.25 * dpr
+			})
+			ctx.restore()
+			ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+		}
+	}
+
 	// Pixel grid (at >= 500% zoom in Pixel Art Mode, or >= 800% zoom on any document)
 	const inPixelStudio =
 		Boolean(doc.pixelArtMode) ||
 		(st.workspaceMode === 'generate' && st.generateStageMode === 'pixel') ||
 		st.activeTool === 'pixel-pencil'
-	const showGrid = inPixelStudio && (st.pixelGridVisible ?? true) ? cam.zoom >= 5 : cam.zoom >= 8
+	const showGrid =
+		showExtras && (inPixelStudio && (st.pixelGridVisible ?? true) ? cam.zoom >= 5 : cam.zoom >= 8)
 	if (showGrid) {
-		const minPx = Math.max(0, Math.floor((RULER_PX - cam.panX) / cam.zoom))
+		const minPx = Math.max(0, Math.floor((rulerPx - cam.panX) / cam.zoom))
 		const maxPx = Math.min(doc.width, Math.ceil((w - cam.panX) / cam.zoom))
-		const minPy = Math.max(0, Math.floor((RULER_PX - cam.panY) / cam.zoom))
+		const minPy = Math.max(0, Math.floor((rulerPx - cam.panY) / cam.zoom))
 		const maxPy = Math.min(doc.height, Math.ceil((h - cam.panY) / cam.zoom))
 		if (maxPx - minPx <= 420 && maxPy - minPy <= 420) {
 			ctx.save()
 			ctx.strokeStyle = inPixelStudio ? 'rgba(138, 122, 108, 0.28)' : 'rgba(128, 118, 108, 0.22)'
 			ctx.lineWidth = 1
 			ctx.beginPath()
-			const topY = Math.max(RULER_PX, cam.panY + minPy * cam.zoom)
+			const topY = Math.max(rulerPx, cam.panY + minPy * cam.zoom)
 			const botY = Math.min(h, cam.panY + maxPy * cam.zoom)
-			const leftX = Math.max(RULER_PX, cam.panX + minPx * cam.zoom)
+			const leftX = Math.max(rulerPx, cam.panX + minPx * cam.zoom)
 			const rightX = Math.min(w, cam.panX + maxPx * cam.zoom)
 			for (let px = minPx; px <= maxPx; px++) {
 				const sxLine = Math.round(cam.panX + px * cam.zoom) + 0.5
-				if (sxLine < RULER_PX || sxLine > w) continue
+				if (sxLine < rulerPx || sxLine > w) continue
 				ctx.moveTo(sxLine, topY)
 				ctx.lineTo(sxLine, botY)
 			}
 			for (let py = minPy; py <= maxPy; py++) {
 				const syLine = Math.round(cam.panY + py * cam.zoom) + 0.5
-				if (syLine < RULER_PX || syLine > h) continue
+				if (syLine < rulerPx || syLine > h) continue
 				ctx.moveTo(leftX, syLine)
 				ctx.lineTo(rightX, syLine)
 			}
@@ -306,24 +588,24 @@ export function drawViewportOverlay({
 		...(doc.guides ?? []).filter((g) => d.draftGuide?.guideId !== g.id),
 		...(d.draftGuide ? [d.draftGuide] : [])
 	]
-	if (guidesToDraw.length > 0) {
+	if (showGuides && guidesToDraw.length > 0) {
 		ctx.save()
 		ctx.strokeStyle = 'rgba(196, 104, 30, 0.85)'
 		ctx.lineWidth = 1
 		for (const g of guidesToDraw) {
 			if (g.axis === 'x') {
 				const gx = cam.panX + g.pos * cam.zoom
-				if (gx >= RULER_PX && gx <= w) {
+				if (gx >= rulerPx && gx <= w) {
 					ctx.beginPath()
-					ctx.moveTo(gx, RULER_PX)
+					ctx.moveTo(gx, rulerPx)
 					ctx.lineTo(gx, h)
 					ctx.stroke()
 				}
 			} else {
 				const gy = cam.panY + g.pos * cam.zoom
-				if (gy >= RULER_PX && gy <= h) {
+				if (gy >= rulerPx && gy <= h) {
 					ctx.beginPath()
-					ctx.moveTo(RULER_PX, gy)
+					ctx.moveTo(rulerPx, gy)
 					ctx.lineTo(w, gy)
 					ctx.stroke()
 				}
@@ -333,7 +615,7 @@ export function drawViewportOverlay({
 	}
 
 	// Smart snap alignment guides (artboard, ruler guides, and sibling layer edges/centers)
-	if (d.smartGuides.length > 0) {
+	if (showExtras && d.smartGuides.length > 0) {
 		ctx.save()
 		ctx.strokeStyle = '#c4681e'
 		ctx.lineWidth = 1
@@ -464,8 +746,15 @@ export function drawViewportOverlay({
 		ctx.restore()
 	}
 
-	// Hover highlight over unselected layer (progressive discovery)
+	// Interactive 1/2/3-Point Perspective Grid (Phase 5B)
+	if (showExtras && doc.perspectiveGrid?.visible) {
+		drawPerspectiveGridOverlay(ctx, doc, st.activeTool, cam, w, d.hoverPerspectiveHandle)
+	}
+
+	// Hover highlight over unselected layer (progressive discovery — hidden during Vector Isolation)
 	if (
+		showExtras &&
+		!st.vectorIsolation &&
 		st.activeTool === 'select' &&
 		!isDragging &&
 		d.hoverLayer &&
@@ -496,7 +785,7 @@ export function drawViewportOverlay({
 		st.selectedLayerIds,
 		doc.selectedLayerId
 	)
-	if (st.activeTool === 'select' && selIds.length === 1) {
+	if (showExtras && !hasNodeVectorTargets && st.activeTool === 'select' && selIds.length === 1) {
 		const selLayer = doc.layers.find((l) => l.id === selIds[0])
 		if (selLayer && selLayer.kind !== 'adjustment') {
 			const { w: lw, h: lh, cx, cy, rad } = getLayerGeometry(selLayer)
@@ -539,7 +828,12 @@ export function drawViewportOverlay({
 				}
 			}
 		}
-	} else if (st.activeTool === 'select' && selIds.length > 1) {
+	} else if (
+		showExtras &&
+		!hasNodeVectorTargets &&
+		st.activeTool === 'select' &&
+		selIds.length > 1
+	) {
 		let gMinX = Infinity
 		let gMinY = Infinity
 		let gMaxX = -Infinity
@@ -588,6 +882,22 @@ export function drawViewportOverlay({
 		ctx.lineWidth = 1
 		ctx.setLineDash([4, 3])
 		ctx.strokeRect(mx0, my0, mw, mh)
+		ctx.restore()
+	}
+
+	// Zoom tool marquee rectangle (click zooms at cursor; drag fits the selected region)
+	if (d.zoomBox) {
+		const zx0 = cam.panX + Math.min(d.zoomBox.x0, d.zoomBox.x1) * cam.zoom
+		const zy0 = cam.panY + Math.min(d.zoomBox.y0, d.zoomBox.y1) * cam.zoom
+		const zw = Math.abs(d.zoomBox.x1 - d.zoomBox.x0) * cam.zoom
+		const zh = Math.abs(d.zoomBox.y1 - d.zoomBox.y0) * cam.zoom
+		ctx.save()
+		ctx.fillStyle = 'rgba(196, 104, 30, 0.1)'
+		ctx.fillRect(zx0, zy0, zw, zh)
+		ctx.strokeStyle = '#c4681e'
+		ctx.lineWidth = 1.25
+		ctx.setLineDash([5, 3])
+		ctx.strokeRect(zx0, zy0, zw, zh)
 		ctx.restore()
 	}
 
@@ -779,7 +1089,7 @@ export function drawViewportOverlay({
 	}
 
 	// 3D Light Gizmos
-	if (st.activeTool !== 'crop' && isLightsVisible(st, doc)) {
+	if (showExtras && st.activeTool !== 'crop' && isLightsVisible(st, doc)) {
 		for (const light of doc.relight.lights) {
 			if (!light.enabled) continue
 			const gx = cam.panX + light.x * doc.width * cam.zoom
@@ -869,7 +1179,11 @@ export function drawViewportOverlay({
 	}
 
 	// Symmetry guide axes for Brush & Eraser tools
-	if ((st.activeTool === 'paint' || st.activeTool === 'eraser') && st.symmetryMode !== 'none') {
+	if (
+		showExtras &&
+		(st.activeTool === 'paint' || st.activeTool === 'eraser') &&
+		st.symmetryMode !== 'none'
+	) {
 		const cx = cam.panX + doc.width * 0.5 * cam.zoom
 		const cy = cam.panY + doc.height * 0.5 * cam.zoom
 		const left = cam.panX
@@ -958,24 +1272,63 @@ export function drawViewportOverlay({
 		ctx.restore()
 	}
 
-	// Live vector shape drag-creation preview
+	// Live vector shape drag-creation preview (projects live onto active Perspective Grid plane!)
 	if (d.draftShape) {
-		const sx0 = cam.panX + Math.min(d.draftShape.x0, d.draftShape.x1) * cam.zoom
-		const sy0 = cam.panY + Math.min(d.draftShape.y0, d.draftShape.y1) * cam.zoom
-		const sw = Math.abs(d.draftShape.x1 - d.draftShape.x0) * cam.zoom
-		const sh = Math.abs(d.draftShape.y1 - d.draftShape.y0) * cam.zoom
+		const drewPersp =
+			doc.perspectiveGrid?.visible && doc.perspectiveGrid.activePlane !== 'none'
+				? drawPerspectiveDraftQuad(
+						ctx,
+						doc.perspectiveGrid,
+						d.draftShape.x0,
+						d.draftShape.y0,
+						d.draftShape.x1,
+						d.draftShape.y1,
+						cam
+					)
+				: false
+		if (!drewPersp) {
+			const sx0 = cam.panX + Math.min(d.draftShape.x0, d.draftShape.x1) * cam.zoom
+			const sy0 = cam.panY + Math.min(d.draftShape.y0, d.draftShape.y1) * cam.zoom
+			const sw = Math.abs(d.draftShape.x1 - d.draftShape.x0) * cam.zoom
+			const sh = Math.abs(d.draftShape.y1 - d.draftShape.y0) * cam.zoom
+			ctx.save()
+			ctx.strokeStyle = '#c4681e'
+			ctx.fillStyle = 'rgba(196, 104, 30, 0.10)'
+			ctx.lineWidth = 1.5
+			ctx.setLineDash([4, 3])
+			ctx.fillRect(sx0, sy0, sw, sh)
+			ctx.strokeRect(sx0, sy0, sw, sh)
+			ctx.restore()
+		}
+	}
+
+	// Live Vector Graph frame drag-creation preview (Phase 5B)
+	if (d.draftGraphFrame) {
+		const gx0 = cam.panX + Math.min(d.draftGraphFrame.x0, d.draftGraphFrame.x1) * cam.zoom
+		const gy0 = cam.panY + Math.min(d.draftGraphFrame.y0, d.draftGraphFrame.y1) * cam.zoom
+		const gw = Math.abs(d.draftGraphFrame.x1 - d.draftGraphFrame.x0) * cam.zoom
+		const gh = Math.abs(d.draftGraphFrame.y1 - d.draftGraphFrame.y0) * cam.zoom
 		ctx.save()
+		ctx.fillStyle = 'rgba(196, 104, 30, 0.08)'
 		ctx.strokeStyle = '#c4681e'
-		ctx.fillStyle = 'rgba(196, 104, 30, 0.10)'
-		ctx.lineWidth = 1.5
-		ctx.setLineDash([4, 3])
-		ctx.fillRect(sx0, sy0, sw, sh)
-		ctx.strokeRect(sx0, sy0, sw, sh)
+		ctx.lineWidth = 1.6
+		ctx.setLineDash([6, 3])
+		ctx.fillRect(gx0, gy0, gw, gh)
+		ctx.strokeRect(gx0, gy0, gw, gh)
+		ctx.setLineDash([])
+		if (gw > 70 && gh > 50) {
+			ctx.fillStyle = 'rgba(196, 104, 30, 0.28)'
+			const bw = Math.min(18, gw * 0.12)
+			const base = gy0 + gh - 14
+			ctx.fillRect(gx0 + gw * 0.25, base - gh * 0.28, bw, gh * 0.28)
+			ctx.fillRect(gx0 + gw * 0.44, base - gh * 0.48, bw, gh * 0.48)
+			ctx.fillRect(gx0 + gw * 0.63, base - gh * 0.36, bw, gh * 0.36)
+		}
 		ctx.restore()
 	}
 
 	// Keep Path-only (Tracé) wireframes subtly visible whenever selected outside Pen/Direct Select
-	if (st.activeTool !== 'direct-select' && st.activeTool !== 'pen') {
+	if (showExtras && st.activeTool !== 'direct-select' && st.activeTool !== 'pen') {
 		const selPathLayer = doc.layers.find((l) => l.id === doc.selectedLayerId)
 		const sp = selPathLayer?.shapeSpec
 		const isPathOnly = Boolean(
@@ -1021,11 +1374,248 @@ export function drawViewportOverlay({
 		}
 	}
 
-	// Illustrator Vector Path Wireframe, Bezier Anchor Nodes & Tangent Handles (Direct Select / Pen)
-	if (st.activeTool === 'direct-select' || st.activeTool === 'pen') {
+	// Interactive Shape Builder (Shift+M) live planar cell hover, merge/erase preview & drag trail
+	if (st.activeTool === 'shape-builder' || (st.activeTool === 'select' && st.shapeBuilderActive)) {
+		const session = resolveShapeBuilderSession(
+			doc,
+			st.selectedLayerIds,
+			st.selectedVectorTargets ?? [],
+			d
+		)
+		if (session) {
+			const dragSet = new Set(d.shapeBuilderDragCellIds)
+			const eraseMode = d.shapeBuilderEraseMode
+			ctx.save()
+			ctx.translate(cam.panX, cam.panY)
+			ctx.scale(cam.zoom, cam.zoom)
+			for (const cell of session.arr.cells) {
+				const p2d = arrangementCellToPath2D(cell)
+				const isActive = dragSet.has(cell.id) || d.shapeBuilderHoverCellId === cell.id
+				if (isActive) {
+					ctx.fillStyle = eraseMode ? 'rgba(220, 38, 38, 0.28)' : 'rgba(196, 104, 30, 0.30)'
+					ctx.fill(p2d, 'evenodd')
+					ctx.strokeStyle = eraseMode ? '#dc2626' : '#c4681e'
+					ctx.lineWidth = 2 / Math.max(0.25, cam.zoom)
+					ctx.stroke(p2d)
+				} else {
+					ctx.strokeStyle = 'rgba(196, 104, 30, 0.42)'
+					ctx.lineWidth = 1 / Math.max(0.25, cam.zoom)
+					ctx.setLineDash([4 / Math.max(0.25, cam.zoom), 3 / Math.max(0.25, cam.zoom)])
+					ctx.stroke(p2d)
+					ctx.setLineDash([])
+				}
+			}
+			if (d.shapeBuilderTrail.length >= 2) {
+				ctx.beginPath()
+				ctx.moveTo(d.shapeBuilderTrail[0]!.x, d.shapeBuilderTrail[0]!.y)
+				for (let i = 1; i < d.shapeBuilderTrail.length; i++) {
+					ctx.lineTo(d.shapeBuilderTrail[i]!.x, d.shapeBuilderTrail[i]!.y)
+				}
+				ctx.strokeStyle = eraseMode ? '#dc2626' : '#c4681e'
+				ctx.lineWidth = 2.4 / Math.max(0.25, cam.zoom)
+				ctx.lineCap = 'round'
+				ctx.lineJoin = 'round'
+				ctx.stroke()
+			}
+			ctx.restore()
+		}
+	}
+
+	// Phase 4 / M1: On-Canvas Vector Gradient Annotator, Freeform Gradient, Gradient Mesh & Live Paint
+	if (st.activeTool === 'fill' || st.activeTool === 'mesh' || st.activeTool === 'live-paint') {
+		if (st.activeTool === 'live-paint' || (st.livePaintActive && st.fillToolMode === 'bucket')) {
+			const lpArr = resolveLivePaintSession(doc, st.selectedLayerIds, st.livePaintGapPx ?? 6, d)
+			if (lpArr) {
+				drawLivePaintOverlay(ctx, lpArr, d.livePaintHoverFaceId, cam, st.brushColor)
+			}
+		} else {
+			const fillSel = doc.layers.find((l) => l.id === doc.selectedLayerId)
+			if (fillSel?.shapeSpec && !fillSel.locked) {
+				if ((st.activeTool === 'mesh' || st.vectorMeshMode) && fillSel.shapeSpec.mesh) {
+					drawGradientMeshAnnotator(
+						ctx,
+						fillSel,
+						fillSel.shapeSpec.mesh,
+						cam,
+						st.selectedMeshVertexId ?? null
+					)
+				} else if (st.activeTool === 'fill' && st.fillToolMode !== 'bucket') {
+					const paint = getPrimaryVectorFillPaint(fillSel)
+					const bounds = getShapeLocalBounds(fillSel)
+					if (paint?.kind === 'freeform-gradient') {
+						drawFreeformAnnotator(
+							ctx,
+							fillSel,
+							paint,
+							bounds,
+							cam,
+							st.selectedFreeformStopId ?? null
+						)
+					} else if (
+						paint &&
+						(paint.kind === 'linear-gradient' ||
+							paint.kind === 'radial-gradient' ||
+							paint.kind === 'conic-gradient')
+					) {
+						drawVectorGradientAnnotator(
+							ctx,
+							fillSel,
+							paint,
+							bounds,
+							cam,
+							st.selectedGradientStopIndex ?? null
+						)
+					}
+				}
+			}
+		}
+	}
+
+	// Phase 4 / M1: Editable Blend Spine (Direct Select OR Blend Tool) + Click A -> Click B Pick Overlay
+	if (st.activeTool === 'direct-select' || st.activeTool === 'blend') {
+		const blendSel = doc.layers.find((l) => l.id === doc.selectedLayerId)
+		if (blendSel?.vectorScene?.root.blendSpec && !blendSel.locked) {
+			drawBlendSpineOverlay(ctx, blendSel, cam, st.selectedNodeIds)
+		}
+		if (st.activeTool === 'blend' && st.blendPickFirstLayerId) {
+			const first = doc.layers.find((l) => l.id === st.blendPickFirstLayerId)
+			if (first) {
+				const hov = d.blendHoverLayerId
+					? (doc.layers.find((l) => l.id === d.blendHoverLayerId) ?? null)
+					: null
+				drawBlendPickOverlay(ctx, first, hov, pointerArt, cam)
+			}
+		}
+	}
+
+	// M1: Non-Destructive Intertwine Crossings & Lasso Overlay
+	if (st.activeTool === 'intertwine') {
+		const iwSel = doc.layers.find((l) => l.id === doc.selectedLayerId)
+		if (iwSel?.vectorScene && iwSel.vectorScene.root.children.length >= 2 && !iwSel.locked) {
+			drawIntertwineOverlay(ctx, iwSel, cam, d.intertwineHoverCrossingId, d.intertwineLassoPts)
+		}
+	}
+
+	// M2: Multi-Artboard Desk Headers & Active Artboard Resize Handles
+	drawArtboardsOverlay(ctx, doc, st.activeTool, d.draftArtboardRect, cam)
+
+	// M2: Universal Touch Type Per-Glyph Overlay (Shift+T) + Path Text Curve Guide
+	{
+		const tSel = doc.layers.find((l) => l.id === doc.selectedLayerId)
+		if (tSel && tSel.kind === 'text' && tSel.textStyle && !tSel.locked) {
+			if (st.activeTool === 'touch-type') {
+				drawTouchTypeOverlay(ctx, tSel, st.selectedGlyphIndex ?? null, cam)
+			} else if (st.activeTool === 'text' && tSel.textStyle.textMode === 'path') {
+				drawTouchTypeOverlay(ctx, tSel, null, cam)
+			}
+		}
+	}
+
+	// M2: 6-Mode Symbol Sprayer Brush Circle (Shift+S)
+	if (st.activeTool === 'symbol-sprayer' && pointerArt) {
+		drawSymbolSprayerOverlay(
+			ctx,
+			pointerArt,
+			st.symbolSprayerRadius ?? 90,
+			st.symbolSprayerMode ?? 'spray',
+			d.shapeBuilderEraseMode,
+			cam
+		)
+	}
+
+	// M1: On-Canvas Live Repeat Gizmo (Radial / Grid / Mirror) when selected in Select tool
+	if (st.activeTool === 'select' && !st.shapeBuilderActive) {
+		const repSel = doc.layers.find((l) => l.id === doc.selectedLayerId)
+		const repSpec = repSel && !repSel.locked ? getLayerActiveRepeat(repSel) : null
+		if (repSel && repSpec) {
+			drawVectorRepeatGizmo(ctx, repSel, repSpec, cam)
+		}
+	}
+
+	// Freehand Vector Pencil / Smooth / Scrub Join / Path Eraser / Knife live stroke preview
+	if (d.freehandVectorPts && d.freehandVectorPts.length >= 2) {
+		const isCut = d.freehandVectorMode === 'knife' || d.freehandVectorMode === 'path-eraser'
+		const isJoin = d.freehandVectorMode === 'join'
+		ctx.save()
+		ctx.beginPath()
+		ctx.moveTo(
+			cam.panX + d.freehandVectorPts[0]!.x * cam.zoom,
+			cam.panY + d.freehandVectorPts[0]!.y * cam.zoom
+		)
+		for (let i = 1; i < d.freehandVectorPts.length; i++) {
+			ctx.lineTo(
+				cam.panX + d.freehandVectorPts[i]!.x * cam.zoom,
+				cam.panY + d.freehandVectorPts[i]!.y * cam.zoom
+			)
+		}
+		if (isJoin) {
+			ctx.strokeStyle = 'rgba(196, 104, 30, 0.24)'
+			ctx.lineWidth = Math.max(8, (st.scrubJoinRadius ?? 18) * cam.zoom * 0.9)
+			ctx.lineCap = 'round'
+			ctx.lineJoin = 'round'
+			ctx.stroke()
+		}
+		ctx.strokeStyle = isCut ? '#dc2626' : '#c4681e'
+		ctx.lineWidth = isCut ? 1.8 : 2
+		if (isCut) ctx.setLineDash([5, 3])
+		ctx.lineCap = 'round'
+		ctx.lineJoin = 'round'
+		ctx.stroke()
+		ctx.restore()
+	}
+
+	// Smart Vector Snapping Guides & Badge (Anchor / Intersect / Midpoint / Align)
+	if (d.vectorSnap) {
+		const snap = d.vectorSnap
+		const ssx = cam.panX + snap.x * cam.zoom
+		const ssy = cam.panY + snap.y * cam.zoom
+		ctx.save()
+		ctx.strokeStyle = 'rgba(196, 104, 30, 0.85)'
+		ctx.lineWidth = 1
+		ctx.setLineDash([3, 3])
+		for (const g of snap.guides) {
+			ctx.beginPath()
+			ctx.moveTo(cam.panX + g.x1 * cam.zoom, cam.panY + g.y1 * cam.zoom)
+			ctx.lineTo(cam.panX + g.x2 * cam.zoom, cam.panY + g.y2 * cam.zoom)
+			ctx.stroke()
+		}
+		ctx.setLineDash([])
+		ctx.translate(ssx, ssy)
+		ctx.rotate(Math.PI / 4)
+		ctx.fillStyle = '#c4681e'
+		ctx.strokeStyle = '#ffffff'
+		ctx.lineWidth = 1.4
+		ctx.fillRect(-3.6, -3.6, 7.2, 7.2)
+		ctx.strokeRect(-3.6, -3.6, 7.2, 7.2)
+		ctx.restore()
+
+		ctx.save()
+		ctx.font = '600 9.5px "Source Code Pro", monospace'
+		const tw = ctx.measureText(snap.label).width + 10
+		ctx.fillStyle = 'rgba(19, 15, 12, 0.86)'
+		ctx.beginPath()
+		ctx.roundRect(ssx + 8, ssy - 18, tw, 15, 3)
+		ctx.fill()
+		ctx.fillStyle = '#f9f6f1'
+		ctx.fillText(snap.label, ssx + 13, ssy - 7.5)
+		ctx.restore()
+	}
+
+	// Illustrator Vector Path Wireframe, Bezier Anchor Nodes, Live Corners & Tangent Handles (Direct Select / Width / Pen / Vector Mask)
+	if (st.activeTool === 'direct-select' || st.activeTool === 'width' || st.activeTool === 'pen') {
 		const selLayer = doc.layers.find((l) => l.id === doc.selectedLayerId)
-		if (selLayer && selLayer.kind === 'svg' && selLayer.shapeSpec && !d.penDraft) {
-			const pathSpec = selLayer.shapeSpec.path ?? convertShapeSpecToPath(selLayer.shapeSpec)
+		const editingVectorMask = Boolean(
+			st.activeTool === 'direct-select' &&
+			st.layerEditTarget === 'vector-mask' &&
+			selLayer?.vectorMask
+		)
+		const activeVectorPathSpec = editingVectorMask
+			? selLayer!.vectorMask!
+			: selLayer && selLayer.kind === 'svg' && selLayer.shapeSpec && !d.penDraft
+				? (selLayer.shapeSpec.path ?? convertShapeSpecToPath(selLayer.shapeSpec))
+				: null
+		if (selLayer && activeVectorPathSpec) {
+			const pathSpec = activeVectorPathSpec
 			const selNodeSet = new Set(st.selectedNodeIds)
 			const mapLocal = (lx: number, ly: number) => {
 				const art = layerPxToArt(selLayer, lx, ly)
@@ -1037,8 +1627,9 @@ export function drawViewportOverlay({
 
 			ctx.save()
 			// 1. Subpath curves outline
-			ctx.strokeStyle = '#c4681e'
-			ctx.lineWidth = 1.35
+			ctx.strokeStyle = editingVectorMask ? '#e58e45' : '#c4681e'
+			ctx.lineWidth = editingVectorMask ? 1.6 : 1.35
+			if (editingVectorMask) ctx.setLineDash([5, 3])
 			for (const sub of pathSpec.subPaths) {
 				if (sub.nodes.length === 0) continue
 				ctx.beginPath()
@@ -1059,6 +1650,124 @@ export function drawViewportOverlay({
 				}
 				if (sub.closed) ctx.closePath()
 				ctx.stroke()
+			}
+			ctx.setLineDash([])
+
+			// 1B. Variable-Width Stroke Tool (Shift+W) caliper handles & existing width stops
+			const isWidthOverlay =
+				st.activeTool === 'width' || (st.activeTool === 'direct-select' && st.widthToolActive)
+			if (!isWidthOverlay && d.hudText?.startsWith('Width')) {
+				d.hudText = null
+				d.widthToolHover = null
+			}
+			if (isWidthOverlay && selLayer.shapeSpec) {
+				const st0 = selLayer.shapeSpec.appearance?.strokes[0]
+				if (st0?.widthProfile?.length && pathSpec.subPaths[0]) {
+					const sampled = sampleSubPathWithArcLength(pathSpec.subPaths[0], 3.0)
+					for (const stop of st0.widthProfile) {
+						const sp = sampleSpineAtT(sampled, stop.t)
+						if (!sp) continue
+						const cS = mapLocal(sp.x, sp.y)
+						const lS = mapLocal(sp.x + sp.nx * stop.left, sp.y + sp.ny * stop.left)
+						const rS = mapLocal(sp.x - sp.nx * stop.right, sp.y - sp.ny * stop.right)
+						ctx.save()
+						ctx.strokeStyle = 'rgba(196, 104, 30, 0.85)'
+						ctx.lineWidth = 1.25
+						ctx.beginPath()
+						ctx.moveTo(lS.sx, lS.sy)
+						ctx.lineTo(rS.sx, rS.sy)
+						ctx.stroke()
+						for (const pt of [lS, rS]) {
+							ctx.beginPath()
+							ctx.arc(pt.sx, pt.sy, 3.2, 0, Math.PI * 2)
+							ctx.fillStyle = '#ffffff'
+							ctx.fill()
+							ctx.strokeStyle = '#c4681e'
+							ctx.stroke()
+						}
+						ctx.beginPath()
+						ctx.moveTo(cS.sx, cS.sy - 4.2)
+						ctx.lineTo(cS.sx + 4.2, cS.sy)
+						ctx.lineTo(cS.sx, cS.sy + 4.2)
+						ctx.lineTo(cS.sx - 4.2, cS.sy)
+						ctx.closePath()
+						ctx.fillStyle = '#c4681e'
+						ctx.fill()
+						ctx.strokeStyle = '#ffffff'
+						ctx.lineWidth = 1
+						ctx.stroke()
+						ctx.restore()
+					}
+				}
+				if (d.widthToolHover && d.widthToolHover.layerId === selLayer.id) {
+					const h = d.widthToolHover
+					const cSx = cam.panX + h.ax * cam.zoom
+					const cSy = cam.panY + h.ay * cam.zoom
+					const lSx = cam.panX + h.leftAx * cam.zoom
+					const lSy = cam.panY + h.leftAy * cam.zoom
+					const rSx = cam.panX + h.rightAx * cam.zoom
+					const rSy = cam.panY + h.rightAy * cam.zoom
+					ctx.save()
+					ctx.strokeStyle = '#c4681e'
+					ctx.lineWidth = 1.6
+					ctx.setLineDash([3, 2])
+					ctx.beginPath()
+					ctx.moveTo(lSx, lSy)
+					ctx.lineTo(rSx, rSy)
+					ctx.stroke()
+					ctx.setLineDash([])
+					for (const pt of [
+						{ sx: lSx, sy: lSy },
+						{ sx: rSx, sy: rSy }
+					]) {
+						ctx.beginPath()
+						ctx.arc(pt.sx, pt.sy, 4.2, 0, Math.PI * 2)
+						ctx.fillStyle = '#ffffff'
+						ctx.fill()
+						ctx.strokeStyle = '#c4681e'
+						ctx.lineWidth = 1.6
+						ctx.stroke()
+					}
+					ctx.beginPath()
+					ctx.arc(cSx, cSy, 3.8, 0, Math.PI * 2)
+					ctx.fillStyle = '#c4681e'
+					ctx.fill()
+					ctx.restore()
+				}
+			}
+
+			// 1C. Live Corner bullseye widgets (Direct Select on sharp polygon/path corners!)
+			if (
+				st.activeTool === 'direct-select' &&
+				!st.widthToolActive &&
+				!editingVectorMask &&
+				selLayer.shapeSpec
+			) {
+				const cornerBase =
+					selLayer.shapeSpec.cornerBasePath ?? convertShapeSpecToPath(selLayer.shapeSpec)
+				const widgets = computeCornerWidgets(
+					cornerBase,
+					selLayer.shapeSpec.cornerRadii,
+					st.selectedNodeIds,
+					16 / Math.max(0.25, cam.zoom)
+				)
+				for (const wgt of widgets) {
+					const ws = mapLocal(wgt.widgetX, wgt.widgetY)
+					const hovered =
+						d.hoverCornerWidget?.layerId === selLayer.id &&
+						d.hoverCornerWidget?.nodeId === wgt.nodeId
+					ctx.beginPath()
+					ctx.arc(ws.sx, ws.sy, hovered ? 5.8 : 4.8, 0, Math.PI * 2)
+					ctx.fillStyle = '#ffffff'
+					ctx.fill()
+					ctx.strokeStyle = '#c4681e'
+					ctx.lineWidth = hovered ? 1.8 : 1.35
+					ctx.stroke()
+					ctx.beginPath()
+					ctx.arc(ws.sx, ws.sy, hovered ? 2.1 : 1.6, 0, Math.PI * 2)
+					ctx.fillStyle = '#c4681e'
+					ctx.fill()
+				}
 			}
 
 			// 2. Tangent handle stems + circular knobs for selected nodes & adjacent segment neighbors
@@ -1309,7 +2018,7 @@ export function drawViewportOverlay({
 	}
 
 	// Pixel Marquee / Smooth Lasso / Smart Selection (rendered ON TOP of vector tool paths!)
-	const activeSel = d.draftSelection ?? st.activeSelection
+	const activeSel = d.draftSelection ?? (showExtras ? st.activeSelection : null)
 	if (activeSel && activeSel.width > 0 && activeSel.height > 0) {
 		const dashOffset = -((performance.now() / 60) % 10)
 		const mapArtToScreen = (ax: number, ay: number) => ({
@@ -1560,6 +2269,39 @@ export function drawViewportOverlay({
 			ctx.fill()
 		}
 
+		const tether = getActiveBrushTether()
+		if (tether) {
+			const tLayer = doc.layers.find((l) => l.id === tether.layerId)
+			if (tLayer) {
+				const aFrom = layerPxToArt(tLayer, tether.fromX, tether.fromY)
+				const aTo = layerPxToArt(tLayer, tether.toX, tether.toY)
+				const sx0 = cam.panX + aFrom.ax * cam.zoom
+				const sy0 = cam.panY + aFrom.ay * cam.zoom
+				const sx1 = cam.panX + aTo.ax * cam.zoom
+				const sy1 = cam.panY + aTo.ay * cam.zoom
+				ctx.save()
+				ctx.strokeStyle = 'rgba(0,0,0,0.45)'
+				ctx.lineWidth = 2.6
+				ctx.setLineDash([4, 3])
+				ctx.beginPath()
+				ctx.moveTo(sx0, sy0)
+				ctx.lineTo(sx1, sy1)
+				ctx.stroke()
+				ctx.strokeStyle = '#c4681e'
+				ctx.lineWidth = 1.4
+				ctx.stroke()
+				ctx.setLineDash([])
+				ctx.fillStyle = '#c4681e'
+				ctx.beginPath()
+				ctx.arc(sx0, sy0, 3, 0, Math.PI * 2)
+				ctx.fill()
+				ctx.strokeStyle = 'rgba(255,255,255,0.85)'
+				ctx.lineWidth = 1
+				ctx.stroke()
+				ctx.restore()
+			}
+		}
+
 		const toolImg = getLoadedToolIconImage(st.activeTool, onCursorIconReady)
 		if (toolImg) {
 			const iconSize = 16
@@ -1632,13 +2374,13 @@ export function drawViewportOverlay({
 
 		ctx.save()
 		ctx.beginPath()
-		ctx.rect(RULER_PX, RULER_PX, Math.max(0, w - RULER_PX), Math.max(0, h - RULER_PX))
+		ctx.rect(rulerPx, rulerPx, Math.max(0, w - rulerPx), Math.max(0, h - rulerPx))
 		ctx.clip()
 
 		// Exterior dim scrim with cutout
 		ctx.fillStyle = 'rgba(14, 10, 7, 0.58)'
 		ctx.beginPath()
-		ctx.rect(RULER_PX, RULER_PX, Math.max(0, w - RULER_PX), Math.max(0, h - RULER_PX))
+		ctx.rect(rulerPx, rulerPx, Math.max(0, w - rulerPx), Math.max(0, h - rulerPx))
 		ctx.rect(cx0, cy0, cw, ch)
 		ctx.fill('evenodd')
 
@@ -1772,6 +2514,10 @@ export function drawViewportOverlay({
 	}
 
 	// Theme-aware Atelier Top & Left Pixel Rulers (snapped strictly to physical device pixels)
+	if (!showRulers) {
+		ctx.restore()
+		return
+	}
 	const ruler = getRulerThemePalette(colorScheme)
 	const { major, subdivisions } = computeRulerStep(cam.zoom, 72)
 	const minorStep = major / subdivisions

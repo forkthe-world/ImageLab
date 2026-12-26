@@ -300,7 +300,7 @@ export function SettingsDialog() {
 					</label>
 				</div>
 
-				<div className="grid grid-cols-2 gap-3">
+				<div className="grid grid-cols-3 gap-3">
 					<label htmlFor="settings-color-scheme" className="space-y-1">
 						<span className="text-ink-muted block font-medium">{t('colorSchemeLabel')}</span>
 						<select
@@ -330,6 +330,28 @@ export function SettingsDialog() {
 						>
 							<option value="en">English</option>
 							<option value="fr">Français</option>
+						</select>
+					</label>
+					<label
+						htmlFor="settings-keymap-mode"
+						className="space-y-1"
+						title="Adaptive switches paired shortcuts (M/W/O/K) by selected layer; Photoshop or Illustrator locks one keymap"
+					>
+						<span className="text-ink-muted block font-medium">{t('keymapLabel')}</span>
+						<select
+							id="settings-keymap-mode"
+							name="keymapMode"
+							value={settings.keymapMode ?? 'auto'}
+							onChange={(e) =>
+								updateSettings({
+									keymapMode: e.target.value as 'auto' | 'photoshop' | 'illustrator'
+								})
+							}
+							className="bg-panel border-border-strong w-full rounded border px-2 py-1.5"
+						>
+							<option value="auto">{t('keymapAuto')}</option>
+							<option value="photoshop">Photoshop</option>
+							<option value="illustrator">Illustrator</option>
 						</select>
 					</label>
 				</div>

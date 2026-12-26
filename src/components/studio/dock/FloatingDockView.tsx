@@ -24,7 +24,14 @@ function FloatingDockCard({ group }: { group: FloatingDockGroup }) {
 	const closeDockPanel = useStudioStore((s) => s.closeDockPanel)
 	const moveDockTab = useStudioStore((s) => s.moveDockTab)
 	const popOutPanelGroup = useStudioStore((s) => s.popOutPanelGroup)
-	const { draggingPanelId, startTabDrag } = useDockDrag()
+	const {
+		draggingPanelId,
+		dragMode,
+		dragSourceKey,
+		dragTranslateX,
+		startTabDrag,
+		consumeSuppressTabClick
+	} = useDockDrag()
 
 	const isCollapsed = Boolean(group.collapsed)
 	const compactLabels = group.tabs.length >= 4
@@ -92,13 +99,13 @@ function FloatingDockCard({ group }: { group: FloatingDockGroup }) {
 			{/* Draggable Floating Title & Tab Bar */}
 			<div
 				data-dock-floating-tabs={group.id}
-				className="bg-toolbar border-border-subtle flex h-[28px] shrink-0 items-stretch justify-between gap-1 border-b pr-1"
+				className="bg-well/85 border-border-subtle flex h-[30px] shrink-0 items-end justify-between gap-1 border-b pt-[3px] pr-1.5 pl-1"
 			>
 				{/* Window Move Grip */}
 				<div
 					title="Drag to move floating window"
 					onPointerDown={startWindowMove}
-					className="text-ink-faint hover:text-ink flex w-5 shrink-0 cursor-move items-center justify-center"
+					className="text-ink-faint hover:text-ink mb-[3px] flex h-5 w-4 shrink-0 cursor-move items-center justify-center"
 				>
 					<GripVertical className="h-3 w-3" aria-hidden="true" />
 				</div>
@@ -110,11 +117,13 @@ function FloatingDockCard({ group }: { group: FloatingDockGroup }) {
 						if ((e.target as HTMLElement).closest('button')) return
 						updateFloatingDock(group.id, { collapsed: !isCollapsed })
 					}}
-					className="ds-rail-scroller flex min-w-0 flex-1 items-stretch overflow-x-auto overflow-y-hidden"
+					className="ds-rail-scroller relative z-10 -mb-px flex min-w-0 flex-1 items-end gap-0.5 overflow-x-auto overflow-y-hidden"
 				>
 					{group.tabs.map((panelId) => {
 						const active = group.activeTab === panelId
-						const isDragging = draggingPanelId === panelId
+						const isSliding =
+							draggingPanelId === panelId && dragMode === 'slide' && dragSourceKey === group.id
+						const isDetaching = draggingPanelId === panelId && dragMode === 'dock'
 						return (
 							<button
 								key={panelId}
@@ -123,33 +132,35 @@ function FloatingDockCard({ group }: { group: FloatingDockGroup }) {
 								aria-selected={active}
 								data-dock-tab-id={panelId}
 								title={`${getDockPanelLabel(panelId, false, locale)} — drag tab to re-dock`}
+								style={
+									isSliding
+										? { transform: `translateX(${dragTranslateX}px)`, zIndex: 20 }
+										: undefined
+								}
 								onPointerDown={(e) => startTabDrag(panelId, e)}
-								onClick={() =>
+								onClick={() => {
+									if (consumeSuppressTabClick()) return
 									updateFloatingDock(group.id, {
 										activeTab: panelId,
 										collapsed: active ? !isCollapsed : false
 									})
-								}
-								className={`relative flex shrink-0 cursor-grab items-center px-2 text-[11px] whitespace-nowrap active:cursor-grabbing ${
-									active && !isCollapsed
-										? 'bg-panel text-ink border-border-subtle border-x font-semibold'
-										: 'text-ink-muted hover:text-ink font-medium'
-								} ${isDragging ? 'opacity-40' : ''}`}
+								}}
+								className={`focus-visible:ring-ink-faint/55 relative flex shrink-0 items-center px-2.5 text-[10.5px] tracking-[0.01em] whitespace-nowrap transition-colors focus-visible:ring-1 focus-visible:outline-none focus-visible:ring-inset ${
+									isSliding
+										? 'ds-glass-tab h-[27px] cursor-grabbing rounded-t-[6px] font-semibold shadow-md'
+										: active && !isCollapsed
+											? 'ds-glass-tab h-[27px] cursor-grab rounded-t-[6px] font-semibold active:cursor-grabbing'
+											: 'text-ink-faint hover:text-ink hover:bg-surface/45 mb-[3px] h-[23px] cursor-grab rounded-[5px] border border-transparent font-medium active:cursor-grabbing'
+								} ${isDetaching ? 'opacity-40' : ''}`}
 							>
-								{active && !isCollapsed && (
-									<span
-										className="bg-accent pointer-events-none absolute top-0 right-0 left-0 h-[2px]"
-										aria-hidden="true"
-									/>
-								)}
 								<DockPanelTabLabel panelId={panelId} compact={compactLabels} />
 							</button>
 						)
 					})}
 				</div>
 
-				{/* Micro Controls: Collapse, Re-dock Right, Close */}
-				<div className="flex shrink-0 items-center gap-0.5">
+				{/* Micro Controls: Collapse, Pop Out, Re-dock Right, Close */}
+				<div className="mb-[3px] flex shrink-0 items-center gap-0.5">
 					<button
 						type="button"
 						title={isCollapsed ? 'Expand floating panel' : 'Collapse floating panel'}

@@ -4,14 +4,24 @@ import { unzipSync } from 'fflate'
 import { buildAovPackZip } from '../aovExport'
 import { sha256HexSync } from '../container'
 import { DEFAULT_ADJUSTMENTS, defaultDepthFx, defaultRelight } from '../demoProjects'
-import { applyHistoryDelta, computeHistoryDelta, snapshotFromDoc } from '../historyDelta'
+import { createDefaultFxItem } from '../layerFx/fxSchema'
+import {
+	applyHistoryDelta,
+	commitDeltaHistory,
+	computeHistoryDelta,
+	getHistoryStateAt,
+	snapshotFromDoc
+} from '../historyDelta'
 import {
 	createInitialTimelineFromSnapshot,
 	deleteProceduralFeature,
 	deriveProceduralFeatureFromTransition,
 	evaluateProceduralTimeline,
-	recordFeatureAtRollback
+	isPureVisibilityOrToggleTransition,
+	recordFeatureAtRollback,
+	syncVisibilityToggleIntoTimeline
 } from '../proceduralTimeline'
+import { pushDocHistory } from '../../store/studioHelpers'
 import { formatPsdImportToast } from '../psdInterop'
 import { buildDocumentSvgMarkup, sanitizeSvgMarkup } from '../svgParser'
 import type { Layer, StudioDocument } from '../types'
@@ -165,7 +175,9 @@ describe('Alpha 0.1 — Hardened SVG sanitizer & exporter', () => {
 		assert.match(out, /<tspan[^>]*>Line 2<\/tspan>/)
 		assert.match(out, /font-family="DM &quot;Serif&quot; Display"/)
 		assert.match(out, /transform="translate\([^)]+\) rotate\(15\.00\) scale\(-1 1\)/)
-		assert.match(out, /data:image\/svg\+xml;charset=utf-8,/)
+		assert.match(out, /<g id="vec"[^>]*>/)
+		assert.match(out, /<path d="M 50 10 C [^"]+" fill="#c4681e"\/>/)
+		assert.doesNotMatch(out, /data:image\/svg\+xml;charset=utf-8,/)
 	})
 
 	it('excludes isAiGuide layers and preserves svgMarkup layers in AOV Pack ZIP', () => {
@@ -298,5 +310,119 @@ describe('Alpha 0.1 — Procedural timeline & delta history fidelity', () => {
 		const notice = formatPsdImportToast('poster.psd', doc)
 		assert.equal(notice.tone, 'info')
 		assert.match(notice.message, /2 unsupported PSD adjustments skipped/)
+	})
+
+	it('keeps Layer FX eye toggles off the timeline, preserves hidden state on replay, and cancels net-zero toggles/edits', () => {
+		const ds = createDefaultFxItem('drop-shadow', 'fx-ds-1')
+		const camLayer = makeLayer({
+			id: 'cam-1',
+			name: 'Rangefinder Camera',
+			effects: { enabled: true, items: [ds] }
+		})
+		let doc = makeBaseDoc([camLayer])
+		doc.timeline = createInitialTimelineFromSnapshot(snapshotFromDoc(doc))
+		const seeded = commitDeltaHistory(
+			[],
+			-1,
+			snapshotFromDoc(doc),
+			{
+				id: 'op-0',
+				label: 'Open Field Guide',
+				kind: 'create',
+				timestamp: new Date().toISOString()
+			},
+			80
+		)
+		doc = { ...doc, history: seeded.history, historyIndex: seeded.historyIndex }
+		assert.equal(doc.timeline!.features.length, 1)
+		assert.equal(doc.history.length, 1)
+
+		// Toggle Drop Shadow eye OFF -> 0 new timeline tiles, replay keeps Drop Shadow hidden, 1 undoable history entry
+		const offDoc: StudioDocument = {
+			...doc,
+			layers: doc.layers.map((l) => ({
+				...l,
+				effects: { ...l.effects!, items: [{ ...ds, enabled: false }] }
+			}))
+		}
+		assert.equal(
+			isPureVisibilityOrToggleTransition(snapshotFromDoc(doc), snapshotFromDoc(offDoc)),
+			true
+		)
+		const afterOff = pushDocHistory(offDoc, 'Layer Style: Drop Shadow', 'layer')
+		assert.equal(
+			afterOff.timeline!.features.length,
+			1,
+			'Toggling Drop Shadow eye OFF must not add a timeline tile'
+		)
+		assert.equal(afterOff.history.length, 2, 'Undo history still records a single toggle step')
+		const replayedOff = evaluateProceduralTimeline(afterOff.timeline!)
+		assert.equal(
+			replayedOff.layers[0]?.effects?.items?.[0]?.enabled,
+			false,
+			'Timeline replay must keep Drop Shadow hidden (no resurrection on scrub)'
+		)
+
+		// Undo (historyIndex 0) restores Drop Shadow ON cleanly
+		const undoneSnap = getHistoryStateAt(afterOff, 0)
+		assert.equal(undoneSnap.layers[0]?.effects?.items?.[0]?.enabled, true)
+
+		// Toggle Drop Shadow eye back ON -> net-zero cancellation pops the history entry completely!
+		const onAgainDoc: StudioDocument = {
+			...afterOff,
+			layers: afterOff.layers.map((l) => ({
+				...l,
+				effects: { ...l.effects!, items: [{ ...ds, enabled: true }] }
+			}))
+		}
+		const afterOnAgain = pushDocHistory(onAgainDoc, 'Layer Style: Drop Shadow', 'layer')
+		assert.equal(afterOnAgain.timeline!.features.length, 1)
+		assert.equal(
+			afterOnAgain.history.length,
+			1,
+			'Off -> On net-zero toggle must cancel out cleanly in undo history'
+		)
+		assert.equal(
+			evaluateProceduralTimeline(afterOnAgain.timeline!).layers[0]?.effects?.items?.[0]?.enabled,
+			true
+		)
+
+		// Net-zero cancellation for parametric edits on Timeline (+50px then -50px nudge)
+		const movedRight = pushDocHistory(
+			{
+				...afterOnAgain,
+				layers: afterOnAgain.layers.map((l) => ({ ...l, x: l.x + 50 }))
+			},
+			'Nudge Layer',
+			'layer'
+		)
+		assert.equal(movedRight.timeline!.features.length, 2)
+		const movedBack = pushDocHistory(
+			{
+				...movedRight,
+				layers: movedRight.layers.map((l) => ({ ...l, x: l.x - 50 }))
+			},
+			'Nudge Layer',
+			'layer'
+		)
+		assert.equal(
+			movedBack.timeline!.features.length,
+			1,
+			'Net-zero coalesced transform (+50 then -50) must cancel out on timeline'
+		)
+		assert.equal(
+			movedBack.history.length,
+			1,
+			'Net-zero coalesced transform (+50 then -50) must cancel out in undo history'
+		)
+
+		// Direct syncVisibilityToggleIntoTimeline keeps GPU filter eye toggles off timeline too
+		const fltSync = syncVisibilityToggleIntoTimeline(
+			afterOnAgain.timeline!,
+			snapshotFromDoc(afterOnAgain),
+			snapshotFromDoc(offDoc)
+		)
+		assert.equal(fltSync.features.length, 1)
+		assert.equal(evaluateProceduralTimeline(fltSync).layers[0]?.effects?.items?.[0]?.enabled, false)
 	})
 })

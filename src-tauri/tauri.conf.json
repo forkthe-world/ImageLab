@@ -5,7 +5,7 @@
 	"identifier": "dev.imagelab.studio",
 	"build": {
 		"beforeDevCommand": "npm run dev",
-		"devUrl": "http://localhost:4321",
+		"devUrl": "http://localhost:4329",
 		"beforeBuildCommand": "npm run build",
 		"frontendDist": "../dist"
 	},
@@ -44,9 +44,15 @@
 			"icons/icon.ico",
 			"icons/icon.icns"
 		],
+		"resources": ["icons/file-imagelab.ico", "icons/file-psd.ico"],
+		"windows": {
+			"nsis": {
+				"installerHooks": "./windows/file-icons.nsh"
+			}
+		},
 		"fileAssociations": [
 			{
-				"ext": ["imagelab"],
+				"ext": ["ilb", "imagelab"],
 				"name": "ImageLab Project",
 				"description": "ImageLab layered 3D project archive",
 				"mimeType": "application/vnd.imagelab+zip",

@@ -490,7 +490,7 @@ export function PatternDialog() {
 								onClick={() => setTab(id)}
 								className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${
 									tab === id
-										? 'bg-accent-soft border-accent text-accent'
+										? 'bg-accent-soft border-transparent text-accent'
 										: 'bg-surface border-border-subtle text-ink-muted hover:text-ink'
 								}`}
 							>
@@ -588,7 +588,7 @@ export function PatternDialog() {
 												key={sw.id}
 												className={`group relative overflow-hidden rounded-md border transition-colors ${
 													isSelected
-														? 'border-accent ring-accent/35 ring-2'
+														? 'border-border-strong ring-border-strong ring-2'
 														: 'border-border-subtle hover:border-border-strong'
 												}`}
 											>
@@ -677,7 +677,7 @@ export function PatternDialog() {
 									value={aiPrompt}
 									onChange={(e) => setAiPrompt(e.target.value)}
 									placeholder="Describe a seamless top-down textile, wallpaper, ceramic, or stone texture…"
-									className="bg-surface border-border-subtle focus:border-accent w-full resize-none rounded-md border p-2 text-xs outline-none"
+									className="bg-surface border-border-subtle focus:border-border-strong w-full resize-none rounded-md border p-2 text-xs outline-none"
 								/>
 								<div className="flex flex-wrap gap-1">
 									{AI_PATTERN_PRESETS.map((preset) => (
@@ -704,7 +704,7 @@ export function PatternDialog() {
 												onClick={() => setAiResolution(tier)}
 												className={`rounded border px-2.5 py-0.5 text-[10.5px] font-medium ${
 													aiResolution === tier
-														? 'bg-accent-soft border-accent text-accent'
+														? 'bg-accent-soft border-transparent text-accent'
 														: 'bg-panel border-border-subtle hover:bg-hover'
 												}`}
 											>
@@ -798,7 +798,7 @@ export function PatternDialog() {
 								onClick={() => setSeamCheck((v) => !v)}
 								className={`flex items-center gap-1 rounded border px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
 									seamCheck
-										? 'bg-accent-soft border-accent text-accent'
+										? 'bg-accent-soft border-transparent text-accent'
 										: 'bg-surface border-border-subtle text-ink-muted hover:text-ink'
 								}`}
 							>

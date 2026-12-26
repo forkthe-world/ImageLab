@@ -247,11 +247,11 @@ export function ProceduralTimelineBar() {
 		const entries: Array<
 			| { kind: 'feature'; feat: ProceduralFeature; idx: number }
 			| {
-				kind: 'collapsed-group'
-				groupId: string
-				memberIndices: number[]
-				members: ProceduralFeature[]
-			}
+					kind: 'collapsed-group'
+					groupId: string
+					memberIndices: number[]
+					members: ProceduralFeature[]
+			  }
 		> = []
 		const seenCollapsed = new Set<string>()
 
@@ -315,14 +315,13 @@ export function ProceduralTimelineBar() {
 					<span className="font-semibold">
 						{hoveredFeat.feat.label}
 						{(hoveredFeat.feat.mergeCount ?? 1) > 1 && (
-							<span className="font-mono-num text-accent ml-1">
-								×{hoveredFeat.feat.mergeCount}
-							</span>
+							<span className="font-mono-num text-accent ml-1">×{hoveredFeat.feat.mergeCount}</span>
 						)}
 					</span>
-					{hoveredFeat.feat.targetName && !hoveredFeat.feat.label.includes(hoveredFeat.feat.targetName) && (
-						<span className="text-ink-muted text-[10.5px]">{hoveredFeat.feat.targetName}</span>
-					)}
+					{hoveredFeat.feat.targetName &&
+						!hoveredFeat.feat.label.includes(hoveredFeat.feat.targetName) && (
+							<span className="text-ink-muted text-[10.5px]">{hoveredFeat.feat.targetName}</span>
+						)}
 					{hoveredFeat.feat.detail && (
 						<span className="font-mono-num text-ink-faint text-[10px]">
 							{hoveredFeat.feat.detail}
@@ -383,8 +382,9 @@ export function ProceduralTimelineBar() {
 					title={playing ? t('timelinePauseReplay') : t('timelinePlayReplay')}
 					disabled={features.length === 0}
 					onClick={handleTogglePlay}
-					className={`ds-btn h-5 w-5 rounded p-0 disabled:opacity-35 ${playing ? 'bg-accent text-white' : 'ds-btn-ghost'
-						}`}
+					className={`ds-btn h-5 w-5 rounded p-0 disabled:opacity-35 ${
+						playing ? 'bg-accent text-white' : 'ds-btn-ghost'
+					}`}
 				>
 					{playing ? (
 						<Pause className="h-2.5 w-2.5" aria-hidden="true" />
@@ -436,10 +436,11 @@ export function ProceduralTimelineBar() {
 						? `${t('timelineScopeLayer')} → ${t('timelineScopeAll')}`
 						: `${t('timelineScopeAll')} → ${t('timelineScopeLayer')}`
 				}
-				className={`flex h-5 shrink-0 items-center gap-1 rounded border px-1.5 text-[10px] font-medium transition-colors ${scopeFilter === 'layer'
-					? 'border-accent/60 bg-accent-soft text-accent'
-					: 'border-border-subtle bg-surface text-ink-muted hover:text-ink'
-					}`}
+				className={`flex h-5 shrink-0 items-center gap-1 rounded border px-1.5 text-[10px] font-medium transition-colors ${
+					scopeFilter === 'layer'
+						? 'bg-accent-soft text-accent border-transparent'
+						: 'border-border-subtle bg-surface text-ink-muted hover:text-ink'
+				}`}
 			>
 				<Layers className="h-2.5 w-2.5" aria-hidden="true" />
 				<span>{scopeFilter === 'layer' ? t('timelineScopeLayer') : t('timelineScopeAll')}</span>
@@ -470,8 +471,9 @@ export function ProceduralTimelineBar() {
 									onClick={() => toggleGroupCollapsed(grp.id)}
 									onContextMenu={(e) => openContextMenu(e, 'group', grp.id, lastMemberIdx)}
 									title={`${grp.name} (${entry.members.length} features) · Click to expand`}
-									className={`border-border-strong bg-surface hover:bg-hover relative inline-flex h-6 shrink-0 items-center gap-1 rounded border px-1.5 text-[10px] font-medium ${allFuture ? 'opacity-40' : ''
-										}`}
+									className={`border-border-strong bg-surface hover:bg-hover relative inline-flex h-6 shrink-0 items-center gap-1 rounded border px-1.5 text-[10px] font-medium ${
+										allFuture ? 'opacity-40' : ''
+									}`}
 								>
 									<span className="text-accent font-mono text-[10px]">+</span>
 									<span className="max-w-[72px] truncate">{grp.name}</span>
@@ -560,7 +562,7 @@ export function ProceduralTimelineBar() {
 								} ${isLayerMatch && !isRolledOut ? 'is-layer-match' : ''} ${
 									isDimmedByFilter ? 'opacity-25' : ''
 								} ${inGroup ? 'ring-border-strong/60 ring-1 ring-inset' : ''} ${
-									isCrossHovered && !isEditing ? 'ring-accent/80 bg-accent-soft/50 ring-1' : ''
+									isCrossHovered && !isEditing ? 'ring-border-strong bg-accent-soft/50 ring-1' : ''
 								} ${
 									isDropHere ? (dropTarget.ok ? 'ring-accent ring-2' : 'ring-danger ring-2') : ''
 								}`}
@@ -607,7 +609,7 @@ export function ProceduralTimelineBar() {
 
 			{/* Right Status / In-Place Edit / Rollback Readout */}
 			{editingFeat ? (
-				<div className="border-accent bg-accent-soft flex h-6 shrink-0 items-center gap-1.5 rounded border px-2 text-[10.5px]">
+				<div className="bg-accent-soft flex h-6 shrink-0 items-center gap-1.5 rounded border border-transparent px-2 text-[10.5px]">
 					<SlidersHorizontal className="text-accent h-3 w-3 shrink-0" aria-hidden="true" />
 					<span className="text-accent max-w-[140px] truncate font-semibold">
 						{t('timelineEditBadge')} · {editingFeat.label}
@@ -623,7 +625,7 @@ export function ProceduralTimelineBar() {
 					</button>
 				</div>
 			) : isRolledBack ? (
-				<div className="border-amber/60 bg-amber/10 flex h-6 shrink-0 items-center gap-1.5 rounded border px-2 text-[10.5px]">
+				<div className="bg-amber/10 flex h-6 shrink-0 items-center gap-1.5 rounded border border-transparent px-2 text-[10.5px]">
 					<Undo2 className="text-accent h-3 w-3 shrink-0" aria-hidden="true" />
 					<span className="text-ink font-medium">{t('timelineInsertHere')}</span>
 					<button
@@ -643,9 +645,7 @@ export function ProceduralTimelineBar() {
 								<span className="text-ink-muted ml-1 font-normal">{activeHeadFeat.targetName}</span>
 							)}
 						{(activeHeadFeat.mergeCount ?? 1) > 1 && (
-							<span className="font-mono-num text-accent ml-1">
-								×{activeHeadFeat.mergeCount}
-							</span>
+							<span className="font-mono-num text-accent ml-1">×{activeHeadFeat.mergeCount}</span>
 						)}
 					</span>
 					{activeHeadFeat.aiMeta && activeHeadFeat.aiMeta.costUsd > 0 && (
@@ -660,7 +660,7 @@ export function ProceduralTimelineBar() {
 			{renamingFeat && (
 				<div
 					data-timeline-menu
-					className="floating-panel border-accent/60 absolute right-3 bottom-9 z-50 flex items-center gap-1.5 border px-2 py-1"
+					className="floating-panel border-border-strong absolute right-3 bottom-9 z-50 flex items-center gap-1.5 border px-2 py-1"
 				>
 					<input
 						id="timeline-feature-rename"

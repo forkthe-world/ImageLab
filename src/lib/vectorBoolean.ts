@@ -8,10 +8,11 @@ import { makeId } from './id'
 import type {
 	Layer,
 	VectorAnchorNode,
-	VectorBooleanOp,
 	VectorPathSpec,
+	VectorShapeBooleanOp,
 	VectorSubPath
 } from './types'
+import { fitCubicSubPathToPolyline } from './vector/bezierMath'
 import { convertShapeSpecToPath, createCornerNode, isCurvedSegment } from './vectorPath'
 
 export interface Pt2 {
@@ -322,7 +323,7 @@ function stitchDirectedSegmentsToRings(segments: DirectedSeg[]): Ring[] {
 		if (curEdge.to === startEdge.from && ringIds.length >= 3) {
 			const simplified = simplifyCollinearRing(
 				ringIds.map((vid) => vertices[vid]!),
-				0.2
+				0.05
 			)
 			if (simplified.length >= 3 && Math.abs(signedRingArea(simplified)) > 0.5) {
 				rings.push(simplified)
@@ -342,8 +343,15 @@ function simplifyCollinearRing(ring: Ring, tolPx: number): Ring {
 		const next: Ring = []
 		const n = cur.length
 		for (let i = 0; i < n; i++) {
-			const prev = next.length > 0 ? next[next.length - 1]! : cur[(i - 1 + n) % n]!
 			const pt = cur[i]!
+			// Guarantee a closed ring can never collapse below 3 vertices
+			if (next.length + (n - 1 - i) < 3) {
+				next.push(pt)
+				continue
+			}
+			// Anchor `prev` on the last kept vertex (or cur[n-1] before any kept vertex),
+			// never sliding forward over dropped points on smooth curves!
+			const prev = next.length > 0 ? next[next.length - 1]! : cur[n - 1]!
 			const after = cur[(i + 1) % n]!
 			const dx = after.x - prev.x
 			const dy = after.y - prev.y
@@ -373,7 +381,7 @@ function simplifyCollinearRing(ring: Ring, tolPx: number): Ring {
 export function booleanMultiRings(
 	ringsA: readonly Ring[],
 	ringsB: readonly Ring[],
-	op: VectorBooleanOp
+	op: VectorShapeBooleanOp
 ): Ring[] {
 	if (ringsA.length === 0) return op === 'unite' || op === 'exclude' ? [...ringsB] : []
 	if (ringsB.length === 0) return op === 'intersect' ? [] : [...ringsA]
@@ -493,56 +501,242 @@ function simplifyClosedRing(ring: readonly Pt2[], tol = 1.25): Pt2[] {
 	return merged.length >= 3 ? merged : [...ring]
 }
 
-function ringToFittedBezierNodes(
-	ring: readonly Pt2[],
-	shiftX: number,
-	shiftY: number
-): VectorAnchorNode[] {
-	const pts = simplifyClosedRing(ring, 1.25)
-	const n = pts.length
-	return pts.map((cur, i) => {
-		const prev = pts[(i - 1 + n) % n]!
-		const next = pts[(i + 1) % n]!
+function isStraightChain(pts: readonly Pt2[], maxDev = 0.55): boolean {
+	if (pts.length <= 2) return true
+	const a = pts[0]!
+	const b = pts[pts.length - 1]!
+	const dx = b.x - a.x
+	const dy = b.y - a.y
+	const len = Math.hypot(dx, dy)
+	if (len < 1e-4) return true
+	for (let i = 1; i < pts.length - 1; i++) {
+		const p = pts[i]!
+		const perp = Math.abs((p.x - a.x) * dy - (p.y - a.y) * dx) / len
+		if (perp > maxDev) return false
+	}
+	return true
+}
+
+function findSharpRingCornerIndices(ring: readonly Pt2[]): number[] {
+	const n = ring.length
+	if (n < 3) return []
+	const candidates: { idx: number; cosTurn: number }[] = []
+	for (let i = 0; i < n; i++) {
+		const cur = ring[i]!
+		// Walk backward/forward at least 2.5px along chord so tiny tessellation micro-steps don't fake corners
+		let prev = ring[(i - 1 + n) % n]!
+		for (let step = 1; step < Math.min(6, n - 1); step++) {
+			const cand = ring[(i - step + n) % n]!
+			prev = cand
+			if (Math.hypot(cur.x - cand.x, cur.y - cand.y) >= 2.5) break
+		}
+		let next = ring[(i + 1) % n]!
+		for (let step = 1; step < Math.min(6, n - 1); step++) {
+			const cand = ring[(i + step) % n]!
+			next = cand
+			if (Math.hypot(cand.x - cur.x, cand.y - cur.y) >= 2.5) break
+		}
 		const v1x = cur.x - prev.x
 		const v1y = cur.y - prev.y
 		const v2x = next.x - cur.x
 		const v2y = next.y - cur.y
 		const l1 = Math.hypot(v1x, v1y)
 		const l2 = Math.hypot(v2x, v2y)
-		if (l1 > 1e-3 && l2 > 1e-3 && l1 < 110 && l2 < 110) {
+		if (l1 > 1e-4 && l2 > 1e-4) {
 			const cosTurn = (v1x * v2x + v1y * v2y) / (l1 * l2)
-			// Gentle arc sample (< ~34° turn) -> fit tangent cubic Bezier handles; sharp boolean corners stay crisp 'corner'
-			if (cosTurn > 0.83) {
-				const tx = v1x / l1 + v2x / l2
-				const ty = v1y / l1 + v2y / l2
-				const tLen = Math.hypot(tx, ty)
-				if (tLen > 1e-4) {
-					const ux = tx / tLen
-					const uy = ty / tLen
-					return {
-						id: makeId('pt'),
-						x: cur.x - shiftX,
-						y: cur.y - shiftY,
-						inX: (-ux * l1) / 3,
-						inY: (-uy * l1) / 3,
-						outX: (ux * l2) / 3,
-						outY: (uy * l2) / 3,
-						kind: 'smooth'
-					}
-				}
+			// Turn > ~32° -> genuine sharp corner / boolean cusp
+			if (cosTurn < 0.848) {
+				candidates.push({ idx: i, cosTurn })
 			}
 		}
-		return createCornerNode(cur.x - shiftX, cur.y - shiftY)
-	})
+	}
+	if (candidates.length <= 1) return candidates.map((c) => c.idx)
+
+	// Non-maximum suppression: merge shoulder hits within 8px of a sharper true boolean cusp
+	const kept: { idx: number; cosTurn: number }[] = []
+	for (const cand of candidates) {
+		const p = ring[cand.idx]!
+		const last = kept[kept.length - 1]
+		if (last && Math.hypot(p.x - ring[last.idx]!.x, p.y - ring[last.idx]!.y) < 8) {
+			if (cand.cosTurn < last.cosTurn) kept[kept.length - 1] = cand
+		} else {
+			kept.push(cand)
+		}
+	}
+	if (kept.length > 1) {
+		const first = kept[0]!
+		const last = kept[kept.length - 1]!
+		if (
+			Math.hypot(ring[first.idx]!.x - ring[last.idx]!.x, ring[first.idx]!.y - ring[last.idx]!.y) < 8
+		) {
+			if (last.cosTurn < first.cosTurn) {
+				kept[0] = last
+			}
+			kept.pop()
+		}
+	}
+	return kept.map((c) => c.idx).sort((a, b) => a - b)
 }
 
-/**
- * Executes a Pathfinder Boolean operation (`unite | subtract | intersect | exclude`) across 2+
- * vector layers ordered bottom-to-top, returning the merged local `VectorPathSpec` and artboard bounds.
- */
-export function computeLayersVectorBoolean(
-	orderedLayers: readonly Layer[],
-	op: VectorBooleanOp,
+function ringToFittedBezierNodes(
+	ring: readonly Pt2[],
+	shiftX: number,
+	shiftY: number
+): VectorAnchorNode[] {
+	const n = ring.length
+	if (n < 3) return ring.map((p) => createCornerNode(p.x - shiftX, p.y - shiftY))
+
+	const shifted: Pt2[] = ring.map((p) => ({ x: p.x - shiftX, y: p.y - shiftY }))
+	let minX = Infinity
+	let minY = Infinity
+	let maxX = -Infinity
+	let maxY = -Infinity
+	for (const p of shifted) {
+		if (p.x < minX) minX = p.x
+		if (p.x > maxX) maxX = p.x
+		if (p.y < minY) minY = p.y
+		if (p.y > maxY) maxY = p.y
+	}
+	const ringDiag = Math.hypot(maxX - minX, maxY - minY)
+	const fitTol = Math.max(1.35, Math.min(2.6, ringDiag * 0.004))
+	const cornerIdxs = findSharpRingCornerIndices(shifted)
+
+	// Smooth closed curve with zero sharp cusps (e.g. ellipse) -> direct Schneider cubic fit!
+	if (cornerIdxs.length === 0) {
+		const fitted = fitCubicSubPathToPolyline(shifted, true, fitTol)
+		if (fitted.nodes.length >= 3) return fitted.nodes
+		return simplifyClosedRing(shifted, 1.25).map((p) => createCornerNode(p.x, p.y))
+	}
+
+	// Split closed ring at sharp corner / boolean cusp indices and fit each span independently!
+	const outNodes: VectorAnchorNode[] = []
+	for (let ci = 0; ci < cornerIdxs.length; ci++) {
+		const startIdx = cornerIdxs[ci]!
+		const endIdx = cornerIdxs[(ci + 1) % cornerIdxs.length]!
+		const span: Pt2[] = []
+		let k = startIdx
+		let guard = 0
+		while (guard++ <= n) {
+			span.push(shifted[k]!)
+			if (k === endIdx && span.length >= 2) break
+			k = (k + 1) % n
+		}
+		if (span.length < 2) continue
+
+		if (isStraightChain(span, 0.6)) {
+			// Crisp straight segment between two sharp corners (preserves exact 8-node rect unions!)
+			if (outNodes.length === 0) {
+				outNodes.push(createCornerNode(span[0]!.x, span[0]!.y))
+			}
+			if (ci < cornerIdxs.length - 1) {
+				outNodes.push(createCornerNode(span[span.length - 1]!.x, span[span.length - 1]!.y))
+			}
+			continue
+		}
+
+		// Curved span between two cusps -> Schneider iterative cubic Bézier fitting!
+		const fitted = fitCubicSubPathToPolyline(span, false, fitTol)
+		const fnodes = fitted.nodes
+		if (fnodes.length < 2) {
+			if (outNodes.length === 0) outNodes.push(createCornerNode(span[0]!.x, span[0]!.y))
+			if (ci < cornerIdxs.length - 1) {
+				outNodes.push(createCornerNode(span[span.length - 1]!.x, span[span.length - 1]!.y))
+			}
+			continue
+		}
+		if (outNodes.length === 0) {
+			outNodes.push({
+				...fnodes[0]!,
+				inX: 0,
+				inY: 0,
+				kind: 'corner'
+			})
+		} else {
+			const prevCorner = outNodes[outNodes.length - 1]!
+			prevCorner.outX = fnodes[0]!.outX
+			prevCorner.outY = fnodes[0]!.outY
+			prevCorner.kind = 'corner'
+		}
+		for (let j = 1; j < fnodes.length - 1; j++) {
+			outNodes.push(fnodes[j]!)
+		}
+		const lastFitted = fnodes[fnodes.length - 1]!
+		if (ci === cornerIdxs.length - 1) {
+			// Wrap incoming tangent cleanly into node 0
+			const first = outNodes[0]!
+			first.inX = lastFitted.inX
+			first.inY = lastFitted.inY
+			first.kind = 'corner'
+		} else {
+			outNodes.push({
+				...lastFitted,
+				outX: 0,
+				outY: 0,
+				kind: 'corner'
+			})
+		}
+	}
+
+	return outNodes.length >= 3
+		? outNodes
+		: simplifyClosedRing(shifted, 1.25).map((p) => createCornerNode(p.x, p.y))
+}
+
+export type PolyRing = Ring
+
+/** Extracts world-space closed polygon rings from an arbitrary `VectorPathSpec` and 2D affine matrix `[a,b,c,d,tx,ty]`. */
+export function extractPathSpecWorldRings(
+	pathSpec: VectorPathSpec,
+	m: readonly [number, number, number, number, number, number],
+	flatnessPx = 0.6
+): Ring[] {
+	const tolSq = flatnessPx * flatnessPx
+	const rawRings: Ring[] = []
+	const mapPt = (lx: number, ly: number): Pt2 => ({
+		x: m[0] * lx + m[2] * ly + m[4],
+		y: m[1] * lx + m[3] * ly + m[5]
+	})
+
+	for (const sub of pathSpec.subPaths) {
+		if (sub.nodes.length < 3) continue
+		const pts: Pt2[] = []
+		pts.push(mapPt(sub.nodes[0]!.x, sub.nodes[0]!.y))
+		for (let i = 0; i < sub.nodes.length; i++) {
+			const a = sub.nodes[i]!
+			const b = sub.nodes[(i + 1) % sub.nodes.length]!
+			const wa = mapPt(a.x, a.y)
+			const wb = mapPt(b.x, b.y)
+			if (isCurvedSegment(a, b)) {
+				const wc1 = mapPt(a.x + a.outX, a.y + a.outY)
+				const wc2 = mapPt(b.x + b.inX, b.y + b.inY)
+				flattenCubicAdaptive(wa.x, wa.y, wc1.x, wc1.y, wc2.x, wc2.y, wb.x, wb.y, tolSq, 0, pts)
+			} else {
+				pts.push(wb)
+			}
+		}
+		const clean: Ring = []
+		for (const p of pts) {
+			const prev = clean[clean.length - 1]
+			if (!prev || Math.hypot(p.x - prev.x, p.y - prev.y) > 1e-3) {
+				clean.push(p)
+			}
+		}
+		if (clean.length > 2) {
+			const f = clean[0]!
+			const l = clean[clean.length - 1]!
+			if (Math.hypot(f.x - l.x, f.y - l.y) <= 1e-3) clean.pop()
+		}
+		if (clean.length >= 3 && Math.abs(signedRingArea(clean)) > 0.25) {
+			rawRings.push(clean)
+		}
+	}
+
+	return normalizeMultiRingOrientation(rawRings)
+}
+
+/** Packs oriented world-space rings into a tight local `VectorPathSpec` with artboard bounds. */
+export function ringsToFittedVectorPath(
+	rings: readonly Ring[],
 	strokeWidth = 2
 ): {
 	path: VectorPathSpec
@@ -551,21 +745,12 @@ export function computeLayersVectorBoolean(
 	width: number
 	height: number
 } | null {
-	const valid = orderedLayers.filter((l) => Boolean(l.shapeSpec))
-	if (valid.length < 2) return null
-
-	let acc = extractLayerWorldRings(valid[0]!)
-	for (let i = 1; i < valid.length; i++) {
-		const nextRings = extractLayerWorldRings(valid[i]!)
-		acc = booleanMultiRings(acc, nextRings, op)
-	}
-	if (acc.length === 0) return null
-
+	if (rings.length === 0) return null
 	let minX = Infinity
 	let minY = Infinity
 	let maxX = -Infinity
 	let maxY = -Infinity
-	for (const ring of acc) {
+	for (const ring of rings) {
 		for (const p of ring) {
 			if (p.x < minX) minX = p.x
 			if (p.x > maxX) maxX = p.x
@@ -573,6 +758,7 @@ export function computeLayersVectorBoolean(
 			if (p.y > maxY) maxY = p.y
 		}
 	}
+	if (!Number.isFinite(minX)) return null
 
 	const pad = Math.ceil(Math.max(2, strokeWidth * 0.5 + 2))
 	const shiftX = minX - pad
@@ -580,7 +766,7 @@ export function computeLayersVectorBoolean(
 	const width = Math.max(12, Math.ceil(maxX - minX + pad * 2))
 	const height = Math.max(12, Math.ceil(maxY - minY + pad * 2))
 
-	const subPaths: VectorSubPath[] = acc.map((ring) => ({
+	const subPaths: VectorSubPath[] = rings.map((ring) => ({
 		id: makeId('sub'),
 		closed: true,
 		nodes: ringToFittedBezierNodes(ring, shiftX, shiftY)
@@ -597,4 +783,30 @@ export function computeLayersVectorBoolean(
 		width,
 		height
 	}
+}
+
+/**
+ * Executes a Pathfinder Boolean operation (`unite | subtract | intersect | exclude`) across 2+
+ * vector layers ordered bottom-to-top, returning the merged local `VectorPathSpec` and artboard bounds.
+ */
+export function computeLayersVectorBoolean(
+	orderedLayers: readonly Layer[],
+	op: VectorShapeBooleanOp,
+	strokeWidth = 2
+): {
+	path: VectorPathSpec
+	x: number
+	y: number
+	width: number
+	height: number
+} | null {
+	const valid = orderedLayers.filter((l) => Boolean(l.shapeSpec))
+	if (valid.length < 2) return null
+
+	let acc = extractLayerWorldRings(valid[0]!)
+	for (let i = 1; i < valid.length; i++) {
+		const nextRings = extractLayerWorldRings(valid[i]!)
+		acc = booleanMultiRings(acc, nextRings, op)
+	}
+	return ringsToFittedVectorPath(acc, strokeWidth)
 }

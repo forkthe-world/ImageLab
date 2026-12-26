@@ -4,14 +4,16 @@
 // foreground/background swatches (X swap / D reset, grayscale Hide/Reveal when editing a mask),
 // editable HEX + HSB/RGB readout, recent colors, and document brand swatches.
 
-import { ArrowLeftRight, Plus, RotateCcw } from 'lucide-react'
+import { ArrowLeftRight, Globe, Palette, Plus, RotateCcw, X } from 'lucide-react'
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
+	computeColorHarmony,
 	getRelativeLuminance,
 	hexToHsb,
 	hexToRgb,
 	hsbToHex,
 	parseFlexibleHex,
+	type ColorHarmonyMode,
 	type HsbColor
 } from '../../../lib/colorMath'
 import { useT } from '../../../lib/i18n'
@@ -20,6 +22,13 @@ import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
 type ColorTargetKind = 'brush' | 'mask' | 'shape' | 'text' | 'light'
 
 const MASK_GRAY_CHIPS = ['#000000', '#404040', '#808080', '#bfbfbf', '#ffffff'] as const
+
+const HARMONY_MODES: ReadonlyArray<{ id: ColorHarmonyMode; label: string; title: string }> = [
+	{ id: 'complementary', label: 'Comp', title: 'Complementary' },
+	{ id: 'analogous', label: 'Anal', title: 'Analogous' },
+	{ id: 'triadic', label: 'Tri', title: 'Triadic' },
+	{ id: 'split-complementary', label: 'Split', title: 'Split-Complementary' }
+]
 
 export function ColorPanel() {
 	const t = useT()
@@ -44,6 +53,12 @@ export function ColorPanel() {
 	const updateTextStyle = useStudioStore((s) => s.updateTextStyle)
 	const updateLight = useStudioStore((s) => s.updateLight)
 	const addSwatch = useStudioStore((s) => s.addSwatch)
+	const updateSwatch = useStudioStore((s) => s.updateSwatch)
+	const removeSwatch = useStudioStore((s) => s.removeSwatch)
+	const applyGlobalSwatchToSelectedVector = useStudioStore(
+		(s) => s.applyGlobalSwatchToSelectedVector
+	)
+	const setRecolorDialogOpen = useStudioStore((s) => s.setRecolorDialogOpen)
 	const recordRecentColor = useStudioStore((s) => s.recordRecentColor)
 
 	const selectedLayer = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId) ?? null
@@ -69,6 +84,7 @@ export function ColorPanel() {
 
 	const [activeSlot, setActiveSlot] = useState<'fg' | 'bg'>('fg')
 	const [readoutMode, setReadoutMode] = useState<'hsb' | 'rgb'>('hsb')
+	const [harmonyMode, setHarmonyMode] = useState<ColorHarmonyMode>('complementary')
 
 	const fgHex =
 		targetKind === 'mask'
@@ -263,76 +279,111 @@ export function ColorPanel() {
 	const reticleLight = getRelativeLuminance(activeHex) < 0.45
 
 	return (
-		<div className="flex flex-col gap-2 text-[11px] select-none">
-			{/* Top Row: Overlapping Fg/Bg Swatches + Swap/Reset + Active Target */}
-			<div className="flex items-center justify-between gap-2">
-				<div className="flex items-center gap-2">
-					<div className="relative h-7 w-9 shrink-0">
-						{/* Background Swatch */}
-						<button
-							type="button"
-							title={
-								targetKind === 'mask'
-									? 'Secondary Mask Ink'
-									: targetKind === 'shape'
-										? 'Shape Stroke'
-										: 'Background Color'
-							}
-							aria-label="Background color swatch"
-							aria-pressed={activeSlot === 'bg'}
-							onClick={() => setActiveSlot('bg')}
-							style={{ backgroundColor: bgHex }}
-							className={`absolute right-0 bottom-0 h-5 w-5 rounded-[3px] border transition-shadow ${
-								activeSlot === 'bg'
-									? 'border-accent ring-accent/40 z-20 ring-2'
-									: 'border-border-strong z-10'
-							}`}
-						/>
-						{/* Foreground Swatch */}
-						<button
-							type="button"
-							title={
-								targetKind === 'mask'
-									? 'Active Mask Ink'
-									: targetKind === 'shape'
-										? 'Shape Fill'
-										: 'Foreground Color'
-							}
-							aria-label="Foreground color swatch"
-							aria-pressed={activeSlot === 'fg'}
-							onClick={() => setActiveSlot('fg')}
-							style={{ backgroundColor: fgHex }}
-							className={`absolute top-0 left-0 h-5 w-5 rounded-[3px] border transition-shadow ${
-								activeSlot === 'fg'
-									? 'border-accent ring-accent/40 z-20 ring-2'
-									: 'border-border-strong z-10'
-							}`}
-						/>
-					</div>
-
-					<div className="flex items-center gap-0.5">
-						<button
-							type="button"
-							onClick={handleSwap}
-							title="Swap foreground / background (X)"
-							aria-label="Swap colors"
-							className="hover:bg-hover text-ink-muted hover:text-ink rounded p-1"
-						>
-							<ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
-						</button>
-						<button
-							type="button"
-							onClick={handleReset}
-							title={targetKind === 'mask' ? 'Reset mask ink (D)' : 'Reset default colors'}
-							aria-label="Reset colors"
-							className="hover:bg-hover text-ink-muted hover:text-ink rounded p-1"
-						>
-							<RotateCcw className="h-3 w-3" aria-hidden="true" />
-						</button>
-					</div>
+		<div className="flex flex-col gap-1.5 text-[11px] select-none">
+			{/* Compact Single Top Row: Fg/Bg Swatches + Swap/Reset + HEX + HSB/RGB Readout */}
+			<div className="flex items-center gap-1.5">
+				<div className="relative h-6 w-8 shrink-0">
+					{/* Background Swatch */}
+					<button
+						type="button"
+						title={
+							targetKind === 'mask'
+								? 'Secondary Mask Ink'
+								: targetKind === 'shape'
+									? 'Shape Stroke'
+									: 'Background Color'
+						}
+						aria-label="Background color swatch"
+						aria-pressed={activeSlot === 'bg'}
+						onClick={() => setActiveSlot('bg')}
+						style={{ backgroundColor: bgHex }}
+						className={`absolute right-0 bottom-0 h-[18px] w-[18px] rounded-[3px] border transition-shadow ${
+							activeSlot === 'bg'
+								? 'border-border-strong ring-border-strong z-20 ring-1'
+								: 'border-border-strong z-10'
+						}`}
+					/>
+					{/* Foreground Swatch */}
+					<button
+						type="button"
+						title={
+							targetKind === 'mask'
+								? 'Active Mask Ink'
+								: targetKind === 'shape'
+									? 'Shape Fill'
+									: 'Foreground Color'
+						}
+						aria-label="Foreground color swatch"
+						aria-pressed={activeSlot === 'fg'}
+						onClick={() => setActiveSlot('fg')}
+						style={{ backgroundColor: fgHex }}
+						className={`absolute top-0 left-0 h-[18px] w-[18px] rounded-[3px] border transition-shadow ${
+							activeSlot === 'fg'
+								? 'border-border-strong ring-border-strong z-20 ring-1'
+								: 'border-border-strong z-10'
+						}`}
+					/>
 				</div>
 
-				<span className="ds-badge text-[10px] font-medium">{targetLabel[targetKind]}</span>
+				<div className="flex shrink-0 items-center">
+					<button
+						type="button"
+						onClick={handleSwap}
+						title="Swap foreground / background (X)"
+						aria-label="Swap colors"
+						className="hover:bg-hover text-ink-muted hover:text-ink rounded p-0.5"
+					>
+						<ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
+					</button>
+					<button
+						type="button"
+						onClick={handleReset}
+						title={targetKind === 'mask' ? 'Reset mask ink (D)' : 'Reset default colors'}
+						aria-label="Reset colors"
+						className="hover:bg-hover text-ink-muted hover:text-ink rounded p-0.5"
+					>
+						<RotateCcw className="h-3 w-3" aria-hidden="true" />
+					</button>
+				</div>
+
+				<input
+					id="color-panel-hex"
+					name="colorPanelHex"
+					type="text"
+					aria-label="Hex color"
+					title={`${targetLabel[targetKind]} HEX`}
+					value={hexDraft}
+					onChange={(e) => setHexDraft(e.target.value)}
+					onBlur={commitHexDraft}
+					onKeyDown={(e) => {
+						if (e.key === 'Enter') {
+							e.currentTarget.blur()
+						}
+					}}
+					spellCheck={false}
+					className="bg-surface border-border-subtle focus:border-border-strong font-mono-num h-6 w-[66px] shrink-0 rounded border px-1.5 text-[10px] uppercase focus:outline-none"
+				/>
+
+				<button
+					type="button"
+					onClick={() => setReadoutMode((m) => (m === 'hsb' ? 'rgb' : 'hsb'))}
+					title={`${targetLabel[targetKind]} — click to toggle HSB / RGB`}
+					className="bg-well border-border-subtle hover:bg-hover font-mono-num text-ink-muted flex h-6 min-w-0 flex-1 items-center justify-between rounded border px-1.5 text-[9.5px]"
+				>
+					{readoutMode === 'hsb' ? (
+						<>
+							<span>{Math.round(hsb.h)}°</span>
+							<span>{Math.round(hsb.s)}%</span>
+							<span>{Math.round(hsb.b)}%</span>
+						</>
+					) : (
+						<>
+							<span>{rgb.r}</span>
+							<span>{rgb.g}</span>
+							<span>{rgb.b}</span>
+						</>
+					)}
+				</button>
 			</div>
 
 			{/* Main Picker Area: Grayscale Strip for Mask, HSB Square + Hue Bar for Color */}
@@ -369,7 +420,7 @@ export function ColorPanel() {
 					>
 						<div
 							style={{ top: `${100 - hsb.b}%` }}
-							className="border-accent pointer-events-none absolute right-0 left-0 h-1.5 -translate-y-1/2 border-y bg-white/80 shadow"
+							className="border-ink/80 pointer-events-none absolute right-0 left-0 h-1.5 -translate-y-1/2 border-y bg-white/80 shadow"
 						/>
 					</div>
 					<div className="grid grid-cols-5 gap-1">
@@ -382,7 +433,7 @@ export function ColorPanel() {
 								style={{ backgroundColor: hex }}
 								className={`h-5 rounded border ${
 									activeHex.toLowerCase() === hex
-										? 'border-accent ring-accent/40 ring-2'
+										? 'border-border-strong ring-border-strong ring-2'
 										: 'border-border-strong'
 								}`}
 							/>
@@ -476,108 +527,170 @@ export function ColorPanel() {
 				</div>
 			)}
 
-			{/* HEX Input + Compact HSB/RGB Readout */}
-			<div className="flex items-center gap-1.5">
-				<input
-					id="color-panel-hex"
-					name="colorPanelHex"
-					type="text"
-					aria-label="Hex color"
-					value={hexDraft}
-					onChange={(e) => setHexDraft(e.target.value)}
-					onBlur={commitHexDraft}
-					onKeyDown={(e) => {
-						if (e.key === 'Enter') {
-							e.currentTarget.blur()
-						}
-					}}
-					spellCheck={false}
-					className="bg-surface border-border-subtle focus:border-accent font-mono-num h-6 w-[74px] shrink-0 rounded border px-1.5 text-[10.5px] uppercase focus:outline-none"
-				/>
-
-				<button
-					type="button"
-					onClick={() => setReadoutMode((m) => (m === 'hsb' ? 'rgb' : 'hsb'))}
-					title="Toggle HSB / RGB readout"
-					className="bg-well border-border-subtle hover:bg-hover font-mono-num text-ink-muted flex h-6 min-w-0 flex-1 items-center justify-between rounded border px-1.5 text-[10px]"
-				>
-					{readoutMode === 'hsb' ? (
-						<>
-							<span>H {Math.round(hsb.h)}°</span>
-							<span>S {Math.round(hsb.s)}%</span>
-							<span>B {Math.round(hsb.b)}%</span>
-						</>
-					) : (
-						<>
-							<span>R {rgb.r}</span>
-							<span>G {rgb.g}</span>
-							<span>B {rgb.b}</span>
-						</>
-					)}
-				</button>
-			</div>
-
-			{/* Recent Colors */}
-			{!isMaskContext && recentColors.length > 0 && (
-				<div className="space-y-1">
-					<span className="text-ink-faint block text-[9.5px] font-semibold tracking-wide uppercase">
-						{t('colorRecent')}
-					</span>
-					<div className="flex flex-wrap gap-1">
-						{recentColors.slice(0, 10).map((hex) => {
-							const selected = activeHex.toLowerCase() === hex.toLowerCase()
-							return (
-								<button
-									key={hex}
-									type="button"
-									title={hex.toUpperCase()}
-									aria-label={`Recent color ${hex}`}
-									onClick={() => applyHex(hex, true)}
-									style={{ backgroundColor: hex }}
-									className={`h-[18px] w-[18px] rounded-[3px] border transition-transform hover:scale-110 ${
-										selected ? 'border-accent ring-accent/40 ring-2' : 'border-border-strong'
-									}`}
-								/>
-							)
-						})}
-					</div>
-				</div>
-			)}
-
-			{/* Document Brand Swatches */}
+			{/* Recent & Brand Swatches (Compact Zero-Scroll Strip) */}
 			{!isMaskContext && (
-				<div className="space-y-1">
-					<div className="flex items-center justify-between">
-						<span className="text-ink-faint text-[9.5px] font-semibold tracking-wide uppercase">
+				<div className="space-y-1.5 pt-0.5">
+					{recentColors.length > 0 && (
+						<div className="flex items-center gap-1.5">
+							<span className="text-ink-faint w-[56px] shrink-0 text-[9px] font-semibold tracking-wide uppercase">
+								{t('colorRecent')}
+							</span>
+							<div className="flex min-w-0 flex-1 flex-wrap gap-1">
+								{recentColors.slice(0, 9).map((hex) => {
+									const selected = activeHex.toLowerCase() === hex.toLowerCase()
+									return (
+										<button
+											key={hex}
+											type="button"
+											title={hex.toUpperCase()}
+											aria-label={`Recent color ${hex}`}
+											onClick={() => applyHex(hex, true)}
+											style={{ backgroundColor: hex }}
+											className={`h-[16px] w-[16px] rounded-[3px] border transition-transform hover:scale-110 ${
+												selected
+													? 'border-border-strong ring-border-strong ring-1'
+													: 'border-border-strong'
+											}`}
+										/>
+									)
+								})}
+							</div>
+						</div>
+					)}
+
+					<div className="flex items-start gap-1.5">
+						<span className="text-ink-faint mt-0.5 w-[56px] shrink-0 text-[9px] font-semibold tracking-wide uppercase">
 							{t('colorSwatches')}
 						</span>
-						<button
-							type="button"
-							onClick={() => addSwatch(activeHex.toUpperCase(), activeHex)}
-							title="Save active color to document swatches"
-							aria-label="Save color swatch"
-							className="hover:bg-hover text-ink-muted hover:text-ink rounded p-0.5"
-						>
-							<Plus className="h-3 w-3" aria-hidden="true" />
-						</button>
+						<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+							{activeDoc.brandKit.swatches.map((sw) => {
+								const selected = activeHex.toLowerCase() === sw.hex.toLowerCase()
+								const isGlobal = Boolean(sw.isGlobal)
+								return (
+									<div key={sw.id} className="group relative">
+										<button
+											type="button"
+											title={
+												isGlobal
+													? `${sw.name} (${sw.hex.toUpperCase()}) · Global Swatch (links vector shapes)`
+													: `${sw.name} (${sw.hex.toUpperCase()})`
+											}
+											aria-label={`Swatch ${sw.name}`}
+											onClick={() => {
+												applyHex(sw.hex, true)
+												if (isGlobal && selectedLayer?.shapeSpec) {
+													applyGlobalSwatchToSelectedVector(
+														sw.id,
+														sw.hex,
+														activeSlot === 'bg' ? 'stroke' : 'fill'
+													)
+												}
+											}}
+											style={{ backgroundColor: sw.hex }}
+											className={`relative block h-[16px] w-[16px] overflow-hidden rounded-[3px] border transition-transform hover:scale-110 ${
+												selected
+													? 'border-border-strong ring-border-strong ring-1'
+													: 'border-border-strong'
+											}`}
+										>
+											{isGlobal && (
+												<span className="pointer-events-none absolute right-0 bottom-0 h-0 w-0 border-b-[6px] border-l-[6px] border-b-white border-l-transparent" />
+											)}
+										</button>
+										{isGlobal && (
+											<input
+												type="color"
+												aria-label={`Edit global swatch ${sw.name}`}
+												title="Edit Global Swatch (live-updates all linked shapes)"
+												value={/^#[0-9a-f]{6}$/i.test(sw.hex) ? sw.hex : '#c4681e'}
+												onChange={(e) => updateSwatch(sw.id, { hex: e.target.value }, false)}
+												onBlur={(e) => updateSwatch(sw.id, { hex: e.target.value }, true)}
+												className="bg-panel absolute -bottom-1 -left-1 hidden h-3 w-3 cursor-pointer rounded-full border-0 p-0 shadow group-hover:block"
+											/>
+										)}
+										<button
+											type="button"
+											aria-label={`Remove swatch ${sw.name}`}
+											title="Remove swatch"
+											onClick={() => removeSwatch(sw.id)}
+											className="bg-panel text-ink-faint hover:text-danger absolute -top-1 -right-1 hidden h-3 w-3 items-center justify-center rounded-full shadow group-hover:flex"
+										>
+											<X className="h-2 w-2" aria-hidden="true" />
+										</button>
+									</div>
+								)
+							})}
+							<button
+								type="button"
+								onClick={() => addSwatch(activeHex.toUpperCase(), activeHex, false)}
+								title="Pin active color to Swatches"
+								aria-label="Save color swatch"
+								className="border-border-strong text-ink-muted hover:bg-hover hover:text-ink flex h-[16px] w-[16px] items-center justify-center rounded-[3px] border border-dashed"
+							>
+								<Plus className="h-2.5 w-2.5" aria-hidden="true" />
+							</button>
+							<button
+								type="button"
+								onClick={() => addSwatch(`Global ${activeHex.toUpperCase()}`, activeHex, true)}
+								title="Add Global Swatch (editing it updates all linked vector shapes)"
+								aria-label="Add global color swatch"
+								className="border-border-strong text-ink-muted hover:bg-hover hover:text-accent flex h-[16px] items-center gap-0.5 rounded-[3px] border border-dashed px-1 text-[8.5px] font-semibold"
+							>
+								<Globe className="h-2.5 w-2.5" aria-hidden="true" />
+							</button>
+						</div>
 					</div>
-					<div className="flex flex-wrap gap-1">
-						{activeDoc.brandKit.swatches.map((sw) => {
-							const selected = activeHex.toLowerCase() === sw.hex.toLowerCase()
-							return (
-								<button
-									key={sw.id}
-									type="button"
-									title={`${sw.name} (${sw.hex.toUpperCase()})`}
-									aria-label={`Swatch ${sw.name}`}
-									onClick={() => applyHex(sw.hex, true)}
-									style={{ backgroundColor: sw.hex }}
-									className={`h-[18px] w-[18px] rounded-[3px] border transition-transform hover:scale-110 ${
-										selected ? 'border-accent ring-accent/40 ring-2' : 'border-border-strong'
-									}`}
-								/>
-							)
-						})}
+
+					{/* 4-Mode Color Harmony Strip + Recolor Artwork */}
+					<div className="space-y-1 pt-0.5">
+						<div className="flex items-center gap-1.5">
+							<span className="text-ink-faint w-[56px] shrink-0 text-[9px] font-semibold tracking-wide uppercase">
+								Harmonies
+							</span>
+							<div
+								role="group"
+								aria-label="Color harmony mode"
+								className="ds-segmented min-w-0 flex-1"
+							>
+								{HARMONY_MODES.map((hm) => (
+									<button
+										key={hm.id}
+										type="button"
+										aria-pressed={harmonyMode === hm.id}
+										title={hm.title}
+										onClick={() => setHarmonyMode(hm.id)}
+										className="ds-segmented-btn h-[18px] flex-1 px-1 text-[9px]"
+									>
+										{hm.label}
+									</button>
+								))}
+							</div>
+							<button
+								type="button"
+								title="Recolor Artwork (rotate vector palette harmoniously)"
+								onClick={() => setRecolorDialogOpen(true)}
+								className="border-border-subtle bg-panel hover:bg-hover text-ink-muted hover:text-ink flex h-[20px] shrink-0 items-center gap-0.5 rounded border px-1.5 text-[9px] font-medium"
+							>
+								<Palette className="text-accent h-2.5 w-2.5" aria-hidden="true" />
+								<span>Recolor</span>
+							</button>
+						</div>
+						<div className="flex items-center gap-1.5">
+							<span className="w-[56px] shrink-0" />
+							<div className="flex flex-1 items-center gap-1">
+								{computeColorHarmony(activeHex, harmonyMode).map((hex, i) => (
+									<button
+										key={`${harmonyMode}-${i}-${hex}`}
+										type="button"
+										title={`${hex.toUpperCase()} — click to apply`}
+										aria-label={`Apply harmony color ${hex.toUpperCase()}`}
+										onClick={() => applyHex(hex, true)}
+										style={{ backgroundColor: hex }}
+										className="border-border-strong h-4 flex-1 rounded-[3px] border transition-transform hover:scale-y-110"
+									/>
+								))}
+							</div>
+						</div>
 					</div>
 				</div>
 			)}

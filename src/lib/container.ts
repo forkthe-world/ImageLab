@@ -1,5 +1,5 @@
-// .imagelab v1 ZIP Container
-// ----------------------------
+// .ilb v1 ZIP Container (formerly .imagelab)
+// ------------------------------------------
 // Description: Versioned local-first ZIP archive with SHA-256 part digests and unknown-part preservation.
 
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
@@ -9,6 +9,7 @@ import {
 	migrateProjectPayload,
 	validateAndNormalizeProjectV1
 } from './containerMigrations'
+import { normalizeLayerEffects } from './layerFx/fxSchema'
 import { flattenSmartEditStackForPersistence } from './smartContainer'
 import type {
 	DocumentSnapshot,
@@ -21,6 +22,26 @@ import type {
 
 export const IMAGELAB_MIMETYPE = 'application/vnd.imagelab+zip'
 export const IMAGELAB_FORMAT_VERSION = 1
+export const PROJECT_FILE_EXT = 'ilb'
+export const PROJECT_FILE_EXTENSIONS = ['ilb', 'imagelab'] as const
+export const PROJECT_FILE_ACCEPT = '.ilb,.imagelab'
+export const BRUSH_FILE_EXT = 'ilbr'
+export const BRUSH_FILE_ACCEPT = '.abr,.ilbr,.imagelab-brush,.zip'
+
+export function isProjectFileName(filename: string): boolean {
+	const lower = filename.trim().toLowerCase()
+	return lower.endsWith('.ilb') || lower.endsWith('.imagelab')
+}
+
+export function isBrushBundleFileName(filename: string): boolean {
+	const lower = filename.trim().toLowerCase()
+	return lower.endsWith('.ilbr') || lower.endsWith('.imagelab-brush')
+}
+
+export function defaultProjectFileName(docName: string): string {
+	const slug = docName.replace(/[^a-zA-Z0-9_-]+/g, '_').toLowerCase() || 'project'
+	return `${slug}.${PROJECT_FILE_EXT}`
+}
 const INLINE_ASSET_REF_PREFIX = '__imagelab_asset__:'
 
 async function extractDataUrlsDeep(
@@ -81,9 +102,13 @@ interface ManifestV1 {
 	parts: Record<string, string>
 }
 
-interface SerializedLayer extends Omit<Layer, 'srcDataUrl' | 'maskDataUrl' | 'perception'> {
+interface SerializedLayer extends Omit<
+	Layer,
+	'srcDataUrl' | 'maskDataUrl' | 'impastoHeightDataUrl' | 'perception'
+> {
 	srcRef?: string
 	maskRef?: string
+	impastoHeightRef?: string
 	patternTileRef?: string
 	shapePatternTileRef?: string
 	pixelRawRef?: string
@@ -118,6 +143,7 @@ interface SerializedProjectV1 {
 	smartSources?: Record<string, SmartContainerSource>
 	guides?: StudioDocument['guides']
 	postFx?: StudioDocument['postFx']
+	globalLight?: StudioDocument['globalLight']
 	domainProfile?: StudioDocument['domainProfile']
 	styleBible?: StudioDocument['styleBible']
 	pixelArtMode?: StudioDocument['pixelArtMode']
@@ -125,6 +151,11 @@ interface SerializedProjectV1 {
 	depthFx: StudioDocument['depthFx']
 	references: Array<Omit<StudioDocument['references'][number], 'dataUrl'> & { assetRef: string }>
 	brandKit: StudioDocument['brandKit']
+	graphicStyles?: StudioDocument['graphicStyles']
+	vectorSymbols?: StudioDocument['vectorSymbols']
+	artboards?: StudioDocument['artboards']
+	activeArtboardId?: StudioDocument['activeArtboardId']
+	perspectiveGrid?: StudioDocument['perspectiveGrid']
 	conversation: StudioDocument['conversation']
 	timeline?: ProceduralTimelineState
 	snapshots?: DocumentSnapshot[]
@@ -322,7 +353,7 @@ export async function saveProjectContainer(
 
 	const serializedLayers: SerializedLayer[] = []
 	for (const layer of doc.layers) {
-		const { srcDataUrl, maskDataUrl, perception, ...rest } = layer
+		const { srcDataUrl, maskDataUrl, impastoHeightDataUrl, perception, ...rest } = layer
 		const ser: SerializedLayer = { ...rest }
 
 		if (srcDataUrl) {
@@ -330,6 +361,9 @@ export async function saveProjectContainer(
 		}
 		if (maskDataUrl) {
 			ser.maskRef = await addContentAsset('masks', maskDataUrl)
+		}
+		if (impastoHeightDataUrl) {
+			ser.impastoHeightRef = await addContentAsset('assets', impastoHeightDataUrl)
 		}
 		if (ser.patternSpec?.tileDataUrl) {
 			ser.patternTileRef = await addContentAsset('assets', ser.patternSpec.tileDataUrl)
@@ -433,6 +467,7 @@ export async function saveProjectContainer(
 		...(serializedSmartSources ? { smartSources: serializedSmartSources } : {}),
 		...(doc.guides && doc.guides.length > 0 ? { guides: doc.guides } : {}),
 		...(doc.postFx ? { postFx: doc.postFx } : {}),
+		...(doc.globalLight ? { globalLight: doc.globalLight } : {}),
 		...(doc.domainProfile ? { domainProfile: doc.domainProfile } : {}),
 		...(doc.styleBible ? { styleBible: doc.styleBible } : {}),
 		...(typeof doc.pixelArtMode === 'boolean' ? { pixelArtMode: doc.pixelArtMode } : {}),
@@ -440,6 +475,15 @@ export async function saveProjectContainer(
 		depthFx: doc.depthFx,
 		references: serializedRefs,
 		brandKit: doc.brandKit,
+		...(doc.graphicStyles && doc.graphicStyles.length > 0
+			? { graphicStyles: doc.graphicStyles }
+			: {}),
+		...(doc.vectorSymbols && doc.vectorSymbols.length > 0
+			? { vectorSymbols: doc.vectorSymbols }
+			: {}),
+		...(doc.artboards && doc.artboards.length > 0 ? { artboards: doc.artboards } : {}),
+		...(doc.activeArtboardId ? { activeArtboardId: doc.activeArtboardId } : {}),
+		...(doc.perspectiveGrid ? { perspectiveGrid: doc.perspectiveGrid } : {}),
 		conversation: doc.conversation,
 		...(serializedTimeline ? { timeline: serializedTimeline } : {}),
 		...(serializedSnapshots ? { snapshots: serializedSnapshots } : {}),
@@ -471,14 +515,14 @@ export async function loadProjectContainer(zipBytes: Uint8Array): Promise<Studio
 	try {
 		entries = unzipSync(zipBytes)
 	} catch {
-		throw new ContainerFormatError('invalid_archive', 'File is not a valid .imagelab ZIP archive')
+		throw new ContainerFormatError('invalid_archive', 'File is not a valid .ilb ZIP archive')
 	}
 	const manifestRaw = entries['manifest.json']
 	const projectRaw = entries['project.json']
 	if (!manifestRaw || !projectRaw) {
 		throw new ContainerFormatError(
 			'invalid_archive',
-			'Invalid .imagelab archive: missing manifest.json or project.json'
+			'Invalid .ilb archive: missing manifest.json or project.json'
 		)
 	}
 
@@ -492,7 +536,7 @@ export async function loadProjectContainer(zipBytes: Uint8Array): Promise<Studio
 	) {
 		throw new ContainerFormatError(
 			'unsupported_version',
-			`Unsupported .imagelab format version (${String(manifest.formatVersion)}); please update ImageLab`
+			`Unsupported .ilb format version (${String(manifest.formatVersion)}); please update ImageLab`
 		)
 	}
 
@@ -504,7 +548,7 @@ export async function loadProjectContainer(zipBytes: Uint8Array): Promise<Studio
 		if (!partBytes) {
 			throw new ContainerFormatError(
 				'integrity_failed',
-				`Corrupted .imagelab archive: missing part "${partPath}"`
+				`Corrupted .ilb archive: missing part "${partPath}"`
 			)
 		}
 		const actualHash = await sha256Hex(partBytes)
@@ -533,6 +577,7 @@ export async function loadProjectContainer(zipBytes: Uint8Array): Promise<Studio
 		const {
 			srcRef,
 			maskRef,
+			impastoHeightRef,
 			patternTileRef,
 			shapePatternTileRef,
 			pixelRawRef,
@@ -557,13 +602,19 @@ export async function loadProjectContainer(zipBytes: Uint8Array): Promise<Studio
 			rest.pixelSpec && pixelRawUrl
 				? { ...rest.pixelSpec, rawSrcDataUrl: pixelRawUrl }
 				: rest.pixelSpec
+		const normalizedEffects =
+			rest.effects && !Array.isArray(rest.effects.items)
+				? normalizeLayerEffects(rest.effects)
+				: rest.effects
 		return {
 			...rest,
+			...(normalizedEffects ? { effects: normalizedEffects } : {}),
 			...(patternSpec ? { patternSpec } : {}),
 			...(shapeSpec ? { shapeSpec } : {}),
 			...(pixelSpec ? { pixelSpec } : {}),
 			srcDataUrl: readRefDataUrl(srcRef),
 			maskDataUrl: readRefDataUrl(maskRef),
+			impastoHeightDataUrl: readRefDataUrl(impastoHeightRef),
 			perception: {
 				normalDataUrl: readRefDataUrl(perceptionRefs?.normalRef),
 				normalTransform: perceptionRefs?.normalTransform,
@@ -635,6 +686,7 @@ export async function loadProjectContainer(zipBytes: Uint8Array): Promise<Studio
 		...(hydratedSmartSources ? { smartSources: hydratedSmartSources } : {}),
 		...(project.guides ? { guides: project.guides } : {}),
 		...(project.postFx ? { postFx: project.postFx } : {}),
+		...(project.globalLight ? { globalLight: project.globalLight } : {}),
 		...(project.domainProfile ? { domainProfile: project.domainProfile } : {}),
 		...(project.styleBible ? { styleBible: project.styleBible } : {}),
 		...(typeof project.pixelArtMode === 'boolean' ? { pixelArtMode: project.pixelArtMode } : {}),
@@ -643,6 +695,11 @@ export async function loadProjectContainer(zipBytes: Uint8Array): Promise<Studio
 		depthFx: project.depthFx,
 		references,
 		brandKit: project.brandKit ?? { swatches: [], fonts: [] },
+		...(project.graphicStyles ? { graphicStyles: project.graphicStyles } : {}),
+		...(project.vectorSymbols ? { vectorSymbols: project.vectorSymbols } : {}),
+		...(project.artboards ? { artboards: project.artboards } : {}),
+		...(project.activeArtboardId ? { activeArtboardId: project.activeArtboardId } : {}),
+		...(project.perspectiveGrid ? { perspectiveGrid: project.perspectiveGrid } : {}),
 		conversation: project.conversation ?? [],
 		...(hydratedTimeline ? { timeline: hydratedTimeline } : {}),
 		...(hydratedSnapshots ? { snapshots: hydratedSnapshots } : {}),
@@ -650,7 +707,7 @@ export async function loadProjectContainer(zipBytes: Uint8Array): Promise<Studio
 		history: [
 			{
 				id: 'op-open',
-				label: 'Opened .imagelab',
+				label: 'Opened .ilb',
 				kind: 'import',
 				timestamp: new Date().toISOString(),
 				snapshot

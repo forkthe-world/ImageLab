@@ -338,7 +338,7 @@ export interface SyncedStudioStatePayload {
 	smartRangeMax: number
 	smartRangeSoftness: number
 	shapeKind: VectorShapeKind
-	shapeDrawMode: 'layer' | 'pixels'
+	shapeDrawMode: 'layer' | 'group' | 'pixels'
 	shapeFill: string
 	shapeFill2: string
 	shapeUseGradient: boolean
@@ -498,6 +498,7 @@ export const FORWARDABLE_STUDIO_ACTIONS = new Set<string>([
 	'mergeLayerDown',
 	'mergeSelectedLayers',
 	'rasterizeLayer',
+	'bakeLayerScale',
 	'alignSelectedLayers',
 	'distributeSelectedLayers',
 	'toggleLayerClip',

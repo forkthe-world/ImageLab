@@ -10,10 +10,13 @@ import {
 	computeAdaptiveSmartBrushMax,
 	stepBrushSize
 } from '../../lib/brushGeometry'
-import { bytesToDataUrl } from '../../lib/container'
+import { bytesToDataUrl, defaultProjectFileName, isProjectFileName } from '../../lib/container'
 import { requestStudioConfirm } from '../../lib/confirmDialog'
 import { loadProjectContainerAsync, saveProjectContainerAsync } from '../../lib/containerClient'
 import { formatPsdImportToast, importPsdToDocument, isPsdFileName } from '../../lib/psdInterop'
+import { ensureRawLayerHydrated } from '../../lib/raw/rawDecoder'
+import { isRawFileName } from '../../lib/raw/rawFormats'
+import { importRawSourceToDocument } from '../../lib/raw/rawImport'
 import { createDocumentFromImages } from '../../lib/documentFactory'
 import { isDocumentDirty } from '../../lib/documentTabs'
 import { getDocFileHandle, saveBytesToDocHandle, setDocNativePath } from '../../lib/fileHandles'
@@ -27,7 +30,22 @@ import {
 	measureImageDataUrl,
 	saveWorkspaceRecord
 } from '../../lib/localFiles'
+import {
+	fitPastedImageToCanvas,
+	IMAGELAB_LAYER_CLIPBOARD_MIME,
+	IMAGELAB_LAYER_CLIPBOARD_PREFIX,
+	parseLayerClipboardPayload,
+	serializeLayerClipboardPayload
+} from '../../lib/layerClipboard'
 import { sanitizeSvgMarkup } from '../../lib/svgParser'
+import {
+	averageSelectedNodes,
+	importSvgMarkupToVectorScene,
+	resolveLayerVectorScene,
+	serializeVectorSceneToSvg,
+	svgNeedsBrowserImageFallback
+} from '../../lib/vector'
+import { convertShapeSpecToPath, joinSelectedEndpoints } from '../../lib/vectorPath'
 import {
 	closeAllDetachedStudioWindows,
 	copyImageBlobToClipboard,
@@ -40,13 +58,18 @@ import {
 	subscribeTauriDesktopEvents,
 	takeTauriStartupFiles,
 	takeTauriStartupFolder,
+	type NativeDragKind,
 	type NativeFileMeta
 } from '../../lib/platform'
 import { emitMainWindowClosing, startMainWindowSyncHost } from '../../lib/multiWindowController'
 import { parseStudioWindowRole } from '../../lib/multiWindowSync'
-import { isToolAvailableInWorkflow, normalizeLegacyWorkspaceMode } from '../../lib/toolRegistry'
+import {
+	isToolAvailableInWorkflow,
+	normalizeLegacyWorkspaceMode,
+	resolveAdaptiveHotkeyTool,
+	resolveEffectiveCraft
+} from '../../lib/toolRegistry'
 import { loadDetachedPanelPrefs } from '../../lib/viewportLayout'
-import type { ToolId } from '../../lib/types'
 import {
 	packWorkspaceToBlobs,
 	slicesShallowEqual,
@@ -54,17 +77,32 @@ import {
 	type PersistedWorkspaceSlice
 } from '../../lib/workspacePersistence'
 import { useShootStore } from '../../store/shootStore'
+import { useSpriteWorldStore } from '../../store/spriteWorldStore'
+import { useTetherStore } from '../../store/tetherStore'
 import {
 	applyColorSchemeMeta,
 	getActiveDocument,
 	getSelectedLayerIds,
 	useStudioStore
 } from '../../store/studioStore'
+import { useBrushLibraryStore } from '../../lib/brush/brushLibraryStore'
 import { AppBar } from './AppBar'
 import { BottomBar } from './BottomBar'
 import { ConfirmDialog } from './ConfirmDialog'
 const ConvertLayerDialog = lazy(() =>
 	import('./ConvertLayerDialog').then((m) => ({ default: m.ConvertLayerDialog }))
+)
+const TransformEachPanel = lazy(() =>
+	import('./TransformEachPanel').then((m) => ({ default: m.TransformEachPanel }))
+)
+const ImageTracePanel = lazy(() =>
+	import('./ImageTracePanel').then((m) => ({ default: m.ImageTracePanel }))
+)
+const SymbolsPanel = lazy(() =>
+	import('./SymbolsPanel').then((m) => ({ default: m.SymbolsPanel }))
+)
+const GraphDataPanel = lazy(() =>
+	import('./GraphDataPanel').then((m) => ({ default: m.GraphDataPanel }))
 )
 import { DetachedPanelShell } from './dock/DetachedPanelShell'
 import { DetachedViewShell } from './dock/DetachedViewShell'
@@ -89,6 +127,21 @@ const PatternDialog = lazy(() =>
 )
 const ProceduralStudioDialog = lazy(() =>
 	import('./ProceduralStudioDialog').then((m) => ({ default: m.ProceduralStudioDialog }))
+)
+const FilterGalleryDialog = lazy(() =>
+	import('./FilterGalleryDialog').then((m) => ({ default: m.FilterGalleryDialog }))
+)
+const RecolorArtworkPanel = lazy(() =>
+	import('./RecolorArtworkPanel').then((m) => ({ default: m.RecolorArtworkPanel }))
+)
+const OffsetPathPanel = lazy(() =>
+	import('./OffsetPathPanel').then((m) => ({ default: m.OffsetPathPanel }))
+)
+const LayerStyleDialog = lazy(() =>
+	import('./LayerStyleDialog').then((m) => ({ default: m.LayerStyleDialog }))
+)
+const BrushStudioDialog = lazy(() =>
+	import('./BrushStudioDialog').then((m) => ({ default: m.BrushStudioDialog }))
 )
 const ShortcutsDialog = lazy(() =>
 	import('./ShortcutsDialog').then((m) => ({ default: m.ShortcutsDialog }))
@@ -224,12 +277,24 @@ function StudioShell() {
 	const toast = useStudioStore((s) => s.toast)
 	const settings = useStudioStore((s) => s.settings)
 	const zenMode = useStudioStore((s) => s.dockLayout.zenMode)
+	const workspaceMode = useStudioStore((s) => s.workspaceMode)
+	const generateStageMode = useStudioStore((s) => s.generateStageMode)
+	const isSpriteForgeStage = workspaceMode === 'generate' && generateStageMode === 'pixel'
 	const toggleZenMode = useStudioStore((s) => s.toggleZenMode)
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const settingsOpen = useStudioStore((s) => s.settingsOpen)
 	const cropDialogOpen = useStudioStore((s) => s.cropDialogOpen)
 	const patternDialogOpen = useStudioStore((s) => s.patternDialogOpen)
 	const proceduralDialogOpen = useStudioStore((s) => s.proceduralDialogOpen)
+	const filterGalleryOpen = useStudioStore((s) => s.filterGalleryOpen)
+	const recolorDialogOpen = useStudioStore((s) => s.recolorDialogOpen)
+	const offsetPathDialogOpen = useStudioStore((s) => s.offsetPathDialogOpen)
+	const transformEachDialogOpen = useStudioStore((s) => s.transformEachDialogOpen)
+	const imageTracePanelOpen = useStudioStore((s) => s.imageTracePanelOpen)
+	const symbolsPanelOpen = useStudioStore((s) => s.symbolsPanelOpen)
+	const graphDataPanelOpen = useStudioStore((s) => s.graphDataPanelOpen)
+	const layerStyleDialogState = useStudioStore((s) => s.layerStyleDialogState)
+	const brushStudioOpen = useBrushLibraryStore((s) => s.brushStudioOpen)
 	const convertDialogState = useStudioStore((s) => s.convertDialogState)
 	const exportOpen = useStudioStore((s) => s.exportOpen)
 	const shortcutsOpen = useStudioStore((s) => s.shortcutsOpen)
@@ -258,13 +323,182 @@ function StudioShell() {
 	const moveLayersOrder = useStudioStore((s) => s.moveLayersOrder)
 	const nudgeLayers = useStudioStore((s) => s.nudgeLayers)
 
+	type DropRect = { left: number; top: number; width: number; height: number }
+	type DropTarget = { zone: 'tabs' | 'view' | 'default'; paneId?: string; rect?: DropRect }
+	type DropOverlayState = {
+		zone: 'tabs' | 'view' | 'default'
+		dragKind: NativeDragKind
+		tabRect?: DropRect
+		viewRect?: DropRect
+	}
+
 	const commandInputRef = useRef<HTMLInputElement>(null)
-	const [draggingFile, setDraggingFile] = useState(false)
+	const [dropOverlay, setDropOverlay] = useState<DropOverlayState | null>(null)
+	const lastHoverTargetRef = useRef<DropTarget | null>(null)
+
+	const sameDropRect = (a?: DropRect, b?: DropRect): boolean =>
+		a === b ||
+		(Boolean(a) &&
+			Boolean(b) &&
+			a!.left === b!.left &&
+			a!.top === b!.top &&
+			a!.width === b!.width &&
+			a!.height === b!.height)
+
+	const toDropRect = (el: HTMLElement | null | undefined): DropRect | undefined => {
+		if (!el) return undefined
+		const r = el.getBoundingClientRect()
+		if (r.width < 1 || r.height < 1) return undefined
+		return { left: r.left, top: r.top, width: r.width, height: r.height }
+	}
+
+	const measureDropGuideRects = (
+		target: DropTarget
+	): { tabRect?: DropRect; viewRect?: DropRect } => {
+		if (typeof document === 'undefined') return {}
+		const activePaneId = useStudioStore.getState().viewportLayout.activePaneId
+		const appbarTabsEl = document.querySelector<HTMLElement>('[data-appbar-tabs]')
+		const activePaneTabsEl = document.querySelector<HTMLElement>(
+			`[data-doc-pane-tabs="${activePaneId}"]`
+		)
+		const firstPaneTabsEl = document.querySelector<HTMLElement>(
+			'[data-doc-pane-tabs], [data-doc-floating-tabs]'
+		)
+		const tabRect =
+			target.zone === 'tabs' && target.rect
+				? target.rect
+				: appbarTabsEl?.querySelector('[data-doc-pane-tabs]')
+					? toDropRect(appbarTabsEl)
+					: (toDropRect(activePaneTabsEl) ??
+						toDropRect(appbarTabsEl) ??
+						toDropRect(firstPaneTabsEl))
+		const activePaneEl = document.querySelector<HTMLElement>(
+			`[data-viewport-pane="${activePaneId}"]`
+		)
+		const firstPaneEl = document.querySelector<HTMLElement>('[data-viewport-pane]')
+		const viewRect =
+			target.zone === 'view' && target.rect
+				? target.rect
+				: (toDropRect(activePaneEl) ?? toDropRect(firstPaneEl))
+		return { tabRect, viewRect }
+	}
+
+	const applyDropOverlay = (next: DropTarget, dragKind: NativeDragKind) => {
+		if (dragKind === 'unsupported') {
+			setDropOverlay(null)
+			lastHoverTargetRef.current = null
+			return
+		}
+		lastHoverTargetRef.current = next
+		const { tabRect, viewRect } = measureDropGuideRects(next)
+		setDropOverlay((prev) =>
+			prev &&
+			prev.zone === next.zone &&
+			prev.dragKind === dragKind &&
+			sameDropRect(prev.tabRect, tabRect) &&
+			sameDropRect(prev.viewRect, viewRect)
+				? prev
+				: { zone: next.zone, dragKind, tabRect, viewRect }
+		)
+	}
+
+	const inferBrowserDragKind = (dt: DataTransfer): NativeDragKind => {
+		const fileItems = Array.from(dt.items ?? []).filter((it) => it.kind === 'file')
+		if (fileItems.length === 0) return 'image'
+		const isDocMime = (mime: string) =>
+			mime === 'application/vnd.imagelab+zip' || mime === 'image/vnd.adobe.photoshop'
+		const hasDoc = fileItems.some((it) => isDocMime(it.type))
+		const hasNonDoc = fileItems.some((it) => !isDocMime(it.type))
+		return hasDoc && !hasNonDoc ? 'document' : 'image'
+	}
+
+	const resolveDropCssPoint = (
+		x?: number,
+		y?: number,
+		nx?: number,
+		ny?: number
+	): { cx?: number; cy?: number } => {
+		if (
+			typeof window !== 'undefined' &&
+			typeof nx === 'number' &&
+			typeof ny === 'number' &&
+			Number.isFinite(nx) &&
+			Number.isFinite(ny)
+		) {
+			return { cx: nx * window.innerWidth, cy: ny * window.innerHeight }
+		}
+		return { cx: x, cy: y }
+	}
+
+	const resolveFileDropZone = (
+		clientX?: number,
+		clientY?: number
+	): {
+		zone: 'tabs' | 'view' | 'default'
+		paneId?: string
+		rect?: { left: number; top: number; width: number; height: number }
+	} => {
+		if (
+			typeof document === 'undefined' ||
+			typeof clientX !== 'number' ||
+			typeof clientY !== 'number' ||
+			!Number.isFinite(clientX) ||
+			!Number.isFinite(clientY)
+		) {
+			return { zone: 'default' }
+		}
+
+		// 1. Check opened-views tab strips first (AppBar, split pane headers, floating views)
+		// using exact bounding rects so empty space, "+", and edges always register cleanly.
+		const tabStripEls = Array.from(
+			document.querySelectorAll<HTMLElement>(
+				'[data-doc-floating-tabs], [data-doc-pane-tabs], [data-appbar-tabs]'
+			)
+		)
+		// Prefer outer [data-appbar-tabs] wrapper when present in single-pane mode
+		const appbarTabsEl = document.querySelector<HTMLElement>('[data-appbar-tabs]')
+		const orderedTabEls = appbarTabsEl ? [appbarTabsEl, ...tabStripEls] : tabStripEls
+		for (const el of orderedTabEls) {
+			const r = el.getBoundingClientRect()
+			if (r.width < 1 || r.height < 1) continue
+			if (
+				clientX >= r.left - 8 &&
+				clientX <= r.right + 8 &&
+				clientY >= r.top - 10 &&
+				clientY <= r.bottom + 8
+			) {
+				const paneId =
+					el.dataset.docPaneTabs ??
+					el.querySelector<HTMLElement>('[data-doc-pane-tabs]')?.dataset.docPaneTabs
+				return {
+					zone: 'tabs',
+					paneId,
+					rect: { left: r.left, top: r.top, width: r.width, height: r.height }
+				}
+			}
+		}
+
+		// 2. Check viewport panes directly by rect
+		const paneEls = Array.from(document.querySelectorAll<HTMLElement>('[data-viewport-pane]'))
+		for (const el of paneEls) {
+			const r = el.getBoundingClientRect()
+			if (r.width < 1 || r.height < 1) continue
+			if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+				return {
+					zone: 'view',
+					paneId: el.dataset.viewportPane,
+					rect: { left: r.left, top: r.top, width: r.width, height: r.height }
+				}
+			}
+		}
+		return { zone: 'default' }
+	}
 
 	// Initial boot: restore saved workspace automatically, or load deep-linked / default demo
 	useEffect(() => {
 		let cancelled = false
 		void useStudioStore.getState().hydrateCustomPatterns()
+		void useBrushLibraryStore.getState().hydrate()
 		const params = new URLSearchParams(window.location.search)
 		const lang = params.get('lang')
 		if (lang === 'en' || lang === 'fr') updateSettings({ locale: lang })
@@ -277,7 +511,12 @@ function StudioShell() {
 		}
 
 		const demoParam = params.get('demo')
-		const hasDemoParam = demoParam === 'mug' || demoParam === 'sol' || demoParam === 'blank'
+		const hasDemoParam =
+			demoParam === 'mug' ||
+			demoParam === 'sol' ||
+			demoParam === 'neon' ||
+			demoParam === 'sticker' ||
+			demoParam === 'blank'
 		const modeParam = params.get('mode')
 		const applyModeParam = () => {
 			if (modeParam) {
@@ -356,7 +595,7 @@ function StudioShell() {
 			const files = await takeTauriStartupFiles()
 			if (cancelled || files.length === 0) return
 			for (const entry of files) {
-				if (entry.name.toLowerCase().endsWith('.imagelab')) {
+				if (isProjectFileName(entry.name)) {
 					try {
 						const loaded = await loadProjectContainerAsync(entry.bytes)
 						loaded.sourceFileName = entry.name
@@ -378,6 +617,22 @@ function StudioShell() {
 					} catch (err) {
 						if (!cancelled) {
 							showToast(err instanceof Error ? err.message : 'Failed to open PSD file', 'error')
+						}
+					}
+				} else if (isRawFileName(entry.name)) {
+					try {
+						const loaded = await importRawSourceToDocument({
+							name: entry.name,
+							nativePath: entry.path,
+							bytes: entry.bytes
+						})
+						if (!cancelled) {
+							addDocument(loaded)
+							showToast(`Developed RAW ${entry.name}`, 'success')
+						}
+					} catch (err) {
+						if (!cancelled) {
+							showToast(err instanceof Error ? err.message : 'Failed to decode Camera RAW', 'error')
 						}
 					}
 				} else {
@@ -411,6 +666,16 @@ function StudioShell() {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [])
 
+	// Auto-rehydrate cached linear RGBA16F RAW textures when switching to a RAW document
+	useEffect(() => {
+		for (const layer of activeDoc.layers) {
+			if (!layer.rawSpec?.sourceNativePath) continue
+			void ensureRawLayerHydrated(layer.rawSpec).catch(() => {
+				// Keep embedded preview fallback if source RAW moved offline
+			})
+		}
+	}, [activeDoc.id, activeDoc.layers])
+
 	// Sync window & document title with active project name and dirty indicator
 	const activeDocDirty = isDocumentDirty(activeDoc)
 	useEffect(() => {
@@ -419,6 +684,10 @@ function StudioShell() {
 		void setDesktopWindowTitle(title)
 	}, [activeDoc.name, activeDocDirty])
 
+	// Keep latest translator ref so long-lived native desktop listeners never tear down mid-drop
+	const tRef = useRef(t)
+	tRef.current = t
+
 	// Native Tauri desktop events: single-instance opens, OS drag-and-drop, and unsaved close guard
 	useEffect(() => {
 		if (!isTauriRuntime()) return
@@ -426,34 +695,93 @@ function StudioShell() {
 		let unsubEvents: (() => void) | undefined
 		let unsubClose: (() => void) | undefined
 
-		const openNativeFiles = async (metas: NativeFileMeta[], asDrop: boolean) => {
+		const openNativeFiles = async (
+			metas: NativeFileMeta[],
+			asDrop: boolean,
+			dropX?: number,
+			dropY?: number,
+			dropNx?: number,
+			dropNy?: number
+		) => {
+			const { cx, cy } = resolveDropCssPoint(dropX, dropY, dropNx, dropNy)
+			const rawTarget = asDrop ? resolveFileDropZone(cx, cy) : { zone: 'default' as const }
+			const fallbackTarget = lastHoverTargetRef.current
+			lastHoverTargetRef.current = null
+			const dropTarget =
+				asDrop && rawTarget.zone === 'default' && fallbackTarget ? fallbackTarget : rawTarget
+			// Non-destructive default: images open in a new tab unless explicitly dropped onto a viewport pane.
+			const openImagesAsTabs = !asDrop || dropTarget.zone !== 'view'
+			if (asDrop && dropTarget.paneId) {
+				useStudioStore.getState().focusViewportPane(dropTarget.paneId)
+			}
 			for (const meta of metas) {
 				if (disposed) return
+				const stActions = useStudioStore.getState()
 				try {
+					if (isRawFileName(meta.name)) {
+						const loaded = await importRawSourceToDocument({
+							name: meta.name,
+							nativePath: meta.path
+						})
+						if (disposed) return
+						stActions.addDocument(loaded)
+						stActions.showToast(`Developed RAW ${meta.name}`, 'success')
+						continue
+					}
 					const bytes = await readNativeFileBinary(meta.path)
 					if (disposed) return
-					if (meta.name.toLowerCase().endsWith('.imagelab')) {
+					if (isProjectFileName(meta.name)) {
 						const loaded = await loadProjectContainerAsync(bytes)
 						loaded.sourceFileName = meta.name
 						setDocNativePath(loaded.id, meta.path)
-						addDocument(loaded)
+						stActions.addDocument(loaded)
 					} else if (isPsdFileName(meta.name)) {
 						const loaded = importPsdToDocument(bytes, meta.name)
-						addDocument(loaded)
+						stActions.addDocument(loaded)
 						const notice = formatPsdImportToast(meta.name, loaded)
-						showToast(notice.message, notice.tone)
+						stActions.showToast(notice.message, notice.tone)
 					} else {
 						const dataUrl = bytesToDataUrl(bytes, meta.mime || 'image/png')
+						const stNow = useStudioStore.getState()
+						if (
+							asDrop &&
+							dropTarget.zone === 'view' &&
+							stNow.workspaceMode === 'generate' &&
+							stNow.generateStageMode === 'pixel'
+						) {
+							const forge = useSpriteWorldStore.getState()
+							const cleanLabel = meta.name.replace(/\.[^.]+$/, '') || 'reference'
+							if (forge.activeTab === 'bible') {
+								stNow.addReference({
+									label: cleanLabel,
+									role: 'style',
+									dataUrl,
+									enabled: true
+								})
+								stNow.showToast(`Added "${cleanLabel}" to Moodboard`, 'success')
+							} else if (forge.selectedAssetId) {
+								await forge.uploadManualPng(forge.selectedAssetId, dataUrl, forge.selectedSubId)
+							} else {
+								stNow.addReference({
+									label: cleanLabel,
+									role: 'style',
+									dataUrl,
+									enabled: true
+								})
+								stNow.showToast(`Added "${cleanLabel}" to Moodboard`, 'success')
+							}
+							continue
+						}
 						const dims = await measureImageDataUrl(dataUrl)
-						if (asDrop) {
-							addRasterLayer({
+						if (!openImagesAsTabs) {
+							stActions.addRasterLayer({
 								name: meta.name,
 								srcDataUrl: dataUrl,
 								width: dims.width,
 								height: dims.height
 							})
 						} else {
-							addDocument(
+							stActions.addDocument(
 								createDocumentFromImages([
 									{ name: meta.name, srcDataUrl: dataUrl, width: dims.width, height: dims.height }
 								])
@@ -461,7 +789,10 @@ function StudioShell() {
 						}
 					}
 				} catch (err) {
-					showToast(err instanceof Error ? err.message : t('openFailed'), 'error')
+					stActions.showToast(
+						err instanceof Error ? err.message : tRef.current('openFailed'),
+						'error'
+					)
 				}
 			}
 		}
@@ -471,16 +802,26 @@ function StudioShell() {
 			onOpenFolder: (folder) => {
 				void useShootStore.getState().openFolderByNativePath(folder.path, folder.name)
 			},
-			onDragHover: (hovering) => setDraggingFile(hovering),
+			onDragHover: (hovering, x, y, nx, ny, dragKind) => {
+				if (!hovering) {
+					setDropOverlay(null)
+					return
+				}
+				const { cx, cy } = resolveDropCssPoint(x, y, nx, ny)
+				const next = resolveFileDropZone(cx, cy)
+				applyDropOverlay(next, dragKind ?? 'image')
+			},
 			onNativeDrop: (payload) => {
-				setDraggingFile(false)
+				setDropOverlay(null)
 				if (payload.folder) {
 					void useShootStore
 						.getState()
 						.openFolderByNativePath(payload.folder.path, payload.folder.name)
 				}
 				if (payload.files.length > 0) {
-					void openNativeFiles(payload.files, true)
+					void openNativeFiles(payload.files, true, payload.x, payload.y, payload.nx, payload.ny)
+				} else {
+					lastHoverTargetRef.current = null
 				}
 			}
 		}).then((fn) => {
@@ -492,61 +833,58 @@ function StudioShell() {
 			getDirtyCount: () => useStudioStore.getState().documents.filter(isDocumentDirty).length,
 			onConfirmClose: async () => {
 				const st = useStudioStore.getState()
+				const tr = tRef.current
 				const dirtyDocs = st.documents.filter(isDocumentDirty)
 				if (dirtyDocs.length === 0) return true
 				if (dirtyDocs.length === 1) {
 					const dirtyDoc = dirtyDocs[0]!
 					const action = await requestStudioConfirm({
-						title: t('unsavedChangesTitle'),
-						message: t('unsavedQuitConfirm'),
+						title: tr('unsavedChangesTitle'),
+						message: tr('unsavedQuitConfirm'),
 						items: [dirtyDoc.name],
 						confirmId: 'discard',
-						confirmLabel: t('discardAndQuit'),
+						confirmLabel: tr('discardAndQuit'),
 						confirmTone: 'danger',
-						saveLabel: t('saveAndQuit'),
-						cancelLabel: t('cancel')
+						saveLabel: tr('saveAndQuit'),
+						cancelLabel: tr('cancel')
 					})
 					if (action === 'cancel') return false
 					if (action === 'save') {
 						try {
 							const bytes = await saveProjectContainerAsync(dirtyDoc)
-							const safeName =
-								dirtyDoc.sourceFileName ||
-								`${dirtyDoc.name.replace(/[^a-zA-Z0-9_-]+/g, '_').toLowerCase() || 'project'}.imagelab`
+							const safeName = dirtyDoc.sourceFileName || defaultProjectFileName(dirtyDoc.name)
 							const res = await saveBytesToDocHandle(dirtyDoc.id, safeName, bytes, false)
 							if (!res.saved) return false
 							st.markDocumentSaved(dirtyDoc.id, res.fileName ?? safeName)
 							return true
 						} catch (err) {
-							showToast(err instanceof Error ? err.message : 'Save failed', 'error')
+							st.showToast(err instanceof Error ? err.message : 'Save failed', 'error')
 							return false
 						}
 					}
 					return true
 				}
 				const action = await requestStudioConfirm({
-					title: t('unsavedChangesTitle'),
-					message: t('unsavedQuitMultipleConfirm'),
+					title: tr('unsavedChangesTitle'),
+					message: tr('unsavedQuitMultipleConfirm'),
 					items: dirtyDocs.map((d) => d.name),
 					confirmId: 'discard',
-					confirmLabel: t('discardAndQuit'),
+					confirmLabel: tr('discardAndQuit'),
 					confirmTone: 'danger',
-					saveLabel: t('saveAllAndQuit'),
-					cancelLabel: t('cancel')
+					saveLabel: tr('saveAllAndQuit'),
+					cancelLabel: tr('cancel')
 				})
 				if (action === 'cancel') return false
 				if (action === 'save') {
 					for (const dirtyDoc of dirtyDocs) {
 						try {
 							const bytes = await saveProjectContainerAsync(dirtyDoc)
-							const safeName =
-								dirtyDoc.sourceFileName ||
-								`${dirtyDoc.name.replace(/[^a-zA-Z0-9_-]+/g, '_').toLowerCase() || 'project'}.imagelab`
+							const safeName = dirtyDoc.sourceFileName || defaultProjectFileName(dirtyDoc.name)
 							const res = await saveBytesToDocHandle(dirtyDoc.id, safeName, bytes, false)
 							if (!res.saved) return false
 							st.markDocumentSaved(dirtyDoc.id, res.fileName ?? safeName)
 						} catch (err) {
-							showToast(err instanceof Error ? err.message : 'Save failed', 'error')
+							st.showToast(err instanceof Error ? err.message : 'Save failed', 'error')
 							return false
 						}
 					}
@@ -569,40 +907,132 @@ function StudioShell() {
 			unsubEvents?.()
 			unsubClose?.()
 		}
-	}, [addDocument, addRasterLayer, showToast, t])
+	}, [])
 
-	// System clipboard paste (Ctrl+V image, SVG markup, or plain text into a new layer)
+	// System clipboard Copy / Cut / Paste (Layers across docs/tabs/windows + OS image/SVG files + text)
 	useEffect(() => {
-		const onPaste = async (e: ClipboardEvent) => {
+		const isEditableOrDialogOpen = () => {
 			const activeEl = document.activeElement as HTMLElement | null
 			const tag = activeEl?.tagName
-			if (
+			return (
 				tag === 'INPUT' ||
 				tag === 'TEXTAREA' ||
 				tag === 'SELECT' ||
-				activeEl?.isContentEditable ||
-				document.querySelector('dialog[open]')
-			) {
-				return
+				Boolean(activeEl?.isContentEditable) ||
+				Boolean(document.querySelector('dialog[open]'))
+			)
+		}
+
+		const onCopyOrCut = (e: ClipboardEvent, isCut: boolean) => {
+			if (isEditableOrDialogOpen()) return
+			const selText = window.getSelection?.()?.toString().trim() ?? ''
+			if (selText.length > 0) return
+			const st = useStudioStore.getState()
+			const ids = getSelectedLayerIds(st)
+			if (ids.length === 0) return
+			const payload = isCut
+				? st.cutSelectedLayers(ids, { skipSystemClipboard: true })
+				: st.copySelectedLayers(ids, { skipSystemClipboard: true })
+			if (!payload) return
+			e.preventDefault()
+			const serialized = serializeLayerClipboardPayload(payload)
+			e.clipboardData?.setData(IMAGELAB_LAYER_CLIPBOARD_MIME, serialized)
+			// Also export clean inline SVG when copying a vector layer so Illustrator/Figma/Inkscape/3DLab paste works!
+			const activeDoc = getActiveDocument(st)
+			const singleVecLayer = payload.layers.length === 1 ? payload.layers[0] : null
+			const vecScene = singleVecLayer
+				? resolveLayerVectorScene(singleVecLayer, activeDoc.brandKit)
+				: null
+			if (vecScene) {
+				const cleanSvg = serializeVectorSceneToSvg(vecScene)
+				e.clipboardData?.setData('image/svg+xml', cleanSvg)
+				e.clipboardData?.setData('text/plain', cleanSvg)
+			} else {
+				e.clipboardData?.setData('text/plain', serialized)
 			}
+		}
+
+		const onCopy = (e: ClipboardEvent) => onCopyOrCut(e, false)
+		const onCut = (e: ClipboardEvent) => onCopyOrCut(e, true)
+
+		const onPaste = async (e: ClipboardEvent) => {
+			if (isEditableOrDialogOpen()) return
+			const st = useStudioStore.getState()
+			const doc = getActiveDocument(st)
+
+			// 1. OS image or SVG files copied from Explorer / Finder / browser / screenshot tool
 			const files = extractClipboardImageFiles(e.clipboardData)
 			if (files.length > 0) {
 				e.preventDefault()
+				let added = 0
 				for (const file of files) {
-					const dataUrl = await fileToDataUrl(file)
-					const dims = await measureImageDataUrl(dataUrl)
+					const lowerName = (file.name || '').toLowerCase()
+					let dataUrl: string
+					if (file.type === 'image/svg+xml' || lowerName.endsWith('.svg')) {
+						const svgText = await file.text()
+						if (!svgText.includes('<svg')) continue
+						const safe = sanitizeSvgMarkup(svgText)
+						dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(safe)}`
+						const dims = await measureImageDataUrl(dataUrl).catch(() => ({
+							width: 512,
+							height: 512
+						}))
+						const fitted = fitPastedImageToCanvas(dims.width, dims.height, doc.width, doc.height)
+						if (!svgNeedsBrowserImageFallback(safe)) {
+							const scene = importSvgMarkupToVectorScene(
+								safe,
+								fitted.width,
+								fitted.height,
+								'svg-import'
+							)
+							st.addVectorSceneLayer({
+								name: file.name.replace(/\.svg$/i, '') || 'Pasted SVG',
+								scene,
+								x: fitted.x,
+								y: fitted.y,
+								width: fitted.width,
+								height: fitted.height
+							})
+							added++
+							continue
+						}
+					} else {
+						dataUrl = await fileToDataUrl(file)
+					}
+					const dims = await measureImageDataUrl(dataUrl).catch(() => ({ width: 512, height: 512 }))
+					const fitted = fitPastedImageToCanvas(dims.width, dims.height, doc.width, doc.height)
 					addRasterLayer({
 						name: file.name || 'Pasted Image',
 						srcDataUrl: dataUrl,
-						width: dims.width,
-						height: dims.height
+						width: fitted.width,
+						height: fitted.height,
+						x: fitted.x,
+						y: fitted.y
 					})
+					added++
 				}
-				showToast(t('pastedLayer'), 'success')
+				if (added > 0) {
+					showToast(added === 1 ? t('pastedLayer') : `Pasted ${added} images as layers`, 'success')
+				}
 				return
 			}
-			const rawSvg = e.clipboardData?.getData('image/svg+xml')?.trim()
+
+			// 2. Serialized ImageLab layer payload (same window, cross-tab, or cross-OS-window)
+			const rawLayerMime = e.clipboardData?.getData(IMAGELAB_LAYER_CLIPBOARD_MIME)?.trim()
 			const rawText = e.clipboardData?.getData('text/plain')?.trim()
+			const layerPayload =
+				parseLayerClipboardPayload(rawLayerMime) ??
+				(rawText?.startsWith(IMAGELAB_LAYER_CLIPBOARD_PREFIX)
+					? parseLayerClipboardPayload(rawText)
+					: null)
+			if (layerPayload) {
+				e.preventDefault()
+				st.pasteCopiedLayers(layerPayload)
+				return
+			}
+
+			// 3. Raw SVG markup
+			const rawSvg = e.clipboardData?.getData('image/svg+xml')?.trim()
 			const svgCandidate =
 				rawSvg && rawSvg.includes('<svg')
 					? rawSvg
@@ -614,23 +1044,58 @@ function StudioShell() {
 				const safe = sanitizeSvgMarkup(svgCandidate)
 				const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(safe)}`
 				const dims = await measureImageDataUrl(dataUrl).catch(() => ({ width: 512, height: 512 }))
-				addRasterLayer({
-					name: 'Pasted SVG',
-					srcDataUrl: dataUrl,
-					width: dims.width,
-					height: dims.height
-				})
+				const fitted = fitPastedImageToCanvas(dims.width, dims.height, doc.width, doc.height)
+				if (!svgNeedsBrowserImageFallback(safe)) {
+					const scene = importSvgMarkupToVectorScene(
+						safe,
+						fitted.width,
+						fitted.height,
+						'svg-import'
+					)
+					st.addVectorSceneLayer({
+						name: 'Pasted SVG',
+						scene,
+						x: fitted.x,
+						y: fitted.y,
+						width: fitted.width,
+						height: fitted.height
+					})
+				} else {
+					addRasterLayer({
+						name: 'Pasted SVG',
+						srcDataUrl: dataUrl,
+						width: fitted.width,
+						height: fitted.height,
+						x: fitted.x,
+						y: fitted.y
+					})
+				}
 				showToast(t('pastedLayer'), 'success')
 				return
 			}
+
+			// 4. External plain text -> text layer
 			if (rawText && rawText.length <= 2000) {
 				e.preventDefault()
-				useStudioStore.getState().addTextLayer(rawText)
+				st.addTextLayer(rawText)
 				showToast(t('pastedLayer'), 'success')
+				return
+			}
+
+			// 5. Fallback to internal/localStorage layer clipboard when system clipboard had no payload
+			if (st.pasteCopiedLayers() > 0) {
+				e.preventDefault()
 			}
 		}
+
+		window.addEventListener('copy', onCopy)
+		window.addEventListener('cut', onCut)
 		window.addEventListener('paste', onPaste)
-		return () => window.removeEventListener('paste', onPaste)
+		return () => {
+			window.removeEventListener('copy', onCopy)
+			window.removeEventListener('cut', onCut)
+			window.removeEventListener('paste', onPaste)
+		}
 	}, [addRasterLayer, showToast, t])
 
 	// Sync color-scheme changes across browser tabs
@@ -746,6 +1211,12 @@ function StudioShell() {
 
 	// Auto-dismiss visible toast after 2.8s
 	useEffect(() => {
+		if (workspaceMode !== 'shoot' && useTetherStore.getState().cameraState.liveViewActive) {
+			void useTetherStore.getState().setLiveView(false)
+		}
+	}, [workspaceMode])
+
+	useEffect(() => {
 		if (!toast) return
 		const tId = setTimeout(() => clearToast(), 2800)
 		return () => clearTimeout(tId)
@@ -791,6 +1262,11 @@ function StudioShell() {
 			// Protect native editing inside inputs, modals, and open popovers
 			if (isEditingText || hasOpenDialog) return
 			if (hasOpenPopover && e.key !== 'Escape') return
+			// Do not steal bare WASD / navigation keys while inside Sprite Forge (Cloverpatch World)
+			const stKey = useStudioStore.getState()
+			if (stKey.workspaceMode === 'generate' && stKey.generateStageMode === 'pixel' && !mod) {
+				return
+			}
 
 			if (mod && e.key.toLowerCase() === 'z') {
 				e.preventDefault()
@@ -798,9 +1274,14 @@ function StudioShell() {
 				else undo()
 				return
 			}
-			if (mod && e.key.toLowerCase() === 'y') {
+			if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'y') {
 				e.preventDefault()
 				redo()
+				return
+			}
+			if (mod && e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+				e.preventDefault()
+				useStudioStore.getState().repeatLastFilter()
 				return
 			}
 			if (mod && e.altKey && e.shiftKey && e.key.toLowerCase() === 'e') {
@@ -841,6 +1322,84 @@ function StudioShell() {
 						const ok = await copyImageBlobToClipboard(blob)
 						if (ok) showToast(t('copiedToClipboard'), 'success')
 					})
+				}
+				return
+			}
+			if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
+				e.preventDefault()
+				useStudioStore.getState().setNewDocOpen(true)
+				return
+			}
+			if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
+				e.preventDefault()
+				useStudioStore.getState().addBlankPaintLayer()
+				return
+			}
+			if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'o') {
+				e.preventDefault()
+				void useStudioStore.getState().createTextLayerOutlines()
+				return
+			}
+			if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
+				e.preventDefault()
+				useStudioStore.getState().setSettingsOpen(true)
+				return
+			}
+			if (mod && e.altKey && !e.shiftKey && e.key.toLowerCase() === 'c') {
+				e.preventDefault()
+				useStudioStore.getState().setCropDialogOpen(true)
+				return
+			}
+			if (mod && e.altKey && !e.shiftKey && e.key.toLowerCase() === 'g') {
+				e.preventDefault()
+				const st = useStudioStore.getState()
+				const doc = getActiveDocument(st)
+				const sel = doc.layers.find((l) => l.id === doc.selectedLayerId)
+				if (sel) st.toggleLayerClip(sel.id)
+				return
+			}
+			if (mod && e.key.toLowerCase() === 'r' && !e.shiftKey && !e.altKey) {
+				e.preventDefault()
+				const st = useStudioStore.getState()
+				st.toggleRulers()
+				showToast(!st.rulersVisible ? 'Rulers shown' : 'Rulers hidden', 'info')
+				return
+			}
+			if (mod && e.key.toLowerCase() === 'h' && !e.shiftKey && !e.altKey) {
+				e.preventDefault()
+				const st = useStudioStore.getState()
+				st.toggleExtras()
+				showToast(!st.extrasVisible ? 'Extras shown' : 'Extras hidden', 'info')
+				return
+			}
+			if (mod && !e.altKey && (e.key === ';' || e.code === 'Semicolon')) {
+				e.preventDefault()
+				const st = useStudioStore.getState()
+				if (e.shiftKey) {
+					st.setSnapEnabled(!st.snapEnabled)
+					showToast(!st.snapEnabled ? 'Snap enabled' : 'Snap disabled', 'info')
+				} else {
+					st.toggleGuides()
+					showToast(!st.guidesVisible ? 'Guides shown' : 'Guides hidden', 'info')
+				}
+				return
+			}
+			if (mod && !e.shiftKey && !e.altKey && (e.key === "'" || e.code === 'Quote')) {
+				e.preventDefault()
+				const st = useStudioStore.getState()
+				st.togglePixelGrid()
+				showToast(!st.pixelGridVisible ? 'Grid shown' : 'Grid hidden', 'info')
+				return
+			}
+			if (mod && !e.shiftKey && e.key.toLowerCase() === 'y') {
+				e.preventDefault()
+				const st = useStudioStore.getState()
+				if (e.altKey) {
+					st.togglePixelPreview()
+					showToast(!st.pixelPreview ? 'Pixel Preview ON (1×)' : 'Pixel Preview OFF', 'info')
+				} else {
+					st.toggleOutlineView()
+					showToast(!st.outlineView ? 'Outline View ON' : 'GPU Preview ON', 'info')
 				}
 				return
 			}
@@ -888,6 +1447,21 @@ function StudioShell() {
 						}
 					}
 				}
+				if (
+					st.activeTool === 'marquee' ||
+					st.activeTool === 'lasso' ||
+					st.activeTool === 'smart-select'
+				) {
+					const doc = getActiveDocument(st)
+					st.setActiveSelection({
+						shape: 'rect',
+						x: 0,
+						y: 0,
+						width: doc.width,
+						height: doc.height
+					})
+					return
+				}
 				selectAllLayers()
 				return
 			}
@@ -895,9 +1469,14 @@ function StudioShell() {
 				e.preventDefault()
 				const st = useStudioStore.getState()
 				if (e.shiftKey) {
+					if (st.ungroupSelectedTarget()) return
 					const doc = getActiveDocument(st)
-					const sel = doc.layers.find((l) => l.id === doc.selectedLayerId)
-					if (sel?.groupId) st.ungroupLayers(sel.groupId)
+					const selectedGroupAttr = document
+						.querySelector<HTMLElement>('[data-layer-group-drop][aria-selected="true"]')
+						?.getAttribute('data-layer-group-drop')
+					const groupId =
+						selectedGroupAttr || doc.layers.find((l) => l.id === doc.selectedLayerId)?.groupId
+					if (groupId) st.ungroupLayers(groupId)
 				} else {
 					st.groupSelectedLayers()
 				}
@@ -906,6 +1485,43 @@ function StudioShell() {
 			if (mod && e.key.toLowerCase() === 'j') {
 				e.preventDefault()
 				const st = useStudioStore.getState()
+				// Illustrator Vector Path Join (Ctrl+J) & Average (Alt+Ctrl+J) when in Direct Select / Pen!
+				if (st.activeTool === 'direct-select' || st.activeTool === 'pen') {
+					const doc = getActiveDocument(st)
+					const sel = doc.layers.find((l) => l.id === doc.selectedLayerId)
+					if (sel?.shapeSpec && !sel.locked) {
+						const basePath = sel.shapeSpec.path ?? convertShapeSpecToPath(sel.shapeSpec)
+						if (e.altKey && st.selectedNodeIds.length >= 2) {
+							const avg = averageSelectedNodes(
+								structuredClone(basePath),
+								st.selectedNodeIds,
+								'both'
+							)
+							if (avg.count >= 2) {
+								st.updateVectorPathSpec(sel.id, avg.spec, {
+									reframe: true,
+									commit: true,
+									label: 'Average Anchors'
+								})
+								showToast(`Averaged ${avg.count} anchors`, 'success')
+								return
+							}
+						}
+						if (!e.altKey && basePath.subPaths.some((sp) => !sp.closed)) {
+							const joined = joinSelectedEndpoints(structuredClone(basePath), st.selectedNodeIds)
+							if (joined.joined) {
+								st.setSelectedNodeIds([])
+								st.updateVectorPathSpec(sel.id, joined.spec, {
+									reframe: true,
+									commit: true,
+									label: 'Join Path'
+								})
+								showToast('Joined open endpoints', 'success')
+								return
+							}
+						}
+					}
+				}
 				if (st.activeSelection) {
 					void st.duplicateSelectionToLayer()
 				} else {
@@ -914,9 +1530,29 @@ function StudioShell() {
 				}
 				return
 			}
+			// Illustrator Vector Clipping Mask (Ctrl+7 / Alt+Ctrl+7)
+			if (mod && e.key === '7') {
+				e.preventDefault()
+				const st = useStudioStore.getState()
+				if (e.altKey) st.releaseVectorClippingMask()
+				else st.makeVectorClippingMask()
+				return
+			}
+			// Illustrator Compound Path (Ctrl+8 / Alt+Shift+Ctrl+8)
+			if (mod && e.key === '8') {
+				e.preventDefault()
+				const st = useStudioStore.getState()
+				if (e.altKey && e.shiftKey) st.releaseCompoundPath()
+				else st.makeCompoundPath()
+				return
+			}
 			if (mod && e.key.toLowerCase() === 'd') {
 				e.preventDefault()
 				const st = useStudioStore.getState()
+				if (e.altKey && e.shiftKey) {
+					st.setTransformEachDialogOpen(!st.transformEachDialogOpen)
+					return
+				}
 				if (st.activeSelection) {
 					st.setActiveSelection(null)
 				} else {
@@ -934,6 +1570,12 @@ function StudioShell() {
 				}
 				const doc = getActiveDocument(st)
 				const sel = doc.layers.find((l) => l.id === doc.selectedLayerId)
+				if (!e.shiftKey && sel?.vectorMask && st.layerEditTarget === 'vector-mask') {
+					e.preventDefault()
+					st.toggleLayerVectorMaskInverted(sel.id)
+					showToast('Inverted vector mask', 'info')
+					return
+				}
 				if (
 					!e.shiftKey &&
 					sel?.maskDataUrl &&
@@ -949,14 +1591,32 @@ function StudioShell() {
 			}
 			if (mod && e.key === ']') {
 				e.preventDefault()
-				const ids = getSelectedLayerIds(useStudioStore.getState())
-				if (ids.length > 0) moveLayersOrder(ids, 'up')
+				const st = useStudioStore.getState()
+				const ids = getSelectedLayerIds(st)
+				if (ids.length > 0) {
+					if (e.shiftKey) {
+						const doc = getActiveDocument(st)
+						const top = doc.layers[doc.layers.length - 1]
+						if (top) st.reorderLayersToTarget(ids, top.id, 'above')
+					} else {
+						moveLayersOrder(ids, 'up')
+					}
+				}
 				return
 			}
 			if (mod && e.key === '[') {
 				e.preventDefault()
-				const ids = getSelectedLayerIds(useStudioStore.getState())
-				if (ids.length > 0) moveLayersOrder(ids, 'down')
+				const st = useStudioStore.getState()
+				const ids = getSelectedLayerIds(st)
+				if (ids.length > 0) {
+					if (e.shiftKey) {
+						const doc = getActiveDocument(st)
+						const bottom = doc.layers[0]
+						if (bottom) st.reorderLayersToTarget(ids, bottom.id, 'below')
+					} else {
+						moveLayersOrder(ids, 'down')
+					}
+				}
 				return
 			}
 
@@ -1071,6 +1731,71 @@ function StudioShell() {
 				const openDialog = document.querySelector('dialog[open]')
 				if (!openDialog) {
 					const st = useStudioStore.getState()
+					if (st.shapeBuilderActive) {
+						e.preventDefault()
+						st.setShapeBuilderActive(false)
+						return
+					}
+					if (st.widthToolActive) {
+						e.preventDefault()
+						st.setWidthToolActive(false)
+						return
+					}
+					if (st.recolorDialogOpen) {
+						e.preventDefault()
+						st.setRecolorDialogOpen(false)
+						return
+					}
+					if (st.offsetPathDialogOpen) {
+						e.preventDefault()
+						st.setOffsetPathDialogOpen(false)
+						return
+					}
+					if (st.transformEachDialogOpen) {
+						e.preventDefault()
+						st.setTransformEachDialogOpen(false)
+						return
+					}
+					if (st.imageTracePanelOpen) {
+						e.preventDefault()
+						st.setImageTracePanelOpen(false)
+						return
+					}
+					if (st.symbolsPanelOpen) {
+						e.preventDefault()
+						st.setSymbolsPanelOpen(false)
+						return
+					}
+					if (st.graphDataPanelOpen) {
+						e.preventDefault()
+						st.setGraphDataPanelOpen(false)
+						return
+					}
+					if (st.blendPickFirstLayerId) {
+						e.preventDefault()
+						st.setBlendPickFirstLayerId(null)
+						return
+					}
+					if (st.vectorMeshMode) {
+						e.preventDefault()
+						st.setVectorMeshMode(false)
+						return
+					}
+					if (st.livePaintActive) {
+						e.preventDefault()
+						st.setLivePaintActive(false)
+						return
+					}
+					if (st.vectorIsolation) {
+						e.preventDefault()
+						st.exitVectorIsolation(0)
+						return
+					}
+					if (st.selectedVectorTargets.length > 0) {
+						e.preventDefault()
+						st.clearVectorTargets()
+						return
+					}
 					if (st.activeTool === 'crop') {
 						e.preventDefault()
 						st.cancelActiveCrop()
@@ -1105,6 +1830,66 @@ function StudioShell() {
 				const openDialog = document.querySelector('dialog[open]')
 				if (!openDialog) {
 					const st = useStudioStore.getState()
+					if (st.shapeBuilderActive) {
+						e.preventDefault()
+						st.setShapeBuilderActive(false)
+						return
+					}
+					if (st.widthToolActive) {
+						e.preventDefault()
+						st.setWidthToolActive(false)
+						return
+					}
+					if (st.recolorDialogOpen) {
+						e.preventDefault()
+						st.setRecolorDialogOpen(false)
+						return
+					}
+					if (st.offsetPathDialogOpen) {
+						e.preventDefault()
+						st.setOffsetPathDialogOpen(false)
+						return
+					}
+					if (st.transformEachDialogOpen) {
+						e.preventDefault()
+						st.setTransformEachDialogOpen(false)
+						return
+					}
+					if (st.imageTracePanelOpen) {
+						e.preventDefault()
+						st.setImageTracePanelOpen(false)
+						return
+					}
+					if (st.symbolsPanelOpen) {
+						e.preventDefault()
+						st.setSymbolsPanelOpen(false)
+						return
+					}
+					if (st.graphDataPanelOpen) {
+						e.preventDefault()
+						st.setGraphDataPanelOpen(false)
+						return
+					}
+					if (st.blendPickFirstLayerId) {
+						e.preventDefault()
+						st.setBlendPickFirstLayerId(null)
+						return
+					}
+					if (st.vectorMeshMode) {
+						e.preventDefault()
+						st.setVectorMeshMode(false)
+						return
+					}
+					if (st.livePaintActive) {
+						e.preventDefault()
+						st.setLivePaintActive(false)
+						return
+					}
+					if (st.vectorIsolation) {
+						e.preventDefault()
+						st.exitVectorIsolation(0)
+						return
+					}
 					if (st.activeTool === 'crop') {
 						e.preventDefault()
 						st.applyActiveCrop()
@@ -1161,6 +1946,13 @@ function StudioShell() {
 						return
 					}
 				}
+				if (st.selectedVectorTargets.some((t) => t.kind === 'node')) {
+					e.preventDefault()
+					if (st.deleteSelectedVectorTargets()) {
+						showToast('Deleted vector object', 'info')
+					}
+					return
+				}
 				if (st.activeSelection) {
 					e.preventDefault()
 					void st.clearSelectedRegion()
@@ -1178,6 +1970,7 @@ function StudioShell() {
 				return
 			}
 			if (e.key.startsWith('Arrow')) {
+				if (activeEl?.closest('[role="slider"], [role="application"], [role="tablist"]')) return
 				const st = useStudioStore.getState()
 				const step = e.shiftKey ? 10 : 1
 				const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0
@@ -1208,6 +2001,11 @@ function StudioShell() {
 						return
 					}
 				}
+				if (st.selectedVectorTargets.some((t) => t.kind === 'node')) {
+					e.preventDefault()
+					st.translateSelectedVectorTargets(dx, dy, true)
+					return
+				}
 				const ids = getSelectedLayerIds(st)
 				if (ids.length > 0) {
 					e.preventDefault()
@@ -1233,7 +2031,9 @@ function StudioShell() {
 			if (e.key === '[') {
 				const st = useStudioStore.getState()
 				const doc = getActiveDocument(st)
-				if (
+				if (st.activeTool === 'symbol-sprayer') {
+					st.setSymbolSprayerOptions({ radius: st.symbolSprayerRadius - 12 })
+				} else if (
 					(st.activeTool === 'marquee' || st.activeTool === 'smart-select') &&
 					st.marqueeShape === 'smart-brush'
 				) {
@@ -1250,7 +2050,9 @@ function StudioShell() {
 			if (e.key === ']') {
 				const st = useStudioStore.getState()
 				const doc = getActiveDocument(st)
-				if (
+				if (st.activeTool === 'symbol-sprayer') {
+					st.setSymbolSprayerOptions({ radius: st.symbolSprayerRadius + 12 })
+				} else if (
 					(st.activeTool === 'marquee' || st.activeTool === 'smart-select') &&
 					st.marqueeShape === 'smart-brush'
 				) {
@@ -1264,8 +2066,43 @@ function StudioShell() {
 				}
 				return
 			}
+			if (e.code === 'Backquote' && !mod && !e.altKey) {
+				const st = useStudioStore.getState()
+				if (st.activeTool === 'paint' || st.activeTool === 'eraser') {
+					e.preventDefault()
+					useBrushLibraryStore.getState().setQuickEraseHeld(true)
+					return
+				}
+			}
 			if (!mod && !e.altKey && !e.shiftKey && /^[0-9]$/.test(e.key)) {
 				const st = useStudioStore.getState()
+				if (
+					st.activeTool === 'perspective-grid' &&
+					(e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4')
+				) {
+					e.preventDefault()
+					const planeMap = { '1': 'left', '2': 'right', '3': 'floor', '4': 'none' } as const
+					st.setPerspectiveActivePlane(planeMap[e.key])
+					return
+				}
+				if (st.activeTool === 'paint' || st.activeTool === 'eraser') {
+					const lib = useBrushLibraryStore.getState()
+					const hit = lib.findPresetByHotkey(e.key)
+					if (hit) {
+						e.preventDefault()
+						lib.selectPreset(hit.id)
+						st.setBrush({
+							size: hit.tip.size,
+							hardness: hit.tip.hardness,
+							opacity: hit.opacity,
+							flow: hit.flow,
+							spacing: hit.tip.spacing,
+							smoothing: hit.stabilization.strength
+						})
+						showToast(`Brush: ${hit.name}`, 'info')
+						return
+					}
+				}
 				const ids = getSelectedLayerIds(st)
 				if (ids.length > 0) {
 					e.preventDefault()
@@ -1276,7 +2113,7 @@ function StudioShell() {
 				}
 				return
 			}
-			if (e.key === '\\' && !mod && !e.altKey) {
+			if (e.key.toLowerCase() === 'q' && !mod && !e.altKey && !e.shiftKey) {
 				e.preventDefault()
 				useStudioStore.getState().toggleMaskRubylithOverlay()
 				return
@@ -1305,99 +2142,54 @@ function StudioShell() {
 			const k = e.key.toLowerCase()
 			if (!mod && !e.altKey) {
 				const st = useStudioStore.getState()
-				const selectIfAllowed = (tool: ToolId) => {
-					if (isToolAvailableInWorkflow(tool, st.workspaceMode)) {
-						setActiveTool(tool)
-						if (tool === 'text') st.setInspectorTab('layer')
-						else if (tool === 'light') st.setInspectorTab('relight')
+				const curDoc = getActiveDocument(st)
+				const selIds = getSelectedLayerIds(st)
+				const effectiveCraft = resolveEffectiveCraft(curDoc.layers, selIds, st.railCraftOverride)
+				const keymapMode = st.settings.keymapMode ?? 'auto'
+				const resolved = resolveAdaptiveHotkeyTool(
+					k,
+					e.shiftKey,
+					effectiveCraft,
+					keymapMode,
+					st.activeTool,
+					st.workspaceMode
+				)
+				if (resolved) {
+					const targetTool = resolved.tool
+					if (targetTool === 'pixel-pencil') {
+						if (resolved.cycleVariant) {
+							st.setPixelPencilOptions({ size: cyclePixelPencilSize(st.pixelPencilSize) })
+						}
+						if (
+							isToolAvailableInWorkflow('pixel-pencil', st.workspaceMode) ||
+							curDoc.pixelArtMode
+						) {
+							setActiveTool('pixel-pencil')
+						}
+						return
 					}
-				}
-				if (k === 'm') {
-					if (e.shiftKey && st.activeTool === 'marquee') {
-						st.setMarqueeKind(cycleMarqueeKind(st.marqueeKind))
+					if (resolved.cycleVariant) {
+						if (targetTool === 'marquee') st.setMarqueeKind(cycleMarqueeKind(st.marqueeKind))
+						else if (targetTool === 'lasso') st.setLassoKind(cycleLassoKind(st.lassoKind))
+						else if (targetTool === 'smart-select')
+							st.setSmartSelectKind(cycleSmartSelectKind(st.smartSelectKind))
+						else if (targetTool === 'eraser') st.setEraserMode(cycleEraserMode(st.eraserMode))
+						else if (targetTool === 'fill')
+							st.setFillOptions({ mode: cycleFillToolMode(st.fillToolMode) })
+						else if (targetTool === 'pen') st.setPenMode(cyclePenMode(st.penMode))
+						else if (targetTool === 'shape')
+							st.setShapeOptions({ kind: cycleShapeKind(st.shapeKind) })
+						else if (targetTool === 'heal')
+							st.setRetouchOptions({ healMode: cycleHealMode(st.healMode) })
+						else if (targetTool === 'tone-brush')
+							st.setRetouchOptions({ toneBrushMode: cycleToneBrushMode(st.toneBrushMode) })
 					}
-					selectIfAllowed('marquee')
-					return
-				}
-				if (k === 'l') {
-					if (e.shiftKey && st.activeTool === 'lasso') {
-						st.setLassoKind(cycleLassoKind(st.lassoKind))
-					}
-					selectIfAllowed('lasso')
-					return
-				}
-				if (k === 'w') {
-					if (e.shiftKey && st.activeTool === 'smart-select') {
-						st.setSmartSelectKind(cycleSmartSelectKind(st.smartSelectKind))
-					}
-					selectIfAllowed('smart-select')
-					return
-				}
-				if (k === 'e') {
-					if (e.shiftKey && st.activeTool === 'eraser') {
-						st.setEraserMode(cycleEraserMode(st.eraserMode))
-					}
-					selectIfAllowed('eraser')
-					return
-				}
-				if (k === 'g') {
-					if (e.shiftKey && st.activeTool === 'fill') {
-						st.setFillOptions({ mode: cycleFillToolMode(st.fillToolMode) })
-					}
-					selectIfAllowed('fill')
-					return
-				}
-				if (k === 'p') {
-					if (e.shiftKey && st.activeTool === 'pen') {
-						st.setPenMode(cyclePenMode(st.penMode))
-					}
-					selectIfAllowed('pen')
-					return
-				}
-				if (k === 'u') {
-					if (e.shiftKey && st.activeTool === 'shape') {
-						st.setShapeOptions({ kind: cycleShapeKind(st.shapeKind) })
-					}
-					selectIfAllowed('shape')
-					return
-				}
-				if (k === 'n') {
-					if (e.shiftKey && st.activeTool === 'pixel-pencil') {
-						st.setPixelPencilOptions({ size: cyclePixelPencilSize(st.pixelPencilSize) })
-					}
-					const curDoc = getActiveDocument(st)
-					if (isToolAvailableInWorkflow('pixel-pencil', st.workspaceMode) || curDoc.pixelArtMode) {
-						setActiveTool('pixel-pencil')
+					if (isToolAvailableInWorkflow(targetTool, st.workspaceMode)) {
+						setActiveTool(targetTool)
+						if (targetTool === 'text') st.setInspectorTab('layer')
+						else if (targetTool === 'light') st.setInspectorTab('relight')
 					}
 					return
-				}
-				if (k === 'j') {
-					if (e.shiftKey && st.activeTool === 'heal') {
-						st.setRetouchOptions({ healMode: cycleHealMode(st.healMode) })
-					}
-					selectIfAllowed('heal')
-					return
-				}
-				if (k === 'o') {
-					if (e.shiftKey && st.activeTool === 'tone-brush') {
-						st.setRetouchOptions({ toneBrushMode: cycleToneBrushMode(st.toneBrushMode) })
-					}
-					selectIfAllowed('tone-brush')
-					return
-				}
-				const toolMap: Record<string, ToolId> = {
-					v: 'select',
-					a: 'direct-select',
-					c: 'crop',
-					b: 'paint',
-					t: 'text',
-					k: 'light',
-					i: 'eyedropper',
-					h: 'hand',
-					z: 'zoom'
-				}
-				if (k in toolMap) {
-					selectIfAllowed(toolMap[k]!)
 				}
 			}
 		}
@@ -1411,12 +2203,25 @@ function StudioShell() {
 			e.preventDefault()
 		}
 
+		const onKeyUp = (e: KeyboardEvent) => {
+			if (e.code === 'Backquote') {
+				useBrushLibraryStore.getState().setQuickEraseHeld(false)
+			}
+		}
+		const onWindowBlur = () => {
+			useBrushLibraryStore.getState().setQuickEraseHeld(false)
+		}
+
 		window.addEventListener('keydown', onKeyDown)
+		window.addEventListener('keyup', onKeyUp)
+		window.addEventListener('blur', onWindowBlur)
 		window.addEventListener('wheel', onGlobalWheel, { passive: false })
 		window.addEventListener('gesturestart', onGesture, { passive: false })
 		window.addEventListener('gesturechange', onGesture, { passive: false })
 		return () => {
 			window.removeEventListener('keydown', onKeyDown)
+			window.removeEventListener('keyup', onKeyUp)
+			window.removeEventListener('blur', onWindowBlur)
 			window.removeEventListener('wheel', onGlobalWheel)
 			window.removeEventListener('gesturestart', onGesture)
 			window.removeEventListener('gesturechange', onGesture)
@@ -1436,13 +2241,25 @@ function StudioShell() {
 	}
 
 	const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
-		setDraggingFile(false)
+		setDropOverlay(null)
 		if (!isExternalFileDrag(e.dataTransfer)) return
 		e.preventDefault()
 		const files = e.dataTransfer.files
-		if (!files || files.length === 0) return
+		if (!files || files.length === 0) {
+			lastHoverTargetRef.current = null
+			return
+		}
+		const rawTarget = resolveFileDropZone(e.clientX, e.clientY)
+		const fallbackTarget = lastHoverTargetRef.current
+		lastHoverTargetRef.current = null
+		const dropTarget = rawTarget.zone === 'default' && fallbackTarget ? fallbackTarget : rawTarget
+		// Non-destructive default: images open in a new tab unless explicitly dropped onto a viewport pane.
+		const openImagesAsTabs = dropTarget.zone !== 'view'
+		if (dropTarget.paneId) {
+			useStudioStore.getState().focusViewportPane(dropTarget.paneId)
+		}
 		for (const file of Array.from(files)) {
-			if (file.name.toLowerCase().endsWith('.imagelab')) {
+			if (isProjectFileName(file.name)) {
 				try {
 					const buf = new Uint8Array(await file.arrayBuffer())
 					const loaded = await loadProjectContainerAsync(buf)
@@ -1461,15 +2278,63 @@ function StudioShell() {
 				} catch (err) {
 					showToast(err instanceof Error ? err.message : 'Failed to open PSD file', 'error')
 				}
-			} else if (file.type.startsWith('image/')) {
+			} else if (isRawFileName(file.name)) {
+				try {
+					const loaded = await importRawSourceToDocument({ name: file.name, file })
+					addDocument(loaded)
+					showToast(`Developed RAW ${file.name}`, 'success')
+				} catch (err) {
+					showToast(err instanceof Error ? err.message : 'Failed to decode Camera RAW', 'error')
+				}
+			} else if (
+				file.type.startsWith('image/') ||
+				/\.(png|jpe?g|webp|avif|gif|bmp|svg|tiff?|jfif)$/i.test(file.name)
+			) {
 				const dataUrl = await fileToDataUrl(file)
+				const stNow = useStudioStore.getState()
+				if (
+					dropTarget.zone === 'view' &&
+					stNow.workspaceMode === 'generate' &&
+					stNow.generateStageMode === 'pixel'
+				) {
+					const forge = useSpriteWorldStore.getState()
+					const cleanLabel = file.name.replace(/\.[^.]+$/, '') || 'reference'
+					if (forge.activeTab === 'bible') {
+						stNow.addReference({
+							label: cleanLabel,
+							role: 'style',
+							dataUrl,
+							enabled: true
+						})
+						showToast(`Added "${cleanLabel}" to Moodboard`, 'success')
+					} else if (forge.selectedAssetId) {
+						await forge.uploadManualPng(forge.selectedAssetId, dataUrl, forge.selectedSubId)
+					} else {
+						stNow.addReference({
+							label: cleanLabel,
+							role: 'style',
+							dataUrl,
+							enabled: true
+						})
+						showToast(`Added "${cleanLabel}" to Moodboard`, 'success')
+					}
+					continue
+				}
 				const dims = await measureImageDataUrl(dataUrl)
-				addRasterLayer({
-					name: file.name,
-					srcDataUrl: dataUrl,
-					width: dims.width,
-					height: dims.height
-				})
+				if (openImagesAsTabs) {
+					addDocument(
+						createDocumentFromImages([
+							{ name: file.name, srcDataUrl: dataUrl, width: dims.width, height: dims.height }
+						])
+					)
+				} else {
+					addRasterLayer({
+						name: file.name,
+						srcDataUrl: dataUrl,
+						width: dims.width,
+						height: dims.height
+					})
+				}
 			}
 		}
 	}
@@ -1481,11 +2346,14 @@ function StudioShell() {
 				onDragOver={(e) => {
 					if (!isExternalFileDrag(e.dataTransfer)) return
 					e.preventDefault()
-					if (!draggingFile) setDraggingFile(true)
+					e.dataTransfer.dropEffect = 'copy'
+					const next = resolveFileDropZone(e.clientX, e.clientY)
+					applyDropOverlay(next, inferBrowserDragKind(e.dataTransfer))
 				}}
 				onDragLeave={(e) => {
 					if (e.relatedTarget && e.currentTarget.contains(e.relatedTarget as Node)) return
-					setDraggingFile(false)
+					setDropOverlay(null)
+					lastHoverTargetRef.current = null
 				}}
 				onDrop={(e) => void handleDrop(e)}
 				className="bg-well text-ink relative flex h-dvh w-screen flex-col overflow-hidden"
@@ -1496,12 +2364,12 @@ function StudioShell() {
 				{/* Main Studio Stage with Photoshop-Style Dockable Columns, Split Views & Floating Windows */}
 				<DockDragProvider>
 					<main className="relative flex min-h-0 flex-1 overflow-hidden">
-						{!zenMode && <ToolRail />}
+						{!zenMode && !isSpriteForgeStage && <ToolRail />}
 						<div
 							data-dock-stage="true"
-							className={`relative flex min-w-0 flex-1 overflow-hidden ${zenMode ? 'p-1' : 'gap-2 p-2'}`}
+							className={`relative flex min-w-0 flex-1 overflow-hidden ${zenMode || isSpriteForgeStage ? 'p-1' : 'gap-2 p-2'}`}
 						>
-							<DockColumnView side="left" />
+							{!isSpriteForgeStage && <DockColumnView side="left" />}
 							<div className="relative flex min-w-0 flex-1 overflow-hidden">
 								<ViewportWorkspace />
 								{zenMode && (
@@ -1514,22 +2382,99 @@ function StudioShell() {
 									</button>
 								)}
 							</div>
-							<DockColumnView side="right" />
+							{!isSpriteForgeStage && <DockColumnView side="right" />}
 						</div>
 
-						<FloatingDockView />
-
-						{draggingFile && (
-							<div className="bg-accent-soft border-accent pointer-events-none absolute inset-4 z-50 flex items-center justify-center rounded-lg border-2 border-dashed">
-								<span className="bg-surface rounded px-4 py-2 text-sm font-medium">
-									{isTauriRuntime()
-										? 'Drop .imagelab, .psd, image, or shoot folder to import'
-										: 'Drop .imagelab, .psd, or image file to import'}
-								</span>
-							</div>
-						)}
+						{!isSpriteForgeStage && <FloatingDockView />}
 					</main>
 				</DockDragProvider>
+
+				{dropOverlay &&
+					(() => {
+						const isLayerCapable =
+							dropOverlay.dragKind === 'image' || dropOverlay.dragKind === 'mixed'
+						const showTabGuide = Boolean(dropOverlay.tabRect)
+						const showViewGuide = isLayerCapable && Boolean(dropOverlay.viewRect)
+						const tabActive = !showViewGuide || dropOverlay.zone !== 'view'
+						const viewActive = showViewGuide && dropOverlay.zone === 'view'
+						const tabLabel =
+							dropOverlay.dragKind === 'folder'
+								? 'Drop to open shoot folder'
+								: dropOverlay.dragKind === 'mixed'
+									? tabActive
+										? 'Drop to open files & shoot folder'
+										: 'Open in new tab'
+									: tabActive
+										? 'Drop to open in new tab'
+										: 'Open in new tab'
+						const viewLabel = isSpriteForgeStage
+							? viewActive
+								? 'Drop to import into Sprite Forge'
+								: 'Import into Sprite Forge'
+							: viewActive
+								? 'Drop to add as layer'
+								: 'Add as layer'
+
+						return (
+							<div className="pointer-events-none fixed inset-0 z-[95]">
+								{showTabGuide && dropOverlay.tabRect && (
+									<div
+										style={{
+											left: dropOverlay.tabRect.left,
+											top: Math.max(2, dropOverlay.tabRect.top + 2),
+											width: dropOverlay.tabRect.width,
+											height: Math.max(22, dropOverlay.tabRect.height - 4)
+										}}
+										className={`fixed flex items-center justify-center rounded border-dashed transition-colors duration-100 ${
+											tabActive
+												? 'bg-accent-soft border-accent border-2 shadow-sm'
+												: 'border-border-strong/75 bg-surface/15 border'
+										}`}
+									>
+										<span
+											className={`rounded px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors duration-100 ${
+												tabActive
+													? 'bg-surface text-ink border-border-strong/70 border font-semibold shadow-sm'
+													: 'bg-surface/90 text-ink-muted border-border-subtle/80 border'
+											}`}
+										>
+											{tabLabel}
+										</span>
+									</div>
+								)}
+								{showViewGuide && dropOverlay.viewRect && (
+									<div
+										style={{
+											left: dropOverlay.viewRect.left + 6,
+											top: dropOverlay.viewRect.top + 6,
+											width: Math.max(40, dropOverlay.viewRect.width - 12),
+											height: Math.max(40, dropOverlay.viewRect.height - 12)
+										}}
+										className={`fixed flex items-center justify-center rounded-lg border-dashed transition-colors duration-100 ${
+											viewActive
+												? 'bg-accent-soft border-accent border-2'
+												: 'border-border-strong/75 bg-surface/15 border'
+										}`}
+									>
+										<span
+											className={`rounded px-3.5 py-1 text-xs font-medium whitespace-nowrap transition-colors duration-100 ${
+												viewActive
+													? 'bg-surface text-ink border-border-strong/70 border font-semibold shadow-sm'
+													: 'bg-surface/90 text-ink-muted border-border-subtle/80 border'
+											}`}
+										>
+											{viewLabel}
+										</span>
+									</div>
+								)}
+								{!showTabGuide && !showViewGuide && (
+									<div className="bg-surface text-ink border-border-strong/70 fixed top-3 left-1/2 -translate-x-1/2 rounded border px-3.5 py-1 text-xs font-medium shadow-sm">
+										{tabLabel}
+									</div>
+								)}
+							</div>
+						)
+					})()}
 
 				{!zenMode && <ShootFilmstripDrawer />}
 				{!zenMode && <BottomBar commandInputRef={commandInputRef} />}
@@ -1540,6 +2485,15 @@ function StudioShell() {
 					{cropDialogOpen && <CropResizeDialog />}
 					{patternDialogOpen && <PatternDialog />}
 					{proceduralDialogOpen && <ProceduralStudioDialog />}
+					{filterGalleryOpen && <FilterGalleryDialog />}
+					{recolorDialogOpen && <RecolorArtworkPanel />}
+					{offsetPathDialogOpen && <OffsetPathPanel />}
+					{transformEachDialogOpen && <TransformEachPanel />}
+					{imageTracePanelOpen && <ImageTracePanel />}
+					{symbolsPanelOpen && <SymbolsPanel />}
+					{graphDataPanelOpen && <GraphDataPanel />}
+					{layerStyleDialogState && <LayerStyleDialog />}
+					{brushStudioOpen && <BrushStudioDialog />}
 					{convertDialogState && <ConvertLayerDialog />}
 					{exportOpen && <ExportDialog />}
 					{shortcutsOpen && <ShortcutsDialog />}
@@ -1556,7 +2510,7 @@ function StudioShell() {
 								? 'border-danger text-danger'
 								: toast.tone === 'success'
 									? 'border-emerald text-emerald'
-									: 'border-accent text-ink'
+									: 'border-border-strong text-ink'
 						}`}
 					>
 						{toast.message}

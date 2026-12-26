@@ -2,12 +2,15 @@
 // ----------------------------
 // Description: Photoshop-smart New Document dialog with Blank Canvas (custom W/H, px/mm/cm/in,
 // DPI, orientation swap, curated format sizes, backdrop) and From Image / File (drop, browse,
-// clipboard paste, .imagelab open, and single/multi-layer document creation).
+// clipboard paste, .ilb/.imagelab open, and single/multi-layer document creation).
 
 import { ArrowLeftRight, Clipboard, Sparkles, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { isProjectFileName, PROJECT_FILE_ACCEPT } from '../../lib/container'
 import { loadProjectContainerAsync } from '../../lib/containerClient'
 import { formatPsdImportToast, importPsdToDocument, isPsdFileName } from '../../lib/psdInterop'
+import { isRawFileName } from '../../lib/raw/rawFormats'
+import { importRawSourceToDocument, RAW_FILE_ACCEPT } from '../../lib/raw/rawImport'
 import {
 	CANVAS_FORMAT_TEMPLATES,
 	createCustomDocument,
@@ -93,7 +96,7 @@ export function NewDocDialog() {
 
 		const newStaged: StagedImage[] = []
 		for (const file of list) {
-			if (file.name.toLowerCase().endsWith('.imagelab')) {
+			if (isProjectFileName(file.name)) {
 				try {
 					const buf = new Uint8Array(await file.arrayBuffer())
 					const loaded = await loadProjectContainerAsync(buf)
@@ -117,6 +120,18 @@ export function NewDocDialog() {
 					return
 				} catch (err) {
 					showToast(err instanceof Error ? err.message : 'Failed to open PSD file', 'error')
+				}
+				continue
+			}
+			if (isRawFileName(file.name)) {
+				try {
+					const loaded = await importRawSourceToDocument({ name: file.name, file })
+					addDocument(loaded)
+					showToast(`Developed RAW ${file.name}`, 'success')
+					dialogRef.current?.close()
+					return
+				} catch (err) {
+					showToast(err instanceof Error ? err.message : 'Failed to decode Camera RAW', 'error')
 				}
 				continue
 			}
@@ -340,18 +355,20 @@ export function NewDocDialog() {
 										key={tpl.id}
 										type="button"
 										onClick={() => applyTemplate(tpl)}
-										className={`flex items-center gap-2.5 rounded border p-2.5 text-left transition-colors ${isActive
-											? 'border-accent bg-accent-soft'
-											: 'bg-panel border-border-subtle hover:border-border-strong'
-											}`}
+										className={`flex items-center gap-2.5 rounded border p-2.5 text-left transition-colors ${
+											isActive
+												? 'border-transparent bg-accent-soft'
+												: 'bg-panel border-border-subtle hover:border-border-strong'
+										}`}
 									>
 										<div className="flex h-8 w-8 shrink-0 items-center justify-center">
 											<span
 												style={{ width: boxW, height: boxH }}
-												className={`block rounded-[2px] border ${isActive
-													? 'border-accent bg-accent/15'
-													: 'border-border-strong bg-surface'
-													}`}
+												className={`block rounded-[2px] border ${
+													isActive
+														? 'border-transparent bg-accent/15'
+														: 'border-border-strong bg-surface'
+												}`}
 												aria-hidden="true"
 											/>
 										</div>
@@ -458,10 +475,11 @@ export function NewDocDialog() {
 												key={presetDpi}
 												type="button"
 												onClick={() => setDpi(presetDpi)}
-												className={`rounded px-1.5 py-0.5 text-[10px] ${dpi === presetDpi
-													? 'bg-accent-soft text-accent font-semibold'
-													: 'text-ink-muted hover:bg-hover'
-													}`}
+												className={`rounded px-1.5 py-0.5 text-[10px] ${
+													dpi === presetDpi
+														? 'bg-accent-soft text-accent font-semibold'
+														: 'text-ink-muted hover:bg-hover'
+												}`}
 											>
 												{presetDpi}
 											</button>
@@ -498,10 +516,11 @@ export function NewDocDialog() {
 											aria-pressed={bg === sw.value}
 											onClick={() => setBg(sw.value)}
 											style={sw.checker ? undefined : { backgroundColor: sw.value }}
-											className={`h-6 w-6 rounded border ${sw.checker ? 'checker-bg' : ''} ${bg === sw.value
-												? 'border-accent ring-accent ring-1'
-												: 'border-border-strong'
-												}`}
+											className={`h-6 w-6 rounded border ${sw.checker ? 'checker-bg' : ''} ${
+												bg === sw.value
+													? 'border-border-strong ring-border-strong ring-1'
+													: 'border-border-strong'
+											}`}
 										/>
 									))}
 									<input
@@ -543,10 +562,11 @@ export function NewDocDialog() {
 					<button
 						type="button"
 						onClick={() => fileInputRef.current?.click()}
-						className={`flex w-full flex-col items-center justify-center gap-2 rounded border border-dashed px-4 py-6 text-center transition-colors ${dropActive
-							? 'border-accent bg-accent-soft'
-							: 'bg-panel border-border-strong hover:border-accent'
-							}`}
+						className={`flex w-full flex-col items-center justify-center gap-2 rounded border border-dashed px-4 py-6 text-center transition-colors ${
+							dropActive
+								? 'border-transparent bg-accent-soft'
+								: 'bg-panel border-border-strong hover:border-border-strong'
+						}`}
 					>
 						<AtelierIconImg name="image-plus" className="h-7 w-7" />
 						<span className="text-ink-muted max-w-md text-[11.5px]">{t('importDropHint')}</span>
@@ -589,7 +609,7 @@ export function NewDocDialog() {
 						id="newdoc-import-file"
 						name="newdocImportFile"
 						type="file"
-						accept="image/*,.imagelab,.psd"
+						accept={`image/*,${PROJECT_FILE_ACCEPT},.psd,${RAW_FILE_ACCEPT}`}
 						multiple
 						className="hidden"
 						onChange={(e) => {
@@ -658,10 +678,11 @@ export function NewDocDialog() {
 												aria-pressed={importBg === sw.value}
 												onClick={() => setImportBg(sw.value)}
 												style={sw.checker ? undefined : { backgroundColor: sw.value }}
-												className={`h-5 w-5 rounded border ${sw.checker ? 'checker-bg' : ''} ${importBg === sw.value
-													? 'border-accent ring-accent ring-1'
-													: 'border-border-strong'
-													}`}
+												className={`h-5 w-5 rounded border ${sw.checker ? 'checker-bg' : ''} ${
+													importBg === sw.value
+														? 'border-border-strong ring-border-strong ring-1'
+														: 'border-border-strong'
+												}`}
 											/>
 										))}
 									</div>

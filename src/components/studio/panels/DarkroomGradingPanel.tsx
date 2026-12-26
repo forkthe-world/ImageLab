@@ -62,7 +62,7 @@ export function DarkroomGradingPanel() {
 							onClick={() => setPickingWhiteBalance(!pickingWhiteBalance)}
 							className={`flex h-5 items-center gap-1 rounded border px-1.5 text-[10px] ${
 								pickingWhiteBalance
-									? 'bg-accent-soft border-accent text-accent font-semibold'
+									? 'bg-accent-soft border-transparent text-accent font-semibold'
 									: 'border-border-subtle bg-surface hover:bg-hover'
 							}`}
 						>
@@ -76,7 +76,7 @@ export function DarkroomGradingPanel() {
 							onClick={() => setShowClippingZebras(!showClippingZebras)}
 							className={`h-5 rounded border px-1.5 text-[10px] ${
 								showClippingZebras
-									? 'bg-accent-soft border-accent text-accent font-semibold'
+									? 'bg-accent-soft border-transparent text-accent font-semibold'
 									: 'border-border-subtle bg-surface hover:bg-hover'
 							}`}
 						>

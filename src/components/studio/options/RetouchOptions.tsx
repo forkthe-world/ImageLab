@@ -104,7 +104,7 @@ export function RetouchOptions() {
 						type="button"
 						title="AI Magic Remove active selection via Nano Banana 3"
 						onClick={() => void runMagicObjectRemoval(getActiveCompositor())}
-						className="bg-accent-soft border-accent/40 text-accent flex h-5 items-center gap-1 rounded border px-2 text-[10px] font-medium"
+						className="bg-accent-soft border-transparent text-accent flex h-5 items-center gap-1 rounded border px-2 text-[10px] font-medium"
 					>
 						<Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
 						<span>Magic Remove</span>

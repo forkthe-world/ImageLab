@@ -34,7 +34,14 @@ description: >-
 - Workspace autosave uses IndexedDB v2 (`workspacePersistence.ts` + `localFiles.ts`) with asset deduplication; `Settings` supports `keyStorageMode: 'local' | 'session'` and `wipeApiKeys()`.
 - `src/lib/i18n/fr.ts` is strictly typed as `Record<keyof typeof en, string>`.
 
-## 5. Low Cognitive Load & Progressive Teaching (`forkthe.world`)
+## 5. Learned UI Density, Overflow & Modularity Gates (Pass-1 Mandatory)
+
+- **Progressive Disclosure by Default:** Never dump a flat wall of > 6–8 sliders into an inspector tab, filter card, or RAW panel on Pass 1. Surface primary controls upfront and tuck secondary controls under collapsible `More options` / accordion sections with a subtle Burnished Copper modified dot (`bg-accent`).
+- **256px / 288px Zero-Overflow Rule:** Every inspector card and `FloatingOpCard` must set `min-w-0 overflow-x-hidden`. Only render horizontal `.ds-segmented` pills when `options.length <= 2 && totalChars <= 16`; for 3+ options or longer labels, render `.ds-select` (`min-w-0 flex-1`).
+- **Portals vs. Top-Layer Dialogs:** Render custom dropdown popovers inside `overflow-hidden` docks via `createPortal(..., document.body)` with viewport clamping and live hover preview (`BlendModePicker.tsx`). Inside top-layer `<dialog>` modals (`FilterGalleryDialog`), use native `<select>` with `<optgroup>` so menus never render behind the modal top layer.
+- **Monolith Guard:** Do not keep growing `Viewport.tsx`, `compositor.ts`, or `studioStore.ts` inline; extract new pure logic into `src/lib/` (unit-tested in Node) and new UI/pointer modules into focused sibling files.
+
+## 6. Low Cognitive Load & Progressive Teaching (`forkthe.world`)
 
 - _Simple enough to learn naturally, yet deep enough to teach:_ Keep hands flowing between keyboard and mouse with zero condescending chrome. Let progressive discovery—adaptive cursors, hover readouts, live tooltips with hotkeys, and parametric history tiles—quietly sharpen the maker's craft on every session.
 - **Zero-Barrier Creation:** Every local studio tool works immediately at launch with zero accounts, zero paywalls, and instant non-destructive undo/rollback.

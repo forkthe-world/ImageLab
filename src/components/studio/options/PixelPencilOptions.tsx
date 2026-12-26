@@ -1,11 +1,15 @@
 // Pixel Pencil (N) Top Tool Options Strip
 // ---------------------------------------
 // Description: Compact 32px-bar controls for integer 1px/2px pixel-art drawing,
-// Aseprite L-corner pixel-perfect filtering, frame-aware X-mirror, grid toggle, and $0 4f idle strip.
+// Aseprite L-corner pixel-perfect filtering, frame-aware X-mirror, grid toggle,
+// Style Bible ramp swatches, live Sprite Forge return pill, and $0 4f idle strip.
 
-import { Sparkles } from 'lucide-react'
+import { ArrowLeft, Pin, Sparkles } from 'lucide-react'
+import { useState } from 'react'
 import { DOMAIN_PROFILES } from '../../../lib/domainProfiles'
 import { DEFAULT_COZY_16_STYLE_BIBLE } from '../../../lib/oklabPalette'
+import { WORLD_CATALOG_BY_ID } from '../../../lib/spriteCatalog'
+import { decodeForgeLinkId, useSpriteWorldStore } from '../../../store/spriteWorldStore'
 import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
 
 export function PixelPencilOptions() {
@@ -19,18 +23,50 @@ export function PixelPencilOptions() {
 	const setBrush = useStudioStore((s) => s.setBrush)
 	const setPixelPencilOptions = useStudioStore((s) => s.setPixelPencilOptions)
 	const setDocumentPixelArtMode = useStudioStore((s) => s.setDocumentPixelArtMode)
+	const setWorkspaceMode = useStudioStore((s) => s.setWorkspaceMode)
+	const setGenerateStageMode = useStudioStore((s) => s.setGenerateStageMode)
 	const synthesizeLayerIdleStrip = useStudioStore((s) => s.synthesizeLayerIdleStrip)
 
 	const selectedLayer = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId)
+	const linkedCardId = selectedLayer?.pixelSpec?.spriteForgeCardId
+	const linkedInfo = linkedCardId ? decodeForgeLinkId(linkedCardId) : null
+	const linkedItem = linkedInfo ? (WORLD_CATALOG_BY_ID[linkedInfo.itemId] ?? null) : null
+	const linkedState = useSpriteWorldStore((s) =>
+		linkedInfo ? (s.assetStates[linkedInfo.itemId] ?? null) : null
+	)
+	const selectWorldAsset = useSpriteWorldStore((s) => s.selectAsset)
+
 	const profile = DOMAIN_PROFILES[activeDoc.domainProfile ?? 'freeform'] ?? DOMAIN_PROFILES.freeform
 	const bible = activeDoc.styleBible ?? profile.defaultStyleBible ?? DEFAULT_COZY_16_STYLE_BIBLE
-	const quickSwatches = bible.paletteRamps
-		.slice(0, 2)
-		.flatMap((r) => r.colors)
-		.slice(0, 10)
+	const ramps = bible.paletteRamps
+	const [rampIdx, setRampIdx] = useState(0)
+	const safeRampIdx = rampIdx < ramps.length ? rampIdx : 0
+	const activeRamp = ramps[safeRampIdx] ?? null
 
 	return (
 		<div className="flex items-center gap-2 text-[11px] whitespace-nowrap">
+			{linkedItem && linkedInfo && (
+				<>
+					<button
+						type="button"
+						onClick={() => {
+							selectWorldAsset(linkedInfo.itemId, linkedInfo.subId)
+							setWorkspaceMode('generate')
+							setGenerateStageMode('pixel')
+						}}
+						title={`Return to Sprite Forge — pixel edits on "${linkedItem.label}" sync live${linkedState?.pinnedAnchor || linkedItem.isHero ? ' to this Anchor' : ''}`}
+						className="bg-accent-soft text-accent-ink hover:bg-accent/25 flex h-5 items-center gap-1 rounded px-2 text-[10.5px] font-medium transition-colors"
+					>
+						<ArrowLeft className="h-3 w-3" aria-hidden="true" />
+						<span>Sprite Forge</span>
+						{(linkedState?.pinnedAnchor || linkedItem.isHero) && (
+							<Pin className="h-2.5 w-2.5 shrink-0 opacity-85" aria-hidden="true" />
+						)}
+					</button>
+					<span className="bg-border-subtle h-3.5 w-px shrink-0" aria-hidden="true" />
+				</>
+			)}
+
 			<div className="ds-segmented">
 				{([1, 2] as const).map((sz) => (
 					<button
@@ -51,6 +87,8 @@ export function PixelPencilOptions() {
 				title="Strip 90° L-corner doubles on 1px diagonal strokes (Aseprite pixel-perfect)"
 			>
 				<input
+					id="px-opt-perfect"
+					name="pixelPerfect"
 					type="checkbox"
 					checked={pixelPerfectMode}
 					onChange={(e) => setPixelPencilOptions({ pixelPerfect: e.target.checked })}
@@ -63,6 +101,8 @@ export function PixelPencilOptions() {
 				title="Horizontal symmetry across canvas (or per-frame on sprite strips)"
 			>
 				<input
+					id="px-opt-mirror"
+					name="pixelMirrorX"
 					type="checkbox"
 					checked={pixelMirrorX}
 					onChange={(e) => setPixelPencilOptions({ mirrorX: e.target.checked })}
@@ -75,6 +115,8 @@ export function PixelPencilOptions() {
 				title="Show 1px integer grid & sprite frame dividers when zoomed in"
 			>
 				<input
+					id="px-opt-grid"
+					name="pixelGrid"
 					type="checkbox"
 					checked={pixelGridVisible}
 					onChange={(e) => {
@@ -90,6 +132,8 @@ export function PixelPencilOptions() {
 			<span className="bg-border-subtle h-3.5 w-px shrink-0" aria-hidden="true" />
 
 			<input
+				id="px-opt-color"
+				name="pixelColor"
 				type="color"
 				aria-label="Pixel Pencil color"
 				value={brushColor}
@@ -97,23 +141,39 @@ export function PixelPencilOptions() {
 				className="h-5 w-5 shrink-0 cursor-pointer rounded border-0 bg-transparent p-0"
 			/>
 
-			{quickSwatches.length > 0 && (
-				<div className="flex items-center gap-0.5">
-					{quickSwatches.map((hex, i) => (
-						<button
-							key={`${hex}-${i}`}
-							type="button"
-							aria-label={`Swatch ${hex}`}
-							title={hex.toUpperCase()}
-							onClick={() => setBrush({ color: hex })}
-							style={{ backgroundColor: hex }}
-							className={`h-3.5 w-3.5 rounded-[2px] border ${
-								brushColor.toLowerCase() === hex.toLowerCase()
-									? 'border-accent ring-accent ring-1'
-									: 'border-black/20'
-							}`}
-						/>
-					))}
+			{ramps.length > 0 && activeRamp && (
+				<div className="flex items-center gap-1">
+					<select
+						id="px-opt-ramp"
+						name="pixelPaletteRamp"
+						aria-label="Style Bible palette ramp"
+						value={safeRampIdx}
+						onChange={(e) => setRampIdx(Number(e.target.value))}
+						className="bg-panel border-border-subtle text-ink-muted h-5 rounded border px-1 text-[10px]"
+					>
+						{ramps.map((r, i) => (
+							<option key={`${r.name}-${i}`} value={i}>
+								{r.name}
+							</option>
+						))}
+					</select>
+					<div className="flex items-center gap-0.5">
+						{activeRamp.colors.map((hex, i) => (
+							<button
+								key={`${hex}-${i}`}
+								type="button"
+								aria-label={`${activeRamp.name} tone ${i + 1} (${hex})`}
+								title={`${activeRamp.name} #${i + 1} · ${hex.toUpperCase()}`}
+								onClick={() => setBrush({ color: hex })}
+								style={{ backgroundColor: hex }}
+								className={`h-4 w-4 rounded-[2px] border ${
+									brushColor.toLowerCase() === hex.toLowerCase()
+										? 'border-border-strong ring-border-strong ring-1'
+										: 'border-black/25'
+								}`}
+							/>
+						))}
+					</div>
 				</div>
 			)}
 

@@ -273,15 +273,33 @@ export function createDefaultPixelParams(
 	return { ...DOMAIN_PROFILES[profileId].defaultPixelParams }
 }
 
+export type SpriteBlueprintPromptMode =
+	| 'coscaled-single'
+	| 'coscaled-turnaround'
+	| 'coscaled-anim'
+	| 'coscaled-atlas'
+	| 'grass-rim-autotile'
+
+export interface SpritePromptContext {
+	category?: 'character' | 'tile' | 'prop' | 'building' | 'creature' | 'icon' | 'vfx'
+	strictMode?: boolean
+	anchorNames?: string[]
+	moodboardCount?: number
+	blueprintMode?: SpriteBlueprintPromptMode
+	atlasSlotLabels?: string[]
+}
+
 /**
- * Decorates a user prompt with Style Bible rules, grid layout specs, and an optimal solid
- * OKLab chroma-key background color when generating pixel-art sprites or domain packs.
+ * Decorates a user prompt with Style Bible rules, strict orthographic/perspective locks,
+ * category-specific pixel-budget constraints, anchor authority instructions, and an optimal
+ * solid OKLab chroma-key background color when generating pixel-art sprites or domain packs.
  */
 export function buildDomainGuidedPrompt(
 	userPrompt: string,
 	profileId: DomainProfileId,
 	bible: StyleBible | undefined,
-	pixelParams?: PixelPostProcessParams
+	pixelParams?: PixelPostProcessParams,
+	ctx?: SpritePromptContext
 ): { prompt: string; chromaKeyHex?: string } {
 	const profile = DOMAIN_PROFILES[profileId] ?? DOMAIN_PROFILES.freeform
 	const activeBible = bible ?? profile.defaultStyleBible
@@ -289,40 +307,134 @@ export function buildDomainGuidedPrompt(
 		return { prompt: userPrompt }
 	}
 
-	const lines: string[] = [userPrompt.trim()]
+	const strictMode = ctx?.strictMode ?? true
+	const category = ctx?.category
+	const anchorNames = ctx?.anchorNames ?? []
+	const lines: string[] = []
 	let chromaKeyHex: string | undefined
 
+	const perspLower = (activeBible?.perspectiveRule ?? '').toLowerCase()
+	const isIso =
+		profileId === 'pixel-32-iso' || perspLower.includes('2:1') || perspLower.includes('dimetric')
+	const isSide = !isIso && perspLower.includes('side')
+
+	// 1. Lead & Subject
+	if (profile.usesPixelPipeline && pixelParams) {
+		lines.push(
+			`Create an authentic, production-ready ${pixelParams.targetW}x${pixelParams.targetH} native-resolution indie RPG pixel-art sprite.`
+		)
+	}
+	lines.push(`SUBJECT: ${userPrompt.trim()}`)
+
+	// 2. Approved Pack Anchor Authority (overrides moodboard drift)
+	if (anchorNames.length > 0) {
+		lines.push(
+			`APPROVED PACK ANCHORS (HIGHEST PRIORITY): Reference images labeled "APPROVED PACK ANCHOR" (${anchorNames.join(', ')}) are finished sprites from THIS EXACT GAME PACK. Strictly match their pixel cluster size, outline thickness, lighting warmth, shading contrast, saturation, and camera projection. Any Moodboard references are secondary color/theme inspiration ONLY and must NEVER override the anchors' perspective or pixel style.`
+		)
+	}
+
+	// 3. Strict Orthographic / Isometric Alignment Lock
+	if (profile.usesPixelPipeline && strictMode) {
+		if (isIso) {
+			lines.push(
+				'ISOMETRIC ALIGNMENT LOCK (MANDATORY): Strictly follow 2:1 dimetric pixel-art projection (exact 2px across : 1px up staircase diagonals, zero vanishing points, zero flat front-facing walls).'
+			)
+		} else if (isSide) {
+			lines.push(
+				'SIDE-VIEW ALIGNMENT LOCK (MANDATORY): Strictly flat 2D orthographic side-scroller view with horizontal ground plane and vertical walls — zero 3D rotation or foreshortening.'
+			)
+		} else {
+			lines.push(
+				'ORTHOGRAPHIC 3/4 ALIGNMENT LOCK (MANDATORY): Front facades, roof ridges, eaves, doors, chest lids, and shoulders MUST run strictly HORIZONTAL/parallel to the bottom ground line with strictly VERTICAL side walls — ZERO 30-degree or 45-degree isometric diamond rotation, ZERO angled corner perspective, EVEN IF a moodboard reference is isometric.'
+			)
+		}
+	}
+
+	// 4. Category-Specific Composition & Pixel-Budget Rules
+	if (profile.usesPixelPipeline && pixelParams && strictMode) {
+		const isTiny = Math.max(pixelParams.targetW, pixelParams.targetH) <= 24
+		if (pixelParams.seamlessTile || category === 'tile') {
+			const lowerPrompt = userPrompt.toLowerCase()
+			const isMasonryTile =
+				/\b(cobble|stone|brick|flagstone|paver|plank|parquet|tile floor|masonry|slate)\b/.test(
+					lowerPrompt
+				)
+			if (isMasonryTile) {
+				lines.push(
+					`TILE PIXEL BUDGET (MASONRY STRICT): Calm, walkable ${pixelParams.targetW}x${pixelParams.targetH} stone/paved floor tile. Draw ONLY 4–6 chunky rounded irregular stones or planks separated by soft darker mortar/earth crevices using 2–4 harmonious shades from ONE terrain ramp — NEVER high-frequency speckled confetti, NEVER diagonal bands, NEVER unrelated blue/orange/purple accent pixels.`
+				)
+			} else {
+				lines.push(
+					`TILE PIXEL BUDGET (ORGANIC GROUND STRICT): Calm, walkable ${pixelParams.targetW}x${pixelParams.targetH} seamless ground tile. Keep ~85% of the surface a quiet, even, flat base terrain color, accented ONLY by 2–4 sparse, tiny 2-to-3px hand-pixeled surface tufts (e.g. tiny V/W grass blades in one slightly lighter green + one subtle darker root pixel) scattered irregularly. STRICTLY FORBIDDEN: NO diagonal stripes or bands, NO large bright blobs or swooshes, NO circular patches, NO polka-dot grids, NO flowers, NO unrelated accent hues.`
+				)
+			}
+		} else if (category === 'building') {
+			lines.push(
+				'BUILDING COMPOSITION LOCK: Front-facing horizontal-baseline RPG facade filling 82–88% of the frame width/height, strictly horizontal roof eaves and bottom foundation, clear readable door and warm window blocks, crisp simplified shingle bands.'
+			)
+		} else if (category === 'character' || category === 'creature') {
+			lines.push(
+				'CHARACTER COMPOSITION LOCK: Front-facing orthographic RPG sprite filling 80–86% of frame height, clear readable silhouette and head-to-body chibi proportions, crisp 2-pixel dark eyes (never smudged), balanced grounded feet.'
+			)
+		} else if (isTiny) {
+			lines.push(
+				`SMALL SPRITE CLARITY LOCK (${pixelParams.targetW}x${pixelParams.targetH}): Bold, iconic front-facing silhouette filling 78–85% of the frame (keep only 1–2px margin — NEVER shrink into a tiny blurry speck). Use at most 2–3 cohesive material tones with big, immediately recognizable focal shapes and zero micro-grain noise.`
+			)
+		}
+	}
+
+	// 5. Style Bible Rules & Material Ramp Discipline
 	if (activeBible) {
-		lines.push(`Art Direction (${activeBible.name}): ${activeBible.perspectiveRule}`)
+		lines.push(
+			`ART DIRECTION (${activeBible.name}): ${activeBible.summary || activeBible.perspectiveRule}`
+		)
+		lines.push(`PERSPECTIVE RULE: ${activeBible.perspectiveRule}`)
 		if (activeBible.pixelScaleHint) {
-			lines.push(`Target Scale: ${activeBible.pixelScaleHint}.`)
+			lines.push(`TARGET PIXEL SCALE: ${activeBible.pixelScaleHint}.`)
 		}
 		if (activeBible.lightDirection) {
-			lines.push(`Lighting: ${activeBible.lightDirection} ${activeBible.ditheringPolicy}`)
+			lines.push(`LIGHTING & SHADING: ${activeBible.lightDirection} ${activeBible.ditheringPolicy}`)
 		}
+		const outlineText =
+			activeBible.outlineStyle === 'pure_black'
+				? 'crisp 1px pure black #000000 outer pixel outline'
+				: activeBible.outlineStyle === 'none'
+					? 'lineless silhouette separation (zero dark outer outline)'
+					: `crisp 1px hue-shifted dark outer pixel outline anchored around ${activeBible.outlineColor || '#1e191c'}`
+		lines.push(`OUTLINE POLICY: ${outlineText}.`)
 		if (activeBible.simplificationRules.length > 0) {
-			lines.push(`Rules: ${activeBible.simplificationRules.join('; ')}.`)
+			lines.push(`SIMPLIFICATION RULES: ${activeBible.simplificationRules.join('; ')}.`)
 		}
 		const pal = flattenStyleBiblePalette(activeBible)
 		if (pal.length > 0) {
 			const sampleHexes = activeBible.paletteRamps
-				.slice(0, 8)
+				.slice(0, 12)
 				.map((r) => `${r.name}[${r.colors.join(',')}]`)
-				.join(' ')
+				.join(' | ')
 			if (sampleHexes) {
-				lines.push(`Palette Ramps: ${sampleHexes}.`)
+				lines.push(
+					`PALETTE RAMPS (pick ONLY the 1–3 ramps matching this subject's materials — NEVER bleed unrelated accent hues into stone, grass, or wood): ${sampleHexes}.`
+				)
 			}
 		}
 		if (activeBible.negativeRules.length > 0) {
-			lines.push(`Strictly Avoid: ${activeBible.negativeRules.join(', ')}.`)
+			lines.push(
+				`FORBIDDEN: ${activeBible.negativeRules.join(', ')}, mixels, anti-aliased blur, soft airbrushing, noisy single-pixel confetti.`
+			)
 		}
 	}
 
+	// 6. Grid Layout, Co-Scaled Stage Blueprints & Background Chroma-Key Isolation
 	if (profile.usesPixelPipeline && pixelParams) {
 		const pal = flattenStyleBiblePalette(activeBible)
-		if (pixelParams.seamlessTile) {
+		const blueprintMode = ctx?.blueprintMode
+		if (blueprintMode === 'grass-rim-autotile') {
 			lines.push(
-				`Full-bleed seamless tileable ${pixelParams.targetW}x${pixelParams.targetH} pixel-art texture filling 100% of the frame edge-to-edge with uniform pixel density and zero borders.`
+				'AUTOTILE GRASS-RIM BLUEPRINT (MANDATORY): Treat the LAST reference image as a pixel-exact 48×48 (3×3 tiles of 16px) layout guide. Keep the thin outer 5px grass border matching the approved Grass Anchor tile seamlessly along all four edges. Break up the inner transition organically with irregular grassy tufts/pebbles (no stiff straight rectangle box), and fill the inner 3×3 block with cohesive walkable 16px terrain texture. Fill 100% of the 48×48 canvas edge-to-edge with crisp opaque pixels.'
+			)
+		} else if (pixelParams.seamlessTile) {
+			lines.push(
+				`SEAMLESS EDGE-TO-EDGE LOCK: Fill 100% of the canvas edge-to-edge with crisp opaque ${pixelParams.targetW}x${pixelParams.targetH} pixel terrain (zero borders, zero margins, zero vignette). Left edge MUST wrap seamlessly into right edge, and top edge MUST wrap seamlessly into bottom edge.`
 			)
 		} else {
 			chromaKeyHex = pickChromaKey(pal)
@@ -330,23 +442,46 @@ export function buildDomainGuidedPrompt(
 			const rows = Math.max(1, pixelParams.rows)
 			const fw = Math.max(4, Math.round(pixelParams.targetW / cols))
 			const fh = Math.max(4, Math.round(pixelParams.targetH / rows))
-			if (cols > 1 || rows > 1) {
+			if (blueprintMode === 'coscaled-single') {
 				lines.push(
-					`Arrange as an exact ${cols}x${rows} uniform sprite grid (${cols} columns by ${rows} rows, each frame ${fw}x${fh} native pixel scale) separated by clean gutters, with consistent character height and foot baseline across every cell.`
+					`CO-SCALED STAGE BLUEPRINT (MANDATORY): The LAST reference image is a pixel-exact 1:1 scale blueprint. Keep the LEFT approved anchor sprite untouched as your scale & pixel-size ruler. Paint ONLY the requested new sprite strictly inside the RIGHT-HAND dashed box, resting on the exact shared ground baseline with identical pixel thickness, outline weight, and lighting. Completely ERASE all dashed border lines and divider lines so the empty background is 100% flat solid ${chromaKeyHex}.`
+				)
+			} else if (blueprintMode === 'coscaled-turnaround') {
+				lines.push(
+					`3×1 TURNAROUND BLUEPRINT (MANDATORY): The LAST reference image is a 3-slot turnaround stage where Slot 1 (left) ALREADY contains the approved Front (Down) character sprite. Preserve Slot 1 faithfully and paint matching Side Profile (Slot 2, middle) and Back/Up View (Slot 3, right) of the EXACT SAME character at identical head height, foot baseline, outfit colors, hair silhouette, and pixel density. Completely ERASE all dashed box outlines into flat solid ${chromaKeyHex}.`
+				)
+			} else if (blueprintMode === 'coscaled-anim') {
+				lines.push(
+					`4×1 ANIMATION STRIP BLUEPRINT (MANDATORY): The LAST reference image places the approved 1:1 Anchor sprite on the left for scale and identity lock. Paint a smooth ${cols}×${rows} looping animation strip across the ${cols * rows} right-hand dashed slots (left-to-right), preserving exact head height, foot baseline, outfit colors, and pixel scale in every frame. Completely ERASE all dashed box outlines and divider lines into flat solid ${chromaKeyHex}.`
+				)
+			} else if (blueprintMode === 'coscaled-atlas') {
+				const labels = (ctx?.atlasSlotLabels ?? [])
+					.map((label, idx) => `Slot ${idx + 1}: ${label}`)
+					.join('; ')
+				lines.push(
+					`CO-SCALED PROP ATLAS BLUEPRINT (MANDATORY): The LAST reference image places the approved 1:1 Anchor sprite on the left as a strict pixel-scale ruler. Paint each distinct prop cleanly centered inside its numbered dashed cell on the right (left-to-right, top-to-bottom): ${labels}. Keep identical pixel density, outline weight, and lighting across every cell, with zero overlap across cell walls. Completely ERASE all dashed lines and divider lines into flat solid ${chromaKeyHex}.`
+				)
+			} else if (cols > 1 || rows > 1) {
+				lines.push(
+					`STRICT GRID SLOTS: Output an exact ${cols}x${rows} uniform sprite grid (${cols} columns by ${rows} rows, each frame ${fw}x${fh} native pixel scale) separated by clean ${chromaKeyHex} gutters, locking identical character height and foot baseline across every cell.`
 				)
 			} else {
+				const marginHint =
+					Math.max(pixelParams.targetW, pixelParams.targetH) <= 24
+						? 'tight 1–2px empty chroma-key margin so the sprite fills ~82% of the frame'
+						: 'clean empty chroma-key breathing margin on all four sides without clipping'
 				lines.push(
-					`Single centered ${pixelParams.targetW}x${pixelParams.targetH} native pixel-art sprite with crisp 1:1 uniform square pixels and generous margin inside the frame.`
+					`FRAMING & NATIVE GRID: Single centered ${pixelParams.targetW}x${pixelParams.targetH} pixel-art sprite drawn with uniform chunky square pixels and ${marginHint}.`
 				)
 			}
 			lines.push(
-				`Background MUST be 100% flat solid unshaded ${chromaKeyHex} chroma key with zero floor shadow, zero vignette, zero gradient, and zero anti-aliased halo.`
+				`BACKGROUND ISOLATION: Fill 100% of the empty background with ONE completely flat, unshaded solid ${chromaKeyHex} chroma key — zero floor shadow, zero vignette, zero gradient, zero checkerboard, and zero anti-aliased halo.`
 			)
 		}
 	}
 
 	return {
-		prompt: lines.filter(Boolean).join('\n'),
+		prompt: lines.filter(Boolean).join('\n\n'),
 		chromaKeyHex
 	}
 }

@@ -13,7 +13,7 @@ const THIRD_PARTY_LICENSES = [
 	{ name: 'Astro · React 19 · Zustand · Tailwind CSS', license: 'MIT' },
 	{ name: 'Tauri v2 · Rust Core', license: 'MIT / Apache-2.0' },
 	{ name: 'ag-psd (Layered PSD Interop)', license: 'MIT' },
-	{ name: 'fflate (Streaming ZIP / .imagelab Container)', license: 'MIT' },
+	{ name: 'fflate (Streaming ZIP / .ilb Container)', license: 'MIT' },
 	{ name: 'blob-creator (Procedural Vector Engine)', license: 'MIT' },
 	{ name: 'lucide-react (UI Icons)', license: 'ISC' },
 	{ name: '@huggingface/transformers · ONNX Runtime Web', license: 'Apache-2.0 / MIT' },

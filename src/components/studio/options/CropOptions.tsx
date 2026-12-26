@@ -193,7 +193,7 @@ export function CropOptions() {
 						disabled={Boolean(busyJob)}
 						onClick={() => void runGenerativeExpand(getActiveCompositor(), expandHint)}
 						title={`Outpaint expanded border with NB3 (~${formatUsd(expandEstCost)} · byte-preserves original interior)`}
-						className="bg-accent-soft border-accent text-accent hover:bg-accent/20 flex h-6 items-center gap-1 rounded border px-2 text-[11px] font-medium whitespace-nowrap disabled:opacity-45"
+						className="bg-accent-soft border-transparent text-accent hover:bg-accent/20 flex h-6 items-center gap-1 rounded border px-2 text-[11px] font-medium whitespace-nowrap disabled:opacity-45"
 					>
 						<Sparkles className="h-3 w-3" aria-hidden="true" />
 						<span>Gen Expand · {formatUsd(expandEstCost)}</span>

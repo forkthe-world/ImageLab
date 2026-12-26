@@ -183,13 +183,46 @@ export function applyCanvasCrop(
 	}
 }
 
+export type CanvasAnchor = 'tl' | 'tc' | 'tr' | 'ml' | 'mc' | 'mr' | 'bl' | 'bc' | 'br'
+
+export function resolveAnchorOffset(
+	deltaW: number,
+	deltaH: number,
+	anchor: CanvasAnchor
+): { ox: number; oy: number } {
+	const fx = anchor[1] === 'l' ? 0 : anchor[1] === 'r' ? 1 : 0.5
+	const fy = anchor[0] === 't' ? 0 : anchor[0] === 'b' ? 1 : 0.5
+	return {
+		ox: Math.round(deltaW * fx),
+		oy: Math.round(deltaH * fy)
+	}
+}
+
 export function applyCanvasResize(
 	doc: StudioDocument,
 	newWidth: number,
-	newHeight: number
+	newHeight: number,
+	anchor?: CanvasAnchor
 ): Pick<StudioDocument, 'width' | 'height' | 'layers' | 'guides'> {
 	const nextW = clampDim(newWidth)
 	const nextH = clampDim(newHeight)
+	// When an anchor is provided, expand/crop canvas bounds without stretching existing layers
+	if (anchor) {
+		const { ox, oy } = resolveAnchorOffset(nextW - doc.width, nextH - doc.height, anchor)
+		return {
+			width: nextW,
+			height: nextH,
+			layers: doc.layers.map((layer) => ({
+				...layer,
+				x: Math.round(layer.x + ox),
+				y: Math.round(layer.y + oy)
+			})),
+			guides: doc.guides?.map((g) => ({
+				...g,
+				pos: Math.round(g.pos + (g.axis === 'x' ? ox : oy))
+			}))
+		}
+	}
 	const sx = nextW / Math.max(1, doc.width)
 	const sy = nextH / Math.max(1, doc.height)
 

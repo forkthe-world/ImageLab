@@ -666,10 +666,44 @@ export async function fillLayerSelectionPixels(
 	return canvas.toDataURL('image/png')
 }
 
+export interface LayerSelectionCutoutResult {
+	dataUrl: string
+	x: number
+	y: number
+	width: number
+	height: number
+	localCrop: { lx0: number; ly0: number; cw: number; ch: number; lw: number; lh: number }
+}
+
+/** Crops a perception map (normal/depth/segmentation) to match a cutout's exact local rect. */
+export async function cropDataUrlToLocalRect(
+	dataUrl: string,
+	lw: number,
+	lh: number,
+	lx0: number,
+	ly0: number,
+	cw: number,
+	ch: number
+): Promise<string | undefined> {
+	if (typeof document === 'undefined' || cw < 1 || ch < 1) return undefined
+	try {
+		const img = await loadImg(dataUrl)
+		const out = document.createElement('canvas')
+		out.width = cw
+		out.height = ch
+		const ctx = out.getContext('2d')
+		if (!ctx) return undefined
+		ctx.drawImage(img, 0, 0, img.naturalWidth, img.naturalHeight, -lx0, -ly0, lw, lh)
+		return out.toDataURL('image/png')
+	} catch {
+		return undefined
+	}
+}
+
 export async function extractLayerSelectionCutout(
 	layer: Layer,
 	sel: CanvasSelection
-): Promise<{ dataUrl: string; x: number; y: number; width: number; height: number } | null> {
+): Promise<LayerSelectionCutoutResult | null> {
 	if (typeof document === 'undefined' || !layer.srcDataUrl) return null
 	const img = await loadImg(layer.srcDataUrl)
 	const lw = Math.max(1, Math.round(layer.width || img.naturalWidth))
@@ -713,6 +747,7 @@ export async function extractLayerSelectionCutout(
 		x: Math.round(layer.x + lx0 * sx),
 		y: Math.round(layer.y + ly0 * sy),
 		width: Math.max(1, Math.round(cw * Math.abs(sx))),
-		height: Math.max(1, Math.round(ch * Math.abs(sy)))
+		height: Math.max(1, Math.round(ch * Math.abs(sy))),
+		localCrop: { lx0, ly0, cw, ch, lw, lh }
 	}
 }

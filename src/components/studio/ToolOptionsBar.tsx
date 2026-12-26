@@ -6,11 +6,12 @@
 
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { DOMAIN_PROFILE_LIST } from '../../lib/domainProfiles'
 import { useT } from '../../lib/i18n'
-import type { DomainProfileId } from '../../lib/types'
+import { estimateModelImageCostUsd, getCachedOpenRouterModels } from '../../lib/openRouterModels'
+import { formatUsd } from '../../lib/pricing'
 import { useShootStore } from '../../store/shootStore'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
+import { useTetherStore } from '../../store/tetherStore'
 import { CropOptions } from './options/CropOptions'
 import { FillOptions } from './options/FillOptions'
 import { MarqueeOptions } from './options/MarqueeOptions'
@@ -22,6 +23,7 @@ import { SelectOptions } from './options/SelectOptions'
 import { ShapeOptions } from './options/ShapeOptions'
 import { TextLightOptions } from './options/TextLightOptions'
 import { VectorPathOptions } from './options/VectorPathOptions'
+import { VectorToolOptions } from './options/VectorToolOptions'
 import { ViewportLensStrip } from './options/ViewportLensStrip'
 import { MarqueeShapeIcon, ToolIcon, ToolSubIcon } from './StudioIcons'
 import { useToolbarRoving } from './useToolbarRoving'
@@ -50,7 +52,6 @@ export function ToolOptionsBar() {
 	const marqueeKind = useStudioStore((s) => s.marqueeKind)
 	const lassoKind = useStudioStore((s) => s.lassoKind)
 	const smartSelectKind = useStudioStore((s) => s.smartSelectKind)
-	const brushPreset = useStudioStore((s) => s.brushPreset)
 	const eraserMode = useStudioStore((s) => s.eraserMode)
 	const penMode = useStudioStore((s) => s.penMode)
 	const fillToolMode = useStudioStore((s) => s.fillToolMode)
@@ -59,18 +60,23 @@ export function ToolOptionsBar() {
 	const toneBrushMode = useStudioStore((s) => s.toneBrushMode)
 	const shapeKind = useStudioStore((s) => s.shapeKind)
 	const generateStageMode = useStudioStore((s) => s.generateStageMode)
+	const isSpriteForgeStage = workspaceMode === 'generate' && generateStageMode === 'pixel'
+	const settings = useStudioStore((s) => s.settings)
+	const updateSettings = useStudioStore((s) => s.updateSettings)
 	const batchCandidatesCount = useStudioStore((s) => s.batchCandidates.length)
 	const shootStageMode = useStudioStore((s) => s.shootStageMode)
 	const showClippingZebras = useStudioStore((s) => s.showClippingZebras)
 
 	const setGenerateStageMode = useStudioStore((s) => s.setGenerateStageMode)
-	const setDocumentDomainProfile = useStudioStore((s) => s.setDocumentDomainProfile)
 	const setDocumentPixelArtMode = useStudioStore((s) => s.setDocumentPixelArtMode)
 	const setShootStageMode = useStudioStore((s) => s.setShootStageMode)
 	const setShowClippingZebras = useStudioStore((s) => s.setShowClippingZebras)
 
 	const shootFilter = useShootStore((s) => s.filter)
 	const setShootFilter = useShootStore((s) => s.setFilter)
+	const tetherConnected = useTetherStore((s) => s.cameraState.connected)
+	const tetherLiveViewActive = useTetherStore((s) => s.cameraState.liveViewActive)
+	const setTetherLiveView = useTetherStore((s) => s.setLiveView)
 
 	const toolBadgeLabel = (() => {
 		switch (activeTool) {
@@ -87,7 +93,7 @@ export function ToolOptionsBar() {
 			case 'crop':
 				return t('cropTab')
 			case 'pixel-pencil':
-				return `${t('optStagePixel')} · ${pixelPencilSize}px`
+				return `Pixel Pencil · ${pixelPencilSize}px`
 			case 'heal':
 				return HEAL_MODES.find((m) => m.id === healMode)?.short ?? 'Heal'
 			case 'tone-brush':
@@ -97,7 +103,7 @@ export function ToolOptionsBar() {
 			case 'zoom':
 				return t('toolBadgeZoom')
 			case 'paint':
-				return `${t('colorTargetBrush')} · ${brushPreset}`
+				return t('colorTargetBrush')
 			case 'eraser':
 				return ERASER_MODES.find((m) => m.id === eraserMode)?.short === 'Mask'
 					? 'Mask Eraser'
@@ -108,8 +114,30 @@ export function ToolOptionsBar() {
 				return PEN_MODES.find((m) => m.id === penMode)?.short ?? 'Pen'
 			case 'shape':
 				return SHAPE_KINDS.find((s) => s.id === shapeKind)?.label ?? 'Shape'
+			case 'shape-builder':
+				return 'Shape Builder'
+			case 'width':
+				return 'Width'
+			case 'blend':
+				return 'Blend'
+			case 'mesh':
+				return 'Mesh'
+			case 'live-paint':
+				return 'Live Paint'
+			case 'intertwine':
+				return 'Intertwine'
 			case 'text':
 				return t('toolBadgeText')
+			case 'touch-type':
+				return 'Touch Type'
+			case 'symbol-sprayer':
+				return 'Symbol Sprayer'
+			case 'artboard':
+				return 'Artboards'
+			case 'perspective-grid':
+				return 'Perspective Grid'
+			case 'graph':
+				return 'Graph'
 			case 'light':
 				return t('toolBadgeLight')
 			case 'eyedropper':
@@ -180,7 +208,7 @@ export function ToolOptionsBar() {
 			ref={toolbarRef}
 			role="toolbar"
 			aria-label="Tool options"
-			className="ds-options-bar bg-surface border-border-subtle flex h-[32px] shrink-0 items-center justify-between gap-2 border-b px-2.5 text-xs select-none"
+			className="ds-options-bar bg-toolbar border-border-subtle flex h-[32px] shrink-0 items-center justify-between gap-2 border-b px-2.5 text-xs select-none"
 		>
 			<div className="relative flex min-w-0 flex-1 items-center overflow-hidden">
 				{canScrollLeft && (
@@ -188,7 +216,7 @@ export function ToolOptionsBar() {
 						type="button"
 						aria-label="Scroll options left"
 						onClick={() => nudgeScroll(-180)}
-						className="from-surface via-surface/90 text-ink-muted hover:text-ink absolute top-0 bottom-0 left-0 z-10 flex w-6 items-center justify-start bg-gradient-to-r to-transparent pl-0.5"
+						className="from-toolbar via-toolbar/90 text-ink-muted hover:text-ink absolute top-0 bottom-0 left-0 z-10 flex w-6 items-center justify-start bg-gradient-to-r to-transparent pl-0.5"
 					>
 						<ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
 					</button>
@@ -237,25 +265,13 @@ export function ToolOptionsBar() {
 									{t('optStagePixel')}
 								</button>
 							</div>
-							<select
-								id="options-domain-profile"
-								name="domainProfile"
-								aria-label="Domain Profile"
-								value={activeDoc.domainProfile ?? 'freeform'}
-								onChange={(e) => setDocumentDomainProfile(e.target.value as DomainProfileId)}
-								className="bg-panel border-border-subtle h-5 shrink-0 rounded border px-1.5 text-[10.5px] font-medium"
-							>
-								{DOMAIN_PROFILE_LIST.map((p) => (
-									<option key={p.id} value={p.id}>
-										{p.shortLabel}
-									</option>
-								))}
-							</select>
-							<span
-								role="separator"
-								aria-orientation="vertical"
-								className="bg-border-subtle h-4 w-px shrink-0"
-							/>
+							{!isSpriteForgeStage && (
+								<span
+									role="separator"
+									aria-orientation="vertical"
+									className="bg-border-subtle h-4 w-px shrink-0"
+								/>
+							)}
 						</>
 					)}
 
@@ -285,6 +301,24 @@ export function ToolOptionsBar() {
 									className="ds-segmented-btn h-5 px-2 text-[10.5px]"
 								>
 									{t('optShootCompare')}
+								</button>
+								<button
+									type="button"
+									aria-pressed={shootStageMode === 'liveview'}
+									title="Full-stage Camera Live View with click-to-focus"
+									onClick={() => {
+										if (tetherConnected && !tetherLiveViewActive) {
+											void setTetherLiveView(true, { takeoverStage: true })
+										} else {
+											setShootStageMode('liveview')
+										}
+									}}
+									className="ds-segmented-btn flex h-5 items-center gap-1 px-2 text-[10.5px]"
+								>
+									{tetherLiveViewActive && (
+										<span className="bg-accent inline-block h-1.5 w-1.5 rounded-full" />
+									)}
+									<span>Live View</span>
 								</button>
 							</div>
 							<div role="group" aria-label="Quick culling filter" className="ds-segmented shrink-0">
@@ -320,10 +354,11 @@ export function ToolOptionsBar() {
 								aria-pressed={showClippingZebras}
 								title="Toggle Highlight & Shadow Clipping Warning Zebras"
 								onClick={() => setShowClippingZebras(!showClippingZebras)}
-								className={`h-5 shrink-0 rounded border px-1.5 text-[10px] font-medium ${showClippingZebras
-									? 'bg-accent-soft border-accent text-accent'
-									: 'border-border-subtle bg-panel hover:bg-hover text-ink-muted'
-									}`}
+								className={`h-5 shrink-0 rounded border px-1.5 text-[10px] font-medium ${
+									showClippingZebras
+										? 'bg-accent-soft text-accent-ink border-transparent'
+										: 'border-border-subtle bg-panel hover:bg-hover text-ink-muted'
+								}`}
 							>
 								{t('optShootZebras')}
 							</button>
@@ -335,51 +370,86 @@ export function ToolOptionsBar() {
 						</>
 					)}
 
-					{/* Active Tool Identity Chip */}
-					<div className="text-ink flex shrink-0 items-center gap-1.5 text-[11px] font-medium capitalize">
-						{renderIdentityIcon()}
-						<span className="whitespace-nowrap">{toolBadgeLabel}</span>
-					</div>
+					{!isSpriteForgeStage && (
+						<>
+							{/* Active Tool Identity Chip */}
+							<div className="text-ink flex shrink-0 items-center gap-1.5 text-[11px] font-medium capitalize">
+								{renderIdentityIcon()}
+								<span className="whitespace-nowrap">{toolBadgeLabel}</span>
+							</div>
 
-					<span
-						role="separator"
-						aria-orientation="vertical"
-						className="bg-border-subtle h-4 w-px shrink-0"
-					/>
+							<span
+								role="separator"
+								aria-orientation="vertical"
+								className="bg-border-subtle h-4 w-px shrink-0"
+							/>
 
-					{activeTool === 'select' && <SelectOptions />}
-					{(activeTool === 'marquee' ||
-						activeTool === 'lasso' ||
-						activeTool === 'smart-select') && <MarqueeOptions />}
-					{activeTool === 'crop' && <CropOptions />}
-					{activeTool === 'pixel-pencil' && <PixelPencilOptions />}
-					{(activeTool === 'heal' || activeTool === 'tone-brush') && <RetouchOptions />}
-					{(activeTool === 'paint' || activeTool === 'eraser') && <PaintMaskOptions />}
-					{activeTool === 'fill' && <FillOptions />}
-					{(activeTool === 'pen' || activeTool === 'direct-select') && <VectorPathOptions />}
-					{activeTool === 'shape' && <ShapeOptions />}
-					{(activeTool === 'hand' ||
-						activeTool === 'zoom' ||
-						activeTool === 'text' ||
-						activeTool === 'light' ||
-						activeTool === 'eyedropper') && <TextLightOptions />}
+							{activeTool === 'select' && <SelectOptions />}
+							{(activeTool === 'marquee' ||
+								activeTool === 'lasso' ||
+								activeTool === 'smart-select') && <MarqueeOptions />}
+							{activeTool === 'crop' && <CropOptions />}
+							{activeTool === 'pixel-pencil' && <PixelPencilOptions />}
+							{(activeTool === 'heal' || activeTool === 'tone-brush') && <RetouchOptions />}
+							{(activeTool === 'paint' || activeTool === 'eraser') && <PaintMaskOptions />}
+							{activeTool === 'fill' && <FillOptions />}
+							{(activeTool === 'pen' || activeTool === 'direct-select') && <VectorPathOptions />}
+							{activeTool === 'shape' && <ShapeOptions />}
+							{(activeTool === 'shape-builder' ||
+								activeTool === 'width' ||
+								activeTool === 'blend' ||
+								activeTool === 'mesh' ||
+								activeTool === 'live-paint' ||
+								activeTool === 'intertwine' ||
+								activeTool === 'symbol-sprayer' ||
+								activeTool === 'artboard' ||
+								activeTool === 'perspective-grid' ||
+								activeTool === 'graph') && <VectorToolOptions />}
+							{(activeTool === 'hand' ||
+								activeTool === 'zoom' ||
+								activeTool === 'text' ||
+								activeTool === 'touch-type' ||
+								activeTool === 'light' ||
+								activeTool === 'eyedropper') && <TextLightOptions />}
+						</>
+					)}
 				</div>
 				{canScrollRight && (
 					<button
 						type="button"
 						aria-label="Scroll options right"
 						onClick={() => nudgeScroll(180)}
-						className="from-surface via-surface/90 text-ink-muted hover:text-ink absolute top-0 right-0 bottom-0 z-10 flex w-6 items-center justify-end bg-gradient-to-l to-transparent pr-0.5"
+						className="from-toolbar via-toolbar/90 text-ink-muted hover:text-ink absolute top-0 right-0 bottom-0 z-10 flex w-6 items-center justify-end bg-gradient-to-l to-transparent pr-0.5"
 					>
 						<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
 					</button>
 				)}
 			</div>
 
-			<div className="flex shrink-0 items-center gap-1.5">
-				<SelectionActionsStrip />
-				<ViewportLensStrip />
-			</div>
+			{isSpriteForgeStage ? (
+				<div className="flex shrink-0 items-center gap-1.5">
+					<select
+						id="options-sprite-forge-model"
+						name="spriteForgeModel"
+						aria-label="AI Image Model"
+						title="Active image model for Sprite Forge"
+						value={settings.model}
+						onChange={(e) => updateSettings({ model: e.target.value })}
+						className="bg-panel border-border-subtle text-ink h-5 max-w-[220px] rounded border px-1.5 text-[10.5px] font-medium"
+					>
+						{getCachedOpenRouterModels().imageModels.map((m) => (
+							<option key={m.id} value={m.id}>
+								{m.name} · {formatUsd(estimateModelImageCostUsd(m.id, 1))}
+							</option>
+						))}
+					</select>
+				</div>
+			) : (
+				<div className="flex shrink-0 items-center gap-1.5">
+					<SelectionActionsStrip />
+					<ViewportLensStrip />
+				</div>
+			)}
 		</div>
 	)
 }

@@ -236,7 +236,7 @@ export function ProceduralStudioDialog() {
 							type="button"
 							title="Shuffle seed"
 							onClick={() => handlePatchSpec({ seed: makeRandomSeed(spec.generatorId) })}
-							className="bg-panel/90 border-border-subtle hover:border-accent/60 absolute top-2 right-2 flex items-center gap-1 rounded border px-2 py-1 text-[10.5px] font-medium backdrop-blur-xs"
+							className="bg-panel/90 border-border-subtle hover:border-border-strong absolute top-2 right-2 flex items-center gap-1 rounded border px-2 py-1 text-[10.5px] font-medium backdrop-blur-xs"
 						>
 							<Dices className="text-accent h-3.5 w-3.5" aria-hidden="true" />
 							<span>Random</span>
@@ -251,7 +251,7 @@ export function ProceduralStudioDialog() {
 							onClick={() => setCategory('all')}
 							className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium transition-colors ${
 								category === 'all'
-									? 'bg-accent-soft border-accent text-accent'
+									? 'bg-accent-soft border-transparent text-accent'
 									: 'bg-surface border-border-subtle text-ink-muted hover:text-ink'
 							}`}
 						>
@@ -263,7 +263,7 @@ export function ProceduralStudioDialog() {
 							onClick={() => setCategory('tileable')}
 							className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium transition-colors ${
 								category === 'tileable'
-									? 'bg-accent-soft border-accent text-accent'
+									? 'bg-accent-soft border-transparent text-accent'
 									: 'bg-surface border-border-subtle text-ink-muted hover:text-ink'
 							}`}
 						>
@@ -275,7 +275,7 @@ export function ProceduralStudioDialog() {
 							onClick={() => setCategory('height')}
 							className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium transition-colors ${
 								category === 'height'
-									? 'bg-accent-soft border-accent text-accent'
+									? 'bg-accent-soft border-transparent text-accent'
 									: 'bg-surface border-border-subtle text-ink-muted hover:text-ink'
 							}`}
 						>
@@ -289,7 +289,7 @@ export function ProceduralStudioDialog() {
 								onClick={() => setCategory(cat)}
 								className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium transition-colors ${
 									category === cat
-										? 'bg-accent-soft border-accent text-accent'
+										? 'bg-accent-soft border-transparent text-accent'
 										: 'bg-surface border-border-subtle text-ink-muted hover:text-ink'
 								}`}
 							>
@@ -312,7 +312,7 @@ export function ProceduralStudioDialog() {
 									onClick={() => handleSelectGenerator(gen.id)}
 									className={`relative flex flex-col items-center gap-1 rounded-md border p-1.5 text-center transition-colors ${
 										active
-											? 'bg-accent-soft border-accent text-accent'
+											? 'bg-accent-soft border-transparent text-accent'
 											: 'bg-surface border-border-subtle hover:bg-hover hover:border-border-strong'
 									}`}
 								>
@@ -382,7 +382,7 @@ export function ProceduralStudioDialog() {
 										onClick={() => setSetCount(cnt)}
 										className={`rounded border px-2 py-0.5 text-[10.5px] font-medium ${
 											setCount === cnt
-												? 'bg-accent-soft border-accent text-accent'
+												? 'bg-accent-soft border-transparent text-accent'
 												: 'bg-panel border-border-subtle hover:bg-hover'
 										}`}
 									>

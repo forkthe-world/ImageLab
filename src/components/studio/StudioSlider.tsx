@@ -176,7 +176,7 @@ export function StudioSlider({
 							setEditing(false)
 						}
 					}}
-					className={`${readoutClassName} bg-surface border-accent h-5 rounded border px-1 text-[10.5px] outline-none`}
+					className={`${readoutClassName} bg-surface border-border-strong h-5 rounded border px-1 text-[10.5px] outline-none`}
 				/>
 			) : (
 				<button

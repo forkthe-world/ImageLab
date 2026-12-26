@@ -8,9 +8,17 @@ import {
 	initializeCanvas,
 	readPsd,
 	writePsd,
+	type BevelDirection as PsdBevelDirection,
+	type BevelStyle as PsdBevelStyle,
+	type BevelTechnique as PsdBevelTechnique,
+	type EffectContour as PsdEffectContour,
+	type EffectSolidGradient as PsdSolidGradient,
+	type GradientStyle as PsdGradientStyle,
 	type Layer as PsdLayer,
+	type LayerEffectsInfo as PsdLayerEffectsInfo,
 	type PixelArray,
-	type Psd
+	type Psd,
+	type UnitsValue as PsdUnitsValue
 } from 'ag-psd'
 import { unzlibSync, zlibSync } from 'fflate'
 import { hexToRgb, parseFlexibleHex } from './colorMath'
@@ -18,6 +26,28 @@ import { DEFAULT_ADJUSTMENTS, defaultDepthFx, defaultRelight } from './demoProje
 import { renderGradientToCanvas } from './fillEngine'
 import { snapshotFromDoc } from './historyDelta'
 import { makeId } from './id'
+import { createContourSpec, type ContourSpec } from './layerFx/contourPresets'
+import {
+	DEFAULT_BLEND_IF_RANGE,
+	getLayerFxItems,
+	isDefaultBlendIfRange,
+	isLayerFxMasterEnabled,
+	type BevelFxItem,
+	type BlendIfRange,
+	type ColorOverlayFxItem,
+	type DropShadowFxItem,
+	type FxGradientSpec,
+	type GradientOverlayFxItem,
+	type InnerGlowFxItem,
+	type InnerShadowFxItem,
+	type LayerBlendOptions,
+	type LayerEffectsV2,
+	type LayerFxItem,
+	type OuterGlowFxItem,
+	type PatternOverlayFxItem,
+	type SatinFxItem,
+	type StrokeFxItem
+} from './layerFx/fxSchema'
 import { renderPatternSpecToCanvas } from './patternMaker'
 import { pickClosestAspectRatio } from './perceptionAlign'
 import { proceduralSvgToDataUrl, renderProceduralSvgMarkup } from './proceduralSvg'
@@ -63,40 +93,69 @@ const PSD_TO_IL_BLEND: Record<string, BlendMode> = {
 	normal: 'normal',
 	'pass through': 'normal',
 	dissolve: 'normal',
-	multiply: 'multiply',
-	screen: 'screen',
-	overlay: 'overlay',
 	darken: 'darken',
-	'darker color': 'darken',
-	lighten: 'lighten',
-	'lighter color': 'lighten',
-	'color dodge': 'color-dodge',
-	'linear dodge': 'screen',
+	multiply: 'multiply',
 	'color burn': 'color-burn',
-	'linear burn': 'multiply',
-	'hard light': 'hard-light',
-	'vivid light': 'hard-light',
-	'linear light': 'hard-light',
-	'pin light': 'hard-light',
+	'linear burn': 'linear-burn',
+	'darker color': 'darker-color',
+	lighten: 'lighten',
+	screen: 'screen',
+	'color dodge': 'color-dodge',
+	'linear dodge': 'linear-dodge',
+	'lighter color': 'lighter-color',
+	overlay: 'overlay',
 	'soft light': 'soft-light',
+	'hard light': 'hard-light',
+	'vivid light': 'vivid-light',
+	'linear light': 'linear-light',
+	'pin light': 'pin-light',
+	'hard mix': 'hard-mix',
 	difference: 'difference',
 	exclusion: 'exclusion',
-	subtract: 'difference'
+	subtract: 'subtract',
+	divide: 'divide',
+	hue: 'hue',
+	saturation: 'saturation',
+	color: 'color',
+	luminosity: 'luminosity'
 }
 
 const IL_TO_PSD_BLEND: Record<BlendMode, NonNullable<PsdLayer['blendMode']>> = {
 	normal: 'normal',
-	multiply: 'multiply',
-	screen: 'screen',
-	overlay: 'overlay',
+	behind: 'normal',
+	erase: 'normal',
 	darken: 'darken',
-	lighten: 'lighten',
-	'color-dodge': 'color dodge',
+	multiply: 'multiply',
 	'color-burn': 'color burn',
-	'hard-light': 'hard light',
+	'linear-burn': 'linear burn',
+	'darker-color': 'darker color',
+	lighten: 'lighten',
+	screen: 'screen',
+	'color-dodge': 'color dodge',
+	'linear-dodge': 'linear dodge',
+	'optical-add': 'linear dodge',
+	'lighter-color': 'lighter color',
+	overlay: 'overlay',
 	'soft-light': 'soft light',
+	'hard-light': 'hard light',
+	'vivid-light': 'vivid light',
+	'linear-light': 'linear light',
+	'pin-light': 'pin light',
+	'hard-mix': 'hard mix',
 	difference: 'difference',
-	exclusion: 'exclusion'
+	exclusion: 'exclusion',
+	subtract: 'subtract',
+	divide: 'divide',
+	'grain-extract': 'difference',
+	'grain-merge': 'linear light',
+	hue: 'hue',
+	saturation: 'saturation',
+	color: 'color',
+	luminosity: 'luminosity',
+	'oklab-color': 'color',
+	'oklab-luminosity': 'luminosity',
+	'pigment-mix': 'multiply',
+	'depth-intersect': 'normal'
 }
 
 export function psdBlendModeToImageLab(mode: string | undefined): BlendMode {
@@ -254,6 +313,670 @@ function hexToPsdRgb(hex: string): { r: number; g: number; b: number } {
 	const n = Number.parseInt(full, 16)
 	if (!Number.isFinite(n)) return { r: 28, g: 24, b: 21 }
 	return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 }
+}
+
+function pxUnit(value: number): PsdUnitsValue {
+	return { units: 'Pixels', value: Math.max(0, Number(value) || 0) }
+}
+
+function unitPx(u?: PsdUnitsValue): number {
+	if (!u || typeof u.value !== 'number' || !Number.isFinite(u.value)) return 0
+	return Math.max(0, u.value)
+}
+
+function contourToPsd(contour?: ContourSpec): PsdEffectContour | undefined {
+	if (!contour || contour.points.length < 2) return undefined
+	return {
+		name: contour.presetId === 'custom' ? 'Custom' : contour.presetId,
+		curve: contour.points.map((pt) => ({
+			x: Math.round(Math.max(0, Math.min(1, pt.x)) * 255),
+			y: Math.round(Math.max(0, Math.min(1, pt.y)) * 255),
+			curved: !pt.corner
+		}))
+	}
+}
+
+function psdContourToIl(contour?: PsdEffectContour): ContourSpec | undefined {
+	if (!contour?.curve || contour.curve.length < 2) return undefined
+	const maxCoord = contour.curve.reduce((m, pt) => Math.max(m, Math.abs(pt.x), Math.abs(pt.y)), 0)
+	const div = maxCoord > 1.5 ? 255 : 1
+	return {
+		presetId: 'custom',
+		points: contour.curve.map((pt) => ({
+			x: Math.max(0, Math.min(1, pt.x / div)),
+			y: Math.max(0, Math.min(1, pt.y / div)),
+			corner: pt.curved === false
+		}))
+	}
+}
+
+function fxGradKindToPsd(kind: FxGradientSpec['kind']): PsdGradientStyle {
+	if (kind === 'conic') return 'angle'
+	return kind
+}
+
+function psdGradKindToIl(kind?: string): FxGradientSpec['kind'] {
+	if (kind === 'radial') return 'radial'
+	if (kind === 'angle') return 'conic'
+	if (kind === 'diamond') return 'diamond'
+	return 'linear'
+}
+
+function fxGradientToPsd(grad?: FxGradientSpec): PsdSolidGradient | undefined {
+	if (!grad || grad.stops.length === 0) return undefined
+	return {
+		name: 'ImageLab Gradient',
+		type: 'solid',
+		smoothness: 1,
+		colorStops: grad.stops.map((s) => ({
+			color: hexToPsdRgb(s.color),
+			location: Math.max(0, Math.min(1, s.pos)),
+			midpoint: 0.5
+		})),
+		opacityStops: grad.stops.map((s) => ({
+			opacity: Math.max(0, Math.min(1, s.opacity ?? 1)),
+			location: Math.max(0, Math.min(1, s.pos)),
+			midpoint: 0.5
+		}))
+	}
+}
+
+function psdGradientToIl(
+	grad:
+		| {
+				type?: string
+				colorStops?: Array<{ color: unknown; location: number }>
+				opacityStops?: Array<{ opacity: number; location: number }>
+		  }
+		| undefined,
+	style?: string,
+	angleDeg = 135,
+	reverse = false,
+	dither = true
+): FxGradientSpec {
+	const colorStops = grad?.type === 'solid' && grad.colorStops?.length ? grad.colorStops : undefined
+	const opacityStops =
+		grad?.type === 'solid' && grad.opacityStops?.length ? grad.opacityStops : undefined
+	const stops = colorStops
+		? colorStops.map((s, idx) => ({
+				id: `st-${idx}`,
+				pos: Math.max(0, Math.min(1, s.location)),
+				color: rgbColorToHex(s.color),
+				opacity: opacityStops?.[idx] ? Math.max(0, Math.min(1, opacityStops[idx]!.opacity)) : 1
+			}))
+		: [
+				{ id: 'st-0', pos: 0, color: '#f3d5a5', opacity: 1 },
+				{ id: 'st-1', pos: 1, color: '#c4681e', opacity: 1 }
+			]
+	return {
+		kind: psdGradKindToIl(style),
+		angleDeg,
+		stops,
+		reverse,
+		dither
+	}
+}
+
+function bevelStyleToPsd(style: BevelFxItem['style']): PsdBevelStyle {
+	if (style === 'outer-bevel') return 'outer bevel'
+	if (style === 'emboss') return 'emboss'
+	if (style === 'pillow-emboss') return 'pillow emboss'
+	if (style === 'stroke-emboss') return 'stroke emboss'
+	return 'inner bevel'
+}
+
+function psdBevelStyleToIl(style?: string): BevelFxItem['style'] {
+	if (style === 'outer bevel') return 'outer-bevel'
+	if (style === 'emboss') return 'emboss'
+	if (style === 'pillow emboss') return 'pillow-emboss'
+	if (style === 'stroke emboss') return 'stroke-emboss'
+	return 'inner-bevel'
+}
+
+function bevelTechToPsd(tech: BevelFxItem['technique']): PsdBevelTechnique {
+	if (tech === 'chisel-hard') return 'chisel hard'
+	if (tech === 'chisel-soft') return 'chisel soft'
+	return 'smooth'
+}
+
+function psdBevelTechToIl(tech?: string): BevelFxItem['technique'] {
+	if (tech === 'chisel hard') return 'chisel-hard'
+	if (tech === 'chisel soft') return 'chisel-soft'
+	return 'smooth'
+}
+
+export function ilEffectsToPsd(layer: Layer): PsdLayerEffectsInfo | undefined {
+	if (!layer.effects) return undefined
+	const items = getLayerFxItems(layer.effects)
+	if (items.length === 0) return undefined
+	const out: PsdLayerEffectsInfo = {
+		disabled: !isLayerFxMasterEnabled(layer.effects),
+		scale: 1
+	}
+
+	for (const item of items) {
+		switch (item.kind) {
+			case 'drop-shadow': {
+				const ds = item as DropShadowFxItem
+				out.dropShadow ??= []
+				out.dropShadow.push({
+					present: true,
+					showInDialog: true,
+					enabled: ds.enabled,
+					blendMode: imageLabBlendModeToPsd(ds.blendMode),
+					color: hexToPsdRgb(ds.color),
+					opacity: ds.opacity,
+					useGlobalLight: ds.useGlobalLight,
+					angle: ds.angle,
+					distance: pxUnit(ds.distance),
+					choke: pxUnit(ds.spread * 100),
+					size: pxUnit(ds.size),
+					contour: contourToPsd(ds.contour),
+					layerConceals: ds.layerKnocksOut !== false
+				})
+				break
+			}
+			case 'inner-shadow': {
+				const is = item as InnerShadowFxItem
+				out.innerShadow ??= []
+				out.innerShadow.push({
+					present: true,
+					showInDialog: true,
+					enabled: is.enabled,
+					blendMode: imageLabBlendModeToPsd(is.blendMode),
+					color: hexToPsdRgb(is.color),
+					opacity: is.opacity,
+					useGlobalLight: is.useGlobalLight,
+					angle: is.angle,
+					distance: pxUnit(is.distance),
+					choke: pxUnit(is.choke * 100),
+					size: pxUnit(is.size),
+					contour: contourToPsd(is.contour)
+				})
+				break
+			}
+			case 'outer-glow': {
+				const og = item as OuterGlowFxItem
+				out.outerGlow = {
+					present: true,
+					showInDialog: true,
+					enabled: og.enabled,
+					blendMode: imageLabBlendModeToPsd(og.blendMode),
+					color: hexToPsdRgb(og.color),
+					opacity: og.opacity,
+					technique: og.technique,
+					choke: pxUnit(og.spread * 100),
+					size: pxUnit(og.size),
+					range: og.range,
+					noise: og.noise,
+					contour: contourToPsd(og.contour),
+					...(og.fillType === 'gradient' && og.gradient
+						? { gradient: fxGradientToPsd(og.gradient) }
+						: {})
+				}
+				break
+			}
+			case 'inner-glow': {
+				const ig = item as InnerGlowFxItem
+				out.innerGlow = {
+					present: true,
+					showInDialog: true,
+					enabled: ig.enabled,
+					blendMode: imageLabBlendModeToPsd(ig.blendMode),
+					color: hexToPsdRgb(ig.color),
+					opacity: ig.opacity,
+					technique: ig.technique,
+					source: ig.source,
+					choke: pxUnit(ig.choke * 100),
+					size: pxUnit(ig.size),
+					range: ig.range,
+					noise: ig.noise,
+					contour: contourToPsd(ig.contour),
+					...(ig.fillType === 'gradient' && ig.gradient
+						? { gradient: fxGradientToPsd(ig.gradient) }
+						: {})
+				}
+				break
+			}
+			case 'bevel': {
+				const bv = item as BevelFxItem
+				out.bevel = {
+					present: true,
+					showInDialog: true,
+					enabled: bv.enabled,
+					style: bevelStyleToPsd(bv.style),
+					technique: bevelTechToPsd(bv.technique),
+					strength: bv.depth,
+					direction: bv.direction as PsdBevelDirection,
+					size: pxUnit(bv.size),
+					soften: pxUnit(bv.soften),
+					useGlobalLight: bv.useGlobalLight,
+					angle: bv.angle,
+					altitude: bv.altitude,
+					highlightBlendMode: imageLabBlendModeToPsd(bv.highlightMode),
+					highlightColor: hexToPsdRgb(bv.highlightColor),
+					highlightOpacity: bv.highlightOpacity,
+					shadowBlendMode: imageLabBlendModeToPsd(bv.shadowMode),
+					shadowColor: hexToPsdRgb(bv.shadowColor),
+					shadowOpacity: bv.shadowOpacity,
+					contour: contourToPsd(bv.glossContour),
+					useShape: Boolean(bv.contourEnabled),
+					shapeContour: contourToPsd(bv.contour),
+					range: bv.contourRange ?? 0.5
+				}
+				break
+			}
+			case 'satin': {
+				const sa = item as SatinFxItem
+				out.satin = {
+					present: true,
+					showInDialog: true,
+					enabled: sa.enabled,
+					blendMode: imageLabBlendModeToPsd(sa.blendMode),
+					color: hexToPsdRgb(sa.color),
+					opacity: sa.opacity,
+					angle: sa.angle,
+					distance: pxUnit(sa.distance),
+					size: pxUnit(sa.size),
+					invert: sa.invert,
+					contour: contourToPsd(sa.contour)
+				}
+				break
+			}
+			case 'color-overlay': {
+				const co = item as ColorOverlayFxItem
+				out.solidFill ??= []
+				out.solidFill.push({
+					present: true,
+					showInDialog: true,
+					enabled: co.enabled,
+					blendMode: imageLabBlendModeToPsd(co.blendMode),
+					color: hexToPsdRgb(co.color),
+					opacity: co.opacity
+				})
+				break
+			}
+			case 'gradient-overlay': {
+				const go = item as GradientOverlayFxItem
+				out.gradientOverlay ??= []
+				out.gradientOverlay.push({
+					present: true,
+					showInDialog: true,
+					enabled: go.enabled,
+					blendMode: imageLabBlendModeToPsd(go.blendMode),
+					opacity: go.opacity,
+					type: fxGradKindToPsd(go.gradient.kind),
+					angle: go.gradient.angleDeg,
+					scale: go.scale,
+					align: go.alignWithLayer,
+					dither: go.dither,
+					reverse: go.reverse,
+					offset: { x: go.offsetX * 100, y: go.offsetY * 100 },
+					gradient: fxGradientToPsd(go.gradient)
+				})
+				break
+			}
+			case 'pattern-overlay': {
+				const po = item as PatternOverlayFxItem
+				out.patternOverlay = {
+					present: true,
+					showInDialog: true,
+					enabled: po.enabled,
+					blendMode: imageLabBlendModeToPsd(po.blendMode),
+					opacity: po.opacity,
+					scale: po.pattern.scale,
+					angle: po.pattern.rotationDeg,
+					phase: { x: po.pattern.offsetX, y: po.pattern.offsetY },
+					pattern: { name: po.pattern.patternId, id: po.pattern.seed || po.pattern.patternId }
+				}
+				break
+			}
+			case 'stroke': {
+				const st = item as StrokeFxItem
+				out.stroke ??= []
+				out.stroke.push({
+					present: true,
+					showInDialog: true,
+					enabled: st.enabled,
+					overprint: Boolean(st.overprint),
+					size: pxUnit(st.size),
+					position: st.position,
+					fillType: st.fillType,
+					blendMode: imageLabBlendModeToPsd(st.blendMode),
+					opacity: st.opacity,
+					color: hexToPsdRgb(st.color),
+					...(st.fillType === 'gradient' && st.gradient
+						? {
+								gradient: {
+									...fxGradientToPsd(st.gradient)!,
+									style: fxGradKindToPsd(st.gradient.kind),
+									angle: st.gradient.angleDeg
+								}
+							}
+						: {}),
+					...(st.fillType === 'pattern' && st.pattern
+						? {
+								pattern: {
+									name: st.pattern.patternId,
+									id: st.pattern.seed || st.pattern.patternId,
+									scale: st.pattern.scale,
+									angle: st.pattern.rotationDeg
+								}
+							}
+						: {})
+				})
+				break
+			}
+		}
+	}
+	return out
+}
+
+export function psdEffectsToIl(effects?: PsdLayerEffectsInfo): LayerEffectsV2 | undefined {
+	if (!effects) return undefined
+	const items: LayerFxItem[] = []
+
+	for (const ds of effects.dropShadow ?? []) {
+		if (ds.present === false) continue
+		items.push({
+			id: makeId('fx'),
+			kind: 'drop-shadow',
+			enabled: ds.enabled !== false,
+			blendMode: psdBlendModeToImageLab(ds.blendMode),
+			opacity: typeof ds.opacity === 'number' ? Math.max(0, Math.min(1, ds.opacity)) : 0.45,
+			color: rgbColorToHex(ds.color),
+			useGlobalLight: ds.useGlobalLight !== false,
+			angle: typeof ds.angle === 'number' ? ds.angle : 120,
+			distance: unitPx(ds.distance),
+			spread: Math.max(0, Math.min(1, unitPx(ds.choke) / 100)),
+			size: unitPx(ds.size),
+			noise: 0,
+			contour: psdContourToIl(ds.contour) ?? createContourSpec('linear'),
+			layerKnocksOut: ds.layerConceals !== false
+		})
+	}
+	for (const is of effects.innerShadow ?? []) {
+		if (is.present === false) continue
+		items.push({
+			id: makeId('fx'),
+			kind: 'inner-shadow',
+			enabled: is.enabled !== false,
+			blendMode: psdBlendModeToImageLab(is.blendMode),
+			opacity: typeof is.opacity === 'number' ? Math.max(0, Math.min(1, is.opacity)) : 0.45,
+			color: rgbColorToHex(is.color),
+			useGlobalLight: is.useGlobalLight !== false,
+			angle: typeof is.angle === 'number' ? is.angle : 120,
+			distance: unitPx(is.distance),
+			choke: Math.max(0, Math.min(1, unitPx(is.choke) / 100)),
+			size: unitPx(is.size),
+			noise: 0,
+			contour: psdContourToIl(is.contour) ?? createContourSpec('linear')
+		})
+	}
+	if (effects.outerGlow && effects.outerGlow.present !== false) {
+		const og = effects.outerGlow
+		items.push({
+			id: makeId('fx'),
+			kind: 'outer-glow',
+			enabled: og.enabled !== false,
+			blendMode: psdBlendModeToImageLab(og.blendMode),
+			opacity: typeof og.opacity === 'number' ? Math.max(0, Math.min(1, og.opacity)) : 0.7,
+			fillType: og.gradient ? 'gradient' : 'color',
+			color: rgbColorToHex(og.color),
+			...(og.gradient ? { gradient: psdGradientToIl(og.gradient) } : {}),
+			technique: og.technique === 'precise' ? 'precise' : 'softer',
+			spread: Math.max(0, Math.min(1, unitPx(og.choke) / 100)),
+			size: Math.max(1, unitPx(og.size) || 16),
+			noise: typeof og.noise === 'number' ? Math.max(0, Math.min(1, og.noise)) : 0,
+			range: typeof og.range === 'number' ? Math.max(0.1, Math.min(1, og.range)) : 0.5,
+			contour: psdContourToIl(og.contour) ?? createContourSpec('linear')
+		})
+	}
+	if (effects.innerGlow && effects.innerGlow.present !== false) {
+		const ig = effects.innerGlow
+		items.push({
+			id: makeId('fx'),
+			kind: 'inner-glow',
+			enabled: ig.enabled !== false,
+			blendMode: psdBlendModeToImageLab(ig.blendMode),
+			opacity: typeof ig.opacity === 'number' ? Math.max(0, Math.min(1, ig.opacity)) : 0.65,
+			fillType: ig.gradient ? 'gradient' : 'color',
+			color: rgbColorToHex(ig.color),
+			...(ig.gradient ? { gradient: psdGradientToIl(ig.gradient) } : {}),
+			technique: ig.technique === 'precise' ? 'precise' : 'softer',
+			source: ig.source === 'center' ? 'center' : 'edge',
+			choke: Math.max(0, Math.min(1, unitPx(ig.choke) / 100)),
+			size: Math.max(1, unitPx(ig.size) || 12),
+			noise: typeof ig.noise === 'number' ? Math.max(0, Math.min(1, ig.noise)) : 0,
+			range: typeof ig.range === 'number' ? Math.max(0.1, Math.min(1, ig.range)) : 0.5,
+			contour: psdContourToIl(ig.contour) ?? createContourSpec('linear')
+		})
+	}
+	if (effects.bevel && effects.bevel.present !== false) {
+		const bv = effects.bevel
+		items.push({
+			id: makeId('fx'),
+			kind: 'bevel',
+			enabled: bv.enabled !== false,
+			blendMode: 'normal',
+			opacity: 1,
+			style: psdBevelStyleToIl(bv.style),
+			technique: psdBevelTechToIl(bv.technique),
+			depth: typeof bv.strength === 'number' ? Math.max(0.1, Math.min(4, bv.strength)) : 1,
+			direction: bv.direction === 'down' ? 'down' : 'up',
+			size: Math.max(1, unitPx(bv.size) || 6),
+			soften: unitPx(bv.soften),
+			useGlobalLight: bv.useGlobalLight !== false,
+			angle: typeof bv.angle === 'number' ? bv.angle : 120,
+			altitude: typeof bv.altitude === 'number' ? bv.altitude : 30,
+			glossContour: psdContourToIl(bv.contour) ?? createContourSpec('linear'),
+			highlightMode: psdBlendModeToImageLab(bv.highlightBlendMode),
+			highlightColor: rgbColorToHex(bv.highlightColor),
+			highlightOpacity:
+				typeof bv.highlightOpacity === 'number'
+					? Math.max(0, Math.min(1, bv.highlightOpacity))
+					: 0.72,
+			shadowMode: psdBlendModeToImageLab(bv.shadowBlendMode),
+			shadowColor: rgbColorToHex(bv.shadowColor),
+			shadowOpacity:
+				typeof bv.shadowOpacity === 'number' ? Math.max(0, Math.min(1, bv.shadowOpacity)) : 0.55,
+			contourEnabled: Boolean(bv.useShape),
+			contour: psdContourToIl(bv.shapeContour) ?? createContourSpec('linear'),
+			contourRange: typeof bv.range === 'number' ? Math.max(0.1, Math.min(1, bv.range)) : 0.5
+		})
+	}
+	if (effects.satin && effects.satin.present !== false) {
+		const sa = effects.satin
+		items.push({
+			id: makeId('fx'),
+			kind: 'satin',
+			enabled: sa.enabled !== false,
+			blendMode: psdBlendModeToImageLab(sa.blendMode),
+			opacity: typeof sa.opacity === 'number' ? Math.max(0, Math.min(1, sa.opacity)) : 0.5,
+			color: rgbColorToHex(sa.color),
+			angle: typeof sa.angle === 'number' ? sa.angle : 19,
+			distance: unitPx(sa.distance),
+			size: Math.max(1, unitPx(sa.size) || 12),
+			invert: Boolean(sa.invert),
+			contour: psdContourToIl(sa.contour) ?? createContourSpec('gaussian')
+		})
+	}
+	for (const sf of effects.solidFill ?? []) {
+		if (sf.present === false) continue
+		items.push({
+			id: makeId('fx'),
+			kind: 'color-overlay',
+			enabled: sf.enabled !== false,
+			blendMode: psdBlendModeToImageLab(sf.blendMode),
+			opacity: typeof sf.opacity === 'number' ? Math.max(0, Math.min(1, sf.opacity)) : 1,
+			color: rgbColorToHex(sf.color)
+		})
+	}
+	for (const go of effects.gradientOverlay ?? []) {
+		if (go.present === false) continue
+		items.push({
+			id: makeId('fx'),
+			kind: 'gradient-overlay',
+			enabled: go.enabled !== false,
+			blendMode: psdBlendModeToImageLab(go.blendMode),
+			opacity: typeof go.opacity === 'number' ? Math.max(0, Math.min(1, go.opacity)) : 1,
+			gradient: psdGradientToIl(
+				go.gradient,
+				go.type,
+				go.angle ?? 135,
+				Boolean(go.reverse),
+				Boolean(go.dither)
+			),
+			scale: typeof go.scale === 'number' ? Math.max(0.1, Math.min(3, go.scale)) : 1,
+			offsetX: (go.offset?.x ?? 0) / 100,
+			offsetY: (go.offset?.y ?? 0) / 100,
+			alignWithLayer: go.align !== false,
+			dither: Boolean(go.dither),
+			reverse: Boolean(go.reverse)
+		})
+	}
+	if (effects.patternOverlay && effects.patternOverlay.present !== false) {
+		const po = effects.patternOverlay
+		const patName = po.pattern?.name
+		const validId =
+			patName === 'dots' || patName === 'grid' || patName === 'stripes' || patName === 'linen'
+				? patName
+				: 'linen'
+		items.push({
+			id: makeId('fx'),
+			kind: 'pattern-overlay',
+			enabled: po.enabled !== false,
+			blendMode: psdBlendModeToImageLab(po.blendMode),
+			opacity: typeof po.opacity === 'number' ? Math.max(0, Math.min(1, po.opacity)) : 1,
+			pattern: {
+				patternId: validId,
+				fgColor: '#251e18',
+				bgColor: '#f4efe8',
+				scale: typeof po.scale === 'number' ? Math.max(0.2, Math.min(4, po.scale)) : 1,
+				rotationDeg: po.angle ?? 0,
+				offsetX: po.phase?.x ?? 0,
+				offsetY: po.phase?.y ?? 0,
+				seed: po.pattern?.id || validId
+			}
+		})
+	}
+	for (const st of effects.stroke ?? []) {
+		if (st.present === false) continue
+		const patName = st.pattern?.name
+		const validPat =
+			patName === 'dots' || patName === 'grid' || patName === 'stripes' || patName === 'linen'
+				? patName
+				: 'linen'
+		items.push({
+			id: makeId('fx'),
+			kind: 'stroke',
+			enabled: st.enabled !== false,
+			blendMode: psdBlendModeToImageLab(st.blendMode),
+			opacity: typeof st.opacity === 'number' ? Math.max(0, Math.min(1, st.opacity)) : 1,
+			size: Math.max(0.5, unitPx(st.size) || 2),
+			position: st.position === 'inside' || st.position === 'center' ? st.position : 'outside',
+			fillType: st.fillType === 'gradient' || st.fillType === 'pattern' ? st.fillType : 'color',
+			color: rgbColorToHex(st.color),
+			...(st.gradient
+				? { gradient: psdGradientToIl(st.gradient, st.gradient.style, st.gradient.angle ?? 135) }
+				: {}),
+			...(st.pattern
+				? {
+						pattern: {
+							patternId: validPat,
+							fgColor: '#251e18',
+							bgColor: '#f4efe8',
+							scale: st.pattern.scale ?? 1,
+							rotationDeg: st.pattern.angle ?? 0,
+							offsetX: 0,
+							offsetY: 0,
+							seed: st.pattern.id || validPat
+						}
+					}
+				: {}),
+			overprint: Boolean(st.overprint)
+		})
+	}
+
+	if (items.length === 0) return undefined
+	return { enabled: effects.disabled !== true, items }
+}
+
+function rangeToTuple(r: BlendIfRange): { src: number[]; dst: number[] } {
+	return {
+		src: [r.srcMin, r.srcMinFeather, r.srcMaxFeather, r.srcMax].map((v) =>
+			Math.max(0, Math.min(255, Math.round(v)))
+		),
+		dst: [r.dstMin, r.dstMinFeather, r.dstMaxFeather, r.dstMax].map((v) =>
+			Math.max(0, Math.min(255, Math.round(v)))
+		)
+	}
+}
+
+function tupleToRange(src?: number[], dst?: number[]): BlendIfRange {
+	const s = src && src.length === 4 ? src : [0, 0, 255, 255]
+	const d = dst && dst.length === 4 ? dst : [0, 0, 255, 255]
+	return {
+		srcMin: s[0]!,
+		srcMinFeather: s[1]!,
+		srcMaxFeather: s[2]!,
+		srcMax: s[3]!,
+		dstMin: d[0]!,
+		dstMinFeather: d[1]!,
+		dstMaxFeather: d[2]!,
+		dstMax: d[3]!
+	}
+}
+
+function ilBlendIfToPsd(
+	blendIf?: LayerBlendOptions['blendIf']
+): PsdLayer['blendingRanges'] | undefined {
+	if (!blendIf) return undefined
+	const hasAny =
+		!isDefaultBlendIfRange(blendIf.gray) ||
+		!isDefaultBlendIfRange(blendIf.red) ||
+		!isDefaultBlendIfRange(blendIf.green) ||
+		!isDefaultBlendIfRange(blendIf.blue)
+	if (!hasAny) return undefined
+	const g = rangeToTuple(blendIf.gray ?? DEFAULT_BLEND_IF_RANGE)
+	const r = rangeToTuple(blendIf.red ?? DEFAULT_BLEND_IF_RANGE)
+	const gr = rangeToTuple(blendIf.green ?? DEFAULT_BLEND_IF_RANGE)
+	const b = rangeToTuple(blendIf.blue ?? DEFAULT_BLEND_IF_RANGE)
+	return {
+		compositeGrayBlendSource: g.src,
+		compositeGraphBlendDestinationRange: g.dst,
+		ranges: [
+			{ sourceRange: r.src, destRange: r.dst },
+			{ sourceRange: gr.src, destRange: gr.dst },
+			{ sourceRange: b.src, destRange: b.dst }
+		]
+	}
+}
+
+function psdBlendIfToIl(br?: PsdLayer['blendingRanges']): LayerBlendOptions['blendIf'] | undefined {
+	if (!br) return undefined
+	const gray = tupleToRange(br.compositeGrayBlendSource, br.compositeGraphBlendDestinationRange)
+	const red = br.ranges?.[0]
+		? tupleToRange(br.ranges[0].sourceRange, br.ranges[0].destRange)
+		: undefined
+	const green = br.ranges?.[1]
+		? tupleToRange(br.ranges[1].sourceRange, br.ranges[1].destRange)
+		: undefined
+	const blue = br.ranges?.[2]
+		? tupleToRange(br.ranges[2].sourceRange, br.ranges[2].destRange)
+		: undefined
+	const hasAny =
+		!isDefaultBlendIfRange(gray) ||
+		!isDefaultBlendIfRange(red) ||
+		!isDefaultBlendIfRange(green) ||
+		!isDefaultBlendIfRange(blue)
+	if (!hasAny) return undefined
+	return {
+		gray,
+		...(red && !isDefaultBlendIfRange(red) ? { red } : {}),
+		...(green && !isDefaultBlendIfRange(green) ? { green } : {}),
+		...(blue && !isDefaultBlendIfRange(blue) ? { blue } : {})
+	}
 }
 
 /**
@@ -571,6 +1294,19 @@ export function importPsdToDocument(bytes: Uint8Array, fileName = 'Imported.psd'
 
 			const maskDataUrl = buildAlignedMaskDataUrl(node, rawLeft, rawTop, w, h)
 			const isTextLayer = Boolean(textStyle)
+			const importedEffects = psdEffectsToIl(node.effects)
+			const importedBlendIf = psdBlendIfToIl(node.blendingRanges)
+			const importedFillOpacity =
+				typeof node.fillOpacity === 'number'
+					? Math.max(0, Math.min(1, node.fillOpacity))
+					: undefined
+			const importedBlendOptions: LayerBlendOptions | undefined =
+				node.transparencyShapesLayer === false || importedBlendIf
+					? {
+							...(node.transparencyShapesLayer === false ? { transparencyShapesLayer: false } : {}),
+							...(importedBlendIf ? { blendIf: importedBlendIf } : {})
+						}
+					: undefined
 
 			layers.push({
 				id: makeId('layer'),
@@ -579,6 +1315,9 @@ export function importPsdToDocument(bytes: Uint8Array, fileName = 'Imported.psd'
 				visible: nodeVisible,
 				locked: Boolean(node.protected?.position || node.protected?.composite),
 				opacity: nodeOpacity,
+				...(importedFillOpacity !== undefined ? { fillOpacity: importedFillOpacity } : {}),
+				...(importedEffects ? { effects: importedEffects } : {}),
+				...(importedBlendOptions ? { blendOptions: importedBlendOptions } : {}),
 				blendMode: psdBlendModeToImageLab(node.blendMode),
 				x: rawLeft,
 				y: rawTop,
@@ -1006,6 +1745,17 @@ export async function exportDocumentToPsd(
 				}
 			}
 		}
+
+		const psdEffects = ilEffectsToPsd(layer)
+		if (psdEffects) psdLayer.effects = psdEffects
+		if (layer.fillOpacity !== undefined && layer.fillOpacity < 0.999) {
+			psdLayer.fillOpacity = Math.max(0, Math.min(1, layer.fillOpacity))
+		}
+		if (layer.blendOptions?.transparencyShapesLayer === false) {
+			psdLayer.transparencyShapesLayer = false
+		}
+		const psdBlendingRanges = ilBlendIfToPsd(layer.blendOptions?.blendIf)
+		if (psdBlendingRanges) psdLayer.blendingRanges = psdBlendingRanges
 
 		return psdLayer
 	}

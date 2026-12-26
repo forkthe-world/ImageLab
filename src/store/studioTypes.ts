@@ -1,5 +1,5 @@
 import type { StateCreator } from 'zustand'
-import type { CropAspectPreset, CropRect } from '../lib/canvasCrop'
+import type { CanvasAnchor, CropAspectPreset, CropRect } from '../lib/canvasCrop'
 import type {
 	DockColumnMode,
 	DockDropTarget,
@@ -18,6 +18,7 @@ import type {
 import type { AlignOp, DistributeAxis } from '../lib/layerAlign'
 import type { LayerConversionResult } from '../lib/layerConvert'
 import type { ImageLabCompositor } from '../lib/webgl/compositor'
+import type { LayerFilterId } from '../lib/filterCatalog'
 import type {
 	ActiveOpCardKind,
 	AiActionKind,
@@ -26,6 +27,7 @@ import type {
 	AspectRatio,
 	BatchCandidate,
 	BatchSweepMode,
+	BlendMode,
 	BrushPresetId,
 	BrushTargetMode,
 	CanvasSelection,
@@ -50,8 +52,10 @@ import type {
 	LayerConvertTarget,
 	LayerEditTarget,
 	LayerEffects,
+	LayerFilterNode,
 	LayerModuleId,
 	LayerPixelSampling,
+	LayerRawSpec,
 	LayerRelightOverride,
 	Light3D,
 	MarqueeKind,
@@ -61,6 +65,7 @@ import type {
 	PerceptionUvTransform,
 	PixelPostProcessParams,
 	ProceduralSvgSpec,
+	RawDevelopParams,
 	ReasoningEffort,
 	ReferenceSlot,
 	RelightSettings,
@@ -97,6 +102,14 @@ export interface BusyJobState {
 	label: string
 	startedAt: number
 	estimatedCostUsd: number
+}
+
+export interface PickingFilterTarget {
+	layerId: string
+	filterId: string
+	kind: 'depth-focus' | 'depth-haze' | 'focus-y' | 'center-xy'
+	paramKey: string
+	label: string
 }
 
 export interface ToastNotice {
@@ -140,6 +153,7 @@ export interface StudioState {
 	toast: ToastNotice | null
 	selectedLightId: string | null
 	pickingFocus: boolean
+	pickingFilterTarget: PickingFilterTarget | null
 	segPickAction: 'opacity-mask' | 'ai-mask' | 'extract-layer' | null
 	brushSize: number
 	brushHardness: number
@@ -158,6 +172,33 @@ export interface StudioState {
 	eraserMode: EraserMode
 	penMode: PenToolMode
 	penOutputMode: 'shape' | 'path'
+	pencilFidelity: number
+	shapeBuilderActive: boolean
+	widthToolActive: boolean
+	vectorMeshMode: boolean
+	selectedMeshVertexId: string | null
+	selectedFreeformStopId: string | null
+	selectedGradientStopIndex: number | null
+	livePaintActive: boolean
+	livePaintGapPx: number
+	transformEachDialogOpen: boolean
+	imageTracePanelOpen: boolean
+	railCraftOverride: import('../lib/types').RailCraftMode
+	blendPickFirstLayerId: string | null
+	scrubJoinRadius: number
+	selectedGlyphIndex: number | null
+	customFontRevision: number
+	symbolsPanelOpen: boolean
+	activeSymbolId: string
+	symbolSprayerMode: import('../lib/types').SymbolSprayerMode
+	symbolSprayerRadius: number
+	symbolSprayerDensity: number
+	symbolSprayerIntensity: number
+	symbolSprayerScaleJitter: number
+	symbolSprayerRotJitter: number
+	moveArtworkWithArtboard: boolean
+	graphDataPanelOpen: boolean
+	activeGraphKind: import('../lib/types').VectorGraphKind
 	marqueeKind: MarqueeKind
 	lassoKind: LassoKind
 	smartSelectKind: SmartSelectKind
@@ -183,7 +224,7 @@ export interface StudioState {
 	cropRect: CropRect | null
 	cropAspect: CropAspectPreset
 	shapeKind: VectorShapeKind
-	shapeDrawMode: 'layer' | 'pixels'
+	shapeDrawMode: 'layer' | 'group' | 'pixels'
 	shapeFill: string
 	shapeFill2: string
 	shapeUseGradient: boolean
@@ -202,10 +243,34 @@ export interface StudioState {
 	gradientDither: boolean
 	patternDialogOpen: boolean
 	proceduralDialogOpen: boolean
+	filterGalleryOpen: boolean
+	recolorDialogOpen: boolean
+	offsetPathDialogOpen: boolean
+	layerStyleDialogState: {
+		layerId: string
+		focusItemId?: string | 'blending' | 'styles'
+	} | null
+	copiedLayerStyle: {
+		effects: import('../lib/layerFx/fxSchema').LayerEffectsV2
+		fillOpacity: number
+		blendOptions?: import('../lib/layerFx/fxSchema').LayerBlendOptions
+		baseOpacity: number
+		baseBlendMode: BlendMode
+	} | null
+	copiedLayers: import('../lib/layerClipboard').LayerClipboardPayload | null
+	lastUsedFilterType: LayerFilterId | null
+	focusedFilterId: string | null
 	convertDialogState: { layerId: string; initialTarget?: LayerConvertTarget } | null
 	customPatterns: CustomPatternSwatch[]
 	canvasWrapMode: CanvasWrapMode
 	snapEnabled: boolean
+	rulersVisible: boolean
+	extrasVisible: boolean
+	guidesVisible: boolean
+	outlineView: boolean
+	pixelPreview: boolean
+	vectorIsolation: import('../lib/vector/vectorTypes').VectorIsolationState | null
+	selectedVectorTargets: import('../lib/vector/vectorSelection').VectorTargetRef[]
 	doodleColor: string
 	hasDoodleOverlay: boolean
 	doodleClearSeq: number
@@ -243,6 +308,8 @@ export interface StudioState {
 	shootStageMode: ShootStageMode
 	shootCompareItemId: string | null
 	showClippingZebras: boolean
+	rawCompareAsShot: boolean
+	blendPreview: { layerId: string; mode: BlendMode } | null
 	pickingWhiteBalance: boolean
 	healMode: HealToolMode
 	cloneSourcePt: { x: number; y: number } | null
@@ -262,6 +329,41 @@ export interface StudioState {
 	// Actions
 	setWorkspaceHydrated: (hydrated: boolean) => void
 	setSnapEnabled: (enabled: boolean) => void
+	toggleRulers: () => void
+	toggleExtras: () => void
+	toggleGuides: () => void
+	togglePixelGrid: () => void
+	toggleOutlineView: () => void
+	togglePixelPreview: () => void
+	enterVectorIsolation: (layerId: string, groupId?: string) => void
+	exitVectorIsolation: (depth?: number) => void
+	selectIsolatedVectorNodes: (nodeIds: string[]) => void
+	updateIsolatedVectorNodeColor: (hex: string, target?: 'fill' | 'stroke') => void
+	setSelectedVectorTargets: (
+		targets: import('../lib/vector/vectorSelection').VectorTargetRef[]
+	) => void
+	toggleVectorTargetSelection: (
+		target: import('../lib/vector/vectorSelection').VectorTargetRef
+	) => void
+	clearVectorTargets: () => void
+	translateSelectedVectorTargets: (dArtX: number, dArtY: number, commit?: boolean) => void
+	recolorSelectedVectorTargets: (hex: string, target?: 'fill' | 'stroke', commit?: boolean) => void
+	deleteSelectedVectorTargets: () => boolean
+	toggleVectorNodeVisibility: (layerId: string, nodeId: string) => void
+	toggleVectorNodeLock: (layerId: string, nodeId: string) => void
+	renameVectorNode: (layerId: string, nodeId: string, name: string) => void
+	reorderVectorNode: (layerId: string, nodeId: string, direction: 'up' | 'down') => void
+	extractVectorNodeToLayer: (layerId: string, nodeId: string) => string | null
+	absorbLayersIntoVectorGroup: (targetGroupLayerId: string, incomingLayerIds: string[]) => number
+	ungroupSelectedTarget: () => boolean
+	addVectorSceneLayer: (opts: {
+		name: string
+		scene: import('../lib/vector/vectorTypes').VectorScene
+		x: number
+		y: number
+		width: number
+		height: number
+	}) => void
 	setFillOptions: (patch: {
 		mode?: FillToolMode
 		drawMode?: 'layer' | 'pixels'
@@ -291,10 +393,71 @@ export interface StudioState {
 		patch: Partial<LayerEffects> | undefined,
 		recordHistory?: boolean
 	) => void
+	openLayerStyleDialog: (layerId: string, focusItemId?: string | 'blending' | 'styles') => void
+	closeLayerStyleDialog: () => void
+	addLayerFxItem: (
+		layerId: string,
+		kind: import('../lib/layerFx/fxSchema').FxKind,
+		recordHistory?: boolean
+	) => string | null
+	updateLayerFxItem: (
+		layerId: string,
+		itemId: string,
+		patch: Partial<import('../lib/layerFx/fxSchema').LayerFxItem>,
+		recordHistory?: boolean
+	) => void
+	removeLayerFxItem: (layerId: string, itemId: string, recordHistory?: boolean) => void
+	duplicateLayerFxItem: (layerId: string, itemId: string, recordHistory?: boolean) => string | null
+	reorderLayerFxItem: (
+		layerId: string,
+		fromIdx: number,
+		toIdx: number,
+		recordHistory?: boolean
+	) => void
+	setLayerFxEnabled: (layerId: string, enabled: boolean, recordHistory?: boolean) => void
+	setLayerFillOpacity: (layerId: string, fillOpacity: number, recordHistory?: boolean) => void
+	updateLayerBlendOptions: (
+		layerId: string,
+		patch: Partial<import('../lib/layerFx/fxSchema').LayerBlendOptions> | undefined,
+		recordHistory?: boolean
+	) => void
+	setGlobalLight: (
+		patch: Partial<import('../lib/layerFx/fxSchema').FxGlobalLight>,
+		recordHistory?: boolean
+	) => void
+	copyLayerStyle: (layerId: string) => void
+	pasteLayerStyle: (
+		targetLayerIds: string[],
+		includeBaseBlend?: boolean,
+		recordHistory?: boolean
+	) => void
+	clearLayerStyle: (layerId: string, recordHistory?: boolean) => void
+	addLayerFilter: (
+		layerId: string,
+		filterType: LayerFilterId,
+		initialParams?: Record<string, number | string>
+	) => string | null
+	updateLayerFilter: (
+		layerId: string,
+		filterId: string,
+		patch: Partial<Omit<LayerFilterNode, 'id' | 'type'>>,
+		recordHistory?: boolean
+	) => void
+	removeLayerFilter: (layerId: string, filterId: string) => void
+	duplicateLayerFilter: (layerId: string, filterId: string) => void
+	extractFilterToLayer: (
+		layerId: string,
+		filterId: string,
+		opts?: { clippedToBelow?: boolean }
+	) => string | null
+	reorderLayerFilter: (layerId: string, fromIndex: number, toIndex: number) => void
+	clearLayerFilters: (layerId: string) => void
+	bakeLayerFilters: (layerId: string, bakedDataUrl: string) => void
+	repeatLastFilter: () => void
 	setAutosaveState: (next: AutosaveState) => void
 	hydrateWorkspace: (slice: PersistedWorkspaceSlice, savedAt: number | null) => void
-	replaceWithDemo: (kind: 'mug' | 'sol' | 'blank') => Promise<void>
-	initDemo: (kind: 'mug' | 'sol' | 'blank') => Promise<void>
+	replaceWithDemo: (kind: 'mug' | 'sol' | 'neon' | 'sticker' | 'blank') => Promise<void>
+	initDemo: (kind: 'mug' | 'sol' | 'neon' | 'sticker' | 'blank') => Promise<void>
 	addDocument: (doc: StudioDocument) => void
 	replaceDocument: (doc: StudioDocument) => void
 	switchDocument: (docId: string) => void
@@ -420,6 +583,7 @@ export interface StudioState {
 	clearToast: () => void
 	setSelectedLightId: (id: string | null) => void
 	setPickingFocus: (v: boolean) => void
+	setPickingFilterTarget: (target: PickingFilterTarget | null) => void
 	setSegPickAction: (mode: 'opacity-mask' | 'ai-mask' | 'extract-layer' | null) => void
 	setBrush: (
 		patch: Partial<{
@@ -445,6 +609,139 @@ export interface StudioState {
 	setEraserMode: (mode: EraserMode) => void
 	setPenMode: (mode: PenToolMode) => void
 	setPenOutputMode: (mode: 'shape' | 'path') => void
+	setPencilFidelity: (fidelity: number) => void
+	setShapeBuilderActive: (active: boolean) => void
+	toggleShapeBuilder: () => void
+	setWidthToolActive: (active: boolean) => void
+	toggleWidthTool: () => void
+	setVectorMeshMode: (active: boolean) => void
+	toggleVectorMeshMode: () => void
+	setSelectedMeshVertexId: (id: string | null) => void
+	setSelectedFreeformStopId: (id: string | null) => void
+	setSelectedGradientStopIndex: (index: number | null) => void
+	setLivePaintActive: (active: boolean) => void
+	toggleLivePaintActive: () => void
+	setLivePaintGapPx: (px: number) => void
+	setTransformEachDialogOpen: (open: boolean) => void
+	setImageTracePanelOpen: (open: boolean) => void
+	setRailCraftOverride: (mode: import('../lib/types').RailCraftMode) => void
+	setBlendPickFirstLayerId: (id: string | null) => void
+	setScrubJoinRadius: (px: number) => void
+	setSelectedGlyphIndex: (idx: number | null) => void
+	bumpCustomFontRevision: () => void
+	setSymbolsPanelOpen: (open: boolean) => void
+	setActiveSymbolId: (id: string) => void
+	setSymbolSprayerOptions: (
+		patch: Partial<{
+			mode: import('../lib/types').SymbolSprayerMode
+			radius: number
+			density: number
+			intensity: number
+			scaleJitter: number
+			rotJitter: number
+		}>
+	) => void
+	setMoveArtworkWithArtboard: (move: boolean) => void
+	setGraphDataPanelOpen: (open: boolean) => void
+	setActiveGraphKind: (kind: import('../lib/types').VectorGraphKind) => void
+	// Phase 5B (M3) Perspective Grid & 6-Type Live Vector Graph Tools
+	togglePerspectiveGrid: (visible?: boolean) => void
+	setPerspectiveGridMode: (mode: import('../lib/types').PerspectiveGridMode) => void
+	setPerspectiveActivePlane: (plane: import('../lib/types').PerspectivePlaneId) => void
+	updatePerspectiveGrid: (
+		patch: Partial<import('../lib/types').PerspectiveGridSpec>,
+		recordHistory?: boolean
+	) => void
+	resetPerspectiveGrid: () => void
+	projectSelectedToPerspectivePlane: (
+		plane?: import('../lib/types').PerspectivePlaneId,
+		uvRect?: { u0: number; v0: number; u1: number; v1: number }
+	) => string | null
+	releaseSelectedPerspective: (layerId?: string) => boolean
+	expandSelectedPerspective: (layerId?: string) => boolean
+	createVectorGraphLayer: (
+		x: number,
+		y: number,
+		width: number,
+		height: number,
+		kind?: import('../lib/types').VectorGraphKind
+	) => string
+	updateVectorGraphSpec: (
+		layerId: string,
+		patch: Partial<import('../lib/types').VectorGraphSpec>,
+		recordHistory?: boolean
+	) => void
+	syncVectorGraphToBrandKit: (layerId?: string) => boolean
+	expandVectorGraph: (layerId?: string) => boolean
+	// Phase 5 (M2) Pro Typography, Touch Type & Create Outlines
+	updateTextGlyphTransform: (
+		layerId: string,
+		glyphIndex: number,
+		patch: Partial<import('../lib/types').TouchTypeGlyphTransform>,
+		recordHistory?: boolean
+	) => void
+	resetTextGlyphTransform: (layerId: string, glyphIndex?: number) => void
+	setTextLayoutMode: (
+		layerId: string,
+		mode: 'point' | 'area' | 'path',
+		customPath?: VectorPathSpec
+	) => void
+	updateTextPathOptions: (
+		layerId: string,
+		patch: Partial<import('../lib/types').TextPathOptions>,
+		recordHistory?: boolean
+	) => void
+	updateTextAreaOptions: (
+		layerId: string,
+		patch: Partial<import('../lib/types').TextAreaOptions>,
+		recordHistory?: boolean
+	) => void
+	attachSelectedShapeAsTextPath: () => string | null
+	createTextLayerOutlines: (layerId?: string) => Promise<string | null>
+	// Phase 5 (M2) Symbols & 6-Mode Symbol Sprayer
+	saveLayerAsSymbol: (layerId?: string, name?: string) => string | null
+	deleteVectorSymbol: (symbolId: string) => void
+	renameVectorSymbol: (symbolId: string, name: string) => void
+	recolorVectorSymbolMaster: (symbolId: string, hex: string) => void
+	placeSymbolInstance: (symbolId: string, x?: number, y?: number) => string | null
+	applySymbolSprayerAtStroke: (
+		strokePts: ReadonlyArray<{ x: number; y: number }>,
+		opts?: { altReverse?: boolean; commit?: boolean }
+	) => string | null
+	breakSymbolLayerLink: (layerId?: string) => boolean
+	// Phase 5 (M2) Multi-Artboards
+	setActiveArtboardId: (artboardId: string | null) => void
+	addArtboard: (opts?: {
+		width?: number
+		height?: number
+		name?: string
+		preset?: string
+	}) => string
+	createArtboardRect: (
+		x: number,
+		y: number,
+		width: number,
+		height: number,
+		name?: string
+	) => string
+	updateArtboard: (
+		artboardId: string,
+		patch: Partial<import('../lib/types').ArtboardSpec>,
+		recordHistory?: boolean
+	) => void
+	moveArtboard: (
+		artboardId: string,
+		dx: number,
+		dy: number,
+		moveArtwork?: boolean,
+		recordHistory?: boolean
+	) => void
+	duplicateArtboard: (
+		artboardId: string,
+		opts?: { dx?: number; dy?: number; duplicateArtwork?: boolean }
+	) => string | null
+	deleteArtboard: (artboardId: string) => boolean
+	arrangeArtboards: (layout: 'row' | 'grid', gapPx?: number) => void
 	setMarqueeKind: (kind: MarqueeKind) => void
 	setLassoKind: (kind: LassoKind) => void
 	setSmartSelectKind: (kind: SmartSelectKind) => void
@@ -510,7 +807,7 @@ export interface StudioState {
 	setShapeOptions: (
 		patch: Partial<{
 			kind: VectorShapeKind
-			drawMode: 'layer' | 'pixels'
+			drawMode: 'layer' | 'group' | 'pixels'
 			fill: string
 			fill2: string
 			useGradient: boolean
@@ -521,6 +818,10 @@ export interface StudioState {
 	) => void
 	setPatternDialogOpen: (open: boolean) => void
 	setProceduralDialogOpen: (open: boolean) => void
+	setFilterGalleryOpen: (open: boolean) => void
+	setRecolorDialogOpen: (open: boolean) => void
+	setOffsetPathDialogOpen: (open: boolean) => void
+	setFocusedFilterId: (filterId: string | null) => void
 	setCanvasWrapMode: (mode: CanvasWrapMode) => void
 	hydrateCustomPatterns: () => Promise<void>
 	saveCustomPatternSwatch: (swatch: CustomPatternSwatch) => Promise<void>
@@ -561,6 +862,7 @@ export interface StudioState {
 	}) => string
 	extractAdjustmentsToLayer: (layerId: string) => string | null
 	addAiGuideLayer: () => string
+	addVectorGroupLayer: (name?: string) => string
 	toggleLayerAiGuide: (layerId: string) => void
 	addVectorShapeLayer: (spec: VectorShapeSpec & { x: number; y: number }) => string
 	addVectorPathLayer: (params: {
@@ -581,12 +883,141 @@ export interface StudioState {
 		opts?: { reframe?: boolean; commit?: boolean; label?: string }
 	) => void
 	convertLayerShapeToPath: (layerId: string) => boolean
-	applyVectorBoolean: (op: VectorBooleanOp, layerIds?: string[]) => string | null
+	applyVectorBoolean: (
+		op: VectorBooleanOp,
+		layerIds?: string[],
+		opts?: { compound?: boolean }
+	) => string | null
+	expandCompoundShape: (layerId: string) => boolean
+	commitShapeBuilderResult: (
+		targets: import('../lib/vector/vectorSelection').VectorTargetRef[],
+		pieces: import('../lib/vector/planarArrangement').PathfinderPieceResult[]
+	) => string | null
+	applyKnifeSlice: (
+		layerIds: string[],
+		knifeArtPts: Array<{ x: number; y: number }>
+	) => string | null
+	makeCompoundPath: (layerIds?: string[]) => string | null
+	releaseCompoundPath: (layerId?: string) => boolean
+	makeVectorClippingMask: (layerIds?: string[]) => string | null
+	releaseVectorClippingMask: (layerId?: string) => boolean
+	updateLayerLiveCorners: (
+		layerId: string,
+		cornerRadii: import('../lib/vector/vectorTypes').VectorCornerRadius[],
+		commit?: boolean
+	) => void
+	splitVectorLayerIntoGrid: (
+		layerId: string,
+		rows: number,
+		cols: number,
+		gutterPx: number
+	) => string | null
+	cleanupDocumentVectorPaths: () => number
+	addVectorMask: (
+		layerId: string,
+		preset?: 'circle' | 'rounded-rect' | 'rect' | 'from-layer'
+	) => boolean
+	updateLayerVectorMask: (
+		layerId: string,
+		path: VectorPathSpec,
+		opts?: { commit?: boolean; label?: string }
+	) => void
+	toggleLayerVectorMaskDisabled: (layerId: string) => void
+	toggleLayerVectorMaskInverted: (layerId: string) => void
+	setLayerVectorMaskFeather: (layerId: string, featherPx: number, commit?: boolean) => void
+	removeLayerVectorMask: (layerId: string) => void
+	updateLayerVectorAppearance: (
+		layerId: string,
+		appearance: import('../lib/vector/vectorTypes').VectorAppearance,
+		commit?: boolean,
+		label?: string
+	) => void
+	applyOffsetPathToLayer: (
+		layerId: string,
+		offsetPx: number,
+		join?: import('../lib/vector/vectorTypes').VectorStrokeJoin,
+		miterLimit?: number,
+		mode?: 'new-layer' | 'replace'
+	) => string | null
+	outlineLayerStroke: (layerId: string) => boolean
+	expandLayerAppearance: (layerId: string) => boolean
+	saveGraphicStyleFromLayer: (layerId: string, name?: string) => string | null
+	applyGraphicStyleToLayer: (layerId: string, styleId: string) => boolean
+	deleteGraphicStyle: (styleId: string) => void
+	recolorVectorLayers: (
+		layerIds: string[],
+		colorMap: Record<string, string>,
+		commit?: boolean
+	) => number
+	applyGlobalSwatchToSelectedVector: (
+		swatchId: string,
+		hex: string,
+		slot: 'fill' | 'stroke'
+	) => boolean
+	updateLayerVectorFillPaint: (
+		layerId: string,
+		paint: import('../lib/vector/vectorTypes').VectorPaint,
+		commit?: boolean,
+		label?: string
+	) => void
+	updateLayerGradientMesh: (
+		layerId: string,
+		mesh: import('../lib/vector/vectorTypes').VectorGradientMeshSpec | undefined,
+		commit?: boolean,
+		label?: string
+	) => void
+	makeVectorBlend: (
+		layerIds?: string[],
+		opts?: Partial<import('../lib/vector/vectorTypes').VectorBlendSpec>
+	) => string | null
+	updateVectorBlendSpec: (
+		layerId: string,
+		patch: Partial<import('../lib/vector/vectorTypes').VectorBlendSpec>,
+		commit?: boolean
+	) => void
+	replaceVectorBlendSpine: (blendLayerId: string, spineLayerId: string) => boolean
+	reverseVectorBlendSpine: (layerId: string) => boolean
+	reverseVectorBlendOrder: (layerId: string) => boolean
+	expandVectorBlend: (layerId: string) => boolean
+	setLayerVectorRepeat: (
+		layerId: string,
+		repeat: import('../lib/vector/vectorTypes').VectorRepeatSpec | undefined,
+		commit?: boolean
+	) => void
+	expandLayerVectorRepeat: (layerId: string) => boolean
+	setLayerVectorEnvelope: (
+		layerId: string,
+		envelope: import('../lib/vector/vectorTypes').VectorEnvelopeSpec | undefined,
+		commit?: boolean
+	) => void
+	expandLayerVectorEnvelope: (layerId: string) => boolean
+	applyTransformEachToSelection: (
+		opts: import('../lib/vector/warpAndRepeat').TransformEachOptions
+	) => number
+	commitLivePaintFace: (
+		face: import('../lib/vector/livePaint').LivePaintFace,
+		fillColor: string
+	) => string | null
+	makeVectorIntertwine: (layerIds?: string[]) => string | null
+	toggleIntertwineCrossing: (layerId: string, lx: number, ly: number, reverse?: boolean) => boolean
+	applyIntertwineLasso: (
+		layerId: string,
+		lassoPts: Array<{ x: number; y: number }>,
+		reverse?: boolean
+	) => boolean
+	releaseVectorIntertwine: (layerId: string) => boolean
+	applyScrubJoinAtStroke: (artPts: Array<{ x: number; y: number }>, brushRadius?: number) => boolean
+	applyTracedVectorScene: (
+		sourceLayerId: string,
+		scene: import('../lib/vector/vectorTypes').VectorScene,
+		opts?: { hideSource?: boolean; name?: string }
+	) => string | null
 	stampVectorShapeOnLayer: (
 		layerId: string,
 		spec: VectorShapeSpec & { x: number; y: number }
 	) => Promise<void>
 	rasterizeLayer: (id: string, recordHistory?: boolean) => Promise<Layer | null>
+	bakeLayerScale: (id: string, recordHistory?: boolean) => Promise<Layer | null>
 	openConvertLayerDialog: (layerId: string, initialTarget?: LayerConvertTarget) => void
 	closeConvertLayerDialog: () => void
 	convertLayerType: (layerId: string, options: LayerConvertOptions) => Promise<boolean>
@@ -638,6 +1069,7 @@ export interface StudioState {
 		height: number
 		x?: number
 		y?: number
+		rawSpec?: LayerRawSpec
 	}) => void
 	addTextLayer: (text?: string) => void
 	addTextLayerAt: (x: number, y: number, text?: string) => string
@@ -647,11 +1079,28 @@ export interface StudioState {
 		patch: Partial<ColorAdjustments>,
 		recordHistory?: boolean
 	) => void
+	updateLayerRawDevelop: (
+		id: string,
+		patch: Partial<RawDevelopParams>,
+		recordHistory?: boolean
+	) => void
+	resetLayerRawDevelop: (id: string) => void
 	updateTextStyle: (id: string, patch: Partial<TextLayerStyle>, recordHistory?: boolean) => void
 	deleteLayer: (id: string) => void
 	deleteLayers: (ids: string[]) => number
 	duplicateLayer: (id: string) => void
 	duplicateLayers: (ids: string[]) => void
+	copySelectedLayers: (
+		ids?: string[],
+		opts?: { skipSystemClipboard?: boolean; silent?: boolean }
+	) => import('../lib/layerClipboard').LayerClipboardPayload | null
+	cutSelectedLayers: (
+		ids?: string[],
+		opts?: { skipSystemClipboard?: boolean }
+	) => import('../lib/layerClipboard').LayerClipboardPayload | null
+	pasteCopiedLayers: (
+		payloadOverride?: import('../lib/layerClipboard').LayerClipboardPayload | null
+	) => number
 	copyLayerToDocument: (
 		sourceDocId: string,
 		layerId: string,
@@ -685,7 +1134,7 @@ export interface StudioState {
 	removeGuide: (id: string) => void
 	clearGuides: () => void
 	cropDocumentCanvas: (rect: CropRect) => void
-	resizeDocumentCanvas: (width: number, height: number) => void
+	resizeDocumentCanvas: (width: number, height: number, anchor?: CanvasAnchor) => void
 	setLayerColorTag: (layerId: string, tag: Layer['colorTag']) => void
 	updatePostFx: (patch: Partial<StudioDocument['postFx']>, recordHistory?: boolean) => void
 	resetPostFx: () => void
@@ -706,7 +1155,8 @@ export interface StudioState {
 	toggleLayerMaskDisabled: (id: string) => void
 	fillLayerMask: (id: string, fill: 'white' | 'black') => void
 	applyLayerMask: (id: string) => Promise<void>
-	loadMaskAsSelection: (id: string) => Promise<void>
+	loadMaskAsSelection: (id: string, op?: SelectionBooleanOp) => Promise<void>
+	loadLayerPixelsAsSelection: (id: string, op?: SelectionBooleanOp) => Promise<void>
 	clearLayerMask: (id: string) => void
 	invertLayerMask: (id: string) => void
 	clearPerceptionMap: (
@@ -722,7 +1172,12 @@ export interface StudioState {
 	runRelightPolish: (
 		compositedPngDataUrl: string,
 		resolution?: ResolutionTier,
-		unlitReferenceDataUrl?: string
+		unlitReferenceDataUrl?: string,
+		options?: {
+			userPrompt?: string
+			lockBackground?: boolean
+			effort?: ReasoningEffort
+		}
 	) => Promise<void>
 	runMagicObjectRemoval: (compositor: ImageLabCompositor | null, hint?: string) => Promise<void>
 	runGenerativeExpand: (compositor: ImageLabCompositor | null, hint?: string) => Promise<void>
@@ -763,6 +1218,7 @@ export interface StudioState {
 	removeLight: (lightId: string) => void
 	duplicateLight: (lightId: string) => void
 	applyLightingPreset: (preset: 'studio' | 'golden' | 'cyber' | 'noir' | 'flat') => void
+	applyCustomRelightSettings: (relight: RelightSettings, label: string) => void
 	updateDepthFx: (patch: Partial<DepthFxSettings>, commit?: boolean) => void
 
 	// References & Brand Kit
@@ -770,7 +1226,12 @@ export interface StudioState {
 	removeReference: (id: string) => void
 	toggleReference: (id: string) => void
 	updateReferenceRole: (id: string, role: ReferenceSlot['role']) => void
-	addSwatch: (name: string, hex: string) => void
+	addSwatch: (name: string, hex: string, isGlobal?: boolean) => void
+	updateSwatch: (
+		id: string,
+		patch: Partial<{ name: string; hex: string; isGlobal: boolean }>,
+		commit?: boolean
+	) => void
 	removeSwatch: (id: string) => void
 	addBrandFont: (font: string) => void
 	removeBrandFont: (font: string) => void
@@ -839,6 +1300,8 @@ export interface StudioState {
 	setShootStageMode: (mode: ShootStageMode) => void
 	setShootCompareItemId: (itemId: string | null) => void
 	setShowClippingZebras: (enabled: boolean) => void
+	setRawCompareAsShot: (enabled: boolean) => void
+	setBlendPreview: (preview: { layerId: string; mode: BlendMode } | null) => void
 	setPickingWhiteBalance: (picking: boolean) => void
 	applyNeutralWhiteBalanceSample: (layerId: string, hex: string) => void
 	setRetouchOptions: (

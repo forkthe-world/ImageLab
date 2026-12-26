@@ -5,7 +5,16 @@
 
 import { ChevronsLeft, ChevronsRight, Maximize2, X } from 'lucide-react'
 import { Fragment, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
-import { DOCK_ICON_RAIL_WIDTH, getAllColumnPanels, type DockSide } from '../../../lib/dockLayout'
+import {
+	DOCK_ICON_RAIL_WIDTH,
+	DOCK_MIN_WIDTH,
+	getAllColumnPanels,
+	type DockSide
+} from '../../../lib/dockLayout'
+
+const DOCK_COLLAPSE_THRESHOLD = 140
+const DOCK_EXPAND_THRESHOLD = 165
+const DOCK_RAIL_EXPAND_THRESHOLD = 115
 import { useStudioStore } from '../../../store/studioStore'
 import { useDockDrag } from './dockDragContext'
 import { DockGroupView } from './DockGroupView'
@@ -50,6 +59,46 @@ export function DockColumnView({ side }: { side: DockSide }) {
 	}, [col.mode, col.iconFlyoutPanelId, side, toggleDockIconFlyout])
 
 	if (hidden) return null
+
+	const startColumnResize = (e: ReactPointerEvent<HTMLDivElement>, fromIconsRail = false) => {
+		e.preventDefault()
+		const startX = e.clientX
+		const startWidth = fromIconsRail ? DOCK_ICON_RAIL_WIDTH : col.width
+		const restoreWidth = Math.max(DOCK_MIN_WIDTH, col.width)
+		const sign = side === 'left' ? 1 : -1
+		let collapsedInDrag = fromIconsRail
+		const prevCursor = document.body.style.cursor
+		document.body.style.cursor = 'col-resize'
+
+		const onMove = (ev: PointerEvent) => {
+			const rawWidth = startWidth + (ev.clientX - startX) * sign
+			if (!collapsedInDrag) {
+				if (rawWidth <= DOCK_COLLAPSE_THRESHOLD) {
+					collapsedInDrag = true
+					setDockColumnWidth(side, restoreWidth)
+					setDockColumnMode(side, 'icons')
+				} else {
+					setDockColumnWidth(side, rawWidth)
+				}
+			} else {
+				const expandAt = fromIconsRail ? DOCK_RAIL_EXPAND_THRESHOLD : DOCK_EXPAND_THRESHOLD
+				if (rawWidth >= expandAt) {
+					collapsedInDrag = false
+					setDockColumnMode(side, 'expanded')
+					setDockColumnWidth(side, Math.max(DOCK_MIN_WIDTH, rawWidth))
+				}
+			}
+		}
+		const onUp = () => {
+			document.body.style.cursor = prevCursor
+			window.removeEventListener('pointermove', onMove)
+			window.removeEventListener('pointerup', onUp)
+			window.removeEventListener('pointercancel', onUp)
+		}
+		window.addEventListener('pointermove', onMove)
+		window.addEventListener('pointerup', onUp)
+		window.addEventListener('pointercancel', onUp)
+	}
 
 	// --- Collapsed 34px Atelier Icon Rail Mode ---
 	if (col.mode === 'icons') {
@@ -102,7 +151,7 @@ export function DockColumnView({ side }: { side: DockSide }) {
 										onClick={() => toggleDockIconFlyout(side, panelId)}
 										className={`flex h-7 w-7 items-center justify-center rounded transition-colors ${
 											isOpen
-												? 'bg-accent-soft text-accent border-accent/50 border'
+												? 'bg-accent-soft text-accent-ink'
 												: 'text-ink-muted hover:bg-hover hover:text-ink'
 										}`}
 									>
@@ -154,27 +203,23 @@ export function DockColumnView({ side }: { side: DockSide }) {
 						</div>
 					</div>
 				)}
+
+				{/* Inward Edge Drag-to-Expand Handle */}
+				<div
+					role="separator"
+					aria-orientation="vertical"
+					aria-label={side === 'left' ? 'Drag to expand left dock' : 'Drag to expand right dock'}
+					title="Drag outward to expand dock"
+					onPointerDown={(e) => startColumnResize(e, true)}
+					className={`hover:bg-accent/55 absolute top-0 bottom-0 z-20 w-[5px] cursor-col-resize transition-colors ${
+						side === 'left' ? 'right-0' : 'left-0'
+					}`}
+				/>
 			</aside>
 		)
 	}
 
 	// --- Expanded Resizable Dock Column ---
-	const startColumnResize = (e: ReactPointerEvent<HTMLDivElement>) => {
-		e.preventDefault()
-		const startX = e.clientX
-		const startWidth = col.width
-		const sign = side === 'left' ? 1 : -1
-
-		const onMove = (ev: PointerEvent) => {
-			setDockColumnWidth(side, startWidth + (ev.clientX - startX) * sign)
-		}
-		const onUp = () => {
-			window.removeEventListener('pointermove', onMove)
-			window.removeEventListener('pointerup', onUp)
-		}
-		window.addEventListener('pointermove', onMove)
-		window.addEventListener('pointerup', onUp)
-	}
 
 	const startSplitResize = (upperIndex: number, e: ReactPointerEvent<HTMLDivElement>) => {
 		e.preventDefault()
@@ -205,28 +250,7 @@ export function DockColumnView({ side }: { side: DockSide }) {
 			style={{ width: col.width }}
 			className="floating-panel relative flex shrink-0 flex-col overflow-hidden select-none"
 		>
-			{/* Slim Dock Strip Header with Collapse-to-Icons Toggle */}
-			<div
-				className={`bg-appbar/80 border-border-subtle flex h-[18px] shrink-0 items-center border-b px-1 ${
-					side === 'right' ? 'justify-end' : 'justify-start'
-				}`}
-			>
-				<button
-					type="button"
-					title="Collapse dock to icons"
-					aria-label="Collapse dock to icons"
-					onClick={() => setDockColumnMode(side, 'icons')}
-					className="hover:bg-hover text-ink-faint hover:text-ink flex h-3.5 w-5 items-center justify-center rounded"
-				>
-					{side === 'right' ? (
-						<ChevronsRight className="h-3 w-3" aria-hidden="true" />
-					) : (
-						<ChevronsLeft className="h-3 w-3" aria-hidden="true" />
-					)}
-				</button>
-			</div>
-
-			{/* Vertically Stacked Tab Groups */}
+			{/* Vertically Stacked Tab Groups (collapse-to-icons control lives cleanly in the first group's tab bar) */}
 			<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
 				{col.groups.map((grp, idx) => (
 					<Fragment key={grp.id}>
@@ -236,24 +260,31 @@ export function DockColumnView({ side }: { side: DockSide }) {
 								aria-orientation="horizontal"
 								aria-label="Resize panel split"
 								onPointerDown={(e) => startSplitResize(idx - 1, e)}
-								className="bg-border-subtle hover:bg-accent/70 h-[4px] shrink-0 cursor-row-resize transition-colors"
-							/>
+								className="bg-well/90 hover:bg-accent/55 group/split flex h-[5px] shrink-0 cursor-row-resize items-center justify-center transition-colors"
+							>
+								<span
+									className="bg-border-strong group-hover/split:bg-accent h-[2px] w-7 rounded-full opacity-55 transition-opacity group-hover/split:opacity-100"
+									aria-hidden="true"
+								/>
+							</div>
 						)}
 						<DockGroupView
 							side={side}
 							group={grp}
+							isFirstGroup={idx === 0}
 							style={grp.collapsed ? undefined : { flexGrow: grp.heightWeight, flexBasis: 0 }}
 						/>
 					</Fragment>
 				))}
 			</div>
 
-			{/* Inward Edge Horizontal Resize Handle */}
+			{/* Inward Edge Horizontal Resize Handle (drag past edge to collapse to icon rail) */}
 			<div
 				role="separator"
 				aria-orientation="vertical"
 				aria-label={side === 'left' ? 'Resize left dock' : 'Resize right dock'}
-				onPointerDown={startColumnResize}
+				title="Drag to resize · drag past edge to collapse"
+				onPointerDown={(e) => startColumnResize(e, false)}
 				className={`hover:bg-accent/55 absolute top-0 bottom-0 z-20 w-[5px] cursor-col-resize transition-colors ${
 					side === 'left' ? 'right-0' : 'left-0'
 				}`}

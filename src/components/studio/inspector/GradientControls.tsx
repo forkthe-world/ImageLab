@@ -96,7 +96,7 @@ export function GradientControls({ layer }: { layer: Layer }) {
 									true
 								)
 							}
-							className="checker-bg border-border-subtle hover:border-accent h-5 overflow-hidden rounded border p-0"
+							className="checker-bg border-border-subtle hover:border-border-strong h-5 overflow-hidden rounded border p-0"
 						>
 							<span
 								className="block h-full w-full"

@@ -3,7 +3,7 @@
 // Description: Live pixel diagnostics, perception map alignment controls, and one-click
 // segmentation mask extraction when inspecting Normals, Depth, Alpha, Mask, or Segmentation.
 
-import { AlertTriangle, Eye, Sparkles, X } from 'lucide-react'
+import { AlertTriangle, Eye, RefreshCw, Sparkles, X } from 'lucide-react'
 import { useState, type RefObject } from 'react'
 import { useT } from '../../../lib/i18n'
 import {
@@ -88,6 +88,43 @@ export function InspectChannelBanner({
 		hasSelectedMap &&
 		Boolean(selectedLayer) &&
 		(showAlignBar || Boolean(dimInfo?.ratioMismatch))
+
+	const mapRegenCost = formatUsd(
+		estimateRequestCost({
+			resolution: '1K',
+			layerCount: 1,
+			effort: 'minimal',
+			webSearch: false,
+			promptChars: 140
+		})
+	)
+	const canRegenerateChannel = Boolean(
+		selectedLayer?.srcDataUrl &&
+		(viewChannel === 'normals' ||
+			viewChannel === 'depth' ||
+			viewChannel === 'segmentation' ||
+			viewChannel === 'albedo')
+	)
+	const handleRegenerateChannel = () => {
+		if (!selectedLayer?.srcDataUrl || hasBusyJob) return
+		if (viewChannel === 'albedo') {
+			void generatePbrMap(selectedLayer.id, 'albedo', '1K')
+			return
+		}
+		if (viewChannel === 'normals' || viewChannel === 'depth' || viewChannel === 'segmentation') {
+			void executeAiAction({
+				action: viewChannel,
+				prompt: '',
+				resolution: '1K',
+				aspectRatio: activeDoc.aspectRatio,
+				transparent: true,
+				effort: 'minimal',
+				webSearch: false,
+				continueConversation: false,
+				bytePreserveMask: false
+			})
+		}
+	}
 
 	return (
 		<div
@@ -256,6 +293,19 @@ export function InspectChannelBanner({
 							<span>{t('alignMap')}</span>
 						</button>
 					</>
+				)}
+
+				{canRegenerateChannel && hasSelectedMap && (
+					<button
+						type="button"
+						disabled={hasBusyJob}
+						title={`${t('regenerateMap')} (~${mapRegenCost})`}
+						onClick={handleRegenerateChannel}
+						className="bg-surface hover:bg-hover border-border-subtle text-ink-muted hover:text-ink flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] disabled:opacity-40"
+					>
+						<RefreshCw className="h-2.5 w-2.5" aria-hidden="true" />
+						<span>Rerun</span>
+					</button>
 				)}
 
 				<button

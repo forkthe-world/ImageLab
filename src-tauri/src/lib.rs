@@ -1,13 +1,20 @@
+mod raw_decode;
+mod tether;
+#[cfg(windows)]
+mod wpd_ptp;
+
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 use tauri::{DragDropEvent, Emitter, Manager, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 struct StartupFiles(Mutex<Vec<PathBuf>>);
 struct StartupFolder(Mutex<Option<PathBuf>>);
+#[derive(Default)]
+struct DragHoverKinds(Mutex<HashMap<String, &'static str>>);
 
 #[derive(Default)]
 struct AuthorizedScope {
@@ -47,7 +54,7 @@ impl AuthorizedScope {
                 let is_sidecar = norm
                     .extension()
                     .and_then(|e| e.to_str())
-                    .map(|s| s.eq_ignore_ascii_case("imagelab"))
+                    .map(is_project_ext)
                     .unwrap_or(false);
                 if is_sidecar {
                     return true;
@@ -97,9 +104,24 @@ struct NativeShootScanResult {
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
+struct NativeDragHoverPayload {
+    hovering: bool,
+    x: Option<f64>,
+    y: Option<f64>,
+    nx: Option<f64>,
+    ny: Option<f64>,
+    drag_kind: Option<String>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
 struct NativeDropPayload {
     files: Vec<NativeFileMeta>,
     folder: Option<NativeFolderMeta>,
+    x: Option<f64>,
+    y: Option<f64>,
+    nx: Option<f64>,
+    ny: Option<f64>,
 }
 
 #[derive(Serialize, Clone)]
@@ -298,14 +320,21 @@ fn percent_decode_utf8(input: &str) -> Result<String, String> {
     String::from_utf8(out).map_err(|_| "Invalid UTF-8 in path header".to_string())
 }
 
+fn is_project_ext(ext: &str) -> bool {
+    ext.eq_ignore_ascii_case("ilb") || ext.eq_ignore_ascii_case("imagelab")
+}
+
 fn infer_mime(path: &Path) -> &'static str {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_default();
+    if let Some(raw_mime) = raw_decode::infer_raw_mime(ext.as_str()) {
+        return raw_mime;
+    }
     match ext.as_str() {
-        "imagelab" => "application/vnd.imagelab+zip",
+        "ilb" | "imagelab" => "application/vnd.imagelab+zip",
         "psd" | "psb" => "image/vnd.adobe.photoshop",
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
@@ -314,6 +343,8 @@ fn infer_mime(path: &Path) -> &'static str {
         "avif" => "image/avif",
         "gif" => "image/gif",
         "bmp" => "image/bmp",
+        "tif" | "tiff" => "image/tiff",
+        "jfif" => "image/jpeg",
         _ => "application/octet-stream",
     }
 }
@@ -324,10 +355,97 @@ fn is_supported_open_ext(path: &Path) -> bool {
         .and_then(|e| e.to_str())
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_default();
+    if raw_decode::is_raw_extension(ext.as_str()) {
+        return true;
+    }
     matches!(
         ext.as_str(),
-        "imagelab" | "psd" | "png" | "jpg" | "jpeg" | "webp" | "svg" | "avif" | "gif" | "bmp"
+        "ilb"
+            | "imagelab"
+            | "psd"
+            | "png"
+            | "jpg"
+            | "jpeg"
+            | "jfif"
+            | "webp"
+            | "svg"
+            | "avif"
+            | "gif"
+            | "bmp"
+            | "tif"
+            | "tiff"
     )
+}
+
+fn classify_drag_entry_kind(is_dir: bool, path: &Path) -> Option<&'static str> {
+    if is_dir {
+        return Some("folder");
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if is_project_ext(ext.as_str()) || ext == "psd" || raw_decode::is_raw_extension(ext.as_str()) {
+        return Some("document");
+    }
+    if matches!(
+        ext.as_str(),
+        "png"
+            | "jpg"
+            | "jpeg"
+            | "jfif"
+            | "webp"
+            | "svg"
+            | "avif"
+            | "gif"
+            | "bmp"
+            | "tif"
+            | "tiff"
+    ) {
+        return Some("image");
+    }
+    None
+}
+
+fn classify_drag_entries(entries: impl IntoIterator<Item = &'static str>) -> &'static str {
+    let mut has_folder = false;
+    let mut has_doc = false;
+    let mut has_image = false;
+    for kind in entries {
+        match kind {
+            "folder" => has_folder = true,
+            "document" => has_doc = true,
+            "image" => has_image = true,
+            _ => {}
+        }
+    }
+    if has_folder && (has_image || has_doc) {
+        "mixed"
+    } else if has_folder {
+        "folder"
+    } else if has_image {
+        "image"
+    } else if has_doc {
+        "document"
+    } else {
+        "unsupported"
+    }
+}
+
+fn classify_drag_kind(paths: &[PathBuf]) -> &'static str {
+    if paths.is_empty() {
+        return "image";
+    }
+    classify_drag_entries(paths.iter().filter_map(|p| {
+        if p.is_dir() {
+            Some("folder")
+        } else if p.is_file() {
+            classify_drag_entry_kind(false, p)
+        } else {
+            None
+        }
+    }))
 }
 
 fn is_supported_shoot_image(path: &Path) -> bool {
@@ -342,6 +460,9 @@ fn is_supported_shoot_image(path: &Path) -> bool {
         .and_then(|e| e.to_str())
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_default();
+    if raw_decode::is_raw_extension(ext.as_str()) {
+        return true;
+    }
     matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "avif" | "gif" | "bmp")
 }
 
@@ -437,7 +558,7 @@ async fn pick_save_file(
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
-        .unwrap_or("project.imagelab")
+        .unwrap_or("project.ilb")
         .to_string();
 
     Ok(Some(NativeSavePick {
@@ -665,7 +786,7 @@ async fn scan_shoot_folder(
             let is_sidecar = path
                 .extension()
                 .and_then(|e| e.to_str())
-                .map(|s| s.eq_ignore_ascii_case("imagelab"))
+                .map(is_project_ext)
                 .unwrap_or(false);
             if is_sidecar {
                 if let Ok(meta) = build_file_meta(&path) {
@@ -702,6 +823,56 @@ async fn scan_shoot_folder(
         photos,
         sidecars,
     })
+}
+
+#[tauri::command]
+async fn raw_extract_preview(
+    path: String,
+    max_edge: Option<u32>,
+    scope: tauri::State<'_, Mutex<AuthorizedScope>>,
+) -> Result<tauri::ipc::Response, String> {
+    let target = PathBuf::from(&path);
+    {
+        let guard = scope
+            .lock()
+            .map_err(|_| "Authorized scope lock poisoned".to_string())?;
+        if !guard.can_read(&target) {
+            return Err(format!("Access denied for {}", target.display()));
+        }
+    }
+    let edge = max_edge.unwrap_or(512);
+    let packet = tauri::async_runtime::spawn_blocking(move || {
+        raw_decode::extract_preview_packet(&target, edge)
+    })
+    .await
+    .map_err(|e| format!("RAW preview task failed: {e}"))??;
+
+    Ok(tauri::ipc::Response::new(packet))
+}
+
+#[tauri::command]
+async fn raw_decode_linear(
+    path: String,
+    max_edge: Option<u32>,
+    scope: tauri::State<'_, Mutex<AuthorizedScope>>,
+) -> Result<tauri::ipc::Response, String> {
+    let target = PathBuf::from(&path);
+    {
+        let guard = scope
+            .lock()
+            .map_err(|_| "Authorized scope lock poisoned".to_string())?;
+        if !guard.can_read(&target) {
+            return Err(format!("Access denied for {}", target.display()));
+        }
+    }
+    let edge = max_edge.unwrap_or(2560);
+    let packet = tauri::async_runtime::spawn_blocking(move || {
+        raw_decode::decode_linear_packet(&target, edge)
+    })
+    .await
+    .map_err(|e| format!("RAW decode task failed: {e}"))??;
+
+    Ok(tauri::ipc::Response::new(packet))
 }
 
 #[tauri::command]
@@ -921,6 +1092,223 @@ async fn close_all_detached_windows(app: tauri::AppHandle) -> Result<(), String>
     Ok(())
 }
 
+#[tauri::command]
+async fn tether_discover() -> Result<Vec<tether::TetherCameraDevice>, String> {
+    tauri::async_runtime::spawn_blocking(tether::discover_cameras)
+        .await
+        .map_err(|e| format!("Camera discovery task failed: {}", e))
+}
+
+#[tauri::command]
+async fn tether_connect(
+    transport: tether::TetherTransport,
+    endpoint: String,
+    manager: tauri::State<'_, Arc<tether::TetherManager>>,
+) -> Result<tether::TetherCameraState, String> {
+    let mgr = Arc::clone(manager.inner());
+    tauri::async_runtime::spawn_blocking(move || mgr.connect(transport, &endpoint))
+        .await
+        .map_err(|e| format!("Camera connect task failed: {}", e))?
+}
+
+#[tauri::command]
+async fn tether_disconnect(
+    manager: tauri::State<'_, Arc<tether::TetherManager>>,
+) -> Result<(), String> {
+    let mgr = Arc::clone(manager.inner());
+    tauri::async_runtime::spawn_blocking(move || mgr.disconnect())
+        .await
+        .map_err(|e| format!("Camera disconnect task failed: {}", e))?
+}
+
+#[tauri::command]
+async fn tether_get_state(
+    manager: tauri::State<'_, Arc<tether::TetherManager>>,
+) -> Result<tether::TetherCameraState, String> {
+    let mgr = Arc::clone(manager.inner());
+    tauri::async_runtime::spawn_blocking(move || mgr.get_state())
+        .await
+        .map_err(|e| format!("Camera state task failed: {}", e))?
+}
+
+#[tauri::command]
+async fn tether_set_setting(
+    key: String,
+    value: String,
+    manager: tauri::State<'_, Arc<tether::TetherManager>>,
+) -> Result<tether::TetherCameraState, String> {
+    let mgr = Arc::clone(manager.inner());
+    tauri::async_runtime::spawn_blocking(move || mgr.set_setting(&key, &value))
+        .await
+        .map_err(|e| format!("Camera setting task failed: {}", e))?
+}
+
+#[tauri::command]
+async fn tether_trigger_af(
+    manager: tauri::State<'_, Arc<tether::TetherManager>>,
+) -> Result<(), String> {
+    let mgr = Arc::clone(manager.inner());
+    tauri::async_runtime::spawn_blocking(move || mgr.trigger_af())
+        .await
+        .map_err(|e| format!("Camera AF task failed: {}", e))?
+}
+
+#[tauri::command]
+async fn tether_toggle_liveview(
+    enabled: bool,
+    manager: tauri::State<'_, Arc<tether::TetherManager>>,
+) -> Result<bool, String> {
+    let mgr = Arc::clone(manager.inner());
+    tauri::async_runtime::spawn_blocking(move || mgr.toggle_liveview(enabled))
+        .await
+        .map_err(|e| format!("Live View toggle task failed: {}", e))?
+}
+
+#[tauri::command]
+async fn tether_liveview_frame(
+    manager: tauri::State<'_, Arc<tether::TetherManager>>,
+) -> Result<tauri::ipc::Response, String> {
+    let mgr = Arc::clone(manager.inner());
+    let bytes = tauri::async_runtime::spawn_blocking(move || mgr.fetch_liveview_frame())
+        .await
+        .map_err(|e| format!("Live View frame task failed: {}", e))??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+async fn tether_capture(
+    download_folder: Option<String>,
+    auto_af: bool,
+    scope: tauri::State<'_, Mutex<AuthorizedScope>>,
+    manager: tauri::State<'_, Arc<tether::TetherManager>>,
+) -> Result<tether::TetherCaptureResult, String> {
+    let verified_folder = if let Some(ref f) = download_folder {
+        let p = PathBuf::from(f);
+        let guard = scope.lock().map_err(|e| e.to_string())?;
+        if !guard.is_authorized_folder(&p) {
+            return Err("Shoot folder is not authorized for tethered downloads".into());
+        }
+        Some(p)
+    } else {
+        None
+    };
+    let mgr = Arc::clone(manager.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        mgr.capture_shot(verified_folder.as_deref(), auto_af)
+    })
+    .await
+    .map_err(|e| format!("Camera capture task failed: {}", e))?
+}
+
+#[tauri::command]
+async fn tether_focus_at(
+    nx: f32,
+    ny: f32,
+    manager: tauri::State<'_, Arc<tether::TetherManager>>,
+) -> Result<(), String> {
+    let mgr = Arc::clone(manager.inner());
+    tauri::async_runtime::spawn_blocking(move || mgr.focus_at(nx, ny))
+        .await
+        .map_err(|e| format!("Focus point task failed: {}", e))?
+}
+
+#[tauri::command]
+async fn tether_set_liveview_zoom(
+    zoom: u8,
+    nx: Option<f32>,
+    ny: Option<f32>,
+    manager: tauri::State<'_, Arc<tether::TetherManager>>,
+) -> Result<u8, String> {
+    let mgr = Arc::clone(manager.inner());
+    tauri::async_runtime::spawn_blocking(move || mgr.set_liveview_zoom(zoom, nx, ny))
+        .await
+        .map_err(|e| format!("Live View zoom task failed: {}", e))?
+}
+
+fn utc_ymd_today() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    // Howard Hinnant civil-from-days algorithm (UTC YYYY-MM-DD)
+    let z = (secs / 86_400) as i64 + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    format!("{:04}-{:02}-{:02}", year, m, d)
+}
+
+/// Automatically creates (if needed) and authorizes a dated Shoot Session folder inside
+/// Pictures/ImageLab Shoots/ so tethered capture works immediately with zero picker clicks.
+#[tauri::command]
+fn ensure_default_shoot_folder(
+    app: tauri::AppHandle,
+    session_label: Option<String>,
+    scope: tauri::State<'_, Mutex<AuthorizedScope>>,
+) -> Result<NativeFolderMeta, String> {
+    let base_root = app
+        .path()
+        .picture_dir()
+        .or_else(|_| app.path().document_dir())
+        .or_else(|_| app.path().home_dir())
+        .map_err(|e| format!("Could not resolve Pictures directory: {}", e))?;
+    let shoots_root = base_root.join("ImageLab Shoots");
+
+    let safe_label: String = session_label
+        .unwrap_or_else(|| "Tether_Session".into())
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>()
+        .trim_matches('_')
+        .chars()
+        .take(32)
+        .collect();
+    let folder_name = if safe_label.is_empty() {
+        utc_ymd_today()
+    } else {
+        format!("{}_{}", utc_ymd_today(), safe_label)
+    };
+    let target = shoots_root.join(&folder_name);
+    std::fs::create_dir_all(&target)
+        .map_err(|e| format!("Could not create Shoot folder {}: {}", target.display(), e))?;
+    {
+        let mut guard = scope.lock().map_err(|e| e.to_string())?;
+        guard.authorize_folder(&target);
+    }
+    Ok(build_folder_meta(&target))
+}
+
+#[tauri::command]
+async fn tether_poll_new_shots(
+    download_folder: String,
+    scope: tauri::State<'_, Mutex<AuthorizedScope>>,
+    manager: tauri::State<'_, Arc<tether::TetherManager>>,
+) -> Result<Vec<tether::TetherSavedFile>, String> {
+    let p = PathBuf::from(&download_folder);
+    {
+        let guard = scope.lock().map_err(|e| e.to_string())?;
+        if !guard.is_authorized_folder(&p) {
+            return Err("Shoot folder is not authorized for tethered downloads".into());
+        }
+    }
+    let mgr = Arc::clone(manager.inner());
+    tauri::async_runtime::spawn_blocking(move || mgr.poll_new_shots(&p))
+        .await
+        .map_err(|e| format!("Camera poll task failed: {}", e))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut initial_files: Vec<PathBuf> = Vec::new();
@@ -983,10 +1371,15 @@ pub fn run() {
     builder
         .manage(StartupFiles(Mutex::new(initial_files)))
         .manage(StartupFolder(Mutex::new(initial_folder)))
+        .manage(DragHoverKinds::default())
         .manage(Mutex::new(AuthorizedScope::default()))
+        .manage(Arc::new(tether::TetherManager::default()))
         .on_window_event(|window, event| {
             let label = window.label().to_string();
             if let WindowEvent::Destroyed = event {
+                if let Ok(mut kinds) = window.app_handle().state::<DragHoverKinds>().0.lock() {
+                    kinds.remove(&label);
+                }
                 if label == "main" {
                     let app = window.app_handle().clone();
                     tauri::async_runtime::spawn(async move {
@@ -1007,7 +1400,7 @@ pub fn run() {
                     let size = window.inner_size().ok();
                     let scale = window.scale_factor().unwrap_or(1.0).max(0.5);
                     let info = DetachedWindowInfo {
-                        label,
+                        label: label.clone(),
                         x: pos.map(|p| (p.x as f64 / scale).round() as i32).unwrap_or(100),
                         y: pos.map(|p| (p.y as f64 / scale).round() as i32).unwrap_or(100),
                         width: size.map(|s| (s.width as f64 / scale).round() as u32).unwrap_or(820),
@@ -1019,15 +1412,116 @@ pub fn run() {
                 }
             }
             if let WindowEvent::DragDrop(drop_event) = event {
+                let scale = window.scale_factor().unwrap_or(1.0).max(0.5);
+                // Normalize against physical inner_size so 100/125/150/200% DPI & WebView2 zoom match CSS 1:1.
+                let inner = window.inner_size().ok();
+                let to_norm = |pos: &tauri::PhysicalPosition<f64>| -> (Option<f64>, Option<f64>) {
+                    match inner {
+                        Some(sz) if sz.width > 0 && sz.height > 0 => (
+                            Some(pos.x / sz.width as f64),
+                            Some(pos.y / sz.height as f64),
+                        ),
+                        _ => (None, None),
+                    }
+                };
                 match drop_event {
-                    DragDropEvent::Enter { .. } => {
-                        let _ = window.emit("imagelab://drag-hover", true);
+                    DragDropEvent::Enter { paths, position } => {
+                        let kind = classify_drag_kind(paths);
+                        if let Ok(mut kinds) =
+                            window.app_handle().state::<DragHoverKinds>().0.lock()
+                        {
+                            kinds.insert(label.clone(), kind);
+                        }
+                        if kind == "unsupported" {
+                            let _ = window.emit(
+                                "imagelab://drag-hover",
+                                NativeDragHoverPayload {
+                                    hovering: false,
+                                    x: None,
+                                    y: None,
+                                    nx: None,
+                                    ny: None,
+                                    drag_kind: Some("unsupported".to_string()),
+                                },
+                            );
+                        } else {
+                            let lp = position.to_logical::<f64>(scale);
+                            let (nx, ny) = to_norm(position);
+                            let _ = window.emit(
+                                "imagelab://drag-hover",
+                                NativeDragHoverPayload {
+                                    hovering: true,
+                                    x: Some(lp.x),
+                                    y: Some(lp.y),
+                                    nx,
+                                    ny,
+                                    drag_kind: Some(kind.to_string()),
+                                },
+                            );
+                        }
+                    }
+                    DragDropEvent::Over { position } => {
+                        let kind = window
+                            .app_handle()
+                            .state::<DragHoverKinds>()
+                            .0
+                            .lock()
+                            .ok()
+                            .and_then(|kinds| kinds.get(&label).copied())
+                            .unwrap_or("image");
+                        if kind != "unsupported" {
+                            let lp = position.to_logical::<f64>(scale);
+                            let (nx, ny) = to_norm(position);
+                            let _ = window.emit(
+                                "imagelab://drag-hover",
+                                NativeDragHoverPayload {
+                                    hovering: true,
+                                    x: Some(lp.x),
+                                    y: Some(lp.y),
+                                    nx,
+                                    ny,
+                                    drag_kind: Some(kind.to_string()),
+                                },
+                            );
+                        }
                     }
                     DragDropEvent::Leave => {
-                        let _ = window.emit("imagelab://drag-hover", false);
+                        if let Ok(mut kinds) =
+                            window.app_handle().state::<DragHoverKinds>().0.lock()
+                        {
+                            kinds.remove(&label);
+                        }
+                        let _ = window.emit(
+                            "imagelab://drag-hover",
+                            NativeDragHoverPayload {
+                                hovering: false,
+                                x: None,
+                                y: None,
+                                nx: None,
+                                ny: None,
+                                drag_kind: None,
+                            },
+                        );
                     }
-                    DragDropEvent::Drop { paths, .. } => {
-                        let _ = window.emit("imagelab://drag-hover", false);
+                    DragDropEvent::Drop { paths, position } => {
+                        if let Ok(mut kinds) =
+                            window.app_handle().state::<DragHoverKinds>().0.lock()
+                        {
+                            kinds.remove(&label);
+                        }
+                        let lp = position.to_logical::<f64>(scale);
+                        let (nx, ny) = to_norm(position);
+                        let _ = window.emit(
+                            "imagelab://drag-hover",
+                            NativeDragHoverPayload {
+                                hovering: false,
+                                x: None,
+                                y: None,
+                                nx: None,
+                                ny: None,
+                                drag_kind: None,
+                            },
+                        );
                         let mut files = Vec::new();
                         let mut folder: Option<NativeFolderMeta> = None;
                         let scope_state = window.app_handle().state::<Mutex<AuthorizedScope>>();
@@ -1049,7 +1543,14 @@ pub fn run() {
                         if !files.is_empty() || folder.is_some() {
                             let _ = window.emit(
                                 "imagelab://native-drop",
-                                NativeDropPayload { files, folder },
+                                NativeDropPayload {
+                                    files,
+                                    folder,
+                                    x: Some(lp.x),
+                                    y: Some(lp.y),
+                                    nx,
+                                    ny,
+                                },
                             );
                         }
                     }
@@ -1065,7 +1566,22 @@ pub fn run() {
             take_startup_files,
             take_startup_folder,
             pick_shoot_folder,
+            ensure_default_shoot_folder,
             scan_shoot_folder,
+            raw_extract_preview,
+            raw_decode_linear,
+            tether_discover,
+            tether_connect,
+            tether_disconnect,
+            tether_get_state,
+            tether_set_setting,
+            tether_trigger_af,
+            tether_focus_at,
+            tether_set_liveview_zoom,
+            tether_toggle_liveview,
+            tether_liveview_frame,
+            tether_capture,
+            tether_poll_new_shots,
             confirm_close_unsaved,
             spawn_detached_window,
             close_detached_window,
@@ -1123,17 +1639,20 @@ mod tests {
         let tmp_dir = std::env::temp_dir().join(format!("imagelab_scope_test_{}", std::process::id()));
         let _ = std::fs::create_dir_all(&tmp_dir);
         let photo = tmp_dir.join("shot01.jpg");
-        let sidecar = tmp_dir.join("shot01.imagelab");
+        let sidecar = tmp_dir.join("shot01.ilb");
+        let legacy_sidecar = tmp_dir.join("shot01.imagelab");
         let rogue = tmp_dir.join("evil.exe");
         let _ = std::fs::write(&photo, b"jpg");
 
         let mut scope = AuthorizedScope::default();
         assert!(!scope.can_read(&photo));
         assert!(!scope.can_write(&sidecar));
+        assert!(!scope.can_write(&legacy_sidecar));
 
         scope.authorize_folder(&tmp_dir);
         assert!(scope.can_read(&photo));
         assert!(scope.can_write(&sidecar));
+        assert!(scope.can_write(&legacy_sidecar));
         assert!(!scope.can_write(&rogue));
         assert!(!scope.can_write(&photo));
 
@@ -1145,11 +1664,19 @@ mod tests {
 
     #[test]
     fn infers_supported_mimes() {
+        assert_eq!(infer_mime(Path::new("a.ilb")), "application/vnd.imagelab+zip");
         assert_eq!(infer_mime(Path::new("a.imagelab")), "application/vnd.imagelab+zip");
+        assert!(is_supported_open_ext(Path::new("design.ILB")));
         assert_eq!(infer_mime(Path::new("a.psd")), "image/vnd.adobe.photoshop");
         assert!(is_supported_open_ext(Path::new("design.PSD")));
         assert_eq!(infer_mime(Path::new("a.PNG")), "image/png");
         assert_eq!(infer_mime(Path::new("a.jpeg")), "image/jpeg");
+        assert_eq!(infer_mime(Path::new("IMG_0001.CR3")), "image/x-canon-cr3");
+        assert_eq!(infer_mime(Path::new("DSC0123.ARW")), "image/x-sony-arw");
+        assert!(is_supported_open_ext(Path::new("IMG_0001.CR3")));
+        assert!(is_supported_shoot_image(Path::new("IMG_0001.CR3")));
+        assert!(is_supported_shoot_image(Path::new("DSC001.NEF")));
+        assert!(is_supported_shoot_image(Path::new("DSCF01.RAF")));
     }
 
     #[test]
@@ -1218,6 +1745,26 @@ mod tests {
         assert_eq!(pick_target_monitor(&[left, center_main], Some(1), None, None), Some(0));
         // Single monitor falls back to main monitor
         assert_eq!(pick_target_monitor(&[center_main], Some(0), None, Some("right")), Some(0));
+    }
+
+    #[test]
+    fn classifies_drag_entry_and_batch_kinds() {
+        assert_eq!(classify_drag_entry_kind(true, Path::new("shoot")), Some("folder"));
+        assert_eq!(classify_drag_entry_kind(false, Path::new("art.ilb")), Some("document"));
+        assert_eq!(classify_drag_entry_kind(false, Path::new("old.imagelab")), Some("document"));
+        assert_eq!(classify_drag_entry_kind(false, Path::new("comp.psd")), Some("document"));
+        assert_eq!(classify_drag_entry_kind(false, Path::new("IMG_01.CR3")), Some("document"));
+        assert_eq!(classify_drag_entry_kind(false, Path::new("photo.webp")), Some("image"));
+        assert_eq!(classify_drag_entry_kind(false, Path::new("scan.TIFF")), Some("image"));
+        assert_eq!(classify_drag_entry_kind(false, Path::new("notes.txt")), None);
+
+        assert_eq!(classify_drag_entries(["image"]), "image");
+        assert_eq!(classify_drag_entries(["document"]), "document");
+        assert_eq!(classify_drag_entries(["folder"]), "folder");
+        assert_eq!(classify_drag_entries(["image", "document"]), "image");
+        assert_eq!(classify_drag_entries(["folder", "image"]), "mixed");
+        assert_eq!(classify_drag_entries(["folder", "document"]), "mixed");
+        assert_eq!(classify_drag_entries([]), "unsupported");
     }
 }
 

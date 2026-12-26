@@ -11,11 +11,19 @@ import {
 	Crosshair,
 	Italic,
 	Minus,
-	Plus
+	Plus,
+	RotateCcw,
+	Shapes,
+	Upload
 } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useT } from '../../../lib/i18n'
 import type { Light3D } from '../../../lib/types'
+import {
+	DEFAULT_GLYPH_TRANSFORM,
+	listCustomFontFamilies,
+	registerCustomFontFromBytes
+} from '../../../lib/vector'
 import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
 import { PresetSphereIcon } from '../StudioIcons'
 import { StudioSlider } from '../StudioSlider'
@@ -37,9 +45,19 @@ export function TextLightOptions() {
 	const pickingFocus = useStudioStore((s) => s.pickingFocus)
 	const eyedropperHex = useStudioStore((s) => s.eyedropperHex)
 	const zoom = useStudioStore((s) => s.zoom)
+	const selectedGlyphIndex = useStudioStore((s) => s.selectedGlyphIndex)
+	const customFontRevision = useStudioStore((s) => s.customFontRevision)
 
 	const updateTextStyle = useStudioStore((s) => s.updateTextStyle)
 	const addTextLayer = useStudioStore((s) => s.addTextLayer)
+	const setActiveTool = useStudioStore((s) => s.setActiveTool)
+	const setTextLayoutMode = useStudioStore((s) => s.setTextLayoutMode)
+	const updateTextPathOptions = useStudioStore((s) => s.updateTextPathOptions)
+	const updateTextAreaOptions = useStudioStore((s) => s.updateTextAreaOptions)
+	const attachSelectedShapeAsTextPath = useStudioStore((s) => s.attachSelectedShapeAsTextPath)
+	const createTextLayerOutlines = useStudioStore((s) => s.createTextLayerOutlines)
+	const resetTextGlyphTransform = useStudioStore((s) => s.resetTextGlyphTransform)
+	const bumpCustomFontRevision = useStudioStore((s) => s.bumpCustomFontRevision)
 	const commitHistory = useStudioStore((s) => s.commitHistory)
 	const requestFitView = useStudioStore((s) => s.requestFitView)
 	const updateRelight = useStudioStore((s) => s.updateRelight)
@@ -113,27 +131,158 @@ export function TextLightOptions() {
 		)
 	}
 
-	if (activeTool === 'text') {
+	const fontInputRef = useRef<HTMLInputElement>(null)
+	const [sizeDraft, setSizeDraft] = useState<string>(
+		String(selectedLayer?.textStyle?.fontSize ?? 72)
+	)
+	useEffect(() => {
+		if (selectedLayer?.textStyle?.fontSize !== undefined) {
+			setSizeDraft(String(selectedLayer.textStyle.fontSize))
+		}
+	}, [selectedLayer?.id, selectedLayer?.textStyle?.fontSize])
+	const customFamilies = customFontRevision >= 0 ? listCustomFontFamilies() : []
+	const allFonts = Array.from(
+		new Set([
+			...FONT_FAMILIES,
+			...customFamilies,
+			...(selectedLayer?.textStyle?.fontFamily ? [selectedLayer.textStyle.fontFamily] : [])
+		])
+	)
+
+	const handleFontUpload = async (file: File | undefined) => {
+		if (!file) return
+		try {
+			const buf = await file.arrayBuffer()
+			const reg = await registerCustomFontFromBytes(buf, file.name)
+			bumpCustomFontRevision()
+			if (selectedLayer?.kind === 'text' && selectedLayer.textStyle) {
+				updateTextStyle(selectedLayer.id, { fontFamily: reg.family }, true)
+			}
+			showToast(`Loaded font "${reg.family}"`, 'success')
+		} catch (err) {
+			showToast(
+				`Failed to load font: ${err instanceof Error ? err.message : 'Unsupported file'}`,
+				'error'
+			)
+		}
+	}
+
+	if (activeTool === 'touch-type') {
+		const isText = Boolean(selectedLayer?.kind === 'text' && selectedLayer.textStyle)
+		const ts = isText ? selectedLayer!.textStyle! : null
+		const activeGlyphChar =
+			ts && selectedGlyphIndex !== null ? ts.text[selectedGlyphIndex] ?? '' : ''
+		const activeGlyphTr =
+			ts && selectedGlyphIndex !== null
+				? ts.glyphTransforms?.[selectedGlyphIndex] ?? DEFAULT_GLYPH_TRANSFORM
+				: null
+		const hasAnyGlyphEdits = Boolean(ts?.glyphTransforms && Object.keys(ts.glyphTransforms).length > 0)
 		return (
-			<div className="flex items-center gap-2">
-				{selectedLayer?.kind === 'text' && selectedLayer.textStyle ? (
+			<div className="flex items-center gap-2 text-[11px]">
+				{isText && selectedLayer && ts ? (
+					<>
+						{selectedGlyphIndex !== null && activeGlyphTr ? (
+							<>
+								<span className="bg-accent-soft text-accent-ink rounded px-1.5 py-0.5 font-mono text-[10.5px] font-semibold">
+									{activeGlyphChar === ' ' ? '␣' : activeGlyphChar} #{selectedGlyphIndex + 1}
+								</span>
+								<span className="font-mono-num text-ink-muted text-[10px]">
+									{Math.round(activeGlyphTr.dx)},{Math.round(activeGlyphTr.dy)}px ·{' '}
+									{Math.round(activeGlyphTr.scaleX * 100)}% · {Math.round(activeGlyphTr.rotationDeg)}°
+								</span>
+								<button
+									type="button"
+									title="Reset selected glyph transform"
+									onClick={() => resetTextGlyphTransform(selectedLayer.id, selectedGlyphIndex)}
+									className="border-border-subtle hover:bg-hover flex h-5 items-center gap-1 rounded border px-1.5 text-[10px]"
+								>
+									<RotateCcw className="h-3 w-3" aria-hidden="true" />
+									<span>Reset Glyph</span>
+								</button>
+							</>
+						) : (
+							<span className="text-ink-muted whitespace-nowrap">
+								Click any letter to move, scale corners, or rotate
+							</span>
+						)}
+						{hasAnyGlyphEdits && (
+							<button
+								type="button"
+								onClick={() => resetTextGlyphTransform(selectedLayer.id)}
+								className="border-border-subtle hover:bg-hover text-ink-muted h-5 rounded border px-1.5 text-[10px]"
+							>
+								Reset All
+							</button>
+						)}
+						<button
+							type="button"
+							title="Convert live text (with Touch Type transforms) to exact vector curves (Ctrl+Shift+O)"
+							onClick={() => void createTextLayerOutlines(selectedLayer.id)}
+							className="bg-accent-soft text-accent-ink flex h-5 items-center gap-1 rounded px-2 text-[10.5px] font-medium"
+						>
+							<Shapes className="h-3 w-3" aria-hidden="true" />
+							<span>Outlines</span>
+						</button>
+					</>
+				) : (
+					<span className="text-ink-muted whitespace-nowrap">
+						Select a live Text layer to edit individual letters
+					</span>
+				)}
+				<button
+					type="button"
+					onClick={() => setActiveTool('text')}
+					className="border-border-subtle hover:bg-hover h-5 rounded border px-2 text-[10.5px]"
+				>
+					Type (T)
+				</button>
+			</div>
+		)
+	}
+
+	if (activeTool === 'text') {
+		const isText = Boolean(selectedLayer?.kind === 'text' && selectedLayer.textStyle)
+		const ts = isText ? selectedLayer!.textStyle! : null
+		const mode = ts?.textMode ?? 'point'
+		return (
+			<div className="flex items-center gap-1.5">
+				<input
+					ref={fontInputRef}
+					type="file"
+					accept=".ttf,.otf,.woff"
+					className="hidden"
+					onChange={(e) => {
+						void handleFontUpload(e.target.files?.[0])
+						e.target.value = ''
+					}}
+				/>
+				{isText && selectedLayer && ts ? (
 					<>
 						<select
 							id="options-text-font"
 							name="textFontFamily"
 							aria-label="Font family"
-							value={selectedLayer.textStyle.fontFamily}
+							value={ts.fontFamily}
 							onChange={(e) =>
 								updateTextStyle(selectedLayer.id, { fontFamily: e.target.value }, true)
 							}
-							className="bg-well border-border-subtle h-[22px] rounded border px-1.5 text-[11px]"
+							className="bg-well border-border-subtle h-[22px] max-w-[136px] rounded border px-1.5 text-[11px]"
 						>
-							{FONT_FAMILIES.map((f) => (
+							{allFonts.map((f) => (
 								<option key={f} value={f}>
 									{f}
 								</option>
 							))}
 						</select>
+						<button
+							type="button"
+							title="Import local .ttf / .otf / .woff font"
+							onClick={() => fontInputRef.current?.click()}
+							className="border-border-subtle hover:bg-hover flex h-[22px] items-center gap-1 rounded border px-1.5 text-[10px]"
+						>
+							<Upload className="h-3 w-3" aria-hidden="true" />
+							<span>Font</span>
+						</button>
 						<input
 							id="options-text-size"
 							name="textFontSize"
@@ -141,22 +290,38 @@ export function TextLightOptions() {
 							aria-label="Font size"
 							min={8}
 							max={400}
-							value={selectedLayer.textStyle.fontSize}
-							onChange={(e) =>
-								updateTextStyle(
-									selectedLayer.id,
-									{ fontSize: Math.max(8, Number(e.target.value) || 24) },
-									true
-								)
-							}
-							className="bg-well border-border-subtle font-mono-num h-[22px] w-14 rounded border px-1.5 text-[11px]"
+							value={sizeDraft}
+							onChange={(e) => {
+								const raw = e.target.value
+								setSizeDraft(raw)
+								const num = Number(raw)
+								if (Number.isFinite(num) && num >= 8 && num <= 400) {
+									updateTextStyle(selectedLayer.id, { fontSize: Math.round(num) }, false)
+								}
+							}}
+							onBlur={() => {
+								const num = Number(sizeDraft)
+								const clamped = Math.max(8, Math.min(400, Math.round(Number.isFinite(num) ? num : ts.fontSize)))
+								setSizeDraft(String(clamped))
+								if (clamped !== ts.fontSize) {
+									updateTextStyle(selectedLayer.id, { fontSize: clamped }, true)
+								} else {
+									commitHistory('Edit Text', 'text')
+								}
+							}}
+							onKeyDown={(e) => {
+								if (e.key === 'Enter') {
+									e.currentTarget.blur()
+								}
+							}}
+							className="bg-well border-border-subtle font-mono-num h-[22px] w-13 rounded border px-1.5 text-[11px]"
 						/>
 						<input
 							id="options-text-color"
 							name="textColor"
 							type="color"
 							aria-label="Text color"
-							value={selectedLayer.textStyle.color}
+							value={ts.color}
 							onChange={(e) => {
 								const val = e.target.value
 								scheduleColorUpdate(() => updateTextStyle(selectedLayer.id, { color: val }, false))
@@ -166,19 +331,11 @@ export function TextLightOptions() {
 						/>
 						<button
 							type="button"
-							aria-pressed={selectedLayer.textStyle.italic}
+							aria-pressed={ts.italic}
 							aria-label="Italic"
-							onClick={() =>
-								updateTextStyle(
-									selectedLayer.id,
-									{ italic: !selectedLayer.textStyle!.italic },
-									true
-								)
-							}
+							onClick={() => updateTextStyle(selectedLayer.id, { italic: !ts.italic }, true)}
 							className={`border-border-subtle rounded border px-1.5 ${
-								selectedLayer.textStyle.italic
-									? 'bg-accent-soft text-accent border-accent'
-									: 'hover:bg-hover'
+								ts.italic ? 'bg-accent-soft text-accent border-transparent' : 'hover:bg-hover'
 							}`}
 						>
 							<Italic className="h-3 w-3" aria-hidden="true" />
@@ -195,7 +352,7 @@ export function TextLightOptions() {
 									key={id}
 									type="button"
 									aria-label={`Align ${id}`}
-									aria-pressed={selectedLayer.textStyle!.align === id}
+									aria-pressed={ts.align === id}
 									onClick={() => updateTextStyle(selectedLayer.id, { align: id }, true)}
 									className="ds-chrome-toggle"
 								>
@@ -203,11 +360,113 @@ export function TextLightOptions() {
 								</button>
 							))}
 						</div>
+						<div className="ds-segmented" role="group" aria-label="Text layout mode">
+							{(['point', 'area', 'path'] as const).map((m) => (
+								<button
+									key={m}
+									type="button"
+									aria-pressed={mode === m}
+									onClick={() => setTextLayoutMode(selectedLayer.id, m)}
+									className="ds-segmented-btn h-5 px-1.5 text-[10px] capitalize"
+								>
+									{m}
+								</button>
+							))}
+						</div>
+						{mode === 'area' && (
+							<label className="flex items-center gap-1 text-[10.5px]">
+								<span className="text-ink-muted">Cols</span>
+								<select
+									aria-label="Area text columns"
+									value={ts.areaOptions?.columns ?? 2}
+									onChange={(e) =>
+										updateTextAreaOptions(selectedLayer.id, { columns: Number(e.target.value) }, true)
+									}
+									className="bg-well border-border-subtle h-5 rounded border px-1 font-mono text-[10px]"
+								>
+									{[1, 2, 3, 4].map((c) => (
+										<option key={c} value={c}>
+											{c}
+										</option>
+									))}
+								</select>
+							</label>
+						)}
+						{mode === 'path' && (
+							<>
+								<label className="flex items-center gap-1 text-[10.5px]">
+									<span className="text-ink-muted">Start</span>
+									<input
+										type="number"
+										aria-label="Path start percent"
+										min={0}
+										max={95}
+										value={Math.round(ts.pathOptions?.startOffsetPct ?? 0)}
+										onChange={(e) =>
+											updateTextPathOptions(
+												selectedLayer.id,
+												{ startOffsetPct: Math.max(0, Math.min(95, Number(e.target.value) || 0)) },
+												true
+											)
+										}
+										className="bg-well border-border-subtle font-mono-num h-5 w-11 rounded border px-1 text-[10px]"
+									/>
+								</label>
+								<button
+									type="button"
+									aria-pressed={Boolean(ts.pathOptions?.flipSide)}
+									title="Flip text inside / outside the path"
+									onClick={() =>
+										updateTextPathOptions(
+											selectedLayer.id,
+											{ flipSide: !ts.pathOptions?.flipSide },
+											true
+										)
+									}
+									className={`h-5 rounded border px-1.5 text-[10px] ${
+										ts.pathOptions?.flipSide
+											? 'bg-accent-soft text-accent-ink border-transparent'
+											: 'border-border-subtle hover:bg-hover'
+									}`}
+								>
+									Flip
+								</button>
+							</>
+						)}
+						<button
+							type="button"
+							title="Touch Type: move, scale & rotate individual letters (Shift+T)"
+							onClick={() => setActiveTool('touch-type')}
+							className="border-border-subtle hover:bg-hover h-5 rounded border px-1.5 text-[10.5px] whitespace-nowrap"
+						>
+							Touch (Shift+T)
+						</button>
+						<button
+							type="button"
+							title="Convert live text into exact OpenType Bézier outlines (Ctrl+Shift+O)"
+							onClick={() => void createTextLayerOutlines(selectedLayer.id)}
+							className="bg-accent-soft text-accent-ink flex h-5 items-center gap-1 rounded px-2 text-[10.5px] font-medium whitespace-nowrap"
+						>
+							<Shapes className="h-3 w-3" aria-hidden="true" />
+							<span>Outlines</span>
+						</button>
 					</>
 				) : (
-					<span className="text-ink-muted text-[11px] whitespace-nowrap">
-						{t('optClickCanvasText')}
-					</span>
+					<>
+						<span className="text-ink-muted text-[11px] whitespace-nowrap">
+							{t('optClickCanvasText')}
+						</span>
+						{selectedLayer?.shapeSpec && (
+							<button
+								type="button"
+								title="Create live Type on a Path following the selected shape"
+								onClick={() => attachSelectedShapeAsTextPath()}
+								className="bg-accent-soft text-accent-ink h-5 rounded px-2 text-[10.5px] font-medium whitespace-nowrap"
+							>
+								Type on Path
+							</button>
+						)}
+					</>
 				)}
 				<button
 					type="button"
@@ -327,7 +586,7 @@ export function TextLightOptions() {
 					title={t('pickFocusHint')}
 					className={`flex items-center gap-1 rounded border px-1.5 text-[11px] whitespace-nowrap ${
 						pickingFocus
-							? 'bg-accent-soft border-accent text-accent font-medium'
+							? 'bg-accent-soft border-transparent text-accent font-medium'
 							: 'border-border-subtle hover:bg-hover'
 					}`}
 				>

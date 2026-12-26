@@ -19,18 +19,31 @@ const STRUCTURAL_LABEL_RE =
 const COALESCING_LAYER_FAMILIES: ReadonlyArray<[RegExp, string]> = [
 	[/^Nudge Layer$/i, 'nudge'],
 	[/^(Layer Opacity|Opacity)$/i, 'opacity'],
+	[/^Fill Opacity$/i, 'fill-opacity'],
+	[/^Blending Options$/i, 'blend-options'],
+	[/^Global Light$/i, 'global-light'],
 	[/^Color Adjust$/i, 'color-adjust'],
 	[/^Darkroom HDR$/i, 'darkroom'],
 	[/^Color Wheels$/i, 'wheels'],
 	[/^Gaussian Blur$/i, 'blur'],
 	[/^Drop Shadow$/i, 'drop-shadow'],
 	[/^Outer Glow$/i, 'outer-glow'],
-	[/^Layer FX$/i, 'layer-fx'],
+	[/^(Layer FX|Show Layer FX|Hide Layer FX)$/i, 'layer-fx'],
+	[/^(Show Layer|Hide Layer|Toggle Visibility)$/i, 'layer-visibility'],
+	[/^(Lock Layer|Unlock Layer|Toggle Lock)$/i, 'layer-lock'],
 	[/^Edit Shape$/i, 'shape'],
 	[/^Edit Gradient$/i, 'gradient'],
+	[/^Gradient Mesh$/i, 'gradient-mesh'],
+	[/^Edit Blend$/i, 'vector-blend'],
+	[/^Repeat:/i, 'vector-repeat'],
+	[/^Warp:/i, 'vector-warp'],
 	[/^Edit Procedural Vector$/i, 'procedural'],
 	[/^Edit Pattern Layer$/i, 'pattern'],
-	[/^Edit Group$/i, 'group'],
+	[/^(Edit Group|Group Opacity)$/i, 'group'],
+	[
+		/^(Vector Appearance|Edit Vector Appearance|Edit Width Profile|Stroke Alignment)$/i,
+		'vector-appearance'
+	],
 	[/^Align\b/i, 'align-map']
 ]
 
@@ -75,6 +88,14 @@ export function computeHistoryCoalesceKey(
 			return undefined
 		}
 		case 'layer': {
+			const styleMatch = /^Layer Style:\s*(.+)$/i.exec(label)
+			if (styleMatch) {
+				return `layer-style:${styleMatch[1]!.trim().toLowerCase()}:${target}`
+			}
+			const filterMatch = /^Filter:\s*(.+)$/i.exec(label)
+			if (filterMatch) {
+				return `layer-filter:${filterMatch[1]!.trim().toLowerCase()}:${target}`
+			}
 			for (const [re, family] of COALESCING_LAYER_FAMILIES) {
 				if (re.test(label)) return `layer-param:${family}:${target}`
 			}

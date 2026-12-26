@@ -5,30 +5,18 @@
 // unclipped rotated union bounds (preserving off-canvas pixels), merges layers accurately, and
 // stamps vector shapes onto existing raster layers.
 
+import { CANVAS2D_BLEND_OP } from './blendModes'
 import { evaluateDarkroomRgb } from './darkroomMath'
 import { DEFAULT_ADJUSTMENTS } from './demoProjects'
 import { makeId } from './id'
 import { renderPatternSpecToCanvas } from './patternMaker'
 import { proceduralSvgToDataUrl, renderProceduralSvgMarkup } from './proceduralSvg'
 import { sanitizeSvgMarkup } from './svgParser'
-import type { BlendMode, Layer, LayerModuleId, StudioDocument, VectorShapeSpec } from './types'
+import type { Layer, LayerModuleId, StudioDocument, VectorShapeSpec } from './types'
 import { buildVectorShapeSvg } from './vectorShapes'
 import { renderTextToCanvas } from './webgl/compositor'
 
-const BLEND_TO_COMPOSITE_OP: Record<BlendMode, GlobalCompositeOperation> = {
-	normal: 'source-over',
-	multiply: 'multiply',
-	screen: 'screen',
-	overlay: 'overlay',
-	darken: 'darken',
-	lighten: 'lighten',
-	'color-dodge': 'color-dodge',
-	'color-burn': 'color-burn',
-	'hard-light': 'hard-light',
-	'soft-light': 'soft-light',
-	difference: 'difference',
-	exclusion: 'exclusion'
-}
+const BLEND_TO_COMPOSITE_OP = CANVAS2D_BLEND_OP
 
 export interface RectBounds {
 	x: number

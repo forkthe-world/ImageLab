@@ -1,5 +1,7 @@
 import {
 	Box,
+	ChevronDown,
+	ChevronRight,
 	Contrast,
 	Eye,
 	EyeOff,
@@ -12,25 +14,34 @@ import {
 	Unlock
 } from 'lucide-react'
 import type React from 'react'
+import { getBlendModeShortLabel } from '../../../lib/blendModes'
 import { getLayerTypeInfo } from '../../../lib/layerClassification'
 import { hasActiveLayerEffects, inferActiveLayerModules } from '../../../lib/layerModules'
 import type { Layer, LayerModuleId, ViewChannel } from '../../../lib/types'
+import { serializeVectorPathD } from '../../../lib/vectorPath'
 import { TAG_SWATCH_HEX } from './layerPanelConstants'
 
 interface LayerRowProps {
 	layer: Layer
 	isSel: boolean
 	isEditingMask: boolean
+	isEditingVectorMask?: boolean
 	isInSelection: boolean
 	isDragging: boolean
 	isFiltered: boolean
 	isRenaming: boolean
+	displayIdx: number
 	renameText: string
 	showTopLine: boolean
 	showBotLine: boolean
 	viewChannel: ViewChannel
 	inGroup: boolean
 	smartLinkedCount?: number
+	vectorChildCount?: number
+	vectorExpanded?: boolean
+	hasSelectedVectorChild?: boolean
+	isAbsorbTarget?: boolean
+	onToggleVectorExpand?: () => void
 	clipTitle: string
 	alphaLockTitle: string
 	actionsTitle: string
@@ -41,17 +52,16 @@ interface LayerRowProps {
 	onSelectClick: (e: React.MouseEvent<HTMLDivElement>) => void
 	onContextMenu: (e: React.MouseEvent<HTMLDivElement>) => void
 	onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => void
-	onDragStart: (e: React.DragEvent<HTMLDivElement>) => void
-	onDragOver: (e: React.DragEvent<HTMLDivElement>) => void
-	onDrop: (e: React.DragEvent<HTMLDivElement>) => void
-	onDragEnd: () => void
+	onPointerDownRow: (e: React.PointerEvent<HTMLDivElement>) => void
 	onToggleClip: () => void
 	onToggleAlphaLock: () => void
-	onSelectContentThumb: () => void
+	onSelectContentThumb: (e: React.MouseEvent<HTMLButtonElement>) => void
 	onEnterSmartContainer?: () => void
 	onSelectMaskThumb: (e: React.MouseEvent<HTMLButtonElement>) => void
+	onSelectVectorMaskThumb?: (e: React.MouseEvent<HTMLButtonElement>) => void
 	onToggleInspectChannel: (ch: ViewChannel) => void
 	onOpenFxModule: (mod: LayerModuleId) => void
+	onOpenLayerStyle: () => void
 	onEyePointerDown: (e: React.PointerEvent<HTMLButtonElement>) => void
 	onEyePointerEnter: () => void
 	onToggleLock: () => void
@@ -62,16 +72,23 @@ export function LayerRow({
 	layer,
 	isSel,
 	isEditingMask,
+	isEditingVectorMask = false,
 	isInSelection,
 	isDragging,
 	isFiltered,
 	isRenaming,
+	displayIdx,
 	renameText,
 	showTopLine,
 	showBotLine,
 	viewChannel,
 	inGroup,
 	smartLinkedCount = 0,
+	vectorChildCount = 0,
+	vectorExpanded = false,
+	hasSelectedVectorChild = false,
+	isAbsorbTarget = false,
+	onToggleVectorExpand,
 	clipTitle,
 	alphaLockTitle,
 	actionsTitle,
@@ -82,24 +99,26 @@ export function LayerRow({
 	onSelectClick,
 	onContextMenu,
 	onKeyDown,
-	onDragStart,
-	onDragOver,
-	onDrop,
-	onDragEnd,
+	onPointerDownRow,
 	onToggleClip,
 	onToggleAlphaLock,
 	onSelectContentThumb,
 	onEnterSmartContainer,
 	onSelectMaskThumb,
+	onSelectVectorMaskThumb,
 	onToggleInspectChannel,
 	onOpenFxModule,
+	onOpenLayerStyle,
 	onEyePointerDown,
 	onEyePointerEnter,
 	onToggleLock,
 	onOpenMenuFromButton
 }: LayerRowProps) {
+	const fxActive = hasActiveLayerEffects(layer.effects)
 	const fxMod = inferActiveLayerModules(layer).find(
 		(m) =>
+			m === 'filters' ||
+			(!fxActive && m === 'effects') ||
 			m === 'tone' ||
 			m === 'darkroom' ||
 			m === 'wheels' ||
@@ -112,6 +131,7 @@ export function LayerRow({
 	const hasOpacityMeta = layer.opacity < 0.999
 	const hasBlendMeta = layer.blendMode !== 'normal'
 	const hasSubRow =
+		fxActive ||
 		showTypeBadge ||
 		layer.pixelSampling === 'nearest' ||
 		Boolean(layer.isAiGuide) ||
@@ -119,7 +139,11 @@ export function LayerRow({
 		hasBlendMeta ||
 		Boolean(layer.alphaLock) ||
 		isEditingMask ||
+		isEditingVectorMask ||
 		Boolean(layer.maskDataUrl && layer.maskDisabled) ||
+		Boolean(layer.vectorMask && layer.vectorMaskDisabled) ||
+		Boolean(layer.vectorScene?.root.compoundOp) ||
+		Boolean(layer.vectorScene?.root.isClippingGroup) ||
 		Boolean(layer.perception.normalDataUrl) ||
 		Boolean(layer.perception.depthDataUrl) ||
 		Boolean(layer.perception.segmentationDataUrl) ||
@@ -127,34 +151,61 @@ export function LayerRow({
 
 	return (
 		<>
-			{showTopLine && <div className="bg-accent mb-0.5 h-0.5 w-full rounded" />}
+			{showTopLine && <div className="bg-accent pointer-events-none mb-0.5 h-0.5 w-full rounded" />}
 			<div className={inGroup ? 'border-border-subtle ml-2.5 border-l pl-1.5' : undefined}>
 				<div
+					data-layer-row-idx={displayIdx}
+					data-layer-id={layer.id}
 					aria-selected={isInSelection}
 					tabIndex={0}
-					draggable={!isFiltered && !isRenaming}
 					style={
 						layer.colorTag && layer.colorTag !== 'none'
 							? { borderLeft: `3px solid ${TAG_SWATCH_HEX[layer.colorTag]}` }
 							: undefined
 					}
-					onDragStart={onDragStart}
-					onDragOver={onDragOver}
-					onDrop={onDrop}
-					onDragEnd={onDragEnd}
+					onPointerDown={isFiltered || isRenaming ? undefined : onPointerDownRow}
 					onClick={onSelectClick}
+					onDoubleClick={(e) => {
+						if (isRenaming) return
+						const target = e.target as HTMLElement | null
+						if (target?.closest('button, input, textarea, select')) return
+						onOpenLayerStyle()
+					}}
 					onContextMenu={onContextMenu}
 					onKeyDown={onKeyDown}
-					className={`group mb-1 flex cursor-pointer items-center gap-1.5 rounded border py-1 pr-1 ${
+					className={`group mb-1 flex cursor-pointer items-center gap-1.5 rounded border py-1 pr-1 select-none ${
 						layer.clippedToBelow ? 'pl-3.5' : 'pl-1.5'
 					} ${isDragging ? 'opacity-40' : ''} ${
-						isSel
-							? 'bg-accent-soft border-accent'
-							: isInSelection
-								? 'bg-accent-soft/60 border-accent/60'
-								: 'bg-surface border-border-subtle hover:bg-hover'
+						isAbsorbTarget
+							? 'bg-accent-soft/75 border-accent/60'
+							: isSel
+								? 'ds-glass-active-row'
+								: isInSelection
+									? 'bg-accent-soft/55 border-transparent'
+									: 'bg-surface border-border-subtle/70 hover:bg-hover'
 					}`}
 				>
+					{vectorChildCount > 0 && onToggleVectorExpand && (
+						<button
+							type="button"
+							data-vector-expand={layer.id}
+							aria-expanded={vectorExpanded}
+							aria-label={vectorExpanded ? 'Collapse vector group' : 'Expand vector group'}
+							title={vectorExpanded ? 'Collapse vector objects' : `Expand ${vectorChildCount} vector objects`}
+							onPointerDown={(e) => e.stopPropagation()}
+							onClick={(e) => {
+								e.stopPropagation()
+								onToggleVectorExpand()
+							}}
+							className="text-ink-faint hover:text-ink hover:bg-hover relative -ml-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded"
+						>
+							{vectorExpanded ? (
+								<ChevronDown className="h-3 w-3" aria-hidden="true" />
+							) : (
+								<ChevronRight className="h-3 w-3" aria-hidden="true" />
+							)}
+						</button>
+					)}
 					{layer.clippedToBelow && (
 						<button
 							type="button"
@@ -169,20 +220,29 @@ export function LayerRow({
 						</button>
 					)}
 
-					{/* Layer Thumbnail (targets layer content; double-click enters Smart Container) */}
+					{/* Layer Thumbnail (targets layer content; Ctrl/Cmd+Click loads transparency selection; double-click enters Smart Container) */}
 					<button
 						type="button"
+						data-layer-thumb="content"
 						title={
 							layer.kind === 'smart'
-								? 'Double-click to edit Smart Container contents'
+								? 'Double-click: Edit Smart Container · Ctrl+Click: Select · +Shift Add · +Alt Sub · +Shift+Alt Intersect'
 								: layer.maskDataUrl
-									? 'Click to edit layer pixels'
-									: layer.name
+									? 'Click: Edit pixels · Ctrl+Click: Select · +Shift Add · +Alt Sub · +Shift+Alt Intersect'
+									: `${layer.name} — Ctrl+Click: Select · +Shift Add · +Alt Sub · +Shift+Alt Intersect`
 						}
+						onPointerDown={(e) => {
+							if (e.ctrlKey || e.metaKey) e.preventDefault()
+						}}
 						onClick={(e) => {
-							if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return
+							if (e.ctrlKey || e.metaKey) {
+								e.stopPropagation()
+								onSelectContentThumb(e)
+								return
+							}
+							if (e.shiftKey || e.altKey) return
 							e.stopPropagation()
-							onSelectContentThumb()
+							onSelectContentThumb(e)
 						}}
 						onDoubleClick={(e) => {
 							if (layer.kind === 'smart' && onEnterSmartContainer) {
@@ -192,7 +252,7 @@ export function LayerRow({
 						}}
 						className={`checker-bg relative flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded border transition-all ${
 							isSel && layer.maskDataUrl && !isEditingMask
-								? 'border-accent ring-accent ring-1'
+								? 'border-border-strong ring-border-strong ring-1'
 								: 'border-border-subtle'
 						}`}
 					>
@@ -223,7 +283,7 @@ export function LayerRow({
 						)}
 						{layer.kind === 'smart' && (
 							<span
-								className="bg-panel/90 border-accent/60 text-accent pointer-events-none absolute right-0 bottom-0 flex h-3 w-3 items-center justify-center rounded-tl border-t border-l"
+								className="bg-panel/90 border-border-strong text-accent pointer-events-none absolute right-0 bottom-0 flex h-3 w-3 items-center justify-center rounded-tl border-t border-l"
 								aria-hidden="true"
 							>
 								<Box className="h-2 w-2" />
@@ -240,20 +300,24 @@ export function LayerRow({
 							/>
 							<button
 								type="button"
+								data-layer-thumb="mask"
 								aria-pressed={isEditingMask}
 								title={
-									'Layer Mask — Click: Edit Mask · Shift+Click: Disable/Enable · Alt+Click: Solo B&W View · Ctrl+Click: Load Selection'
+									'Layer Mask — Click: Edit · Shift: Disable · Alt: Solo B&W · Ctrl: Select (+Shift Add · +Alt Sub · +Shift+Alt Intersect)'
 								}
+								onPointerDown={(e) => {
+									if (e.ctrlKey || e.metaKey) e.preventDefault()
+								}}
 								onClick={(e) => {
 									e.stopPropagation()
 									onSelectMaskThumb(e)
 								}}
 								className={`bg-well relative h-8 w-7 shrink-0 overflow-hidden rounded border transition-all ${
 									isEditingMask
-										? 'border-accent ring-accent ring-1'
+										? 'border-border-strong ring-border-strong ring-1'
 										: isSel && viewChannel === 'mask'
-											? 'border-accent'
-											: 'border-border-strong hover:border-accent'
+											? 'border-border-strong'
+											: 'border-border-strong hover:border-border-strong'
 								}`}
 							>
 								<img
@@ -271,6 +335,76 @@ export function LayerRow({
 									<span className="bg-accent pointer-events-none absolute top-0.5 left-0.5 h-1.5 w-1.5 rounded-full" />
 								)}
 								{layer.maskDisabled && (
+									<svg
+										viewBox="0 0 24 24"
+										aria-hidden="true"
+										className="pointer-events-none absolute inset-0 h-full w-full"
+									>
+										<line
+											x1="3"
+											y1="3"
+											x2="21"
+											y2="21"
+											stroke="var(--ds-danger)"
+											strokeWidth="2.8"
+											strokeLinecap="round"
+										/>
+										<line
+											x1="21"
+											y1="3"
+											x2="3"
+											y2="21"
+											stroke="var(--ds-danger)"
+											strokeWidth="2.8"
+											strokeLinecap="round"
+										/>
+									</svg>
+								)}
+							</button>
+						</div>
+					)}
+
+					{/* Per-Layer Vector Mask Thumbnail (Click: Edit with Direct Select A, Shift: Disable, Alt: Invert) */}
+					{layer.vectorMask && onSelectVectorMaskThumb && (
+						<div className="flex shrink-0 items-center gap-0.5">
+							<Link2
+								className="text-ink-faint h-2.5 w-2.5 shrink-0 opacity-70"
+								aria-hidden="true"
+							/>
+							<button
+								type="button"
+								data-layer-thumb="vector-mask"
+								aria-pressed={isEditingVectorMask}
+								title="Vector Mask — Click: Edit handles (A) · Shift: Disable · Alt: Invert"
+								onClick={(e) => {
+									e.stopPropagation()
+									onSelectVectorMaskThumb(e)
+								}}
+								className={`bg-well relative flex h-8 w-7 shrink-0 items-center justify-center overflow-hidden rounded border transition-all ${
+									isEditingVectorMask
+										? 'border-accent ring-accent ring-1'
+										: 'border-border-strong hover:border-accent/70'
+								}`}
+							>
+								<svg
+									viewBox={`0 0 ${Math.max(1, layer.width)} ${Math.max(1, layer.height)}`}
+									className={`h-full w-full ${layer.vectorMaskDisabled ? 'opacity-40' : ''}`}
+									aria-hidden="true"
+								>
+									<rect
+										x="0"
+										y="0"
+										width={Math.max(1, layer.width)}
+										height={Math.max(1, layer.height)}
+										fill={layer.vectorMaskInverted ? '#f4efe8' : '#201815'}
+									/>
+									<path
+										d={serializeVectorPathD(layer.vectorMask)}
+										fill={layer.vectorMaskInverted ? '#201815' : '#f4efe8'}
+										fillRule={layer.vectorMask.fillRule ?? 'nonzero'}
+									/>
+								</svg>
+								{layer.vectorMaskDisabled && (
 									<svg
 										viewBox="0 0 24 24"
 										aria-hidden="true"
@@ -319,7 +453,10 @@ export function LayerRow({
 							/>
 						) : (
 							<div
-								onDoubleClick={onStartRename}
+								onDoubleClick={(e) => {
+									e.stopPropagation()
+									onStartRename()
+								}}
 								className={`truncate font-medium ${!layer.visible ? 'opacity-55' : ''}`}
 							>
 								{layer.name}
@@ -333,11 +470,23 @@ export function LayerRow({
 										title={typeInfo.label}
 										className={`rounded border px-1 font-mono text-[8.5px] font-semibold uppercase ${
 											layer.kind === 'smart'
-												? 'bg-accent-soft border-accent/45 text-accent'
+												? 'bg-accent-soft text-accent border-transparent'
 												: 'bg-well border-border-subtle text-ink-muted'
 										}`}
 									>
 										{typeInfo.shortBadge}
+									</span>
+								)}
+								{vectorChildCount > 0 && (
+									<span
+										title={`${vectorChildCount} vector object${vectorChildCount > 1 ? 's' : ''}`}
+										className={`rounded border px-1 font-mono text-[8.5px] ${
+											hasSelectedVectorChild
+												? 'bg-accent-soft text-accent border-transparent font-semibold'
+												: 'bg-well border-border-subtle text-ink-faint'
+										}`}
+									>
+										{vectorChildCount}
 									</span>
 								)}
 								{layer.kind === 'smart' && smartLinkedCount > 1 && (
@@ -359,7 +508,7 @@ export function LayerRow({
 								{layer.isAiGuide && (
 									<span
 										title="Non-exporting AI Guide layer (sent to Nano Banana 3 as visual sketch guide; excluded from PNG/WebP/PSD exports)"
-										className="bg-accent-soft border-accent/40 text-accent rounded border px-1 text-[8.5px] font-semibold uppercase"
+										className="bg-accent-soft text-accent rounded border border-transparent px-1 text-[8.5px] font-semibold uppercase"
 									>
 										AI Guide
 									</span>
@@ -367,6 +516,27 @@ export function LayerRow({
 								{isEditingMask && (
 									<span className="bg-accent text-on-accent rounded px-1 text-[9px] font-semibold uppercase">
 										Mask
+									</span>
+								)}
+								{isEditingVectorMask && (
+									<span className="bg-accent text-on-accent rounded px-1 text-[9px] font-semibold uppercase">
+										Vec Mask
+									</span>
+								)}
+								{layer.vectorScene?.root.compoundOp && (
+									<span
+										title={`Live Compound Shape (${layer.vectorScene.root.compoundOp})`}
+										className="bg-accent-soft text-accent rounded px-1 font-mono text-[8.5px] font-semibold uppercase"
+									>
+										CMP
+									</span>
+								)}
+								{layer.vectorScene?.root.isClippingGroup && (
+									<span
+										title="Vector Clipping Group (Ctrl+7)"
+										className="bg-accent-soft text-accent rounded px-1 font-mono text-[8.5px] font-semibold uppercase"
+									>
+										CLIP
 									</span>
 								)}
 								{layer.maskDataUrl && layer.maskDisabled && (
@@ -377,14 +547,23 @@ export function LayerRow({
 										{Math.round(layer.opacity * 100)}%
 									</span>
 								)}
-								{hasBlendMeta && <span className="text-ink-muted truncate">{layer.blendMode}</span>}
-								{hasActiveLayerEffects(layer.effects) && (
-									<span
-										title="Non-destructive Layer FX active (Blur / Shadow / Glow / Stroke)"
-										className="bg-accent-soft text-accent rounded px-1 font-mono text-[9px] font-semibold"
+								{hasBlendMeta && (
+									<span className="text-ink-muted truncate">
+										{getBlendModeShortLabel(layer.blendMode)}
+									</span>
+								)}
+								{fxActive && (
+									<button
+										type="button"
+										title="Open Layer Style Studio (fx)"
+										onClick={(e) => {
+											e.stopPropagation()
+											onOpenLayerStyle()
+										}}
+										className="bg-accent-soft text-accent rounded px-1 font-mono text-[9px] font-semibold hover:opacity-85"
 									>
 										fx
-									</span>
+									</button>
 								)}
 								{layer.alphaLock && (
 									<button
@@ -456,14 +635,14 @@ export function LayerRow({
 								{fxMod && (
 									<button
 										type="button"
-										title="Inspect active layer modules (fx)"
+										title="Inspect active layer modules"
 										onClick={(e) => {
 											e.stopPropagation()
 											onOpenFxModule(fxMod)
 										}}
-										className="bg-accent-soft text-accent-ink rounded px-1 font-mono font-semibold hover:opacity-85"
+										className="bg-accent-soft text-accent-ink rounded px-1 font-mono text-[9px] font-semibold hover:opacity-85"
 									>
-										fx
+										{fxMod === 'filters' ? 'flt' : fxActive ? 'mod' : 'fx'}
 									</button>
 								)}
 							</div>
@@ -512,7 +691,7 @@ export function LayerRow({
 						</button>
 					</div>
 				</div>
-				{showBotLine && <div className="bg-accent mb-1 h-0.5 w-full rounded" />}
+				{showBotLine && <div className="bg-accent pointer-events-none mb-1 h-0.5 w-full rounded" />}
 			</div>
 		</>
 	)

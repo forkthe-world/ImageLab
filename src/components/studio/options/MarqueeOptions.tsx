@@ -234,7 +234,7 @@ export function MarqueeOptions() {
 					type="button"
 					onClick={() => setSmartObjectPins([])}
 					title="Clear active Smart Object +/- pins"
-					className="bg-accent-soft border-accent text-accent rounded border px-1.5 font-mono text-[10px] whitespace-nowrap"
+					className="bg-accent-soft border-transparent text-accent rounded border px-1.5 font-mono text-[10px] whitespace-nowrap"
 				>
 					+{smartObjectPins.filter((p) => p.label === 1).length} / −
 					{smartObjectPins.filter((p) => p.label === 0).length} ×

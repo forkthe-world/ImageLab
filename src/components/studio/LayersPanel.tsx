@@ -24,21 +24,35 @@ import { renderGradientToCanvas } from '../../lib/fillEngine'
 import { useT } from '../../lib/i18n'
 import { getLayerTypeInfo } from '../../lib/layerClassification'
 import { filterLayers, type LayerFilterCriteria } from '../../lib/layerFilter'
+import { getLayerFxItems, isLayerFxMasterEnabled } from '../../lib/layerFx/fxSchema'
+import { readLayerClipboardFromStorage } from '../../lib/layerClipboard'
 import { normalizeSelectedIds } from '../../lib/layerSelection'
 import { fileToDataUrl, measureImageDataUrl, saveBytesWithPicker } from '../../lib/localFiles'
 import { capturePatternFromLayer } from '../../lib/patternLibrary'
 import { renderProceduralSvgMarkup } from '../../lib/proceduralSvg'
+import { resolveThumbSelectionOp } from '../../lib/selectionMask'
 import { countSmartSourceInstances } from '../../lib/smartContainer'
 import { renderTextToCanvas } from '../../lib/webgl/compositor'
-import type { BlendMode, Layer } from '../../lib/types'
+import type { Layer } from '../../lib/types'
+import {
+	countVectorSceneLeaves,
+	isVectorCapableLayer,
+	isVectorGroupLayer,
+	resolveLayerVectorScene
+} from '../../lib/vector'
+import { useSpriteWorldStore } from '../../store/spriteWorldStore'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
 import { LayerContextMenu } from './layers/LayerContextMenu'
 import { LayerGroupHeader } from './layers/LayerGroupHeader'
-import { BLEND_MODES, TAG_SWATCH_HEX } from './layers/layerPanelConstants'
+import { BlendModePicker } from './BlendModePicker'
+import { TAG_SWATCH_HEX } from './layers/layerPanelConstants'
 import { LayerRow } from './layers/LayerRow'
+import { VectorSceneTreeRows } from './layers/VectorSceneTreeRows'
 import { AtelierIconImg, LayerActionIcon } from './StudioIcons'
 import { StudioSlider } from './StudioSlider'
 import { getActiveCompositor } from './Viewport'
+
+type FooterDropAction = 'duplicate' | 'adjustment' | 'mask' | 'group' | 'ai' | 'delete'
 
 const EMPTY_FILTER: LayerFilterCriteria = {
 	query: '',
@@ -59,6 +73,10 @@ export function LayersPanel() {
 	const updateLayersBatch = useStudioStore((s) => s.updateLayersBatch)
 	const deleteLayers = useStudioStore((s) => s.deleteLayers)
 	const duplicateLayers = useStudioStore((s) => s.duplicateLayers)
+	const copiedLayers = useStudioStore((s) => s.copiedLayers)
+	const copySelectedLayers = useStudioStore((s) => s.copySelectedLayers)
+	const cutSelectedLayers = useStudioStore((s) => s.cutSelectedLayers)
+	const pasteCopiedLayers = useStudioStore((s) => s.pasteCopiedLayers)
 	const flipLayers = useStudioStore((s) => s.flipLayers)
 	const centerLayers = useStudioStore((s) => s.centerLayers)
 	const reorderLayersToTarget = useStudioStore((s) => s.reorderLayersToTarget)
@@ -66,6 +84,7 @@ export function LayersPanel() {
 	const addAdjustmentLayer = useStudioStore((s) => s.addAdjustmentLayer)
 	const extractAdjustmentsToLayer = useStudioStore((s) => s.extractAdjustmentsToLayer)
 	const addAiGuideLayer = useStudioStore((s) => s.addAiGuideLayer)
+	const addVectorGroupLayer = useStudioStore((s) => s.addVectorGroupLayer)
 	const toggleLayerAiGuide = useStudioStore((s) => s.toggleLayerAiGuide)
 	const setActiveTool = useStudioStore((s) => s.setActiveTool)
 	const addTextLayer = useStudioStore((s) => s.addTextLayer)
@@ -73,6 +92,7 @@ export function LayersPanel() {
 	const setProceduralDialogOpen = useStudioStore((s) => s.setProceduralDialogOpen)
 	const setPatternDialogOpen = useStudioStore((s) => s.setPatternDialogOpen)
 	const saveCustomPatternSwatch = useStudioStore((s) => s.saveCustomPatternSwatch)
+	const setBlendPreview = useStudioStore((s) => s.setBlendPreview)
 	const updateLayer = useStudioStore((s) => s.updateLayer)
 	const deleteLayer = useStudioStore((s) => s.deleteLayer)
 	const duplicateLayer = useStudioStore((s) => s.duplicateLayer)
@@ -90,6 +110,7 @@ export function LayersPanel() {
 	const unpackSmartContainer = useStudioStore((s) => s.unpackSmartContainer)
 	const makeSmartInstanceIndependent = useStudioStore((s) => s.makeSmartInstanceIndependent)
 	const setLayerSampling = useStudioStore((s) => s.setLayerSampling)
+	const bakeLayerScale = useStudioStore((s) => s.bakeLayerScale)
 	const toggleLayerClip = useStudioStore((s) => s.toggleLayerClip)
 	const toggleLayerAlphaLock = useStudioStore((s) => s.toggleLayerAlphaLock)
 	const setLayerColorTag = useStudioStore((s) => s.setLayerColorTag)
@@ -104,6 +125,11 @@ export function LayersPanel() {
 	const fillLayerMask = useStudioStore((s) => s.fillLayerMask)
 	const applyLayerMask = useStudioStore((s) => s.applyLayerMask)
 	const loadMaskAsSelection = useStudioStore((s) => s.loadMaskAsSelection)
+	const addVectorMask = useStudioStore((s) => s.addVectorMask)
+	const toggleLayerVectorMaskDisabled = useStudioStore((s) => s.toggleLayerVectorMaskDisabled)
+	const toggleLayerVectorMaskInverted = useStudioStore((s) => s.toggleLayerVectorMaskInverted)
+	const removeLayerVectorMask = useStudioStore((s) => s.removeLayerVectorMask)
+	const loadLayerPixelsAsSelection = useStudioStore((s) => s.loadLayerPixelsAsSelection)
 	const layerEditTarget = useStudioStore((s) => s.layerEditTarget)
 	const setLayerEditTarget = useStudioStore((s) => s.setLayerEditTarget)
 	const activeSelection = useStudioStore((s) => s.activeSelection)
@@ -116,17 +142,46 @@ export function LayersPanel() {
 	const setRightPanelOpen = useStudioStore((s) => s.setRightPanelOpen)
 	const setFocusedLayerModule = useStudioStore((s) => s.setFocusedLayerModule)
 	const setActiveOpCard = useStudioStore((s) => s.setActiveOpCard)
+	const openLayerStyleDialog = useStudioStore((s) => s.openLayerStyleDialog)
+	const copiedLayerStyle = useStudioStore((s) => s.copiedLayerStyle)
+	const copyLayerStyle = useStudioStore((s) => s.copyLayerStyle)
+	const pasteLayerStyle = useStudioStore((s) => s.pasteLayerStyle)
+	const clearLayerStyle = useStudioStore((s) => s.clearLayerStyle)
+	const setLayerFxEnabled = useStudioStore((s) => s.setLayerFxEnabled)
+	const addLayerFxItem = useStudioStore((s) => s.addLayerFxItem)
 	const viewChannel = useStudioStore((s) => s.viewChannel)
 	const toggleInspectChannel = useStudioStore((s) => s.toggleInspectChannel)
 	const autoAlignLayerToReference = useStudioStore((s) => s.autoAlignLayerToReference)
 	const copyPerceptionMaps = useStudioStore((s) => s.copyPerceptionMaps)
+	const selectedVectorTargets = useStudioStore((s) => s.selectedVectorTargets)
+	const setSelectedVectorTargets = useStudioStore((s) => s.setSelectedVectorTargets)
+	const toggleVectorTargetSelection = useStudioStore((s) => s.toggleVectorTargetSelection)
+	const toggleVectorNodeVisibility = useStudioStore((s) => s.toggleVectorNodeVisibility)
+	const toggleVectorNodeLock = useStudioStore((s) => s.toggleVectorNodeLock)
+	const renameVectorNode = useStudioStore((s) => s.renameVectorNode)
+	const reorderVectorNode = useStudioStore((s) => s.reorderVectorNode)
+	const extractVectorNodeToLayer = useStudioStore((s) => s.extractVectorNodeToLayer)
+	const absorbLayersIntoVectorGroup = useStudioStore((s) => s.absorbLayersIntoVectorGroup)
 
 	const [filterOpen, setFilterOpen] = useState(false)
+	const [expandedVectorIds, setExpandedVectorIds] = useState<Record<string, boolean>>({})
+	const [absorbTargetLayerId, setAbsorbTargetLayerId] = useState<string | null>(null)
 	const [renamingId, setRenamingId] = useState<string | null>(null)
 	const [renameText, setRenameText] = useState('')
 	const [dragDisplayIdx, setDragDisplayIdx] = useState<number | null>(null)
 	const [dragLayerId, setDragLayerId] = useState<string | null>(null)
 	const [dropTarget, setDropTarget] = useState<{ idx: number; pos: 'above' | 'below' } | null>(null)
+	const [dropGroupId, setDropGroupId] = useState<string | null>(null)
+	const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null)
+	const [dropAction, setDropAction] = useState<FooterDropAction | null>(null)
+	const [dragGhost, setDragGhost] = useState<{
+		label: string
+		x: number
+		y: number
+		copyDocName: string | null
+		actionLabel: string | null
+		danger: boolean
+	} | null>(null)
 	const [ctxMenu, setCtxMenu] = useState<{ layerId: string; x: number; y: number } | null>(null)
 	const [footerMenu, setFooterMenu] = useState<{
 		kind: 'add' | 'ai'
@@ -136,9 +191,14 @@ export function LayersPanel() {
 	const [filter, setFilter] = useState<LayerFilterCriteria>(EMPTY_FILTER)
 
 	const asideRef = useRef<HTMLDivElement>(null)
+	const layerListRef = useRef<HTMLDivElement>(null)
 	const importRef = useRef<HTMLInputElement>(null)
 	const footerMenuRef = useRef<HTMLDivElement>(null)
 	const eyeScrubRef = useRef<{ targetVisible: boolean; visited: Set<string> } | null>(null)
+	const suppressClickRef = useRef(false)
+	const pointerDragCleanupRef = useRef<(() => void) | null>(null)
+
+	useEffect(() => () => pointerDragCleanupRef.current?.(), [])
 
 	useEffect(() => {
 		if (!footerMenu) return
@@ -235,27 +295,366 @@ export function LayersPanel() {
 		})
 	}
 
-	const handleDropOnRow = (targetDisplayIdx: number) => {
-		if (dragDisplayIdx === null || !dropTarget) return
-		const targetLayer = displayLayers[targetDisplayIdx]
-		if (targetLayer && dragLayerId && selectedIds.length > 1 && selectedSet.has(dragLayerId)) {
-			reorderLayersToTarget(selectedIds, targetLayer.id, dropTarget.pos)
-			setDragDisplayIdx(null)
-			setDragLayerId(null)
-			setDropTarget(null)
+	const commitLayerDrop = (
+		fromDisplayIdx: number,
+		fromLayerId: string,
+		target: { idx: number; pos: 'above' | 'below' }
+	) => {
+		const targetLayer = displayLayers[target.idx]
+		if (targetLayer && selectedIds.length > 1 && selectedSet.has(fromLayerId)) {
+			reorderLayersToTarget(selectedIds, targetLayer.id, target.pos)
 			return
 		}
-		const fromModelIdx = len - 1 - dragDisplayIdx
-		const rawInsertDisplay = dropTarget.pos === 'above' ? targetDisplayIdx : targetDisplayIdx + 1
+		const fromModelIdx = len - 1 - fromDisplayIdx
+		const rawInsertDisplay = target.pos === 'above' ? target.idx : target.idx + 1
 		let toModelIdx = len - rawInsertDisplay
 		if (fromModelIdx < toModelIdx) toModelIdx -= 1
 		toModelIdx = Math.max(0, Math.min(len - 1, toModelIdx))
 		if (fromModelIdx !== toModelIdx) {
 			reorderLayerByIndex(fromModelIdx, toModelIdx)
 		}
-		setDragDisplayIdx(null)
-		setDragLayerId(null)
-		setDropTarget(null)
+	}
+
+	const startPointerLayerDrag = (
+		e: React.PointerEvent<HTMLDivElement>,
+		dIdx: number,
+		layer: Layer
+	) => {
+		if (e.button !== 0 || isFiltered || renamingId !== null) return
+		const tgt = e.target as HTMLElement | null
+		if (tgt?.closest('input, textarea, select')) return
+		// Keep eye-scrubbing / lock / actions / clip / alpha buttons independent from drag
+		if (tgt?.closest('[aria-label="Toggle visibility"], [aria-label="Toggle lock"]')) return
+		// Keep Ctrl/Cmd thumbnail selection clicks (including +Shift/+Alt combos) free from drag hijack
+		if ((e.ctrlKey || e.metaKey) && tgt?.closest('[data-layer-thumb]')) return
+
+		pointerDragCleanupRef.current?.()
+		const startX = e.clientX
+		const startY = e.clientY
+		let active = false
+		let curTarget: { idx: number; pos: 'above' | 'below' } | null = null
+		let curDropGroupId: string | null = null
+		let curAbsorbLayerId: string | null = null
+		let curCopyDocId: string | null = null
+		let curDropAction: FooterDropAction | null = null
+		let curDropActionEl: HTMLElement | null = null
+		const label =
+			selectedIds.length > 1 && selectedSet.has(layer.id)
+				? `${selectedIds.length} layers`
+				: layer.name
+		const dragIds =
+			selectedIds.length > 1 && selectedSet.has(layer.id) ? [...selectedIds] : [layer.id]
+
+		const describeFooterAction = (action: FooterDropAction, altKey: boolean): string => {
+			switch (action) {
+				case 'duplicate':
+					return `Duplicate "${label}"`
+				case 'adjustment':
+					return `Clip Adjustment → "${label}"`
+				case 'mask':
+					return activeSelection
+						? `Mask from Selection → "${label}"`
+						: altKey
+							? `Hide Mask → "${label}"`
+							: `Add Mask → "${label}"`
+				case 'group':
+					return `Group "${label}"`
+				case 'ai':
+					return `AI Actions → "${label}"`
+				case 'delete':
+					return `Delete "${label}"`
+			}
+		}
+
+		const dragLayersAreVector = dragIds.every((id) => {
+			const l = activeDoc.layers.find((it) => it.id === id)
+			return Boolean(l && !l.locked && isVectorCapableLayer(l, activeDoc.brandKit))
+		})
+
+		const resolveDropTargetAt = (clientX: number, clientY: number) => {
+			curCopyDocId = null
+			curDropAction = null
+			curDropActionEl = null
+			curDropGroupId = null
+			curAbsorbLayerId = null
+			const hit = document.elementFromPoint(clientX, clientY) as HTMLElement | null
+
+			// Drop onto a group header to move dragged layer(s) into that group
+			const grpEl = hit?.closest<HTMLElement>('[data-layer-group-drop]')
+			const grpId = grpEl?.dataset.layerGroupDrop
+			if (grpId) {
+				curDropGroupId = grpId
+				const grpObj = (activeDoc.groups ?? []).find((g) => g.id === grpId)
+				return {
+					target: null,
+					groupId: grpId,
+					groupName: grpObj?.name ?? 'group',
+					absorbLayerId: null,
+					absorbLayerName: null,
+					copyDocName: null,
+					action: null
+				}
+			}
+
+			// Footer dock action buttons (Photoshop-style drag to duplicate / mask / group / delete / etc.)
+			const actionEl = hit?.closest<HTMLElement>('[data-layer-drop-action]')
+			const actionName = actionEl?.dataset.layerDropAction as FooterDropAction | undefined
+			if (actionEl && actionName) {
+				curDropAction = actionName
+				curDropActionEl = actionEl
+				return {
+					target: null,
+					groupId: null,
+					groupName: null,
+					absorbLayerId: null,
+					absorbLayerName: null,
+					copyDocName: null,
+					action: actionName
+				}
+			}
+
+			// Cross-document copy when dragged over a different Viewport canvas
+			const vpEl = hit?.closest<HTMLElement>('[data-viewport-doc-id]')
+			const targetDocId = vpEl?.dataset.viewportDocId
+			if (targetDocId && targetDocId !== activeDoc.id) {
+				curCopyDocId = targetDocId
+				const docObj = useStudioStore.getState().documents.find((d) => d.id === targetDocId)
+				return {
+					target: null,
+					groupId: null,
+					groupName: null,
+					absorbLayerId: null,
+					absorbLayerName: null,
+					copyDocName: docObj?.name ?? 'document',
+					action: null
+				}
+			}
+
+			const listEl = layerListRef.current
+			if (!listEl)
+				return {
+					target: null,
+					groupId: null,
+					groupName: null,
+					absorbLayerId: null,
+					absorbLayerName: null,
+					copyDocName: null,
+					action: null
+				}
+			const rows = Array.from(listEl.querySelectorAll<HTMLElement>('[data-layer-row-idx]'))
+			if (rows.length === 0)
+				return {
+					target: null,
+					groupId: null,
+					groupName: null,
+					absorbLayerId: null,
+					absorbLayerName: null,
+					copyDocName: null,
+					action: null
+				}
+			let bestRow: HTMLElement | null = null
+			let bestDist = Infinity
+			for (const row of rows) {
+				const r = row.getBoundingClientRect()
+				const dist = clientY < r.top ? r.top - clientY : clientY > r.bottom ? clientY - r.bottom : 0
+				if (dist < bestDist) {
+					bestDist = dist
+					bestRow = row
+				}
+			}
+			if (!bestRow)
+				return {
+					target: null,
+					groupId: null,
+					groupName: null,
+					absorbLayerId: null,
+					absorbLayerName: null,
+					copyDocName: null,
+					action: null
+				}
+			const idx = Number(bestRow.dataset.layerRowIdx)
+			if (!Number.isFinite(idx))
+				return {
+					target: null,
+					groupId: null,
+					groupName: null,
+					absorbLayerId: null,
+					absorbLayerName: null,
+					copyDocName: null,
+					action: null
+				}
+			const rect = bestRow.getBoundingClientRect()
+			const relY = (clientY - rect.top) / Math.max(1, rect.height)
+			// Dragging vector layer(s) onto the middle 50% of another unlocked Vector Group absorbs them inside!
+			const targetRowLayer = displayLayers[idx]
+			if (
+				dragLayersAreVector &&
+				targetRowLayer &&
+				!targetRowLayer.locked &&
+				!dragIds.includes(targetRowLayer.id) &&
+				isVectorGroupLayer(targetRowLayer) &&
+				relY >= 0.25 &&
+				relY <= 0.75
+			) {
+				curAbsorbLayerId = targetRowLayer.id
+				return {
+					target: null,
+					groupId: null,
+					groupName: null,
+					absorbLayerId: targetRowLayer.id,
+					absorbLayerName: targetRowLayer.name,
+					copyDocName: null,
+					action: null
+				}
+			}
+			const pos: 'above' | 'below' = relY < 0.5 ? 'above' : 'below'
+			return {
+				target: { idx, pos },
+				groupId: null,
+				groupName: null,
+				absorbLayerId: null,
+				absorbLayerName: null,
+				copyDocName: null,
+				action: null
+			}
+		}
+
+		const clearAll = () => {
+			window.removeEventListener('pointermove', onMove)
+			window.removeEventListener('pointerup', onUp)
+			window.removeEventListener('pointercancel', onCancel)
+			window.removeEventListener('keydown', onKey)
+			pointerDragCleanupRef.current = null
+			setDragDisplayIdx(null)
+			setDragLayerId(null)
+			setDropTarget(null)
+			setDropGroupId(null)
+			setAbsorbTargetLayerId(null)
+			setDropAction(null)
+			setDragGhost(null)
+		}
+
+		const onMove = (ev: PointerEvent) => {
+			if (!active) {
+				if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return
+				active = true
+				suppressClickRef.current = true
+				setCtxMenu(null)
+				setDragDisplayIdx(dIdx)
+				setDragLayerId(layer.id)
+			}
+			ev.preventDefault()
+			const res = resolveDropTargetAt(ev.clientX, ev.clientY)
+			curTarget = res.target
+			setDropTarget(res.target)
+			setDropGroupId(res.groupId)
+			setAbsorbTargetLayerId(res.absorbLayerId)
+			setDropAction(res.action)
+			setDragGhost({
+				label,
+				x: ev.clientX,
+				y: ev.clientY,
+				copyDocName: res.copyDocName,
+				actionLabel: res.absorbLayerName
+					? `Add "${label}" → ${res.absorbLayerName}`
+					: res.groupName
+						? `Move "${label}" → ${res.groupName}`
+						: res.action
+							? describeFooterAction(res.action, ev.altKey)
+							: null,
+				danger: res.action === 'delete'
+			})
+		}
+
+		const onUp = (ev: PointerEvent) => {
+			const didDrag = active
+			const finalCopyDocId = curCopyDocId
+			const finalTarget = curTarget
+			const finalGroupId = curDropGroupId
+			const finalAbsorbId = curAbsorbLayerId
+			const finalAction = curDropAction
+			const finalActionEl = curDropActionEl
+			clearAll()
+			if (!didDrag) return
+			setTimeout(() => {
+				suppressClickRef.current = false
+			}, 0)
+			if (finalAbsorbId) {
+				absorbLayersIntoVectorGroup(finalAbsorbId, dragIds)
+				setExpandedVectorIds((prev) => ({ ...prev, [finalAbsorbId]: true }))
+			} else if (finalGroupId) {
+				const st = useStudioStore.getState()
+				const patches: Record<string, Partial<Layer>> = {}
+				for (const id of dragIds) patches[id] = { groupId: finalGroupId }
+				st.updateLayersBatch(patches, true, 'Move to Group')
+			} else if (finalAction) {
+				const st = useStudioStore.getState()
+				switch (finalAction) {
+					case 'duplicate':
+						if (dragIds.length > 1) st.duplicateLayers(dragIds)
+						else st.duplicateLayer(layer.id)
+						break
+					case 'adjustment':
+						if (!selectedSet.has(layer.id)) st.selectLayer(layer.id)
+						st.addAdjustmentLayer({ clippedToBelow: true })
+						break
+					case 'mask': {
+						const docNow = getActiveDocument(st)
+						const mode = st.activeSelection ? 'selection' : ev.altKey ? 'hide' : 'reveal'
+						let added = 0
+						for (const id of dragIds) {
+							const l = docNow.layers.find((it) => it.id === id)
+							if (!l) continue
+							if (!l.maskDataUrl) {
+								st.addLayerMask(id, mode)
+								added += 1
+							} else if (dragIds.length === 1) {
+								st.setLayerEditTarget('mask', id)
+							}
+						}
+						if (added === 0 && dragIds.length === 1) {
+							st.selectLayer(layer.id)
+							st.setLayerEditTarget('mask', layer.id)
+						}
+						break
+					}
+					case 'group':
+						if (!selectedSet.has(layer.id)) st.selectLayer(layer.id)
+						st.groupSelectedLayers()
+						break
+					case 'ai':
+						if (!selectedSet.has(layer.id)) st.selectLayer(layer.id)
+						if (finalActionEl) toggleFooterMenu('ai', finalActionEl)
+						break
+					case 'delete':
+						if (dragIds.length > 1) st.deleteLayers(dragIds)
+						else st.deleteLayer(layer.id)
+						break
+				}
+			} else if (finalCopyDocId) {
+				useStudioStore.getState().copyLayerToDocument(activeDoc.id, layer.id, finalCopyDocId)
+			} else if (finalTarget) {
+				commitLayerDrop(dIdx, layer.id, finalTarget)
+			}
+		}
+
+		const onCancel = () => {
+			suppressClickRef.current = false
+			clearAll()
+		}
+
+		const onKey = (ev: KeyboardEvent) => {
+			if (ev.key === 'Escape') {
+				suppressClickRef.current = false
+				clearAll()
+			}
+		}
+
+		pointerDragCleanupRef.current = clearAll
+		window.addEventListener('pointermove', onMove, { passive: false })
+		window.addEventListener('pointerup', onUp)
+		window.addEventListener('pointercancel', onCancel)
+		window.addEventListener('keydown', onKey)
 	}
 
 	const batchPatchSelected = (
@@ -344,24 +743,20 @@ export function LayersPanel() {
 			<div className="ds-compact-bar border-border-subtle bg-toolbar flex h-[26px] shrink-0 items-center gap-1.5 border-b px-1.5">
 				{selectedLayer ? (
 					<>
-						<select
+						<BlendModePicker
 							id="layers-blend-mode"
-							name="layerBlendMode"
-							aria-label={t('blendMode')}
+							ariaLabel={t('blendMode')}
 							value={selectedLayer.blendMode}
-							onChange={(e) => {
-								const blendMode = e.target.value as BlendMode
+							onChange={(blendMode) => {
+								setBlendPreview(null)
 								if (selectedIds.length > 1) batchPatchSelected({ blendMode }, true, 'Blend')
 								else updateLayer(selectedLayer.id, { blendMode }, true, 'Blend')
 							}}
-							className="bg-surface border-border-subtle h-[20px] w-[82px] shrink-0 rounded border px-1.5 py-0 text-[10.5px]"
-						>
-							{BLEND_MODES.map((m) => (
-								<option key={m} value={m}>
-									{m}
-								</option>
-							))}
-						</select>
+							onPreview={(mode) =>
+								setBlendPreview(mode ? { layerId: selectedLayer.id, mode } : null)
+							}
+							className="h-[20px] w-[104px] shrink-0"
+						/>
 						<div className="min-w-0 flex-1">
 							<StudioSlider
 								label=""
@@ -521,7 +916,7 @@ export function LayersPanel() {
 			)}
 
 			{/* Layer Stack */}
-			<div className="flex-1 overflow-y-auto p-1.5">
+			<div ref={layerListRef} className="flex-1 overflow-y-auto p-1.5">
 				{len === 0 ? (
 					<div className="text-ink-muted flex h-full flex-col items-center justify-center gap-2 p-4 text-center">
 						<p className="text-[11px]">{t('layersEmpty')}</p>
@@ -572,6 +967,23 @@ export function LayersPanel() {
 
 							const isSel = layer.id === activeDoc.selectedLayerId
 							const isInSelection = selectedSet.has(layer.id)
+							const resolvedVecScene =
+								!layer.shapeSpec && (layer.vectorScene || layer.kind === 'svg')
+									? resolveLayerVectorScene(layer, activeDoc.brandKit)
+									: null
+							const vecLeafCount = resolvedVecScene
+								? countVectorSceneLeaves(resolvedVecScene.root)
+								: 0
+							const isExpandableVector = Boolean(
+								resolvedVecScene &&
+									(isVectorGroupLayer(layer) ||
+										resolvedVecScene.root.children.length > 1 ||
+										vecLeafCount > 1)
+							)
+							const isVecExpanded = Boolean(isExpandableVector && expandedVectorIds[layer.id])
+							const hasSelectedVecChild = selectedVectorTargets.some(
+								(t) => t.kind === 'node' && t.layerId === layer.id
+							)
 							const isDragging =
 								dragDisplayIdx === dIdx ||
 								Boolean(
@@ -587,11 +999,21 @@ export function LayersPanel() {
 										<LayerGroupHeader
 											group={grp}
 											childCount={groupCounts.get(grp.id) ?? 0}
+											selected={selectedGroupId === grp.id}
+											isDropTarget={dropGroupId === grp.id}
+											onSelect={() =>
+												setSelectedGroupId((prev) => (prev === grp.id ? null : grp.id))
+											}
 											onToggleCollapsed={() => toggleGroupCollapsed(grp.id)}
 											onToggleVisible={() => updateGroup(grp.id, { visible: !grp.visible }, false)}
 											onToggleLocked={() => updateGroup(grp.id, { locked: !grp.locked }, false)}
+											onOpacityChange={(opacity) => updateGroup(grp.id, { opacity }, false)}
+											onOpacityCommit={() => commitHistory('Group Opacity', 'layer')}
 											onRename={(name) => updateGroup(grp.id, { name })}
-											onUngroup={() => ungroupLayers(grp.id)}
+											onUngroup={() => {
+												if (selectedGroupId === grp.id) setSelectedGroupId(null)
+												ungroupLayers(grp.id)
+											}}
 											ungroupLabel={t('ungroup')}
 										/>
 									)}
@@ -602,15 +1024,32 @@ export function LayersPanel() {
 											isEditingMask={
 												isSel && layerEditTarget === 'mask' && Boolean(layer.maskDataUrl)
 											}
+											isEditingVectorMask={
+												isSel && layerEditTarget === 'vector-mask' && Boolean(layer.vectorMask)
+											}
 											isInSelection={isInSelection}
 											isDragging={isDragging}
 											isFiltered={isFiltered}
 											isRenaming={renamingId === layer.id}
+											displayIdx={dIdx}
 											renameText={renameText}
 											showTopLine={dropTarget?.idx === dIdx && dropTarget.pos === 'above'}
 											showBotLine={dropTarget?.idx === dIdx && dropTarget.pos === 'below'}
 											viewChannel={viewChannel}
 											inGroup={Boolean(grp)}
+											vectorChildCount={isExpandableVector ? vecLeafCount : 0}
+											vectorExpanded={isVecExpanded}
+											hasSelectedVectorChild={hasSelectedVecChild}
+											isAbsorbTarget={absorbTargetLayerId === layer.id}
+											onToggleVectorExpand={
+												isExpandableVector
+													? () =>
+															setExpandedVectorIds((prev) => ({
+																...prev,
+																[layer.id]: !prev[layer.id]
+															}))
+													: undefined
+											}
 											smartLinkedCount={
 												layer.kind === 'smart' && layer.smartSourceId
 													? countSmartSourceInstances(
@@ -634,6 +1073,10 @@ export function LayersPanel() {
 											}}
 											onCancelRename={() => setRenamingId(null)}
 											onSelectClick={(e) => {
+												if (suppressClickRef.current) {
+													suppressClickRef.current = false
+													return
+												}
 												setCtxMenu(null)
 												if (e.altKey) {
 													toggleLayerClip(layer.id)
@@ -664,38 +1107,16 @@ export function LayersPanel() {
 													})
 												}
 											}}
-											onDragStart={(e) => {
-												setDragDisplayIdx(dIdx)
-												setDragLayerId(layer.id)
-												e.dataTransfer.effectAllowed = 'copyMove'
-												e.dataTransfer.setData('application/x-imagelab-layer', layer.id)
-												e.dataTransfer.setData('application/x-imagelab-source-doc', activeDoc.id)
-												e.dataTransfer.setData('text/plain', layer.id)
-											}}
-											onDragOver={(e) => {
-												if (dragDisplayIdx === null) return
-												e.preventDefault()
-												e.stopPropagation()
-												e.dataTransfer.dropEffect = 'move'
-												const rect = e.currentTarget.getBoundingClientRect()
-												const pos = e.clientY - rect.top < rect.height * 0.5 ? 'above' : 'below'
-												setDropTarget({ idx: dIdx, pos })
-											}}
-											onDrop={(e) => {
-												if (dragDisplayIdx === null) return
-												e.preventDefault()
-												e.stopPropagation()
-												handleDropOnRow(dIdx)
-											}}
-											onDragEnd={() => {
-												setDragDisplayIdx(null)
-												setDragLayerId(null)
-												setDropTarget(null)
-											}}
+											onPointerDownRow={(e) => startPointerLayerDrag(e, dIdx, layer)}
 											onToggleClip={() => toggleLayerClip(layer.id)}
 											onToggleAlphaLock={() => toggleLayerAlphaLock(layer.id)}
-											onSelectContentThumb={() => {
+											onSelectContentThumb={(e) => {
 												setCtxMenu(null)
+												const selOp = resolveThumbSelectionOp(e)
+												if (selOp) {
+													void loadLayerPixelsAsSelection(layer.id, selOp)
+													return
+												}
 												setLayerEditTarget('content', layer.id)
 											}}
 											onEnterSmartContainer={() => {
@@ -704,6 +1125,11 @@ export function LayersPanel() {
 											}}
 											onSelectMaskThumb={(e) => {
 												setCtxMenu(null)
+												const selOp = resolveThumbSelectionOp(e)
+												if (selOp) {
+													void loadMaskAsSelection(layer.id, selOp)
+													return
+												}
 												if (e.shiftKey) {
 													toggleLayerMaskDisabled(layer.id)
 													return
@@ -713,11 +1139,19 @@ export function LayersPanel() {
 													toggleInspectChannel('mask', layer.id)
 													return
 												}
-												if (e.ctrlKey || e.metaKey) {
-													void loadMaskAsSelection(layer.id)
+												setLayerEditTarget('mask', layer.id)
+											}}
+											onSelectVectorMaskThumb={(e) => {
+												setCtxMenu(null)
+												if (e.shiftKey) {
+													toggleLayerVectorMaskDisabled(layer.id)
 													return
 												}
-												setLayerEditTarget('mask', layer.id)
+												if (e.altKey) {
+													toggleLayerVectorMaskInverted(layer.id)
+													return
+												}
+												setLayerEditTarget('vector-mask', layer.id)
 											}}
 											onToggleInspectChannel={(ch) => toggleInspectChannel(ch, layer.id)}
 											onOpenFxModule={(mod) => {
@@ -726,6 +1160,10 @@ export function LayersPanel() {
 												setInspectorTab('layer')
 												setFocusedLayerModule(mod)
 												setActiveOpCard(mod)
+											}}
+											onOpenLayerStyle={() => {
+												selectLayer(layer.id)
+												openLayerStyleDialog(layer.id)
 											}}
 											onEyePointerDown={(e) => {
 												e.stopPropagation()
@@ -772,6 +1210,26 @@ export function LayersPanel() {
 											}}
 										/>
 									)}
+									{!hiddenByCollapse && isVecExpanded && resolvedVecScene && (
+										<VectorSceneTreeRows
+											layerId={layer.id}
+											scene={resolvedVecScene}
+											parentLocked={layer.locked}
+											selectedTargets={selectedVectorTargets}
+											onSelectNode={(nodeId, additive) => {
+												const ref = { kind: 'node' as const, layerId: layer.id, nodeId }
+												if (additive) toggleVectorTargetSelection(ref)
+												else setSelectedVectorTargets([ref])
+											}}
+											onToggleVisible={(nodeId) => toggleVectorNodeVisibility(layer.id, nodeId)}
+											onToggleLock={(nodeId) => toggleVectorNodeLock(layer.id, nodeId)}
+											onRenameNode={(nodeId, name) => renameVectorNode(layer.id, nodeId, name)}
+											onReorderNode={(nodeId, dir) => reorderVectorNode(layer.id, nodeId, dir)}
+											onExtractNode={(nodeId) => {
+												extractVectorNodeToLayer(layer.id, nodeId)
+											}}
+										/>
+									)}
 								</div>
 							)
 						})
@@ -788,6 +1246,7 @@ export function LayersPanel() {
 					containerWidth={asideBox?.width ?? 280}
 					containerHeight={asideBox?.height ?? 560}
 					multiCount={multiCtx ? selectedIds.length : 1}
+					docPixelArtMode={Boolean(activeDoc.pixelArtMode)}
 					smartLinkedCount={
 						ctxLayer.kind === 'smart' && ctxLayer.smartSourceId
 							? countSmartSourceInstances(
@@ -800,7 +1259,40 @@ export function LayersPanel() {
 					canMergeDown={activeDoc.layers.findIndex((l) => l.id === ctxLayer.id) > 0}
 					alignPairLabel={alignPair?.label ?? null}
 					copyMapsLabel={copyMapsAction?.label ?? null}
+					hasCopiedStyle={Boolean(copiedLayerStyle)}
+					hasCopiedLayers={Boolean(copiedLayers || readLayerClipboardFromStorage())}
 					onClose={() => setCtxMenu(null)}
+					onOpenLayerStyle={() => {
+						selectLayer(ctxLayer.id)
+						openLayerStyleDialog(ctxLayer.id)
+						setCtxMenu(null)
+					}}
+					onOpenLayerStyleKind={(kind) => {
+						selectLayer(ctxLayer.id)
+						const existing = getLayerFxItems(ctxLayer.effects).find((i) => i.kind === kind)
+						const focusId = existing
+							? existing.id
+							: (addLayerFxItem(ctxLayer.id, kind) ?? undefined)
+						openLayerStyleDialog(ctxLayer.id, focusId)
+						setCtxMenu(null)
+					}}
+					onCopyLayerStyle={() => {
+						copyLayerStyle(ctxLayer.id)
+						setCtxMenu(null)
+					}}
+					onPasteLayerStyle={() => {
+						pasteLayerStyle(multiCtx ? selectedIds : [ctxLayer.id])
+						setCtxMenu(null)
+					}}
+					onToggleLayerFxEnabled={() => {
+						setLayerFxEnabled(ctxLayer.id, !isLayerFxMasterEnabled(ctxLayer.effects))
+						setCtxMenu(null)
+					}}
+					onClearLayerStyle={() => {
+						const targets = multiCtx ? selectedIds : [ctxLayer.id]
+						for (const id of targets) clearLayerStyle(id)
+						setCtxMenu(null)
+					}}
 					onRename={() => {
 						setRenamingId(ctxLayer.id)
 						setRenameText(ctxLayer.name)
@@ -813,6 +1305,18 @@ export function LayersPanel() {
 					onDuplicate={() => {
 						if (multiCtx) duplicateLayers(selectedIds)
 						else duplicateLayer(ctxLayer.id)
+						setCtxMenu(null)
+					}}
+					onCopy={() => {
+						copySelectedLayers(multiCtx ? selectedIds : [ctxLayer.id])
+						setCtxMenu(null)
+					}}
+					onCut={() => {
+						cutSelectedLayers(multiCtx ? selectedIds : [ctxLayer.id])
+						setCtxMenu(null)
+					}}
+					onPaste={() => {
+						pasteCopiedLayers()
 						setCtxMenu(null)
 					}}
 					onGroup={() => {
@@ -865,6 +1369,11 @@ export function LayersPanel() {
 							(ctxLayer.pixelSampling !== 'smooth' && Boolean(ctxLayer.pixelSpec))
 						setLayerSampling(ctxLayer.id, isCrisp ? 'smooth' : 'nearest')
 						setCtxMenu(null)
+					}}
+					onBakeScale={() => {
+						const id = ctxLayer.id
+						setCtxMenu(null)
+						void bakeLayerScale(id, true)
 					}}
 					onToggleLock={() => {
 						const nextLocked = !ctxLayer.locked
@@ -976,6 +1485,30 @@ export function LayersPanel() {
 					}}
 					onClearMask={() => {
 						clearLayerMask(ctxLayer.id)
+						setCtxMenu(null)
+					}}
+					onAddVectorMaskCircle={() => {
+						addVectorMask(ctxLayer.id, 'circle')
+						setCtxMenu(null)
+					}}
+					onAddVectorMaskRounded={() => {
+						addVectorMask(ctxLayer.id, 'rounded-rect')
+						setCtxMenu(null)
+					}}
+					onEditVectorMask={() => {
+						setLayerEditTarget('vector-mask', ctxLayer.id)
+						setCtxMenu(null)
+					}}
+					onToggleVectorMaskDisabled={() => {
+						toggleLayerVectorMaskDisabled(ctxLayer.id)
+						setCtxMenu(null)
+					}}
+					onInvertVectorMask={() => {
+						toggleLayerVectorMaskInverted(ctxLayer.id)
+						setCtxMenu(null)
+					}}
+					onRemoveVectorMask={() => {
+						removeLayerVectorMask(ctxLayer.id)
 						setCtxMenu(null)
 					}}
 					onSetColorTag={(tag) => {
@@ -1111,10 +1644,13 @@ export function LayersPanel() {
 					<div className="border-border-subtle bg-well/60 inline-flex h-[22px] items-center overflow-hidden rounded border">
 						<button
 							type="button"
+							data-layer-drop-action="duplicate"
 							onClick={addBlankPaintLayer}
-							title="New Layer"
+							title="New Layer (Drop layer to duplicate)"
 							aria-label="New Layer"
-							className="hover:bg-hover flex h-full items-center justify-center px-1.5"
+							className={`hover:bg-hover flex h-full items-center justify-center px-1.5 transition-colors ${
+								dropAction === 'duplicate' ? 'bg-accent-soft text-accent' : ''
+							}`}
 						>
 							<Plus className="h-3.5 w-3.5" aria-hidden="true" />
 						</button>
@@ -1136,16 +1672,20 @@ export function LayersPanel() {
 
 					<button
 						type="button"
+						data-layer-drop-action="adjustment"
 						onClick={(e) => addAdjustmentLayer({ clippedToBelow: e.altKey })}
-						title="Adjustment Layer (Click: Global · Alt+Click: Clip to Selected)"
+						title="Adjustment Layer (Click: Global · Alt+Click: Clip · Drop layer: Clip above)"
 						aria-label="New Adjustment Layer"
-						className="hover:bg-hover flex h-[22px] w-[22px] items-center justify-center rounded"
+						className={`hover:bg-hover flex h-[22px] w-[22px] items-center justify-center rounded transition-colors ${
+							dropAction === 'adjustment' ? 'bg-accent-soft text-accent' : ''
+						}`}
 					>
 						<LayerActionIcon name="extract-adj" className="h-3.5 w-3.5" />
 					</button>
 
 					<button
 						type="button"
+						data-layer-drop-action="mask"
 						disabled={!selectedLayer}
 						aria-pressed={Boolean(selectedLayer?.maskDataUrl && layerEditTarget === 'mask')}
 						onClick={(e) => {
@@ -1163,28 +1703,34 @@ export function LayersPanel() {
 								addLayerMask(selectedLayer.id, 'reveal')
 							}
 						}}
-						title={`${t('addLayerMask')} (Click: Reveal / Selection · Alt+Click: Hide All)`}
+						title={`${t('addLayerMask')} (Click: Reveal / Selection · Alt+Click: Hide All · Drop layer: Add Mask)`}
 						aria-label={t('addLayerMask')}
-						className={`hover:bg-hover flex h-[22px] w-[22px] items-center justify-center rounded disabled:opacity-35 ${
-							selectedLayer?.maskDataUrl && layerEditTarget === 'mask'
+						className={`hover:bg-hover flex h-[22px] w-[22px] items-center justify-center rounded transition-colors disabled:opacity-35 ${
+							dropAction === 'mask' || (selectedLayer?.maskDataUrl && layerEditTarget === 'mask')
 								? 'bg-accent-soft text-accent'
 								: ''
 						}`}
 					>
 						<LayerActionIcon
 							name="mask"
-							active={Boolean(selectedLayer?.maskDataUrl && layerEditTarget === 'mask')}
+							active={
+								dropAction === 'mask' ||
+								Boolean(selectedLayer?.maskDataUrl && layerEditTarget === 'mask')
+							}
 							className="h-3.5 w-3.5"
 						/>
 					</button>
 
 					<button
 						type="button"
+						data-layer-drop-action="group"
 						onClick={groupSelectedLayers}
 						disabled={selectedIds.length === 0}
-						title={`${t('groupSelected')} (Ctrl+G)`}
+						title={`${t('groupSelected')} (Ctrl+G · Drop layer to group)`}
 						aria-label={t('groupSelected')}
-						className="hover:bg-hover flex h-[22px] w-[22px] items-center justify-center rounded disabled:opacity-35"
+						className={`hover:bg-hover flex h-[22px] w-[22px] items-center justify-center rounded transition-colors disabled:opacity-35 ${
+							dropAction === 'group' ? 'bg-accent-soft text-accent' : ''
+						}`}
 					>
 						<LayerActionIcon name="group" className="h-3.5 w-3.5" />
 					</button>
@@ -1207,14 +1753,17 @@ export function LayersPanel() {
 				<div className="flex items-center gap-1">
 					<button
 						type="button"
+						data-layer-drop-action="ai"
 						data-footer-menu-trigger="ai"
 						aria-haspopup="menu"
 						aria-expanded={footerMenu?.kind === 'ai'}
 						onClick={(e) => toggleFooterMenu('ai', e.currentTarget)}
-						title="AI layer actions…"
+						title="AI layer actions… (Drop layer to open)"
 						aria-label="AI layer actions"
-						className={`hover:bg-hover inline-flex h-[22px] items-center gap-0.5 rounded px-1.5 ${
-							footerMenu?.kind === 'ai' ? 'bg-accent-soft text-accent' : 'text-ink-muted'
+						className={`hover:bg-hover inline-flex h-[22px] items-center gap-0.5 rounded px-1.5 transition-colors ${
+							dropAction === 'ai' || footerMenu?.kind === 'ai'
+								? 'bg-accent-soft text-accent'
+								: 'text-ink-muted'
 						}`}
 					>
 						<Sparkles className="text-accent h-3.5 w-3.5" aria-hidden="true" />
@@ -1223,15 +1772,18 @@ export function LayersPanel() {
 
 					<button
 						type="button"
+						data-layer-drop-action="delete"
 						disabled={!selectedLayer}
 						aria-label={t('delete')}
-						title={`${t('delete')} (Del)`}
+						title={`${t('delete')} (Del · Drop layer to delete)`}
 						onClick={() => {
 							if (!selectedLayer) return
 							if (selectedIds.length > 1) deleteLayers(selectedIds)
 							else deleteLayer(selectedLayer.id)
 						}}
-						className="hover:bg-hover text-ink-muted hover:text-danger flex h-[22px] w-[22px] items-center justify-center rounded disabled:opacity-35"
+						className={`hover:bg-hover hover:text-danger flex h-[22px] w-[22px] items-center justify-center rounded transition-colors disabled:opacity-35 ${
+							dropAction === 'delete' ? 'bg-danger/15 text-danger' : 'text-ink-muted'
+						}`}
 					>
 						<LayerActionIcon name="delete" className="h-3.5 w-3.5" />
 					</button>
@@ -1298,6 +1850,19 @@ export function LayersPanel() {
 								>
 									<Type className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
 									<span>{t('addText')}</span>
+								</button>
+								<button
+									type="button"
+									role="menuitem"
+									onClick={() => {
+										addVectorGroupLayer()
+										setActiveTool('shape')
+										setFooterMenu(null)
+									}}
+									className="hover:bg-hover flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
+								>
+									<Layers className="text-accent h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+									<span>Vector Group</span>
 								</button>
 								<button
 									type="button"
@@ -1388,8 +1953,38 @@ export function LayersPanel() {
 										<span>3D Normals Map</span>
 									</button>
 								)}
+								{selectedLayer?.kind === 'raster' && selectedLayer.srcDataUrl && (
+									<button
+										type="button"
+										role="menuitem"
+										onClick={() => {
+											setFooterMenu(null)
+											void useSpriteWorldStore.getState().sendStudioLayerToForge(selectedLayer.id)
+										}}
+										className="hover:bg-hover flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
+									>
+										<Grid className="text-accent h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+										<span>→ {t('optStagePixel')}</span>
+									</button>
+								)}
 							</>
 						)}
+					</div>,
+					document.body
+				)}
+			{dragGhost &&
+				createPortal(
+					<div
+						style={{ left: dragGhost.x + 12, top: dragGhost.y + 10 }}
+						className={`pointer-events-none fixed z-[100] rounded px-2 py-0.5 text-[10.5px] font-semibold whitespace-nowrap shadow-lg transition-colors ${
+							dragGhost.danger ? 'bg-danger text-white' : 'bg-accent text-on-accent'
+						}`}
+					>
+						{dragGhost.actionLabel
+							? dragGhost.actionLabel
+							: dragGhost.copyDocName
+								? `+ Copy "${dragGhost.label}" → ${dragGhost.copyDocName}`
+								: dragGhost.label}
 					</div>,
 					document.body
 				)}

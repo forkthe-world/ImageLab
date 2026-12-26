@@ -5,11 +5,13 @@
 import axios from 'axios'
 import { DEFAULT_COZY_16_STYLE_BIBLE, expandRampTo5HueShifted, normalizeHex } from './oklabPalette'
 import {
+	DEFAULT_VISION_MODEL,
 	estimateModelImageCostUsd,
 	getCachedOpenRouterModels,
 	isOpenRouterCatalogFresh,
 	type OpenRouterModelCatalog,
 	parseOpenRouterModelsPayload,
+	pickBestAvailableVisionModel,
 	setCachedOpenRouterModels
 } from './openRouterModels'
 import { computeUsageCostUsd, IMAGE_TOKENS_BY_TIER } from './pricing'
@@ -176,7 +178,9 @@ function resolvePrompt(req: AiRequest): string {
 		case 'relight-polish':
 			return buildRelightPolishPrompt(req.prompt, {
 				padded: req.sourcePadded,
-				hasUnlitReference: Boolean(req.references && req.references.length > 0)
+				hasUnlitReference: Boolean(req.references && req.references.length > 0),
+				userPrompt: req.relightUserPrompt,
+				lockBackground: req.relightLockBackground
 			})
 		case 'svg_layering':
 			return req.prompt
@@ -208,7 +212,15 @@ async function runViaOpenRouter(
 	if (req.doodleImageDataUrl) {
 		userContent.push({ type: 'image_url', image_url: { url: req.doodleImageDataUrl } })
 	}
-	for (const ref of (req.references ?? []).filter((r) => r.enabled).slice(0, 14)) {
+	const enabledRefs = (req.references ?? []).filter((r) => r.enabled).slice(0, 14)
+	for (let i = 0; i < enabledRefs.length; i++) {
+		const ref = enabledRefs[i]!
+		if (ref.label?.trim()) {
+			userContent.push({
+				type: 'text',
+				text: `[Reference ${i + 1} (${ref.role}): ${ref.label.trim()}]`
+			})
+		}
 		userContent.push({ type: 'image_url', image_url: { url: ref.dataUrl } })
 	}
 	userContent.push({ type: 'text', text: promptText })
@@ -618,7 +630,7 @@ export async function analyzeStyleBibleViaAi(
 	},
 	settings: ApiSettings,
 	signal?: AbortSignal
-): Promise<{ bible: StyleBible; costUsd: number; durationMs: number }> {
+): Promise<{ bible: StyleBible; costUsd: number; durationMs: number; modelUsed: string }> {
 	const apiKey = getEffectiveKey('openrouter', settings)
 	if (!apiKey) {
 		throw new AiClientError(
@@ -628,7 +640,7 @@ export async function analyzeStyleBibleViaAi(
 	}
 
 	const t0 = performance.now()
-	const model = opts.visionModel?.trim() || 'google/gemini-2.5-flash'
+	let model = opts.visionModel?.trim() || pickBestAvailableVisionModel(getCachedOpenRouterModels())
 	const content: Array<Record<string, unknown>> = [
 		{
 			type: 'text',
@@ -646,11 +658,11 @@ export async function analyzeStyleBibleViaAi(
 		})
 	}
 
-	try {
-		const res = await axios.post(
+	const postVision = (targetModel: string) =>
+		axios.post(
 			'https://openrouter.ai/api/v1/chat/completions',
 			{
-				model,
+				model: targetModel,
 				temperature: 0.35,
 				response_format: { type: 'json_object' },
 				messages: [
@@ -670,6 +682,29 @@ export async function analyzeStyleBibleViaAi(
 				signal
 			}
 		)
+
+	try {
+		let res
+		try {
+			res = await postVision(model)
+		} catch (firstErr) {
+			// If a pinned/cached model was retired on OpenRouter (404 / no provider), refresh live catalog once & retry
+			if (
+				axios.isAxiosError(firstErr) &&
+				(firstErr.response?.status === 404 || firstErr.response?.status === 400)
+			) {
+				const liveCatalog = await fetchOpenRouterModelCatalog(true)
+				const fallbackModel = pickBestAvailableVisionModel(liveCatalog)
+				if (fallbackModel && fallbackModel !== model) {
+					model = fallbackModel
+					res = await postVision(model)
+				} else {
+					throw firstErr
+				}
+			} else {
+				throw firstErr
+			}
+		}
 
 		const durationMs = Math.round(performance.now() - t0)
 		const rawContent = res.data?.choices?.[0]?.message?.content
@@ -755,7 +790,7 @@ export async function analyzeStyleBibleViaAi(
 
 		const usage = res.data?.usage ?? {}
 		const costUsd = typeof usage.cost === 'number' ? usage.cost : 0.004
-		return { bible, costUsd, durationMs }
+		return { bible, costUsd, durationMs, modelUsed: model || DEFAULT_VISION_MODEL }
 	} catch (err) {
 		if (err instanceof AiClientError) throw err
 		if (axios.isCancel(err)) throw new AiClientError('aborted', 'Request cancelled by user.')

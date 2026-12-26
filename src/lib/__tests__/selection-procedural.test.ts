@@ -42,7 +42,8 @@ import {
 	computeAlphaBounds,
 	extractMarchingSquaresContours,
 	invertAlphaBuffer,
-	morphAlphaBuffer
+	morphAlphaBuffer,
+	resolveThumbSelectionOp
 } from '../selectionMask'
 import { isPointInSelection } from '../selectionOps'
 import { guidedFilterAlpha, refineSelectionEdgeAlpha } from '../smartSelect/guidedFilter'
@@ -238,6 +239,38 @@ test('selectionMask: boolean ops, invert, expand/contract, and Marching Squares 
 	assert.equal(isPointInSelection(maskSel, 80, 80), true)
 	assert.equal(isPointInSelection(maskSel, 160, 160), false)
 	assert.equal(isPointInSelection(maskSel, 10, 10), false)
+})
+
+test('resolveThumbSelectionOp: maps all Ctrl/Cmd + Shift/Alt thumbnail combos', () => {
+	const m = (ctrlKey: boolean, metaKey: boolean, shiftKey: boolean, altKey: boolean) =>
+		resolveThumbSelectionOp({ ctrlKey, metaKey, shiftKey, altKey })
+
+	// Without Ctrl/Cmd, plain/Shift-only/Alt-only keep layer & mask behavior
+	assert.equal(m(false, false, false, false), null)
+	assert.equal(m(false, false, true, false), null)
+	assert.equal(m(false, false, false, true), null)
+	assert.equal(m(false, false, true, true), null)
+
+	// Windows/Linux Ctrl combos
+	assert.equal(m(true, false, false, false), 'replace')
+	assert.equal(m(true, false, true, false), 'add')
+	assert.equal(m(true, false, false, true), 'subtract')
+	assert.equal(m(true, false, true, true), 'intersect')
+
+	// macOS Cmd combos
+	assert.equal(m(false, true, false, false), 'replace')
+	assert.equal(m(false, true, true, false), 'add')
+	assert.equal(m(false, true, false, true), 'subtract')
+	assert.equal(m(false, true, true, true), 'intersect')
+
+	// Ensure mask & content thumbnails check resolveThumbSelectionOp before Shift/Alt fallbacks
+	const panelSrc = fs.readFileSync('src/components/studio/LayersPanel.tsx', 'utf8')
+	assert.ok(panelSrc.includes('loadLayerPixelsAsSelection(layer.id, selOp)'))
+	assert.ok(panelSrc.includes('loadMaskAsSelection(layer.id, selOp)'))
+	const maskHandlerIdx = panelSrc.indexOf('onSelectMaskThumb={(e) => {')
+	const selOpIdx = panelSrc.indexOf('resolveThumbSelectionOp(e)', maskHandlerIdx)
+	const shiftIdx = panelSrc.indexOf('if (e.shiftKey)', maskHandlerIdx)
+	assert.ok(maskHandlerIdx > 0 && selOpIdx > maskHandlerIdx && selOpIdx < shiftIdx)
 })
 
 test('smartSelect Tier-0: CIELAB Smart Wand, Quick Select Brush, and Luminosity/Color/Depth/Normal Ranges', () => {

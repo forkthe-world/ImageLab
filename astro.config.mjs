@@ -23,10 +23,13 @@ function stripUnusedOrtWasmAssets() {
 export default defineConfig({
 	integrations: [react()],
 	devToolbar: { enabled: false },
+	server: {
+		port: 4329
+	},
 	vite: {
 		clearScreen: false,
 		server: {
-			port: 4321,
+			port: 4329,
 			strictPort: true
 		},
 		worker: {
@@ -38,22 +41,39 @@ export default defineConfig({
 			rollupOptions: {
 				output: {
 					manualChunks(id) {
-						if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) {
+						const norm = id.replace(/\\/g, '/')
+						if (norm.includes('node_modules/react') || norm.includes('node_modules/react-dom')) {
 							return 'vendor-react'
 						}
-						if (id.includes('node_modules/ag-psd')) {
+						if (norm.includes('node_modules/ag-psd')) {
 							return 'vendor-psd'
 						}
-						if (id.includes('node_modules/blob-creator')) {
+						if (norm.includes('node_modules/blob-creator')) {
 							return 'vendor-procedural'
 						}
 						if (
-							id.includes('node_modules/lucide-react') ||
-							id.includes('node_modules/fflate') ||
-							id.includes('node_modules/axios') ||
-							id.includes('node_modules/zustand')
+							norm.includes('node_modules/lucide-react') ||
+							norm.includes('node_modules/fflate') ||
+							norm.includes('node_modules/axios') ||
+							norm.includes('node_modules/zustand')
 						) {
 							return 'vendor-core'
+						}
+						if (
+							norm.includes('/src/lib/webgl/filterShaders') ||
+							norm.includes('/src/lib/webgl/shaders') ||
+							norm.includes('/src/lib/webgl/layerFxShaders')
+						) {
+							return 'engine-shaders'
+						}
+						if (norm.includes('/src/lib/raw/')) {
+							return 'feature-raw'
+						}
+						if (norm.includes('/src/lib/demoProjects')) {
+							return 'feature-demos'
+						}
+						if (norm.includes('/src/lib/sprite')) {
+							return 'feature-sprite-lib'
 						}
 					}
 				}

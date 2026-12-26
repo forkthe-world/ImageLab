@@ -20,6 +20,11 @@ import type {
 	VectorTraceColorMode
 } from '../../lib/types'
 import { isCurvedSegment } from '../../lib/vectorPath'
+import {
+	computeVectorSceneStats,
+	drawVectorSceneOutline,
+	renderVectorSceneToCanvas
+} from '../../lib/vector'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
 import { StudioSlider } from './StudioSlider'
 
@@ -426,14 +431,23 @@ export function ConvertLayerDialog() {
 		if (!preview || target !== 'vector') return null
 		let paths = 0
 		let anchors = 0
+		let colors = 0
 		for (const l of preview.layers) {
+			if (l.vectorScene) {
+				const st = computeVectorSceneStats(l.vectorScene)
+				paths += st.pathCount
+				anchors += st.anchorCount
+				colors += st.colorCount
+				continue
+			}
 			const sp = l.shapeSpec?.path
 			if (!sp) continue
+			colors += 1
 			paths += sp.subPaths.length
 			for (const sub of sp.subPaths) anchors += sub.nodes.length
 		}
 		return {
-			colors: preview.layers.length,
+			colors: Math.max(1, colors),
 			paths,
 			anchors
 		}
@@ -479,6 +493,30 @@ export function ConvertLayerDialog() {
 		}
 
 		const drawResult = () => {
+			// Render VectorScene synchronously at exact zoomed preview pixels (crisp even at 400%!)
+			const singleSceneLayer =
+				target === 'vector' && preview?.layers.length === 1 ? preview.layers[0] : null
+			if (singleSceneLayer?.vectorScene) {
+				const vw = Math.max(1, Math.round(cw * dpr))
+				const vh = Math.max(1, Math.round(ch * dpr))
+				const vb = singleSceneLayer.vectorScene.viewBox
+				const subU0 = -ox / Math.max(1e-4, drawW)
+				const subV0 = -oy / Math.max(1e-4, drawH)
+				const subUSpan = cw / Math.max(1e-4, drawW)
+				const subVSpan = ch / Math.max(1e-4, drawH)
+				if (vb.width > 0 && vb.height > 0) {
+					const crispCanvas = renderVectorSceneToCanvas(singleSceneLayer.vectorScene, vw, vh, {
+						u0: subU0,
+						v0: subV0,
+						uSpan: subUSpan,
+						vSpan: subVSpan
+					})
+					ctx.save()
+					ctx.drawImage(crispCanvas, 0, 0, cw, ch)
+					ctx.restore()
+					return
+				}
+			}
 			if (!resImg) return
 			ctx.save()
 			ctx.imageSmoothingEnabled = target !== 'pixel-art'
@@ -492,6 +530,29 @@ export function ConvertLayerDialog() {
 			const lScaleY = Math.max(1e-4, Math.abs(layer.scaleY || 1))
 			ctx.save()
 			for (const vl of preview.layers) {
+				if (vl.vectorScene) {
+					const vb = vl.vectorScene.viewBox
+					const sx = (drawW * dpr) / Math.max(1e-4, vb.width)
+					const sy = (drawH * dpr) / Math.max(1e-4, vb.height)
+					const mat: [number, number, number, number, number, number] = [
+						sx,
+						0,
+						0,
+						sy,
+						ox * dpr - vb.x * sx,
+						oy * dpr - vb.y * sy
+					]
+					drawVectorSceneOutline(ctx, vl.vectorScene, mat, {
+						strokeColor: 'rgba(19, 15, 12, 0.72)',
+						lineWidth: 1.8 * dpr
+					})
+					drawVectorSceneOutline(ctx, vl.vectorScene, mat, {
+						strokeColor: '#f9f6f1',
+						lineWidth: 0.9 * dpr
+					})
+					ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+					continue
+				}
 				const pathSpec = vl.shapeSpec?.path
 				if (!pathSpec) continue
 				const offX = (vl.x - layer.x) / lScaleX
@@ -856,7 +917,7 @@ export function ConvertLayerDialog() {
 															onClick={() => applyPreset(p)}
 															className={`flex h-6 items-center justify-center gap-1 rounded border px-1 text-[10px] ${
 																activePresetId === p.id
-																	? 'bg-accent-soft border-accent text-accent font-medium'
+																	? 'bg-accent-soft border-transparent text-accent font-medium'
 																	: 'border-border-subtle bg-surface hover:bg-hover text-ink-muted'
 															}`}
 														>

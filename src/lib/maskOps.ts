@@ -3,6 +3,8 @@
 // Description: Pure Photoshop-parity mask luminance, density/disable evaluation, contour-to-selection
 // tracing, solid mask initialization, selection-scoped mask painting, and destructive Apply Mask baking.
 
+import { renderLayerToCanvas } from './layerRasterize'
+import { buildRasterSelectionFromAlpha } from './selectionMask'
 import { renderSelectionAlphaCanvasAsync } from './selectionOps'
 import type { CanvasSelection, Layer, SelectionPoint } from './types'
 
@@ -387,11 +389,108 @@ export async function bakeOpacityMaskIntoImageDataUrl(
 	return srcCanvas.toDataURL('image/png')
 }
 
+function drawTransformedSourceToArtboard(
+	source: CanvasImageSource,
+	layer: LayerGeometryBox,
+	canvasW: number,
+	canvasH: number,
+	maxDim = 1536
+): { ctx: CanvasRenderingContext2D; bufW: number; bufH: number } | null {
+	if (typeof document === 'undefined') return null
+	const scale = Math.min(1, maxDim / Math.max(1, canvasW, canvasH))
+	const bufW = Math.max(1, Math.round(canvasW * scale))
+	const bufH = Math.max(1, Math.round(canvasH * scale))
+	const canvas = document.createElement('canvas')
+	canvas.width = bufW
+	canvas.height = bufH
+	const ctx = canvas.getContext('2d')
+	if (!ctx) return null
+	ctx.clearRect(0, 0, bufW, bufH)
+
+	const sx = layer.scaleX || 1
+	const sy = layer.scaleY || 1
+	const drawW = Math.max(1, layer.width * Math.abs(sx))
+	const drawH = Math.max(1, layer.height * Math.abs(sy))
+	const cx = layer.x + drawW * 0.5
+	const cy = layer.y + drawH * 0.5
+
+	ctx.save()
+	ctx.translate(cx * scale, cy * scale)
+	if (layer.rotation) ctx.rotate((layer.rotation * Math.PI) / 180)
+	ctx.scale(sx < 0 ? -1 : 1, sy < 0 ? -1 : 1)
+	ctx.drawImage(source, -drawW * 0.5 * scale, -drawH * 0.5 * scale, drawW * scale, drawH * scale)
+	ctx.restore()
+	return { ctx, bufW, bufH }
+}
+
+/**
+ * Extracts a crisp soft-alpha selection from a layer's unmasked pixel transparency
+ * (raster, text, SVG/vector, pattern, or smart container), matching Photoshop Ctrl+Click
+ * on a layer thumbnail (ignores layer mask & opacity slider).
+ */
+export async function extractSelectionFromLayerAlpha(
+	layer: Layer,
+	canvasW: number,
+	canvasH: number
+): Promise<CanvasSelection | null> {
+	if (typeof document === 'undefined' || layer.kind === 'adjustment') return null
+	const srcCanvas = await renderLayerToCanvas(layer)
+	if (!srcCanvas) return null
+	const drawn = drawTransformedSourceToArtboard(srcCanvas, layer, canvasW, canvasH)
+	if (!drawn) return null
+	const data = drawn.ctx.getImageData(0, 0, drawn.bufW, drawn.bufH).data
+	const alpha = new Uint8Array(drawn.bufW * drawn.bufH)
+	for (let i = 0; i < alpha.length; i++) {
+		alpha[i] = data[i * 4 + 3]!
+	}
+	return buildRasterSelectionFromAlpha(alpha, drawn.bufW, drawn.bufH, canvasW, canvasH)
+}
+
 export async function extractSelectionFromMaskDataUrl(
-	layer: Layer
+	layer: Layer,
+	canvasW?: number,
+	canvasH?: number
 ): Promise<CanvasSelection | null> {
 	if (typeof document === 'undefined' || !layer.maskDataUrl) return null
 	const img = await loadBrowserImg(layer.maskDataUrl)
+
+	if (typeof canvasW === 'number' && typeof canvasH === 'number' && canvasW > 0 && canvasH > 0) {
+		const maxDim = 1536
+		const lw = Math.max(1, Math.round(layer.width || img.naturalWidth))
+		const lh = Math.max(1, Math.round(layer.height || img.naturalHeight))
+		const mScale = Math.min(1, maxDim / Math.max(lw, lh))
+		const mw = Math.max(1, Math.round(lw * mScale))
+		const mh = Math.max(1, Math.round(lh * mScale))
+		const maskCanvas = document.createElement('canvas')
+		maskCanvas.width = mw
+		maskCanvas.height = mh
+		const mctx = maskCanvas.getContext('2d')
+		if (!mctx) return null
+		mctx.drawImage(img, 0, 0, mw, mh)
+		const mData = mctx.getImageData(0, 0, mw, mh)
+		const md = mData.data
+		for (let i = 0; i < md.length; i += 4) {
+			const luma = Math.round(md[i]! * 0.299 + md[i + 1]! * 0.587 + md[i + 2]! * 0.114)
+			const eff = Math.round(luma * ((md[i + 3] ?? 255) / 255))
+			const v = layer.maskInverted ? 255 - eff : eff
+			md[i] = v
+			md[i + 1] = v
+			md[i + 2] = v
+			md[i + 3] = 255
+		}
+		mctx.putImageData(mData, 0, 0)
+
+		const drawn = drawTransformedSourceToArtboard(maskCanvas, layer, canvasW, canvasH, maxDim)
+		if (!drawn) return null
+		const data = drawn.ctx.getImageData(0, 0, drawn.bufW, drawn.bufH).data
+		const alpha = new Uint8Array(drawn.bufW * drawn.bufH)
+		for (let i = 0; i < alpha.length; i++) {
+			const o = i * 4
+			alpha[i] = Math.round(data[o]! * (data[o + 3]! / 255))
+		}
+		return buildRasterSelectionFromAlpha(alpha, drawn.bufW, drawn.bufH, canvasW, canvasH)
+	}
+
 	const maxDim = 160
 	const lw = Math.max(1, Math.round(layer.width || img.naturalWidth))
 	const lh = Math.max(1, Math.round(layer.height || img.naturalHeight))

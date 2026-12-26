@@ -68,8 +68,8 @@ import { buildVectorShapeSvg, buildVectorShapeSvgDataUrl } from '../vectorShapes
 const TINY_PNG =
 	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 
-test('toolRegistry: defines 19 canonical tools with unique Photoshop/Illustrator/Capture One hotkeys per workflow', () => {
-	assert.equal(ALL_TOOL_IDS.length, 19)
+test('toolRegistry: defines 30 canonical tools with unique Photoshop/Illustrator/Capture One hotkeys per workflow', () => {
+	assert.equal(ALL_TOOL_IDS.length, 30)
 	assert.deepEqual(ACTIVE_WORKFLOW_PERSONAS, ['compose', 'generate', 'shoot'])
 
 	const expectedHotkeys: Record<string, string> = {
@@ -87,24 +87,57 @@ test('toolRegistry: defines 19 canonical tools with unique Photoshop/Illustrator
 		fill: 'G',
 		pen: 'P',
 		shape: 'U',
+		'shape-builder': 'M',
+		width: 'O',
+		blend: 'W',
+		mesh: 'U',
+		'live-paint': 'K',
+		intertwine: '',
 		text: 'T',
+		'touch-type': 'T',
+		'symbol-sprayer': 'S',
+		artboard: 'O',
+		'perspective-grid': 'Shift+P',
+		graph: 'J',
 		light: 'K',
 		eyedropper: 'I',
 		hand: 'H',
 		zoom: 'Z'
 	}
 
+	const pairedVectorTools = new Set([
+		'shape-builder',
+		'width',
+		'blend',
+		'mesh',
+		'live-paint',
+		'intertwine',
+		'touch-type',
+		'artboard',
+		'perspective-grid',
+		'graph'
+	])
 	for (const toolId of ALL_TOOL_IDS) {
 		const def = TOOL_DEFINITIONS[toolId]
 		assert.ok(def, `Missing definition for ${toolId}`)
 		assert.equal(def.hotkey, expectedHotkeys[toolId])
-		assert.equal(resolveToolByHotkey(def.hotkey.toLowerCase())?.id, toolId)
+		if (!pairedVectorTools.has(toolId)) {
+			assert.equal(resolveToolByHotkey(def.hotkey.toLowerCase())?.id, toolId)
+		}
 	}
 
-	// Compose exposes 16 raster/vector/3D tools, Generate exposes 15 (4 groups), Shoot exposes 11 (3 groups)
+	// Compose exposes 20 raster/retouch/vector/3D base slots (10 even 2-col rows), Generate exposes 15, Shoot exposes 11
 	const composeGroups = getToolGroupsForWorkflow('compose')
 	assert.equal(composeGroups.length, 4)
-	assert.equal(composeGroups.flat().length, 16)
+	assert.equal(composeGroups.flat().length, 20)
+	assert.equal(
+		composeGroups.flat().some((t) => t.id === 'heal'),
+		true
+	)
+	assert.equal(
+		composeGroups.flat().some((t) => t.id === 'tone-brush'),
+		true
+	)
 
 	const generateGroups = getToolGroupsForWorkflow('generate')
 	assert.equal(
@@ -132,6 +165,8 @@ test('toolRegistry: defines 19 canonical tools with unique Photoshop/Illustrator
 		assert.equal(WORKFLOW_CONFIGS[wf].defaultDockPreset, getDefaultDockPresetForWorkflow(wf))
 	}
 
+	assert.equal(isToolAvailableInWorkflow('pen', 'compose'), true)
+	assert.equal(isToolAvailableInWorkflow('shape', 'compose'), true)
 	assert.equal(isToolAvailableInWorkflow('light', 'compose'), true)
 	assert.equal(isToolAvailableInWorkflow('light', 'layout'), false)
 	assert.equal(isToolAvailableInWorkflow('pen', 'layout'), true)
@@ -149,6 +184,7 @@ test('toolRegistry & toolVariants: migrates legacy tools/modes and cycles Shift+
 	assert.equal(normalizeLegacyWorkspaceMode('relight'), 'compose')
 	assert.equal(normalizeLegacyWorkspaceMode('inspect'), 'compose')
 	assert.equal(normalizeLegacyWorkspaceMode('compose'), 'compose')
+	assert.equal(normalizeLegacyWorkspaceMode('vector'), 'compose')
 	assert.equal(normalizeLegacyWorkspaceMode('generate'), 'generate')
 	assert.equal(normalizeLegacyWorkspaceMode('shoot'), 'shoot')
 	assert.equal(normalizeLegacyWorkspaceMode('layout'), 'layout')
@@ -169,7 +205,13 @@ test('toolRegistry & toolVariants: migrates legacy tools/modes and cycles Shift+
 	assert.equal(cycleEraserMode('mask'), 'pixel')
 
 	assert.equal(cyclePenMode('pen'), 'curvature')
-	assert.equal(cyclePenMode('curvature'), 'add-anchor')
+	assert.equal(cyclePenMode('curvature'), 'pencil')
+	assert.equal(cyclePenMode('pencil'), 'smooth')
+	assert.equal(cyclePenMode('smooth'), 'join')
+	assert.equal(cyclePenMode('join'), 'path-eraser')
+	assert.equal(cyclePenMode('path-eraser'), 'scissors')
+	assert.equal(cyclePenMode('scissors'), 'knife')
+	assert.equal(cyclePenMode('knife'), 'add-anchor')
 	assert.equal(cyclePenMode('add-anchor'), 'delete-anchor')
 	assert.equal(cyclePenMode('delete-anchor'), 'convert-anchor')
 	assert.equal(cyclePenMode('convert-anchor'), 'pen')

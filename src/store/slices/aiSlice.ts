@@ -1,5 +1,9 @@
 import { AiClientError, analyzeStyleBibleViaAi, runNanoBanana } from '../../lib/aiClient'
-import { buildDerivedAiFilterLayer, insertAiFilterLayerAbove } from '../../lib/aiLayerStack'
+import {
+	buildDerivedAiFilterLayer,
+	collectInheritedArtboardPerception,
+	insertAiFilterLayerAbove
+} from '../../lib/aiLayerStack'
 import { requestStudioConfirm } from '../../lib/confirmDialog'
 import { DEFAULT_ADJUSTMENTS } from '../../lib/demoProjects'
 import { buildDomainGuidedPrompt, DOMAIN_PROFILES } from '../../lib/domainProfiles'
@@ -39,7 +43,7 @@ import { computeCanvasDims, estimateRequestCost, formatUsd } from '../../lib/pri
 import {
 	buildGenerativeExpandPrompt,
 	buildMagicRemovePrompt,
-	summarizeRelightLights
+	summarizeRelightScene
 } from '../../lib/prompts'
 import { rasterizeSelectionToAlpha } from '../../lib/selectionMask'
 import {
@@ -671,19 +675,27 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 		}
 	},
 
-	runRelightPolish: async (compositedPngDataUrl, resolution = '1K', unlitReferenceDataUrl) => {
+	runRelightPolish: async (
+		compositedPngDataUrl,
+		resolution = '1K',
+		unlitReferenceDataUrl,
+		options
+	) => {
 		const st = get()
 		if (st.busyJob) return
 		const doc = getActiveDocument(st)
 		const ac = new AbortController()
 		const jobId = makeId('job')
 		const startedAt = Date.now()
+		const polishEffort = options?.effort ?? 'minimal'
+		const userPrompt = options?.userPrompt?.trim() || undefined
+		const lockBackground = options?.lockBackground !== false
 		const est = estimateRequestCost({
 			resolution,
 			layerCount: 1,
-			effort: 'high',
+			effort: polishEffort,
 			webSearch: false,
-			promptChars: 540
+			promptChars: 560 + (userPrompt?.length ?? 0)
 		})
 		if (!(await confirmPaidSpendIfNeeded(est, 'NB3 Render Polish', st.settings))) return
 		set({
@@ -704,7 +716,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 				refs = [
 					{
 						id: 'relight-unlit-ref',
-						label: 'Original unlit photo for identity & texture',
+						label: 'Original unlit photo for identity, backdrop hue & texture',
 						role: 'subject',
 						dataUrl: refPrep.preparedDataUrl,
 						enabled: true
@@ -715,15 +727,17 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 				set({ busyJob: null, abortController: null })
 				return
 			}
-			const lightsSummary = summarizeRelightLights(doc.relight.lights)
+			const sceneSummary = summarizeRelightScene(doc.relight, doc.depthFx)
 			const res = await runNanoBanana(
 				{
 					action: 'relight-polish',
-					prompt: lightsSummary,
+					prompt: sceneSummary,
+					relightUserPrompt: userPrompt,
+					relightLockBackground: lockBackground,
 					aspectRatio: prep.aspectRatio,
 					resolution,
 					transparent: false,
-					effort: 'high',
+					effort: polishEffort,
 					webSearch: false,
 					sourceImageDataUrl: prep.preparedDataUrl,
 					sourcePadded: prep.padded,
@@ -755,12 +769,19 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 			set((cur) => ({
 				...updateDocById(cur, doc.id, (d) => {
 					const visibleIds = d.layers.filter((l) => l.visible).map((l) => l.id)
+					const inheritedPerception = collectInheritedArtboardPerception(
+						d.layers,
+						d.selectedLayerId,
+						d.width,
+						d.height
+					)
 					const polishLayer = buildDerivedAiFilterLayer(undefined, {
 						id: newId,
 						name: 'NB3 Render Polish',
 						srcDataUrl: unpaddedPolish.dataUrl,
 						width: d.width,
 						height: d.height,
+						perceptionOverride: inheritedPerception,
 						relightOverride: { enabled: false }
 					})
 					return pushDocHistory(
@@ -1387,6 +1408,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 							srcDataUrl: primaryUrl,
 							width: dims.width,
 							height: dims.height,
+							preservePerception: Boolean(targetLayer),
 							aiMeta: {
 								prompt: params.prompt,
 								model: res.modelUsed,
@@ -2001,7 +2023,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 				timestamp: new Date().toISOString(),
 				action: 'generate',
 				provider: 'openrouter',
-				model: visionModel || 'google/gemini-2.5-flash',
+				model: res.modelUsed,
 				resolution: '1K',
 				imageCount: 0,
 				promptTokens: 0,

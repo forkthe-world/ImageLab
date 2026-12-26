@@ -1,0 +1,231 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://forkthe.world/imagelab/schemas/recette-v1.schema.json",
+	"title": "ImageLab Recette QA — Besoins Utilisateurs & Cahier de Tests Fonctionnels",
+	"description": "Schéma strict à 4 niveaux (Grande Page -> Sous-module -> Outil -> Feature) avec besoins utilisateurs traçables (BES-*) et cas de tests fonctionnels pas-à-pas (TC-*).",
+	"type": "object",
+	"required": ["schemaVersion", "page"],
+	"additionalProperties": false,
+	"properties": {
+		"$schema": { "type": "string" },
+		"schemaVersion": { "const": "1.0.0" },
+		"page": { "$ref": "#/$defs/GrandePage" }
+	},
+	"$defs": {
+		"Priority": {
+			"type": "string",
+			"enum": ["P0", "P1", "P2", "P3"]
+		},
+		"TestType": {
+			"type": "string",
+			"enum": [
+				"nominal",
+				"limite",
+				"erreur",
+				"undo-redo",
+				"persistance",
+				"a11y-clavier",
+				"perf-gpu",
+				"securite",
+				"interop",
+				"visuel",
+				"e2e"
+			]
+		},
+		"CostTier": {
+			"type": "string",
+			"enum": ["free", "byok"]
+		},
+		"RuntimeTarget": {
+			"type": "string",
+			"enum": ["both", "web", "tauri"]
+		},
+		"AutomationLevel": {
+			"type": "string",
+			"enum": ["manual", "auto-js", "auto-rust", "hybrid"]
+		},
+		"MaturityStatus": {
+			"type": "string",
+			"enum": ["stable", "beta", "experimental", "planned"]
+		},
+		"BusinessValue": {
+			"type": "string",
+			"enum": ["critique", "haute", "moyenne"]
+		},
+		"UserNeed": {
+			"type": "object",
+			"required": ["id", "persona", "story", "businessValue", "acceptanceCriteria"],
+			"additionalProperties": false,
+			"properties": {
+				"id": { "type": "string", "pattern": "^BES-[A-Z0-9]+-[0-9]{3}$" },
+				"persona": {
+					"type": "string",
+					"minLength": 2,
+					"description": "Profil utilisateur type qui exprime le besoin (ex. Photographe Pro, Illustrateur, Développeur Jeu 2D)."
+				},
+				"story": { "type": "string", "minLength": 15 },
+				"businessValue": { "$ref": "#/$defs/BusinessValue" },
+				"acceptanceCriteria": {
+					"type": "array",
+					"minItems": 1,
+					"items": { "type": "string", "minLength": 5 }
+				}
+			}
+		},
+		"TestStep": {
+			"type": "object",
+			"required": ["action", "expected"],
+			"additionalProperties": false,
+			"properties": {
+				"action": { "type": "string", "minLength": 4 },
+				"expected": { "type": "string", "minLength": 4 }
+			}
+		},
+		"TestCase": {
+			"type": "object",
+			"required": [
+				"id",
+				"title",
+				"needIds",
+				"type",
+				"priority",
+				"cost",
+				"runtime",
+				"automation",
+				"preconditions",
+				"steps",
+				"expectedResult"
+			],
+			"additionalProperties": false,
+			"properties": {
+				"id": { "type": "string", "pattern": "^TC-[A-Z0-9]+-[0-9]{3}$" },
+				"title": { "type": "string", "minLength": 5 },
+				"needIds": {
+					"type": "array",
+					"minItems": 1,
+					"items": { "type": "string", "pattern": "^BES-[A-Z0-9]+-[0-9]{3}$" }
+				},
+				"type": { "$ref": "#/$defs/TestType" },
+				"priority": { "$ref": "#/$defs/Priority" },
+				"cost": { "$ref": "#/$defs/CostTier" },
+				"runtime": { "$ref": "#/$defs/RuntimeTarget" },
+				"automation": { "$ref": "#/$defs/AutomationLevel" },
+				"preconditions": {
+					"type": "array",
+					"minItems": 1,
+					"items": { "type": "string", "minLength": 3 }
+				},
+				"steps": {
+					"type": "array",
+					"minItems": 1,
+					"items": { "$ref": "#/$defs/TestStep" }
+				},
+				"expectedResult": { "type": "string", "minLength": 8 },
+				"edgeCases": {
+					"type": "array",
+					"items": { "type": "string", "minLength": 3 }
+				},
+				"tags": {
+					"type": "array",
+					"items": { "type": "string", "minLength": 1 }
+				},
+				"automatedRef": { "type": "string" }
+			}
+		},
+		"ToolFeature": {
+			"type": "object",
+			"required": ["id", "name", "summary", "status", "sourceFiles", "userNeeds", "tests"],
+			"additionalProperties": false,
+			"properties": {
+				"id": { "type": "string", "pattern": "^FT-[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$" },
+				"name": { "type": "string", "minLength": 3 },
+				"summary": { "type": "string", "minLength": 10 },
+				"status": { "$ref": "#/$defs/MaturityStatus" },
+				"sourceFiles": {
+					"type": "array",
+					"minItems": 1,
+					"items": { "type": "string", "minLength": 3 }
+				},
+				"automatedTests": {
+					"type": "array",
+					"items": { "type": "string" }
+				},
+				"coverageRefs": {
+					"type": "object",
+					"additionalProperties": false,
+					"description": "Référence atomique vers les 6 registres live d'ImageLab (1 élément maximum par registre pour empêcher toute agrégation).",
+					"properties": {
+						"tools": { "type": "array", "maxItems": 1, "items": { "type": "string" } },
+						"blends": { "type": "array", "maxItems": 1, "items": { "type": "string" } },
+						"filters": { "type": "array", "maxItems": 1, "items": { "type": "string" } },
+						"brushes": { "type": "array", "maxItems": 1, "items": { "type": "string" } },
+						"dialogs": { "type": "array", "maxItems": 1, "items": { "type": "string" } },
+						"rawFormats": { "type": "array", "maxItems": 1, "items": { "type": "string" } }
+					}
+				},
+				"userNeeds": {
+					"type": "array",
+					"minItems": 1,
+					"items": { "$ref": "#/$defs/UserNeed" }
+				},
+				"tests": {
+					"type": "array",
+					"minItems": 1,
+					"items": { "$ref": "#/$defs/TestCase" }
+				}
+			}
+		},
+		"Tool": {
+			"type": "object",
+			"required": ["id", "name", "description", "features"],
+			"additionalProperties": false,
+			"properties": {
+				"id": { "type": "string", "pattern": "^TL-[0-9]+\\.[0-9]+\\.[0-9]+$" },
+				"name": { "type": "string", "minLength": 2 },
+				"hotkey": { "type": "string" },
+				"description": { "type": "string", "minLength": 8 },
+				"features": {
+					"type": "array",
+					"minItems": 1,
+					"items": { "$ref": "#/$defs/ToolFeature" }
+				}
+			}
+		},
+		"SubModule": {
+			"type": "object",
+			"required": ["id", "name", "description", "tools"],
+			"additionalProperties": false,
+			"properties": {
+				"id": { "type": "string", "pattern": "^SM-[0-9]+\\.[0-9]+$" },
+				"name": { "type": "string", "minLength": 3 },
+				"description": { "type": "string", "minLength": 8 },
+				"tools": {
+					"type": "array",
+					"minItems": 1,
+					"items": { "$ref": "#/$defs/Tool" }
+				}
+			}
+		},
+		"GrandePage": {
+			"type": "object",
+			"required": ["id", "order", "name", "workspace", "summary", "subModules"],
+			"additionalProperties": false,
+			"properties": {
+				"id": { "type": "string", "pattern": "^P[0-9]+$" },
+				"order": { "type": "integer", "minimum": 1 },
+				"name": { "type": "string", "minLength": 3 },
+				"workspace": {
+					"type": "string",
+					"enum": ["shell", "compose", "vector", "generate", "shoot", "transverse"]
+				},
+				"summary": { "type": "string", "minLength": 10 },
+				"subModules": {
+					"type": "array",
+					"minItems": 1,
+					"items": { "$ref": "#/$defs/SubModule" }
+				}
+			}
+		}
+	}
+}
+

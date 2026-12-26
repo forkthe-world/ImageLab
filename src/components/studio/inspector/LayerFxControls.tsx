@@ -1,284 +1,170 @@
-// Non-Destructive Layer FX Controls
-// ---------------------------------
-// Description: Live GPU Layer FX rack (Gaussian Blur, Drop Shadow, Outer Glow, Stroke)
-// shared between LayerInspectorTab and FloatingOpCard. Zero purple defaults.
+// Compact Non-Destructive Layer FX Inspector Summary
+// ----------------------------------------------------
+// Description: Quick Fill Opacity slider, master FX toggle, active style list with
+// per-style eye/delete, and 'Edit FX…' launcher for the dedicated Layer Style Studio dialog.
 
-import type { Layer, LayerEffects } from '../../../lib/types'
+import { Eye, EyeOff, Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
+import {
+	FX_CATALOG,
+	getFxCatalogEntry,
+	getLayerFxItems,
+	isLayerFxMasterEnabled,
+	type FxKind
+} from '../../../lib/layerFx/fxSchema'
+import type { Layer } from '../../../lib/types'
 import { useStudioStore } from '../../../store/studioStore'
 import { StudioSlider } from '../StudioSlider'
 
 export function LayerFxControls({ layer }: { layer: Layer }) {
+	const openLayerStyleDialog = useStudioStore((s) => s.openLayerStyleDialog)
 	const updateLayerEffects = useStudioStore((s) => s.updateLayerEffects)
+	const addLayerFxItem = useStudioStore((s) => s.addLayerFxItem)
+	const updateLayerFxItem = useStudioStore((s) => s.updateLayerFxItem)
+	const removeLayerFxItem = useStudioStore((s) => s.removeLayerFxItem)
+	const setLayerFxEnabled = useStudioStore((s) => s.setLayerFxEnabled)
+	const setLayerFillOpacity = useStudioStore((s) => s.setLayerFillOpacity)
 	const commitHistory = useStudioStore((s) => s.commitHistory)
 
-	const fx: LayerEffects = layer.effects ?? {}
-	const ds = fx.dropShadow ?? {
-		enabled: false,
-		color: '#130f0c',
-		opacity: 0.45,
-		offsetX: 8,
-		offsetY: 12,
-		blur: 18,
-		spread: 0
-	}
-	const og = fx.outerGlow ?? {
-		enabled: false,
-		color: '#e58e45',
-		opacity: 0.6,
-		blur: 20,
-		spread: 0.1
-	}
-	const st = fx.stroke ?? {
-		enabled: false,
-		color: '#c4681e',
-		opacity: 1,
-		width: 4,
-		position: 'outside' as const
-	}
-
-	const patchFx = (patch: Partial<LayerEffects>, commit = false) => {
-		updateLayerEffects(layer.id, patch, commit)
-	}
+	const masterOn = isLayerFxMasterEnabled(layer.effects)
+	const items = getLayerFxItems(layer.effects)
+	const fillOpacity = layer.fillOpacity ?? 1
+	const blurRadius = layer.effects?.blurRadius ?? 0
 
 	return (
-		<div className="space-y-2.5 text-[11px]">
-			{/* Gaussian Blur */}
-			<div className="space-y-1">
-				<StudioSlider
-					label="Gaussian Blur"
-					value={fx.blurRadius ?? 0}
-					defaultValue={0}
-					min={0}
-					max={64}
-					step={0.5}
-					decimals={1}
-					unit="px"
-					onChange={(v) => patchFx({ blurRadius: v }, false)}
-					onCommit={() => commitHistory('Gaussian Blur', 'layer')}
-				/>
+		<div className="space-y-2 text-[11px]">
+			<div className="flex items-center justify-between gap-1.5">
+				<button
+					type="button"
+					onClick={() => openLayerStyleDialog(layer.id)}
+					className="ds-btn ds-btn-secondary h-6 flex-1 justify-center gap-1.5 px-2 text-[10.5px]"
+				>
+					<SlidersHorizontal className="h-3 w-3" aria-hidden="true" />
+					<span>Edit FX…</span>
+				</button>
+				<button
+					type="button"
+					aria-pressed={masterOn}
+					title={masterOn ? 'Hide all Layer FX' : 'Show all Layer FX'}
+					onClick={() => setLayerFxEnabled(layer.id, !masterOn)}
+					className={`hover:bg-hover flex h-6 w-6 shrink-0 items-center justify-center rounded border ${
+						masterOn
+							? 'border-border-subtle text-accent bg-surface'
+							: 'border-border-subtle text-ink-faint bg-well'
+					}`}
+				>
+					{masterOn ? (
+						<Eye className="h-3 w-3" aria-hidden="true" />
+					) : (
+						<EyeOff className="h-3 w-3" aria-hidden="true" />
+					)}
+				</button>
 			</div>
 
-			{/* Drop Shadow */}
-			<div className="border-border-subtle space-y-1.5 border-t pt-2">
-				<div className="flex items-center justify-between gap-2">
-					<label className="flex cursor-pointer items-center gap-1.5 font-medium">
-						<input
-							type="checkbox"
-							checked={ds.enabled}
-							onChange={(e) => patchFx({ dropShadow: { ...ds, enabled: e.target.checked } }, true)}
-						/>
-						<span>Drop Shadow</span>
-					</label>
-					{ds.enabled && (
-						<input
-							type="color"
-							aria-label="Drop shadow color"
-							value={ds.color}
-							onChange={(e) => patchFx({ dropShadow: { ...ds, color: e.target.value } }, false)}
-							onBlur={() => commitHistory('Drop Shadow', 'layer')}
-							className="h-5 w-6 cursor-pointer rounded border-0 bg-transparent"
-						/>
-					)}
-				</div>
-				{ds.enabled && (
-					<div className="space-y-1 pl-1">
-						<StudioSlider
-							label="Opacity"
-							value={ds.opacity}
-							defaultValue={0.45}
-							min={0}
-							max={1}
-							step={0.02}
-							displayScale={100}
-							decimals={0}
-							unit="%"
-							onChange={(opacity) => patchFx({ dropShadow: { ...ds, opacity } }, false)}
-							onCommit={() => commitHistory('Drop Shadow', 'layer')}
-						/>
-						<StudioSlider
-							label="Blur"
-							value={ds.blur}
-							defaultValue={18}
-							min={0}
-							max={80}
-							step={1}
-							decimals={0}
-							unit="px"
-							onChange={(blur) => patchFx({ dropShadow: { ...ds, blur } }, false)}
-							onCommit={() => commitHistory('Drop Shadow', 'layer')}
-						/>
-						<StudioSlider
-							label="Offset X"
-							value={ds.offsetX}
-							defaultValue={8}
-							min={-120}
-							max={120}
-							step={1}
-							decimals={0}
-							unit="px"
-							onChange={(offsetX) => patchFx({ dropShadow: { ...ds, offsetX } }, false)}
-							onCommit={() => commitHistory('Drop Shadow', 'layer')}
-						/>
-						<StudioSlider
-							label="Offset Y"
-							value={ds.offsetY}
-							defaultValue={12}
-							min={-120}
-							max={120}
-							step={1}
-							decimals={0}
-							unit="px"
-							onChange={(offsetY) => patchFx({ dropShadow: { ...ds, offsetY } }, false)}
-							onCommit={() => commitHistory('Drop Shadow', 'layer')}
-						/>
-						<StudioSlider
-							label="Spread"
-							value={ds.spread}
-							defaultValue={0}
-							min={0}
-							max={0.85}
-							step={0.02}
-							displayScale={100}
-							decimals={0}
-							unit="%"
-							onChange={(spread) => patchFx({ dropShadow: { ...ds, spread } }, false)}
-							onCommit={() => commitHistory('Drop Shadow', 'layer')}
-						/>
-					</div>
-				)}
-			</div>
+			<StudioSlider
+				label="Fill"
+				value={fillOpacity}
+				defaultValue={1}
+				min={0}
+				max={1}
+				step={0.01}
+				displayScale={100}
+				decimals={0}
+				unit="%"
+				onChange={(v) => setLayerFillOpacity(layer.id, v, false)}
+				onCommit={() => commitHistory('Fill Opacity', 'layer')}
+			/>
 
-			{/* Outer Glow */}
-			<div className="border-border-subtle space-y-1.5 border-t pt-2">
-				<div className="flex items-center justify-between gap-2">
-					<label className="flex cursor-pointer items-center gap-1.5 font-medium">
-						<input
-							type="checkbox"
-							checked={og.enabled}
-							onChange={(e) => patchFx({ outerGlow: { ...og, enabled: e.target.checked } }, true)}
-						/>
-						<span>Outer Glow</span>
-					</label>
-					{og.enabled && (
-						<input
-							type="color"
-							aria-label="Outer glow color"
-							value={og.color}
-							onChange={(e) => patchFx({ outerGlow: { ...og, color: e.target.value } }, false)}
-							onBlur={() => commitHistory('Outer Glow', 'layer')}
-							className="h-5 w-6 cursor-pointer rounded border-0 bg-transparent"
-						/>
-					)}
-				</div>
-				{og.enabled && (
-					<div className="space-y-1 pl-1">
-						<StudioSlider
-							label="Opacity"
-							value={og.opacity}
-							defaultValue={0.6}
-							min={0}
-							max={1}
-							step={0.02}
-							displayScale={100}
-							decimals={0}
-							unit="%"
-							onChange={(opacity) => patchFx({ outerGlow: { ...og, opacity } }, false)}
-							onCommit={() => commitHistory('Outer Glow', 'layer')}
-						/>
-						<StudioSlider
-							label="Blur"
-							value={og.blur}
-							defaultValue={20}
-							min={1}
-							max={80}
-							step={1}
-							decimals={0}
-							unit="px"
-							onChange={(blur) => patchFx({ outerGlow: { ...og, blur } }, false)}
-							onCommit={() => commitHistory('Outer Glow', 'layer')}
-						/>
-						<StudioSlider
-							label="Spread"
-							value={og.spread}
-							defaultValue={0.1}
-							min={0}
-							max={0.85}
-							step={0.02}
-							displayScale={100}
-							decimals={0}
-							unit="%"
-							onChange={(spread) => patchFx({ outerGlow: { ...og, spread } }, false)}
-							onCommit={() => commitHistory('Outer Glow', 'layer')}
-						/>
-					</div>
-				)}
-			</div>
+			<StudioSlider
+				label="Blur"
+				value={blurRadius}
+				defaultValue={0}
+				min={0}
+				max={64}
+				step={0.5}
+				decimals={1}
+				unit="px"
+				onChange={(v) => updateLayerEffects(layer.id, { blurRadius: v }, false)}
+				onCommit={() => commitHistory('Gaussian Blur', 'layer')}
+			/>
 
-			{/* Stroke */}
-			<div className="border-border-subtle space-y-1.5 border-t pt-2">
-				<div className="flex items-center justify-between gap-2">
-					<label className="flex cursor-pointer items-center gap-1.5 font-medium">
-						<input
-							type="checkbox"
-							checked={st.enabled}
-							onChange={(e) => patchFx({ stroke: { ...st, enabled: e.target.checked } }, true)}
-						/>
-						<span>Stroke</span>
-					</label>
-					{st.enabled && (
-						<input
-							type="color"
-							aria-label="Stroke color"
-							value={st.color}
-							onChange={(e) => patchFx({ stroke: { ...st, color: e.target.value } }, false)}
-							onBlur={() => commitHistory('Layer FX', 'layer')}
-							className="h-5 w-6 cursor-pointer rounded border-0 bg-transparent"
-						/>
-					)}
-				</div>
-				{st.enabled && (
-					<div className="space-y-1.5 pl-1">
-						<div className="ds-segmented w-full">
-							{(['outside', 'center', 'inside'] as const).map((pos) => (
+			{/* Active FX Items */}
+			{items.length > 0 && (
+				<div className="border-border-subtle space-y-1 border-t pt-1.5">
+					{items.map((item) => {
+						const entry = getFxCatalogEntry(item.kind)
+						return (
+							<div
+								key={item.id}
+								className={`border-border-subtle bg-surface/70 hover:bg-hover flex h-6 items-center gap-1.5 rounded border px-1.5 ${
+									!item.enabled || !masterOn ? 'opacity-55' : ''
+								}`}
+							>
 								<button
-									key={pos}
 									type="button"
-									aria-pressed={st.position === pos}
-									onClick={() => patchFx({ stroke: { ...st, position: pos } }, true)}
-									className="ds-segmented-btn h-5 flex-1 text-[10px] capitalize"
+									aria-pressed={item.enabled}
+									onClick={() =>
+										updateLayerFxItem(layer.id, item.id, { enabled: !item.enabled }, true)
+									}
+									className={item.enabled ? 'text-accent' : 'text-ink-faint'}
 								>
-									{pos}
+									{item.enabled ? (
+										<Eye className="h-3 w-3" aria-hidden="true" />
+									) : (
+										<EyeOff className="h-3 w-3" aria-hidden="true" />
+									)}
 								</button>
-							))}
-						</div>
-						<StudioSlider
-							label="Width"
-							value={st.width}
-							defaultValue={4}
-							min={1}
-							max={36}
-							step={0.5}
-							decimals={1}
-							unit="px"
-							onChange={(width) => patchFx({ stroke: { ...st, width } }, false)}
-							onCommit={() => commitHistory('Layer FX', 'layer')}
-						/>
-						<StudioSlider
-							label="Opacity"
-							value={st.opacity}
-							defaultValue={1}
-							min={0.05}
-							max={1}
-							step={0.05}
-							displayScale={100}
-							decimals={0}
-							unit="%"
-							onChange={(opacity) => patchFx({ stroke: { ...st, opacity } }, false)}
-							onCommit={() => commitHistory('Layer FX', 'layer')}
-						/>
-					</div>
-				)}
-			</div>
+								<button
+									type="button"
+									onClick={() => openLayerStyleDialog(layer.id, item.id)}
+									className="min-w-0 flex-1 truncate text-left text-[10.5px] font-medium"
+								>
+									{entry.label}
+								</button>
+								<button
+									type="button"
+									aria-label={`Remove ${entry.label}`}
+									onClick={() => removeLayerFxItem(layer.id, item.id)}
+									className="text-ink-muted hover:text-danger rounded p-0.5"
+								>
+									<Trash2 className="h-2.5 w-2.5" aria-hidden="true" />
+								</button>
+							</div>
+						)
+					})}
+				</div>
+			)}
+
+			{/* Quick Add Picker */}
+			<label className="border-border-subtle flex items-center gap-1.5 border-t pt-1.5">
+				<Plus className="text-ink-muted h-3 w-3 shrink-0" aria-hidden="true" />
+				<select
+					aria-label="Add Layer Style"
+					value=""
+					onChange={(e) => {
+						const kind = e.target.value as FxKind
+						if (!kind) return
+						const newId = addLayerFxItem(layer.id, kind)
+						if (newId) openLayerStyleDialog(layer.id, newId)
+					}}
+					className="ds-select h-6 min-w-0 flex-1 text-[10.5px]"
+				>
+					<option value="">Add Layer Style…</option>
+					<optgroup label="Photoshop Core">
+						{FX_CATALOG.filter((e) => !e.modern).map((entry) => (
+							<option key={entry.kind} value={entry.kind}>
+								{entry.label}
+							</option>
+						))}
+					</optgroup>
+					<optgroup label="Modern &amp; 3D">
+						{FX_CATALOG.filter((e) => e.modern).map((entry) => (
+							<option key={entry.kind} value={entry.kind}>
+								{entry.label}
+							</option>
+						))}
+					</optgroup>
+				</select>
+			</label>
 		</div>
 	)
 }

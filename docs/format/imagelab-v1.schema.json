@@ -70,21 +70,45 @@
 					"visible": { "type": "boolean" },
 					"locked": { "type": "boolean" },
 					"opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+					"fillOpacity": { "type": "number", "minimum": 0, "maximum": 1 },
 					"blendMode": {
 						"type": "string",
 						"enum": [
 							"normal",
-							"multiply",
-							"screen",
-							"overlay",
+							"behind",
+							"erase",
 							"darken",
-							"lighten",
-							"color-dodge",
+							"multiply",
 							"color-burn",
-							"hard-light",
+							"linear-burn",
+							"darker-color",
+							"lighten",
+							"screen",
+							"color-dodge",
+							"linear-dodge",
+							"optical-add",
+							"lighter-color",
+							"overlay",
 							"soft-light",
+							"hard-light",
+							"vivid-light",
+							"linear-light",
+							"pin-light",
+							"hard-mix",
 							"difference",
-							"exclusion"
+							"exclusion",
+							"subtract",
+							"divide",
+							"grain-extract",
+							"grain-merge",
+							"hue",
+							"saturation",
+							"color",
+							"luminosity",
+							"oklab-color",
+							"oklab-luminosity",
+							"pigment-mix",
+							"depth-intersect"
 						]
 					},
 					"x": { "type": "number" },
@@ -122,7 +146,81 @@
 					"pixelRawRef": { "type": "string" },
 					"pixelSampling": { "type": "string", "enum": ["smooth", "nearest"] },
 					"adjustments": { "type": "object", "additionalProperties": true },
-					"effects": { "type": "object", "additionalProperties": true },
+					"blendOptions": {
+						"type": "object",
+						"properties": {
+							"blendInteriorEffectsAsGroup": { "type": "boolean" },
+							"transparencyShapesLayer": { "type": "boolean" },
+							"layerMaskHidesEffects": { "type": "boolean" },
+							"knockout": { "type": "string", "enum": ["none", "shallow", "deep"] },
+							"blendIf": { "type": "object", "additionalProperties": true }
+						},
+						"additionalProperties": true
+					},
+					"effects": {
+						"type": "object",
+						"properties": {
+							"enabled": { "type": "boolean" },
+							"blurRadius": { "type": "number", "minimum": 0 },
+							"items": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"required": ["id", "kind", "enabled", "blendMode", "opacity"],
+									"properties": {
+										"id": { "type": "string" },
+										"kind": {
+											"type": "string",
+											"enum": [
+												"drop-shadow",
+												"inner-shadow",
+												"outer-glow",
+												"inner-glow",
+												"bevel",
+												"satin",
+												"color-overlay",
+												"gradient-overlay",
+												"pattern-overlay",
+												"stroke",
+												"liquid-glass",
+												"long-shadow",
+												"neon-tube",
+												"foil-shimmer",
+												"sticker-diecut",
+												"depth-ground-shadow"
+											]
+										},
+										"enabled": { "type": "boolean" },
+										"blendMode": { "type": "string" },
+										"opacity": { "type": "number", "minimum": 0, "maximum": 1 }
+									},
+									"additionalProperties": true
+								}
+							}
+						},
+						"additionalProperties": true
+					},
+					"rawSpec": { "type": "object", "additionalProperties": true },
+					"vectorScene": { "type": "object", "additionalProperties": true },
+					"vectorMask": { "type": "object", "additionalProperties": true },
+					"vectorMaskInverted": { "type": "boolean" },
+					"vectorMaskFeather": { "type": "number", "minimum": 0 },
+					"vectorMaskDisabled": { "type": "boolean" },
+					"filters": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"required": ["id", "type", "enabled", "opacity", "blendMode", "params"],
+							"properties": {
+								"id": { "type": "string" },
+								"type": { "type": "string" },
+								"enabled": { "type": "boolean" },
+								"opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+								"blendMode": { "type": "string" },
+								"params": { "type": "object", "additionalProperties": true }
+							}
+						}
+					},
 					"perceptionRefs": {
 						"type": "object",
 						"properties": {
@@ -159,6 +257,13 @@
 		"groups": { "type": "array" },
 		"smartSources": { "type": "object", "additionalProperties": true },
 		"postFx": { "type": "object", "additionalProperties": true },
+		"globalLight": {
+			"type": "object",
+			"properties": {
+				"angle": { "type": "number", "minimum": 0, "maximum": 360 },
+				"altitude": { "type": "number", "minimum": 0, "maximum": 90 }
+			}
+		},
 		"domainProfile": {
 			"type": "string",
 			"enum": ["freeform", "pixel-16-cozy", "pixel-32-iso", "icon-pack", "sticker-pack"]
@@ -188,6 +293,19 @@
 					"snapshot": { "type": "object", "additionalProperties": true },
 					"thumbDataUrl": { "type": "string" },
 					"isInitial": { "type": "boolean" }
+				}
+			}
+		},
+		"graphicStyles": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"required": ["id", "name", "appearance"],
+				"properties": {
+					"id": { "type": "string" },
+					"name": { "type": "string" },
+					"appearance": { "type": "object", "additionalProperties": true },
+					"builtIn": { "type": "boolean" }
 				}
 			}
 		},

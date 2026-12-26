@@ -3,6 +3,180 @@
 // Description: Fullscreen quad vertex shader, 12-blend + 3D-relight layer shader,
 // Vogel-disk DoF bokeh + fog + channel inspection post shader, and artboard present shader.
 
+// Shared 32-Mode Color/Math/Perceptual GLSL ES 3.00 Blend Engine
+// Indices 0..11 locked to legacy modes; 12..25 Photoshop/PSD classics; 26..31 modern perceptual/physical.
+// Porter-Duff / Geometry modes 32 (erase), 33 (behind), 34 (depth-intersect) are handled at compositing time.
+export const BLEND_ENGINE_GLSL = `
+float bndLum(vec3 c) {
+	return dot(c, vec3(0.299, 0.587, 0.114));
+}
+
+float bndSat(vec3 c) {
+	return max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+}
+
+vec3 bndClipColor(vec3 c) {
+	float l = bndLum(c);
+	float mn = min(c.r, min(c.g, c.b));
+	float mx = max(c.r, max(c.g, c.b));
+	if (mn < 0.0) c = vec3(l) + ((c - vec3(l)) * l) / max(l - mn, 1e-4);
+	if (mx > 1.0) c = vec3(l) + ((c - vec3(l)) * (1.0 - l)) / max(mx - l, 1e-4);
+	return clamp(c, 0.0, 1.0);
+}
+
+vec3 bndSetLum(vec3 c, float l) {
+	return bndClipColor(c + vec3(l - bndLum(c)));
+}
+
+vec3 bndSetSat(vec3 c, float s) {
+	float mn = min(c.r, min(c.g, c.b));
+	float mx = max(c.r, max(c.g, c.b));
+	float d = mx - mn;
+	if (d <= 1e-5) return vec3(0.0);
+	return ((c - vec3(mn)) * s) / d;
+}
+
+vec3 bndSrgbToLin(vec3 c) {
+	vec3 v = max(c, vec3(0.0));
+	return mix(v / 12.92, pow((v + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), v));
+}
+
+vec3 bndLinToSrgb(vec3 c) {
+	vec3 v = clamp(c, 0.0, 1.0);
+	return mix(v * 12.92, 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), v));
+}
+
+vec3 bndLinToOklab(vec3 rgb) {
+	float l = pow(max(0.0, 0.4122214708 * rgb.r + 0.5363325363 * rgb.g + 0.0514459929 * rgb.b), 1.0 / 3.0);
+	float m = pow(max(0.0, 0.2119034982 * rgb.r + 0.6806995451 * rgb.g + 0.1073969566 * rgb.b), 1.0 / 3.0);
+	float s = pow(max(0.0, 0.0883024619 * rgb.r + 0.2817188376 * rgb.g + 0.6299787005 * rgb.b), 1.0 / 3.0);
+	return vec3(
+		0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+		1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+		0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+	);
+}
+
+vec3 bndOklabToLin(vec3 lab) {
+	float l_ = lab.x + 0.3963377774 * lab.y + 0.2158037573 * lab.z;
+	float m_ = lab.x - 0.1055613458 * lab.y - 0.0638541728 * lab.z;
+	float s_ = lab.x - 0.0894841775 * lab.y - 1.2914855480 * lab.z;
+	float l = l_ * l_ * l_;
+	float m = m_ * m_ * m_;
+	float s = s_ * s_ * s_;
+	return vec3(
+		4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+		-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+		-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+	);
+}
+
+vec3 bndOklabGamutClamp(float L, vec2 ab) {
+	vec3 rgb = bndOklabToLin(vec3(L, ab));
+	if (min(rgb.r, min(rgb.g, rgb.b)) >= 0.0 && max(rgb.r, max(rgb.g, rgb.b)) <= 1.0) {
+		return rgb;
+	}
+	vec3 safeRgb = bndOklabToLin(vec3(L, 0.0, 0.0));
+	float lo = 0.0;
+	float hi = 1.0;
+	for (int i = 0; i < 10; i++) {
+		float mid = 0.5 * (lo + hi);
+		vec3 t = bndOklabToLin(vec3(L, ab * mid));
+		if (min(t.r, min(t.g, t.b)) >= 0.0 && max(t.r, max(t.g, t.b)) <= 1.0) {
+			lo = mid;
+			safeRgb = t;
+		} else {
+			hi = mid;
+		}
+	}
+	return clamp(safeRgb, 0.0, 1.0);
+}
+
+vec4 bndKmRefl(vec3 lin) {
+	return clamp(vec4(lin.r, lin.r * 0.42 + lin.g * 0.58, lin.g * 0.65 + lin.b * 0.35, lin.b), vec4(0.008), vec4(0.992));
+}
+
+vec3 bndPigmentMixRaw(vec3 b, vec3 s) {
+	vec4 rB = bndKmRefl(bndSrgbToLin(b));
+	vec4 rS = bndKmRefl(bndSrgbToLin(s));
+	vec4 kB = ((vec4(1.0) - rB) * (vec4(1.0) - rB)) / (2.0 * rB);
+	vec4 kS = ((vec4(1.0) - rS) * (vec4(1.0) - rS)) / (2.0 * rS);
+	vec4 kM = 0.5 * (kB + kS);
+	vec4 rM = vec4(1.0) + kM - sqrt(kM * kM + 2.0 * kM);
+	float outR = rM.x;
+	float outG = clamp(rM.y * 0.55 + rM.z * 0.55 - outR * 0.05 - rM.w * 0.05, 0.0, 1.0);
+	float outB = rM.w;
+	return bndLinToSrgb(vec3(outR, outG, outB));
+}
+
+vec3 bndPigmentMix(vec3 b, vec3 s) {
+	if (length(b - s) < 0.008) {
+		return mix(b, s, 0.5);
+	}
+	vec3 raw = bndPigmentMixRaw(b, s);
+	vec3 idB = bndPigmentMixRaw(b, b);
+	vec3 idS = bndPigmentMixRaw(s, s);
+	return clamp(raw - 0.5 * ((idB - b) + (idS - s)), 0.0, 1.0);
+}
+
+vec3 applyBlend(vec3 b, vec3 s, int mode) {
+	if (mode == 1) return b * s; // multiply
+	if (mode == 2) return 1.0 - (1.0 - b) * (1.0 - s); // screen
+	if (mode == 3) return mix(2.0 * b * s, 1.0 - 2.0 * (1.0 - b) * (1.0 - s), step(0.5, b)); // overlay
+	if (mode == 4) return min(b, s); // darken
+	if (mode == 5) return max(b, s); // lighten
+	if (mode == 6) return min(vec3(1.0), b / max(vec3(0.001), 1.0 - s)); // color-dodge
+	if (mode == 7) return 1.0 - min(vec3(1.0), (1.0 - b) / max(vec3(0.001), s)); // color-burn
+	if (mode == 8) return mix(2.0 * b * s, 1.0 - 2.0 * (1.0 - b) * (1.0 - s), step(0.5, s)); // hard-light
+	if (mode == 9) { // soft-light
+		vec3 d = mix(sqrt(max(b, vec3(0.0))), ((16.0 * b - 12.0) * b + 4.0) * b, step(b, vec3(0.25)));
+		vec3 lo = b - (1.0 - 2.0 * s) * b * (1.0 - b);
+		vec3 hi = b + (2.0 * s - 1.0) * (d - b);
+		return mix(lo, hi, step(0.5, s));
+	}
+	if (mode == 10) return abs(b - s); // difference
+	if (mode == 11) return b + s - 2.0 * b * s; // exclusion
+	if (mode == 12) return max(b + s - vec3(1.0), vec3(0.0)); // linear-burn
+	if (mode == 13) return bndLum(s) < bndLum(b) ? s : b; // darker-color
+	if (mode == 14) return min(b + s, vec3(1.0)); // linear-dodge (add)
+	if (mode == 15) return bndLum(s) > bndLum(b) ? s : b; // lighter-color
+	if (mode == 16) { // vivid-light
+		vec3 burn = 1.0 - min(vec3(1.0), (1.0 - b) / max(vec3(0.001), 2.0 * s));
+		vec3 dodge = min(vec3(1.0), b / max(vec3(0.001), 2.0 * (1.0 - s)));
+		return mix(burn, dodge, step(0.5, s));
+	}
+	if (mode == 17) return clamp(b + 2.0 * s - vec3(1.0), 0.0, 1.0); // linear-light
+	if (mode == 18) return mix(min(b, 2.0 * s), max(b, 2.0 * s - vec3(1.0)), step(0.5, s)); // pin-light
+	if (mode == 19) return step(vec3(1.0), b + s); // hard-mix
+	if (mode == 20) return max(b - s, vec3(0.0)); // subtract
+	if (mode == 21) return clamp(b / max(s, vec3(0.001)), 0.0, 1.0); // divide
+	if (mode == 22) return bndSetLum(bndSetSat(s, bndSat(b)), bndLum(b)); // hue
+	if (mode == 23) return bndSetLum(bndSetSat(b, bndSat(s)), bndLum(b)); // saturation
+	if (mode == 24) return bndSetLum(s, bndLum(b)); // color
+	if (mode == 25) return bndSetLum(b, bndLum(s)); // luminosity
+	if (mode == 26) return clamp(b - s + vec3(0.5), 0.0, 1.0); // grain-extract
+	if (mode == 27) return clamp(b + s - vec3(0.5), 0.0, 1.0); // grain-merge
+	if (mode == 28) { // oklab-color
+		vec3 bLab = bndLinToOklab(bndSrgbToLin(b));
+		vec3 sLab = bndLinToOklab(bndSrgbToLin(s));
+		return bndLinToSrgb(bndOklabGamutClamp(bLab.x, sLab.yz));
+	}
+	if (mode == 29) { // oklab-luminosity
+		vec3 bLab = bndLinToOklab(bndSrgbToLin(b));
+		vec3 sLab = bndLinToOklab(bndSrgbToLin(s));
+		return bndLinToSrgb(bndOklabGamutClamp(sLab.x, bLab.yz));
+	}
+	if (mode == 30) return bndPigmentMix(b, s); // spectral pigment-mix
+	if (mode == 31) { // scene-linear optical glow (add + soft filmic shoulder)
+		vec3 sum = bndSrgbToLin(b) + bndSrgbToLin(s);
+		vec3 d = max(sum - vec3(0.8), vec3(0.0));
+		vec3 rolled = vec3(0.8) + (vec3(0.2) * d) / (d + vec3(0.25));
+		return bndLinToSrgb(mix(sum, rolled, step(vec3(0.8), sum)));
+	}
+	return s; // normal / alpha / depth-intersect
+}
+`
+
 export const FULLSCREEN_VERT = `#version 300 es
 precision highp float;
 
@@ -48,8 +222,14 @@ uniform sampler2D uAoTex;
 uniform sampler2D uEmissiveTex;
 uniform sampler2D uClipBaseTex;
 uniform sampler2D uCurveLutTex;
+uniform sampler2D uSceneDepthTex;
+uniform int uHasSceneDepth;
 
 uniform vec2 uArtboardSize;
+uniform vec4 uFboRect;
+uniform vec4 uLayerSubUv;
+uniform vec4 uMaskSubUv;
+uniform vec4 uClipBaseSubUv;
 uniform float uArtboardAspect;
 uniform mat3 uLayerMatInv;
 uniform mat3 uClipBaseMatInv;
@@ -101,6 +281,7 @@ uniform float uLayerZDepth;
 
 // 3D Relighting (up to 6 lights, Cook-Torrance GGX PBR + Clearcoat + SSS + Raymarched Self-Shadows)
 uniform float uRelightEnabled;
+uniform int uHasImpastoSheen;
 uniform float uAmbientIntensity;
 uniform vec3 uAmbientColor;
 uniform float uRoughness;
@@ -141,6 +322,20 @@ uniform vec4 uDepthUvXform;
 uniform vec4 uSegUvXform;
 uniform vec4 uAlbedoUvXform;
 
+// Scene-referred linear Camera RAW develop uniforms (active when uIsRawLinear == 1)
+uniform int uIsRawLinear;
+uniform vec3 uRawWbGain;
+uniform vec4 uRawToneA; // x=exposureEv, y=contrast, z=highlights, w=shadowLift
+uniform vec4 uRawToneB; // x=whites, y=blacks, z=highlightRecovery, w=highlightRolloff
+uniform vec4 uRawPresence; // x=dehaze, y=vibrance, z=saturation, w=profileStrength
+uniform int uRawProfile; // 0=atelier-natural, 1=filmic-agx, 2=portrait-skin, 3=landscape-vivid, 4=classic-chrome, 5=camera-standard, 6=flat-linear, 7=monochrome
+uniform float uRawMonoFilterRad;
+uniform vec4 uRawOptics; // x=lensDistortion, y=caRedCyan, z=caBlueYellow, w=lensVignette
+uniform vec4 uRawDetail; // x=chromaDenoise, y=lumaDenoise, z=sharpen, w=sharpenMask
+uniform mat3 uRawCalibMat;
+uniform int uRawHslActive;
+uniform vec3 uRawHsl[8];
+
 vec2 applyMapUv(vec2 uv, vec4 xform) {
 	return (uv - vec2(0.5) - xform.xy) / max(xform.zw, vec2(0.05)) + vec2(0.5);
 }
@@ -161,6 +356,26 @@ vec3 linearToSrgb(vec3 c) {
 	vec3 lo = v * 12.92;
 	vec3 hi = 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055;
 	return mix(lo, hi, step(vec3(0.0031308), v));
+}
+
+vec3 rawFilmicShoulder(vec3 x, float knee, float denom) {
+	vec3 d = max(x - vec3(knee), vec3(0.0));
+	vec3 rolled = vec3(knee) + (vec3(1.0 - knee) * d) / (d + vec3(denom));
+	return mix(x, rolled, step(vec3(knee), x));
+}
+
+vec3 rawRgbToHsv(vec3 c) {
+	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+	vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+	vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+	float d = q.x - min(q.w, q.y);
+	float e = 1e-5;
+	return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+}
+
+vec3 rawHsvToRgb(vec3 c) {
+	vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+	return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
 }
 
 vec3 toneMapACES(vec3 x) {
@@ -192,6 +407,234 @@ vec3 toneMapAgX(vec3 rgb) {
 	val = agxDefaultContrastApprox(val);
 	val = clamp(outset * val, 0.0, 1.0);
 	return srgbToLinear(val);
+}
+
+vec4 sampleRawOpticalUv(vec2 uv) {
+	vec2 p = uv - vec2(0.5);
+	float r2 = dot(p, p) * 4.0;
+	vec2 baseUv = uv;
+	float distK = uRawOptics.x;
+	if (abs(distK) > 0.001) {
+		float scale = distK < 0.0 ? (1.0 / (1.0 - distK * 0.24)) : 1.0;
+		float warp = 1.0 + distK * 0.28 * r2;
+		baseUv = vec2(0.5) + p * warp * scale;
+	}
+	if (baseUv.x < 0.0 || baseUv.x > 1.0 || baseUv.y < 0.0 || baseUv.y > 1.0) {
+		return vec4(0.0);
+	}
+	vec4 cG = texture(uLayerTex, baseUv);
+	if (abs(uRawOptics.y) > 0.001 || abs(uRawOptics.z) > 0.001) {
+		vec2 caR = clamp(baseUv + p * (uRawOptics.y * 0.016 * r2), vec2(0.0), vec2(1.0));
+		vec2 caB = clamp(baseUv + p * (uRawOptics.z * 0.016 * r2), vec2(0.0), vec2(1.0));
+		float rCh = texture(uLayerTex, caR).r;
+		float bCh = texture(uLayerTex, caB).b;
+		return vec4(rCh, cG.g, bCh, cG.a);
+	}
+	return cG;
+}
+
+vec3 applyRawLinearDevelop(vec3 linRgb, vec2 uv) {
+	vec3 c = max(linRgb, vec3(0.0));
+	const vec3 lumaW = vec3(0.2126, 0.7152, 0.0722);
+
+	// 1. Fast 5-tap linear sensor chroma & luma denoise + edge-masked sharpening
+	if (uRawDetail.x > 0.001 || uRawDetail.y > 0.001 || uRawDetail.z > 0.001) {
+		vec2 ts = max(uLayerTexelSize, vec2(1e-4));
+		vec3 nL = max(texture(uLayerTex, clamp(uv - vec2(ts.x, 0.0), 0.0, 1.0)).rgb, vec3(0.0));
+		vec3 nR = max(texture(uLayerTex, clamp(uv + vec2(ts.x, 0.0), 0.0, 1.0)).rgb, vec3(0.0));
+		vec3 nU = max(texture(uLayerTex, clamp(uv - vec2(0.0, ts.y), 0.0, 1.0)).rgb, vec3(0.0));
+		vec3 nD = max(texture(uLayerTex, clamp(uv + vec2(0.0, ts.y), 0.0, 1.0)).rgb, vec3(0.0));
+		vec3 avg = (c * 2.0 + nL + nR + nU + nD) / 6.0;
+
+		float yC = dot(c, lumaW);
+		float yAvg = dot(avg, lumaW);
+		float edgeDiff = abs(yC - yAvg) / max(0.03, yC + 0.05);
+		float edgeKeep = exp(-edgeDiff * edgeDiff * 14.0);
+
+		if (uRawDetail.x > 0.001) {
+			vec3 chromaC = c - vec3(yC);
+			vec3 chromaAvg = avg - vec3(yAvg);
+			c = vec3(yC) + mix(chromaC, chromaAvg, clamp(uRawDetail.x, 0.0, 1.0) * 0.85);
+		}
+		if (uRawDetail.y > 0.001) {
+			float yNew = mix(yC, yAvg, clamp(uRawDetail.y, 0.0, 1.0) * 0.75 * edgeKeep);
+			float ratio = yC > 1e-4 ? yNew / yC : 1.0;
+			c *= clamp(ratio, 0.5, 1.8);
+		}
+		if (uRawDetail.z > 0.001) {
+			vec3 detail = c - avg;
+			float grad = length(nR - nL) + length(nD - nU);
+			float edgeMask = mix(1.0, smoothstep(0.025, 0.16, grad / max(0.06, yC + 0.06)), clamp(uRawDetail.w, 0.0, 1.0));
+			c = max(c + detail * clamp(uRawDetail.z, 0.0, 1.0) * 1.2 * edgeMask, vec3(0.0));
+		}
+	}
+
+	// 2. Optical lens vignette compensation in linear light
+	if (abs(uRawOptics.w) > 0.001) {
+		vec2 dv = (uv - vec2(0.5)) * 2.0;
+		float r2 = min(2.0, dot(dv, dv));
+		c *= max(0.15, 1.0 + uRawOptics.w * 0.55 * r2);
+	}
+
+	// 3. Scene-referred WB gain + true photographic Exposure EV
+	c *= uRawWbGain * exp2(clamp(uRawToneA.x, -5.0, 5.0));
+
+	// 4. Camera RGB Primary Calibration Matrix (white-point preserving)
+	c = max(uRawCalibMat * c, vec3(0.0));
+
+	// 5. Physical linear Dehaze (airlight transmission in linear light)
+	float dehaze = clamp(uRawPresence.x, -1.0, 1.0);
+	if (abs(dehaze) > 0.001) {
+		float darkCh = min(c.r, min(c.g, c.b));
+		float airlight = min(0.42, darkCh * 0.85);
+		if (dehaze > 0.0) {
+			float k = dehaze * 0.58;
+			float gain = 1.0 / max(0.42, 1.0 - k * 0.65);
+			c = max((c - vec3(airlight * k)) * gain, vec3(0.0));
+		} else {
+			float veil = -dehaze * 0.14;
+			c = c * (1.0 - veil) + vec3(veil);
+		}
+	}
+
+	// 6. Linear Tone Suite: Blacks, Whites, Pivoted Contrast (18% grey), Bidirectional Highlights & Shadows
+	float blacks = clamp(uRawToneB.y, -1.0, 1.0);
+	if (abs(blacks) > 0.001) {
+		float bOff = blacks * 0.045;
+		float bSlope = 1.0 / max(0.55, 1.0 + bOff);
+		c = max((c + vec3(bOff)) * bSlope, vec3(0.0));
+	}
+
+	float whites = clamp(uRawToneB.x, -1.0, 1.0);
+	if (abs(whites) > 0.001) {
+		float wGain = exp2(whites * 0.85);
+		float lumaW0 = dot(c, lumaW);
+		float wMask = smoothstep(0.22, 0.80, lumaW0);
+		c *= 1.0 + (wGain - 1.0) * wMask;
+	}
+
+	float contrast = clamp(uRawToneA.y, -1.0, 1.0);
+	if (abs(contrast) > 0.001) {
+		float cPow = exp2(contrast * 0.65);
+		c = vec3(0.18) * pow(max(c, vec3(1e-5)) / 0.18, vec3(cPow));
+	}
+
+	float hiAdj = clamp(uRawToneA.z, -1.0, 1.0);
+	if (abs(hiAdj) > 0.001) {
+		float lumaH = dot(c, lumaW);
+		float hMask = smoothstep(0.28, 0.90, lumaH);
+		c *= exp2(hiAdj * 1.15 * hMask);
+	}
+
+	float sh = clamp(uRawToneA.w, -1.0, 1.0);
+	if (abs(sh) > 0.001) {
+		float lumaS = dot(c, lumaW);
+		float sWeight = exp(-lumaS * 8.5);
+		float lift = sh >= 0.0 ? (1.0 + sh * 1.85 * sWeight) : max(0.18, 1.0 + sh * 0.78 * sWeight);
+		c *= lift;
+	}
+
+	// 7. HDR >1.0 Soft-Knee Highlight Recovery + Filmic Chroma Desaturation Roll-off
+	float rec = clamp(uRawToneB.z, 0.0, 1.0);
+	if (rec > 0.001) {
+		float peak = max(c.r, max(c.g, c.b));
+		float knee = 0.72 - rec * 0.18;
+		if (peak > knee) {
+			float excess = peak - knee;
+			float maxRoom = max(0.12, 1.0 - knee);
+			float compressed = knee + (maxRoom * excess) / (excess + maxRoom / (1.0 + rec * 2.2));
+			c *= compressed / max(peak, 1e-5);
+		}
+	}
+
+	float rolloff = clamp(uRawToneB.w, 0.0, 1.0);
+	if (rolloff > 0.001) {
+		float peak = max(c.r, max(c.g, c.b));
+		if (peak > 0.55) {
+			float lumaR = dot(c, lumaW);
+			float t = min(1.0, (peak - 0.55) / 0.95);
+			float desat = t * t * rolloff * 0.78;
+			c = mix(c, vec3(lumaR), desat);
+		}
+	}
+
+	// 8. Skin-safe Linear Vibrance & Saturation
+	float vib = clamp(uRawPresence.y, -1.0, 1.0);
+	float sat = clamp(uRawPresence.z, -1.0, 1.0);
+	if (abs(vib) > 0.001 || abs(sat) > 0.001) {
+		float lumaV = dot(c, lumaW);
+		float mx = max(c.r, max(c.g, c.b));
+		float mn = min(c.r, min(c.g, c.b));
+		float curSat = mx > 1e-4 ? (mx - mn) / mx : 0.0;
+		float skinGuard = (c.r > c.g && c.g > c.b) ? 0.55 : 1.0;
+		float satScale = max(0.0, 1.0 + sat + vib * (1.0 - curSat) * skinGuard * 0.85);
+		c = max(vec3(lumaV) + (c - vec3(lumaV)) * satScale, vec3(0.0));
+	}
+
+	// 9. 8-Band Targeted HSL Color Mixer
+	if (uRawHslActive == 1) {
+		vec3 hsv = rawRgbToHsv(c);
+		if (hsv.y > 0.02 && hsv.z > 1e-4) {
+			const float centers[8] = float[8](0.0, 32.0, 62.0, 122.0, 178.0, 222.0, 262.0, 318.0);
+			float hDeg = hsv.x * 360.0;
+			float dH = 0.0;
+			float dS = 0.0;
+			float dL = 0.0;
+			for (int i = 0; i < 8; i++) {
+				vec3 adj = uRawHsl[i];
+				float diff = abs(hDeg - centers[i]);
+				if (diff > 180.0) diff = 360.0 - diff;
+				if (diff < 42.0) {
+					float w = 0.5 + 0.5 * cos((diff / 42.0) * 3.14159265);
+					dH += adj.x * w;
+					dS += adj.y * w;
+					dL += adj.z * w;
+				}
+			}
+			float satGate = min(1.0, hsv.y / 0.18);
+			hsv.x = fract(hsv.x + (dH * 30.0 * satGate) / 360.0);
+			hsv.y = clamp(hsv.y * (1.0 + dS * 0.85), 0.0, 1.0);
+			hsv.z = max(0.0, hsv.z * exp2(dL * 0.65 * satGate));
+			c = rawHsvToRgb(hsv);
+		}
+	}
+
+	// 10. 8 Camera & Cinema Profiles blended by profileStrength (0..1.5)
+	float pStr = clamp(uRawPresence.w, 0.0, 1.5);
+	if (uRawProfile != 5 && pStr > 0.001) {
+		vec3 p = c;
+		if (uRawProfile == 0) {
+			p = rawFilmicShoulder(c, 0.80, 0.20);
+		} else if (uRawProfile == 1) {
+			p = toneMapAgX(c);
+		} else if (uRawProfile == 2) {
+			p = rawFilmicShoulder(c * vec3(1.03, 1.01, 0.97), 0.76, 0.26);
+			float lP = dot(p, lumaW);
+			p = vec3(lP) + (p - vec3(lP)) * vec3(0.92, 0.95, 0.92);
+		} else if (uRawProfile == 3) {
+			float lV = dot(c, lumaW);
+			vec3 punched = vec3(0.18) * pow(max(c, vec3(1e-5)) / 0.18, vec3(1.12));
+			p = max(vec3(lV) + (punched - vec3(lV)) * vec3(1.18, 1.20, 1.24), vec3(0.0));
+			p = rawFilmicShoulder(p, 0.82, 0.20);
+		} else if (uRawProfile == 4) {
+			float lC = dot(c, lumaW);
+			vec3 cr = vec3(0.19) * pow(max(c, vec3(1e-5)) / 0.19, vec3(1.16));
+			p = max(vec3(lC) + (cr - vec3(lC)) * vec3(0.84, 0.82, 0.88), vec3(0.0)) * vec3(1.03, 1.0, 0.96);
+			p = rawFilmicShoulder(p, 0.78, 0.24);
+		} else if (uRawProfile == 6) {
+			p = log(vec3(1.0) + max(c, vec3(0.0)) * 3.5) / log(4.5);
+		} else if (uRawProfile == 7) {
+			float rad = uRawMonoFilterRad;
+			float wR = max(0.05, 0.34 + 0.28 * cos(rad));
+			float wG = max(0.05, 0.50 + 0.28 * cos(rad - 2.0944));
+			float wB = max(0.05, 0.16 + 0.24 * cos(rad - 4.1888));
+			float mono = (wR * c.r + wG * c.g + wB * c.b) / (wR + wG + wB);
+			p = rawFilmicShoulder(vec3(mono), 0.82, 0.22);
+		}
+		c = max(c + (p - c) * pStr, vec3(0.0));
+	}
+
+	return linearToSrgb(c);
 }
 
 vec3 toneMapPbrNeutral(vec3 color) {
@@ -292,33 +735,7 @@ vec3 sampleSobelDepthNormal(vec2 layerUv) {
 	return normalize(vec3(uNormalRotMat * localN.xy, localN.z));
 }
 
-vec3 applyBlend(vec3 b, vec3 s, int mode) {
-	if (mode == 1) return b * s; // multiply
-	if (mode == 2) return 1.0 - (1.0 - b) * (1.0 - s); // screen
-	if (mode == 3) { // overlay
-		return mix(2.0 * b * s, 1.0 - 2.0 * (1.0 - b) * (1.0 - s), step(0.5, b));
-	}
-	if (mode == 4) return min(b, s); // darken
-	if (mode == 5) return max(b, s); // lighten
-	if (mode == 6) { // color-dodge
-		return min(vec3(1.0), b / max(vec3(0.001), 1.0 - s));
-	}
-	if (mode == 7) { // color-burn
-		return 1.0 - min(vec3(1.0), (1.0 - b) / max(vec3(0.001), s));
-	}
-	if (mode == 8) { // hard-light
-		return mix(2.0 * b * s, 1.0 - 2.0 * (1.0 - b) * (1.0 - s), step(0.5, s));
-	}
-	if (mode == 9) { // soft-light
-		vec3 d = mix(sqrt(max(b, vec3(0.0))), ((16.0 * b - 12.0) * b + 4.0) * b, step(b, vec3(0.25)));
-		vec3 lo = b - (1.0 - 2.0 * s) * b * (1.0 - b);
-		vec3 hi = b + (2.0 * s - 1.0) * (d - b);
-		return mix(lo, hi, step(0.5, s));
-	}
-	if (mode == 10) return abs(b - s); // difference
-	if (mode == 11) return b + s - 2.0 * b * s; // exclusion
-	return s; // normal
-}
+${BLEND_ENGINE_GLSL}
 
 vec3 applyWheelShift(vec3 col, vec2 wheel, float weight) {
 	if (abs(wheel.x) < 0.0001 && abs(wheel.y) < 0.0001) return col;
@@ -438,14 +855,15 @@ const vec2 MASK_VOGEL[12] = vec2[12](
 );
 
 float sampleMaskValue(vec2 uv) {
-	vec4 c = texture(uMaskTex, uv);
+	vec2 mUv = clamp((uv - uMaskSubUv.xy) / max(uMaskSubUv.zw, vec2(1e-5)), vec2(0.0), vec2(1.0));
+	vec4 c = texture(uMaskTex, mUv);
 	float raw = c.r * c.a;
 	if (uMaskFeather > 0.1) {
-		vec2 radUv = uLayerTexelSize * clamp(uMaskFeather, 0.0, 48.0);
+		vec2 radUv = (uLayerTexelSize / max(uMaskSubUv.zw, vec2(1e-5))) * clamp(uMaskFeather, 0.0, 48.0);
 		float acc = raw * 1.6;
 		float wSum = 1.6;
 		for (int i = 0; i < 12; i++) {
-			vec2 sUv = clamp(uv + MASK_VOGEL[i] * radUv, vec2(0.0), vec2(1.0));
+			vec2 sUv = clamp(mUv + MASK_VOGEL[i] * radUv, vec2(0.0), vec2(1.0));
 			vec4 ms = texture(uMaskTex, sUv);
 			float rLen = length(MASK_VOGEL[i]);
 			float w = exp(-2.2 * rLen * rLen);
@@ -469,11 +887,22 @@ vec4 porterDuffOver(vec4 bg, vec3 srcRgb, float srcA) {
 void main() {
 	vec4 bg = texture(uBackdrop, vFboUv);
 
-	vec2 artPx = vTopUv * uArtboardSize;
+	vec2 artPx = uFboRect.xy + vTopUv * uFboRect.zw;
+	vec2 artUv = artPx / max(uArtboardSize, vec2(1.0));
+	// Compute exact affine UV derivatives unconditionally before any branch/return so mipmapped
+	// textures never hit non-uniform 2x2 quad LOD spikes (1px edge hairlines) on layer borders!
+	vec2 artStepX = dFdx(artPx);
+	vec2 artStepY = dFdy(artPx);
+	vec2 invSubSpan = 1.0 / max(uLayerSubUv.zw, vec2(1e-5));
+	vec2 layerGradX = (mat2(uLayerMatInv) * artStepX) * invSubSpan;
+	vec2 layerGradY = (mat2(uLayerMatInv) * artStepY) * invSubSpan;
+	vec2 clipInvSubSpan = 1.0 / max(uClipBaseSubUv.zw, vec2(1e-5));
+	vec2 clipGradX = (mat2(uClipBaseMatInv) * artStepX) * clipInvSubSpan;
+	vec2 clipGradY = (mat2(uClipBaseMatInv) * artStepY) * clipInvSubSpan;
 
 	// Full-GPU Adjustment Layer Pass: grades accumulated backdrop directly with mask, clip, blend & opacity
 	if (uIsAdjustment == 1) {
-		float effMask = uHasMask == 1 ? sampleMaskValue(vTopUv) : 1.0;
+		float effMask = uHasMask == 1 ? sampleMaskValue(artUv) : 1.0;
 
 		if (uInspectChannel != 0) {
 			if (uInspectChannel == 4 && uHasMask == 1) {
@@ -490,7 +919,10 @@ void main() {
 			if (clipP.x < 0.0 || clipP.x > 1.0 || clipP.y < 0.0 || clipP.y > 1.0) {
 				clipAlpha = 0.0;
 			} else {
-				clipAlpha = texture(uClipBaseTex, clipP.xy).a;
+				vec2 clipSampleUv = (clipP.xy - uClipBaseSubUv.xy) / max(uClipBaseSubUv.zw, vec2(1e-5));
+				clipAlpha = (clipSampleUv.x < 0.0 || clipSampleUv.x > 1.0 || clipSampleUv.y < 0.0 || clipSampleUv.y > 1.0)
+					? 0.0
+					: textureGrad(uClipBaseTex, clipSampleUv, clipGradX, clipGradY).a;
 			}
 		}
 
@@ -504,7 +936,7 @@ void main() {
 
 		vec4 outCol = bg;
 		if (bg.a > 0.001 && effWeight > 0.001) {
-			vec3 graded = adjustColor(bg.rgb, vTopUv);
+			vec3 graded = adjustColor(bg.rgb, artUv);
 			vec3 blended = applyBlend(bg.rgb, graded, uBlendMode);
 			outCol = vec4(mix(bg.rgb, blended, effWeight), bg.a);
 		}
@@ -529,7 +961,10 @@ void main() {
 	}
 
 	if (uParallaxEnabled > 0.5 && uHasDepth == 1 && uInspectChannel == 0) {
-		float baseAlpha = texture(uLayerTex, layerUv).a;
+		vec2 pTexUv = (layerUv - uLayerSubUv.xy) / max(uLayerSubUv.zw, vec2(1e-5));
+		float baseAlpha = (pTexUv.x < 0.0 || pTexUv.x > 1.0 || pTexUv.y < 0.0 || pTexUv.y > 1.0)
+			? 0.0
+			: textureGrad(uLayerTex, pTexUv, layerGradX, layerGradY).a;
 		vec2 dUv = applyMapUv(layerUv, uDepthUvXform);
 		float dSample = inUnitUv(dUv) ? texture(uDepthTex, dUv).r : 0.5;
 		vec2 shiftArtPx = uParallaxOffset * (dSample - 0.5) * 0.55 * baseAlpha;
@@ -540,9 +975,20 @@ void main() {
 		}
 	}
 
-	// Color layer textures are uploaded premultiplied so GPU bilinear/mipmap filtering is dark-fringe-free
-	vec4 srcRaw = texture(uLayerTex, layerUv);
-	vec4 src = vec4(srcRaw.a > 1e-4 ? clamp(srcRaw.rgb / srcRaw.a, 0.0, 1.0) : vec3(0.0), srcRaw.a);
+	vec2 layerTexUv = (layerUv - uLayerSubUv.xy) / max(uLayerSubUv.zw, vec2(1e-5));
+
+	// Color layer textures are uploaded premultiplied so GPU bilinear/mipmap filtering is dark-fringe-free.
+	// Linear RGBA16F RAW textures bypass clamping and enter optical lens + scene-referred RAW develop before sRGB transfer.
+	vec4 src;
+	if (uIsRawLinear == 1) {
+		vec4 srcRaw = sampleRawOpticalUv(layerUv);
+		src = vec4(applyRawLinearDevelop(srcRaw.rgb, layerUv), clamp(srcRaw.a, 0.0, 1.0));
+	} else if (layerTexUv.x < 0.0 || layerTexUv.x > 1.0 || layerTexUv.y < 0.0 || layerTexUv.y > 1.0) {
+		src = vec4(0.0);
+	} else {
+		vec4 srcRaw = textureGrad(uLayerTex, layerTexUv, layerGradX, layerGradY);
+		src = vec4(srcRaw.a > 1e-4 ? clamp(srcRaw.rgb / srcRaw.a, 0.0, 1.0) : vec3(0.0), srcRaw.a);
+	}
 	float effMask = 1.0;
 	if (uHasMask == 1) {
 		effMask = sampleMaskValue(layerUv);
@@ -695,7 +1141,10 @@ void main() {
 		if (clipP.x < 0.0 || clipP.x > 1.0 || clipP.y < 0.0 || clipP.y > 1.0) {
 			alpha = 0.0;
 		} else {
-			alpha *= texture(uClipBaseTex, clipP.xy).a;
+			vec2 clipSampleUv = (clipP.xy - uClipBaseSubUv.xy) / max(uClipBaseSubUv.zw, vec2(1e-5));
+			alpha *= (clipSampleUv.x < 0.0 || clipSampleUv.x > 1.0 || clipSampleUv.y < 0.0 || clipSampleUv.y > 1.0)
+				? 0.0
+				: textureGrad(uClipBaseTex, clipSampleUv, clipGradX, clipGradY).a;
 		}
 	}
 
@@ -731,10 +1180,10 @@ void main() {
 		if (uMicroBump > 0.001) {
 			vec2 ts = max(uLayerTexelSize, vec2(1e-4));
 			const vec3 lumaW = vec3(0.2126, 0.7152, 0.0722);
-			float lL = dot(texture(uLayerTex, clamp(layerUv - vec2(ts.x, 0.0), 0.0, 1.0)).rgb, lumaW);
-			float lR = dot(texture(uLayerTex, clamp(layerUv + vec2(ts.x, 0.0), 0.0, 1.0)).rgb, lumaW);
-			float lU = dot(texture(uLayerTex, clamp(layerUv - vec2(0.0, ts.y), 0.0, 1.0)).rgb, lumaW);
-			float lD = dot(texture(uLayerTex, clamp(layerUv + vec2(0.0, ts.y), 0.0, 1.0)).rgb, lumaW);
+			float lL = dot(textureGrad(uLayerTex, clamp(layerTexUv - vec2(ts.x, 0.0), 0.0, 1.0), layerGradX, layerGradY).rgb, lumaW);
+			float lR = dot(textureGrad(uLayerTex, clamp(layerTexUv + vec2(ts.x, 0.0), 0.0, 1.0), layerGradX, layerGradY).rgb, lumaW);
+			float lU = dot(textureGrad(uLayerTex, clamp(layerTexUv - vec2(0.0, ts.y), 0.0, 1.0), layerGradX, layerGradY).rgb, lumaW);
+			float lD = dot(textureGrad(uLayerTex, clamp(layerTexUv + vec2(0.0, ts.y), 0.0, 1.0), layerGradX, layerGradY).rgb, lumaW);
 			vec2 microGrad = vec2((lL - lR) * (uFlipNormalX == 1 ? -1.0 : 1.0), (lU - lD) * (uFlipNormalY == 1 ? -1.0 : 1.0));
 			vec2 rotGrad = uNormalRotMat * microGrad;
 			N = normalize(vec3(N.xy + rotGrad * uMicroBump * 1.8, N.z));
@@ -782,15 +1231,18 @@ void main() {
 		vec3 F0 = mix(vec3(0.04), albedo, metal);
 		vec3 ambCol = srgbToLinear(uAmbientColor);
 
-		// Hemisphere-tinted ambient diffuse + roughness-attenuated specular fill so metals keep form
-		float hemi = mix(0.55, 1.25, clamp(-N.y * 0.5 + 0.5, 0.0, 1.0));
+		// Hemisphere-tinted ambient diffuse + gloss-gated specular fill (zero milky plastic sheen on matte surfaces)
+		float hemi = mix(0.75, 1.12, clamp(-N.y * 0.5 + 0.5, 0.0, 1.0));
+		float gloss = 1.0 - rough;
+		float envSpecWeight = max(metal, gloss * gloss * 0.85);
 		float envFresnelPow = pow(clamp(1.0 - ndotv, 0.0, 1.0), 5.0);
-		vec3 Fenv = F0 + (max(vec3(1.0 - rough), F0) - F0) * envFresnelPow;
-		vec3 colorAccum = albedo * (vec3(1.0) - Fenv) * (1.0 - metal) * ambCol * uAmbientIntensity * hemi * aoFactor;
-		colorAccum += Fenv * ambCol * uAmbientIntensity * mix(1.05, 0.45, rough) * (0.45 + 0.55 * hemi) * (0.35 + 0.65 * metal) * aoFactor;
+		vec3 Fenv = F0 + (max(vec3(gloss), F0) - F0) * envFresnelPow;
+		vec3 colorAccum = albedo * (vec3(1.0) - Fenv * envSpecWeight) * (1.0 - metal) * ambCol * uAmbientIntensity * hemi * aoFactor;
+		colorAccum += Fenv * ambCol * uAmbientIntensity * mix(1.0, 0.2, rough) * (0.45 + 0.55 * hemi) * envSpecWeight * aoFactor;
 
-		vec4 sh0 = uHasShadowMap == 1 ? texture(uShadowTex0, vFboUv) : vec4(0.0);
-		vec4 sh1 = uHasShadowMap == 1 ? texture(uShadowTex1, vFboUv) : vec4(0.0);
+		vec2 shadowUv = clamp(vec2(artUv.x, 1.0 - artUv.y), vec2(0.0), vec2(1.0));
+		vec4 sh0 = uHasShadowMap == 1 ? texture(uShadowTex0, shadowUv) : vec4(0.0);
+		vec4 sh1 = uHasShadowMap == 1 ? texture(uShadowTex1, shadowUv) : vec4(0.0);
 		float radiusScale = max(1.0, uArtboardAspect * 0.75);
 		float directGain = max(1.0, uLayerRelightIntensity);
 
@@ -806,7 +1258,7 @@ void main() {
 			float atten = 1.0;
 			float frontVis = 1.0;
 			float backRim = 0.0;
-			vec2 toLightXY = vec2((pk.x - vTopUv.x) * uArtboardAspect, pk.y - vTopUv.y);
+			vec2 toLightXY = vec2((pk.x - artUv.x) * uArtboardAspect, pk.y - artUv.y);
 			int kind = int(pk.w + 0.5);
 
 			if (kind == 1) {
@@ -884,22 +1336,25 @@ void main() {
 			}
 
 			float nzRim = max(0.18, ndotv);
-			float rimPow = mix(2.0, 3.6, 1.0 - rough);
+			float rimPow = mix(2.2, 3.8, gloss);
 			float rimFresnel = pow(clamp(1.0 - nzRim, 0.0, 1.0), rimPow) * edgeFade;
-			vec3 rimTint = mix(vec3(1.0), albedo, metal * 0.72);
+			float rimGloss = clamp(sr.y, 0.0, 2.0) * gloss * gloss;
+			vec3 rimSpecTint = mix(vec3(1.0), albedo, metal * 0.72);
+			// Matte surfaces scatter rim light through true albedo (no white plastic strips on dark hair/edges)
+			vec3 rimMatColor = mix(albedo, rimSpecTint, clamp(rimGloss * 0.75 + metal * 0.65, 0.0, 1.0));
 
 			if (kind == 2) {
 				float dirMask = smoothstep(-0.18, 0.82, rawDot);
-				vec3 rimCol = radiance * rimTint * rimFresnel * dirMask * frontVis * shadowVis * (0.95 + 0.35 * (1.0 - rough));
+				vec3 rimCol = radiance * rimMatColor * rimFresnel * dirMask * frontVis * shadowVis * (0.75 + 0.35 * gloss);
 				colorAccum += rimCol + radiance * (specBrdf * coatAtten + vec3(coatSpec * 0.5)) * frontVis * shadowVis * 0.45;
 			} else {
-				float fd90 = 0.5 + 2.0 * rough * vdoth * vdoth;
+				float fd90 = 0.5 + 1.15 * rough * vdoth * vdoth;
 				float fl = 1.0 + (fd90 - 1.0) * pow(clamp(1.0 - ndotl, 0.0, 1.0), 5.0);
-				float fv = 1.0 + (fd90 - 1.0) * envFresnelPow;
-				float burley = ndotl * fl * fv;
-				float wrapped = max((rawDot + 0.22) / 1.22, 0.0);
-				float diffTerm = mix(wrapped, burley, 0.78);
-				vec3 kD = (vec3(1.0) - F) * (1.0 - metal);
+				float fv = 1.0 + (fd90 - 1.0) * envFresnelPow * (1.0 - rough * 0.65);
+				float burley = min(ndotl * fl * fv, ndotl * 1.12);
+				float wrapped = max((rawDot + 0.28) / 1.28, 0.0);
+				float diffTerm = mix(wrapped, burley, 0.65);
+				vec3 kD = (vec3(1.0) - F * clamp(sr.y, 0.0, 1.0)) * (1.0 - metal);
 				vec3 baseContrib = (albedo * kD * diffTerm + specBrdf) * coatAtten + vec3(coatSpec);
 				if (sss > 0.001) {
 					float wrapSss = max((rawDot + 0.55) / 1.55, 0.0);
@@ -912,7 +1367,7 @@ void main() {
 			if (backRim > 0.001) {
 				vec2 xyDir = normalize(toLightXY + vec2(1e-4));
 				float sideWeight = 0.42 + 0.58 * smoothstep(-0.35, 0.85, dot(N.xy, xyDir));
-				colorAccum += radiance * rimTint * backRim * sideWeight * (rimFresnel * 1.15 + edgeHalo * 0.38);
+				colorAccum += radiance * rimMatColor * backRim * sideWeight * (rimFresnel * 1.15 + edgeHalo * 0.38);
 				if (sss > 0.001) {
 					colorAccum += radiance * sssCol * albedo * sss * backRim * 0.85;
 				}
@@ -925,11 +1380,53 @@ void main() {
 
 		vec3 litSrgb = linearToSrgb(applyToneMap(colorAccum, uToneMapper));
 		rgb = mix(rgb, litSrgb, clamp(uLayerRelightIntensity, 0.0, 1.0));
+	} else if (uHasImpastoSheen == 1 && uHasNormal == 1) {
+		// Persistent flat-mode tactile oil impasto volume from baked Scharr normal + cavity AO
+		// (matches IMPASTO_FLAT_SHEEN_FRAG while keeping srcDataUrl pixels clean across strokes).
+		vec4 nSamp = texture(uNormalTex, layerUv);
+		vec3 rawN = normalize(nSamp.rgb * 2.0 - 1.0);
+		vec3 n = normalize(vec3(uNormalRotMat * rawN.xy, rawN.z));
+		float relief = smoothstep(0.015, 0.14, length(n.xy));
+		if (relief > 0.001) {
+			vec3 L = normalize(vec3(-0.55, -0.62, 0.56));
+			vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
+			float gloss = 0.42;
+			// Zero-bias diffuse centered at L.z so impasto retains the exact value/saturation of flat paint
+			float diff = (dot(n, L) - L.z) * 0.26;
+			float spec = pow(max(0.0, dot(n, H)), mix(20.0, 64.0, gloss)) * (0.035 + 0.095 * gloss);
+			float ao = mix(1.0, clamp(nSamp.a, 0.55, 1.0), 0.58);
+			vec3 specCol = mix(vec3(1.0), rgb, 0.28);
+			rgb = clamp(rgb * (1.0 + diff * relief) * ao + specCol * (spec * relief), 0.0, 1.0);
+		}
 	}
 
-	vec3 blended = applyBlend(bg.rgb, rgb, uBlendMode);
-	vec3 srcComp = mix(rgb, blended, bg.a);
-	vec4 outCol = porterDuffOver(bg, srcComp, alpha);
+	vec4 outCol;
+	if (uBlendMode == 32) {
+		// Erase (Non-destructive Alpha Knockout / Destination-Out)
+		outCol = vec4(bg.rgb, bg.a * (1.0 - alpha));
+	} else if (uBlendMode == 33) {
+		// Behind (Destination-Over — composites strictly behind existing opaque pixels)
+		float finalA = bg.a + alpha * (1.0 - bg.a);
+		vec3 finalRgb = finalA > 1e-5
+			? (bg.rgb * bg.a + rgb * alpha * (1.0 - bg.a)) / finalA
+			: vec3(0.0);
+		outCol = vec4(finalRgb, finalA);
+	} else if (uBlendMode == 34) {
+		// 3D Depth Intersect (Z-Compare against accumulated scene World Depth)
+		float zVis = 1.0;
+		if (uHasSceneDepth == 1) {
+			vec2 sdUv = applyMapUv(layerUv, uDepthUvXform);
+			float myD = (uHasDepth == 1 && inUnitUv(sdUv)) ? texture(uDepthTex, sdUv).r : 0.5;
+			float myWorldD = clamp((1.0 - clamp(uLayerZDepth, 0.0, 1.0)) * 0.65 + myD * 0.35, 0.0, 1.0);
+			vec4 sceneD = texture(uSceneDepthTex, vFboUv);
+			zVis = mix(1.0, smoothstep(-0.025, 0.025, myWorldD - sceneD.r), sceneD.a);
+		}
+		outCol = porterDuffOver(bg, rgb, alpha * zVis);
+	} else {
+		vec3 blended = applyBlend(bg.rgb, rgb, uBlendMode);
+		vec3 srcComp = mix(rgb, blended, bg.a);
+		outCol = porterDuffOver(bg, srcComp, alpha);
+	}
 
 	if (rubylithOverlayA > 0.001) {
 		outCol = porterDuffOver(outCol, vec3(0.88, 0.16, 0.18), rubylithOverlayA);
@@ -1047,6 +1544,9 @@ uniform sampler2D uLayerTex;
 uniform sampler2D uMaskTex;
 uniform sampler2D uDepthTex;
 uniform vec2 uArtboardSize;
+uniform vec4 uFboRect;
+uniform vec4 uLayerSubUv;
+uniform vec4 uMaskSubUv;
 uniform mat3 uLayerMatInv;
 uniform float uOpacity;
 uniform int uHasMask;
@@ -1062,7 +1562,10 @@ uniform vec2 uParallaxOffset;
 
 void main() {
 	vec4 bg = texture(uBackdrop, vFboUv);
-	vec2 artPx = vTopUv * uArtboardSize;
+	vec2 artPx = uFboRect.xy + vTopUv * uFboRect.zw;
+	vec2 invSubSpan = 1.0 / max(uLayerSubUv.zw, vec2(1e-5));
+	vec2 layerGradX = (mat2(uLayerMatInv) * dFdx(artPx)) * invSubSpan;
+	vec2 layerGradY = (mat2(uLayerMatInv) * dFdy(artPx)) * invSubSpan;
 	if (uParallaxEnabled > 0.5) {
 		artPx += uParallaxOffset * (1.0 - uLayerZDepth);
 	}
@@ -1072,9 +1575,14 @@ void main() {
 		return;
 	}
 
-	float a = texture(uLayerTex, layerUv).a * uOpacity;
+	vec2 layerTexUv = (layerUv - uLayerSubUv.xy) / max(uLayerSubUv.zw, vec2(1e-5));
+	float texA = (layerTexUv.x < 0.0 || layerTexUv.x > 1.0 || layerTexUv.y < 0.0 || layerTexUv.y > 1.0)
+		? 0.0
+		: textureGrad(uLayerTex, layerTexUv, layerGradX, layerGradY).a;
+	float a = texA * uOpacity;
 	if (uHasMask == 1 && uMaskMode == 0 && uMaskDisabled == 0) {
-		vec4 ms = texture(uMaskTex, layerUv);
+		vec2 mUv = clamp((layerUv - uMaskSubUv.xy) / max(uMaskSubUv.zw, vec2(1e-5)), vec2(0.0), vec2(1.0));
+		vec4 ms = texture(uMaskTex, mUv);
 		float em = ms.r * ms.a;
 		if (uMaskInverted == 1) em = 1.0 - em;
 		em = mix(1.0, em, clamp(uMaskDensity, 0.0, 1.0));
@@ -1113,6 +1621,7 @@ uniform int uHasDepth;
 uniform int uUseWorldDepth;
 uniform vec2 uResolution;
 uniform vec2 uArtboardSize;
+uniform vec4 uFboRect;
 uniform mat3 uDepthLayerMatInv;
 uniform vec4 uDepthUvXform;
 uniform float uDepthLayerZDepth;
@@ -1163,7 +1672,7 @@ float sampleAlignedDepth(vec2 topUv) {
 		vec2 fboUv = vec2(topUv.x, 1.0 - topUv.y);
 		return texture(uDepthTex, clamp(fboUv, vec2(0.0), vec2(1.0))).r;
 	}
-	vec2 artPx = topUv * uArtboardSize;
+	vec2 artPx = uFboRect.xy + topUv * uFboRect.zw;
 	if (uDepthParallaxEnabled > 0.5) {
 		artPx += uDepthParallaxOffset * (1.0 - uDepthLayerZDepth);
 	}
@@ -1190,7 +1699,8 @@ float sampleAlignedDepth(vec2 topUv) {
 }
 
 void main() {
-	if (uWipeEnabled > 0.5 && vTopUv.x < uWipeX) {
+	float artUvX = (uFboRect.x + vTopUv.x * uFboRect.z) / max(uArtboardSize.x, 1.0);
+	if (uWipeEnabled > 0.5 && artUvX < uWipeX) {
 		vec4 rawOut = texture(uRawTex, vFboUv);
 		if (uOutputPremult == 1) rawOut.rgb *= rawOut.a;
 		fragColor = rawOut;
@@ -1344,27 +1854,52 @@ out vec4 fragColor;
 uniform sampler2D uFinalTex;
 uniform vec2 uViewportPx;
 uniform vec2 uArtboardPx;
+uniform vec4 uFboRect;
 uniform vec2 uPanPx;
 uniform float uZoom;
+uniform float uDpr;
 uniform vec3 uWorkspaceBg;
 uniform float uHasBgColor;
 uniform vec3 uBgColor;
 uniform int uWrapMode;
 uniform int uPixelArtMode;
+uniform int uArtboardCount;
+uniform vec4 uArtboards[16];
+
+vec2 erfApprox(vec2 x) {
+	vec2 s = sign(x);
+	vec2 a = abs(x);
+	x = 1.0 + (0.278393 + (0.230389 + 0.078108 * (a * a)) * a) * a;
+	x *= x;
+	return s - s / (x * x);
+}
+
+// Analytic 2D Gaussian-blurred rectangle shadow (separable erf convolution)
+float boxShadow(vec2 lower, vec2 upper, vec2 point, float sigma) {
+	vec2 query = point - lower;
+	vec2 size = upper - lower;
+	float scale = 1.0 / (1.41421356 * max(sigma, 0.5));
+	vec2 v = 0.5 * (erfApprox(query * scale) - erfApprox((query - size) * scale));
+	return clamp(v.x * v.y, 0.0, 1.0);
+}
 
 // Samples premultiplied artboard FBO cleanly across all zoom levels:
 // <= 100%: trilinear mipmap / linear filtering (zero shimmer)
-// > 100%: analytical sharp-texel anti-aliasing (or pure GL_NEAREST in Pixel Art mode)
-vec4 sampleArtboard(vec2 artUv) {
+// > 100%: analytical sharp-texel anti-aliasing (or 1:1 Retina when uFboRect is frustum-windowed)
+vec4 sampleArtboardPx(vec2 artPx) {
+	vec2 fboUv = (artPx - uFboRect.xy) / max(uFboRect.zw, vec2(1.0));
+	if (fboUv.x < 0.0 || fboUv.x > 1.0 || fboUv.y < 0.0 || fboUv.y > 1.0) {
+		return vec4(0.0);
+	}
 	if (uPixelArtMode == 1) {
-		return texture(uFinalTex, vec2(artUv.x, 1.0 - artUv.y));
+		return texture(uFinalTex, vec2(fboUv.x, 1.0 - fboUv.y));
 	}
 	vec2 fboSize = vec2(textureSize(uFinalTex, 0));
-	float pxPerTexel = uZoom * (uArtboardPx.x / max(fboSize.x, 1.0));
+	float pxPerTexel = uZoom * (uFboRect.z / max(fboSize.x, 1.0));
 	if (pxPerTexel <= 1.05) {
-		return texture(uFinalTex, vec2(artUv.x, 1.0 - artUv.y));
+		return texture(uFinalTex, vec2(fboUv.x, 1.0 - fboUv.y));
 	}
-	vec2 texelPos = artUv * fboSize;
+	vec2 texelPos = fboUv * fboSize;
 	vec2 p = texelPos - 0.5;
 	vec2 i = floor(p);
 	vec2 f = p - i;
@@ -1372,6 +1907,10 @@ vec4 sampleArtboard(vec2 artUv) {
 	vec2 halfTexel = 0.5 / max(fboSize, vec2(1.0));
 	vec2 sharpUv = clamp((i + 0.5 + aa) / max(fboSize, vec2(1.0)), halfTexel, 1.0 - halfTexel);
 	return texture(uFinalTex, vec2(sharpUv.x, 1.0 - sharpUv.y));
+}
+
+vec4 sampleArtboard(vec2 artUv) {
+	return sampleArtboardPx(artUv * uArtboardPx);
 }
 
 void main() {
@@ -1383,6 +1922,62 @@ void main() {
 	float checker = mod(cell.x + cell.y, 2.0);
 	vec3 checkCol = mix(vec3(0.84, 0.84, 0.84), vec3(0.94, 0.94, 0.94), checker);
 	vec3 artBg = uHasBgColor > 0.5 ? uBgColor : checkCol;
+
+	if (uArtboardCount > 1) {
+		bool insideAny = false;
+		for (int idx = 0; idx < 16; idx++) {
+			if (idx >= uArtboardCount) break;
+			vec4 ab = uArtboards[idx];
+			if (
+				artPx.x >= ab.x &&
+				artPx.y >= ab.y &&
+				artPx.x <= ab.x + ab.z &&
+				artPx.y <= ab.y + ab.w
+			) {
+				insideAny = true;
+				break;
+			}
+		}
+		if (insideAny) {
+			vec4 comp = sampleArtboardPx(artPx);
+			vec3 outRgb = comp.rgb + artBg * (1.0 - comp.a);
+			fragColor = vec4(outRgb, 1.0);
+			return;
+		}
+		float dpr = max(uDpr, 1.0);
+		float cssZoom = uZoom / dpr;
+		float bgLuma = dot(uWorkspaceBg, vec3(0.2126, 0.7152, 0.0722));
+		bool isLightWell = bgLuma > 0.5;
+		float maxShadow = 0.0;
+		float maxHairline = 0.0;
+		vec2 pCss = artPx * cssZoom;
+		for (int idx = 0; idx < 16; idx++) {
+			if (idx >= uArtboardCount) break;
+			vec4 ab = uArtboards[idx];
+			vec2 lo = ab.xy * cssZoom;
+			vec2 hi = (ab.xy + ab.zw) * cssZoom;
+			vec2 cl = clamp(pCss, lo, hi);
+			float ed = max(abs(pCss.x - cl.x), abs(pCss.y - cl.y));
+			maxHairline = max(maxHairline, 1.0 - smoothstep(0.55, 1.25, ed));
+			float cS = boxShadow(lo + vec2(0.0, 1.5), hi + vec2(0.0, 1.5), pCss, 2.5);
+			float aS = boxShadow(
+				lo + vec2(0.0, isLightWell ? 6.0 : 8.0),
+				hi + vec2(0.0, isLightWell ? 6.0 : 8.0),
+				pCss,
+				isLightWell ? 13.0 : 18.0
+			);
+			float sA = isLightWell
+				? clamp(cS * 0.06 + aS * 0.09, 0.0, 0.15)
+				: clamp(cS * 0.24 + aS * 0.42, 0.0, 0.62);
+			maxShadow = max(maxShadow, sA);
+		}
+		vec3 shadowTint = isLightWell ? vec3(0.14, 0.11, 0.09) : vec3(0.02, 0.015, 0.01);
+		vec3 col = mix(uWorkspaceBg, shadowTint, maxShadow);
+		vec3 frameTint = isLightWell ? vec3(0.16, 0.12, 0.09) : vec3(0.94, 0.90, 0.86);
+		col = mix(col, frameTint, maxHairline * (isLightWell ? 0.13 : 0.08));
+		fragColor = vec4(col, 1.0);
+		return;
+	}
 
 	bool outside =
 		artPx.x < 0.0 || artPx.y < 0.0 || artPx.x > uArtboardPx.x || artPx.y > uArtboardPx.y;
@@ -1402,11 +1997,38 @@ void main() {
 			fragColor = vec4(mix(uWorkspaceBg, ghostRgb, 0.82), 1.0);
 			return;
 		}
-		// Subtle drop shadow around artboard
-		vec2 clamped = clamp(artPx, vec2(0.0), uArtboardPx);
-		float d = length((artPx - clamped) * uZoom);
-		float shadow = exp(-d * 0.065) * 0.35;
-		fragColor = vec4(uWorkspaceBg * (1.0 - shadow), 1.0);
+		// Theme-aware directional Gaussian paper elevation shadow + crisp 1px artboard hairline
+		float dpr = max(uDpr, 1.0);
+		float cssZoom = uZoom / dpr;
+		vec2 artSizeCss = uArtboardPx * cssZoom;
+		vec2 pCss = artPx * cssZoom;
+		vec2 clampedCss = clamp(pCss, vec2(0.0), artSizeCss);
+		vec2 deltaCss = pCss - clampedCss;
+		float edgeDist = max(abs(deltaCss.x), abs(deltaCss.y));
+		float hairline = 1.0 - smoothstep(0.55, 1.25, edgeDist);
+
+		float bgLuma = dot(uWorkspaceBg, vec3(0.2126, 0.7152, 0.0722));
+		bool isLightWell = bgLuma > 0.5;
+
+		float contact = boxShadow(vec2(0.0, 1.5), artSizeCss + vec2(0.0, 1.5), pCss, 2.5);
+		float ambient = boxShadow(
+			vec2(0.0, isLightWell ? 6.0 : 8.0),
+			artSizeCss + vec2(0.0, isLightWell ? 6.0 : 8.0),
+			pCss,
+			isLightWell ? 13.0 : 18.0
+		);
+
+		vec3 shadowTint = isLightWell ? vec3(0.14, 0.11, 0.09) : vec3(0.02, 0.015, 0.01);
+		float shadowAlpha = isLightWell
+			? clamp(contact * 0.06 + ambient * 0.09, 0.0, 0.15)
+			: clamp(contact * 0.24 + ambient * 0.42, 0.0, 0.62);
+		vec3 col = mix(uWorkspaceBg, shadowTint, shadowAlpha);
+
+		vec3 frameTint = isLightWell ? vec3(0.16, 0.12, 0.09) : vec3(0.94, 0.90, 0.86);
+		float frameAlpha = isLightWell ? 0.13 : 0.08;
+		col = mix(col, frameTint, hairline * frameAlpha);
+
+		fragColor = vec4(col, 1.0);
 		return;
 	}
 
@@ -1481,30 +2103,7 @@ uniform vec2 uFboTexelSize;
 uniform int uBlendMode;
 uniform float uOpacity;
 
-float blendOverlayCh(float b, float s) {
-	return b < 0.5 ? (2.0 * b * s) : (1.0 - 2.0 * (1.0 - b) * (1.0 - s));
-}
-
-float blendSoftLightCh(float b, float s) {
-	return s < 0.5
-		? b - (1.0 - 2.0 * s) * b * (1.0 - b)
-		: b + (2.0 * s - 1.0) * (sqrt(max(b, 0.0)) - b);
-}
-
-vec3 applyFxBlend(vec3 b, vec3 s, int mode) {
-	if (mode == 1) return b * s;
-	if (mode == 2) return 1.0 - (1.0 - b) * (1.0 - s);
-	if (mode == 3) return vec3(blendOverlayCh(b.r, s.r), blendOverlayCh(b.g, s.g), blendOverlayCh(b.b, s.b));
-	if (mode == 4) return min(b, s);
-	if (mode == 5) return max(b, s);
-	if (mode == 6) return clamp(b / max(1.0 - s, vec3(0.001)), 0.0, 1.0);
-	if (mode == 7) return 1.0 - clamp((1.0 - b) / max(s, vec3(0.001)), 0.0, 1.0);
-	if (mode == 8) return vec3(blendOverlayCh(s.r, b.r), blendOverlayCh(s.g, b.g), blendOverlayCh(s.b, b.b));
-	if (mode == 9) return vec3(blendSoftLightCh(b.r, s.r), blendSoftLightCh(b.g, s.g), blendSoftLightCh(b.b, s.b));
-	if (mode == 10) return abs(b - s);
-	if (mode == 11) return b + s - 2.0 * b * s;
-	return s;
-}
+${BLEND_ENGINE_GLSL}
 
 float sampleAlphaClamped(vec2 uv) {
 	if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 0.0;
@@ -1594,7 +2193,19 @@ void main() {
 		fragColor = bg;
 		return;
 	}
-	vec3 blended = applyFxBlend(bg.rgb, layerRgb, uBlendMode);
+	if (uBlendMode == 32) {
+		fragColor = vec4(bg.rgb, bg.a * (1.0 - alpha));
+		return;
+	}
+	if (uBlendMode == 33) {
+		float finalA = bg.a + alpha * (1.0 - bg.a);
+		vec3 finalRgb = finalA > 1e-5
+			? (bg.rgb * bg.a + layerRgb * alpha * (1.0 - bg.a)) / finalA
+			: vec3(0.0);
+		fragColor = vec4(finalRgb, finalA);
+		return;
+	}
+	vec3 blended = applyBlend(bg.rgb, layerRgb, uBlendMode);
 	vec3 srcComp = mix(layerRgb, blended, bg.a);
 	float finalA = alpha + bg.a * (1.0 - alpha);
 	vec3 finalRgb = finalA > 1e-5

@@ -21,6 +21,24 @@ export interface AlphaMaskBuffer {
 }
 
 /**
+ * Maps Photoshop-standard Ctrl/Cmd + modifier clicks on layer or mask thumbnails
+ * to selection boolean ops. Returns `null` when Ctrl/Cmd is not held so plain,
+ * Shift-only, and Alt-only clicks retain their layer/mask behavior.
+ */
+export function resolveThumbSelectionOp(ev: {
+	ctrlKey: boolean
+	metaKey: boolean
+	shiftKey: boolean
+	altKey: boolean
+}): SelectionBooleanOp | null {
+	if (!ev.ctrlKey && !ev.metaKey) return null
+	if (ev.shiftKey && ev.altKey) return 'intersect'
+	if (ev.shiftKey) return 'add'
+	if (ev.altKey) return 'subtract'
+	return 'replace'
+}
+
+/**
  * Pure boolean operation on two equal-sized 8-bit selection alpha buffers.
  * Matches Photoshop selection math: Add = max, Subtract = clamp(a - b), Intersect = min.
  */

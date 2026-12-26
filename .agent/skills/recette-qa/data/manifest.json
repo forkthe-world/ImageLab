@@ -1,0 +1,25 @@
+{
+	"schemaVersion": "1.0.0",
+	"project": "ImageLab",
+	"targetRelease": "Alpha 0.1.0",
+	"updatedAt": "2026-12-25",
+	"releaseGates": {
+		"maxP0Failures": 0,
+		"minP0PassRatePct": 100,
+		"minP1PassRatePct": 95,
+		"requireZeroUnmappedCodebaseItems": true,
+		"requireZeroOrphanNeeds": true
+	},
+	"files": [
+		"01-shell-navigation.json",
+		"02-compose-viewport.json",
+		"03-compose-layers-fx.json",
+		"04-compose-brushes-vector.json",
+		"05-compose-color-darkroom.json",
+		"06-generate-ai-sprites.json",
+		"07-shoot-tether.json",
+		"08-io-history-desktop-sec.json",
+		"09-vector-studio.json"
+	]
+}
+

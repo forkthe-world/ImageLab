@@ -296,7 +296,7 @@ export function ToneCurveEditor({
 
 				<div className="flex items-center gap-1.5">
 					{activeModLabel && (
-						<span className="border-accent/40 bg-accent/15 text-accent rounded border px-1 py-px text-[8.5px] font-semibold tracking-wide">
+						<span className="border-transparent bg-accent/15 text-accent rounded border px-1 py-px text-[8.5px] font-semibold tracking-wide">
 							{activeModLabel}
 						</span>
 					)}
@@ -308,10 +308,22 @@ export function ToneCurveEditor({
 					<button
 						type="button"
 						disabled={!hasAnyEdit}
-						title="Reset all tone curves to linear"
-						aria-label="Reset tone curves"
-						onClick={() => {
-							onChange(createIdentityToneCurveSet())
+						title="Reset active channel to linear (Shift+Click: reset all channels)"
+						aria-label={`Reset ${channel.toUpperCase()} tone curve`}
+						onClick={(e) => {
+							if (e.shiftKey) {
+								onChange(createIdentityToneCurveSet())
+							} else {
+								const next = {
+									...safeCurves,
+									[channel]: [
+										{ x: 0, y: 0 },
+										{ x: 1, y: 1 }
+									]
+								}
+								onChange(next)
+							}
+							setActivePtIdx(null)
 							onCommit()
 						}}
 						className="hover:bg-hover text-ink-muted hover:text-ink rounded p-0.5 disabled:opacity-35"

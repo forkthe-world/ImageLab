@@ -2,7 +2,15 @@
 // -----------------------------
 // Description: Pure prompt constructors for alpha generation, layer decomposition, cutouts, and dense perception.
 
-import type { BrandKit, IntrinsicPbrMapKind, Light3D, ReferenceSlot, ResolutionTier } from './types'
+import type {
+	BrandKit,
+	DepthFxSettings,
+	IntrinsicPbrMapKind,
+	Light3D,
+	ReferenceSlot,
+	RelightSettings,
+	ResolutionTier
+} from './types'
 
 export function appendBrandAndRefHints(
 	prompt: string,
@@ -122,25 +130,108 @@ export function summarizeRelightLights(lights: Light3D[]): string {
 		return v === 'mid' && h === 'center' ? 'center-front' : `${v}-${h}`
 	}
 	return active
-		.map(
-			(l) =>
-				`${l.name} (${l.kind} at ${posDesc(l.x, l.y)}, Z=${l.z.toFixed(2)}, color ${l.color}, intensity ${l.intensity.toFixed(1)})`
-		)
+		.map((l) => {
+			const specNote = l.specular > 0.05 ? `, specular ${l.specular.toFixed(1)}` : ', matte diffuse'
+			const falloffNote =
+				l.radius < 1.15 ? ', tight hard beam' : l.radius > 1.65 ? ', soft wide falloff' : ''
+			return `${l.name} (${l.kind} at ${posDesc(l.x, l.y)}, Z=${l.z.toFixed(2)}, color ${l.color}, intensity ${l.intensity.toFixed(1)}${falloffNote}${specNote})`
+		})
 		.join('; ')
+}
+
+export function summarizeRelightScene(relight: RelightSettings, depthFx?: DepthFxSettings): string {
+	const parts: string[] = []
+	const lightsStr = summarizeRelightLights(relight.lights)
+	if (lightsStr) parts.push(`Lights: ${lightsStr}`)
+
+	const amb = relight.ambientIntensity
+	const ambDesc =
+		amb <= 0.18
+			? 'very dark low-key shadows'
+			: amb <= 0.32
+				? 'moody medium-dark shadows'
+				: amb >= 0.55
+					? 'bright high-key ambient fill'
+					: 'balanced studio ambient fill'
+	parts.push(`Ambient: ${ambDesc} (${amb.toFixed(2)}, ${relight.ambientColor})`)
+
+	const rough = relight.roughness
+	const roughDesc = rough >= 0.68 ? 'matte' : rough >= 0.38 ? 'satin' : 'glossy'
+	const matBits = [`${roughDesc} finish (roughness ${rough.toFixed(2)})`]
+	if ((relight.metallic ?? 0) > 0.05) {
+		matBits.push(`metallic reflectance ${(relight.metallic ?? 0).toFixed(2)}`)
+	}
+	if ((relight.clearcoat ?? 0) > 0.02) {
+		matBits.push(
+			`glossy clearcoat glaze ${(relight.clearcoat ?? 0).toFixed(2)} (coat roughness ${(relight.clearcoatRoughness ?? 0.15).toFixed(2)})`
+		)
+	}
+	if ((relight.subsurface ?? 0) > 0.05) {
+		matBits.push(
+			`subsurface translucency ${(relight.subsurface ?? 0).toFixed(2)} tinted ${relight.subsurfaceColor ?? '#ff6b4a'} through skin/thin edges`
+		)
+	}
+	if ((relight.microBump ?? 0) > 0.05) {
+		matBits.push(`crisp surface micro-texture detail ${(relight.microBump ?? 0).toFixed(2)}`)
+	}
+	parts.push(`Surface: ${matBits.join(', ')}`)
+
+	const shadowBits: string[] = []
+	if (relight.castShadows !== false) {
+		shadowBits.push(
+			`cast shadows (strength ${(relight.shadowStrength ?? 0.45).toFixed(2)}, softness ${(relight.shadowSoftness ?? 0.6).toFixed(2)})`
+		)
+	}
+	if ((relight.selfShadowStrength ?? 0) > 0.05) {
+		shadowBits.push(
+			`self-shadowing across facial/surface relief ${(relight.selfShadowStrength ?? 0).toFixed(2)}`
+		)
+	}
+	if ((relight.ssaoStrength ?? 0) > 0.05) {
+		shadowBits.push(
+			`deep contact ambient occlusion (SSAO ${(relight.ssaoStrength ?? 0).toFixed(2)}) in folds, hair, and crevices`
+		)
+	}
+	if (shadowBits.length > 0) parts.push(`Shadows & Occlusion: ${shadowBits.join(', ')}`)
+
+	if (depthFx?.dofEnabled) {
+		parts.push(
+			`Camera DoF: shallow bokeh blur (${Math.round(depthFx.maxBlurPx)}px) focused at depth ${depthFx.focusDepth.toFixed(2)}`
+		)
+	}
+	if (depthFx?.fogEnabled && depthFx.fogDensity > 0.02) {
+		parts.push(
+			`Atmosphere: depth fog density ${depthFx.fogDensity.toFixed(2)} tinted ${depthFx.fogColor}`
+		)
+	}
+
+	return parts.join(' | ')
 }
 
 export function buildRelightPolishPrompt(
 	note?: string,
-	options: { padded?: boolean; hasUnlitReference?: boolean } = {}
+	options: {
+		padded?: boolean
+		hasUnlitReference?: boolean
+		userPrompt?: string
+		lockBackground?: boolean
+	} = {}
 ): string {
-	const extra = note?.trim() ? ` Active virtual light setup: ${note.trim()}.` : ''
+	const extra = note?.trim() ? ` Scene lighting & material parameters: ${note.trim()}.` : ''
 	const refClause = options.hasUnlitReference
-		? ' Reference 1 provides the original unlit photograph for crisp subject identity, skin/fabric texture, and geometry; use the main input GPU-relit composite as the authoritative new lighting & color-temperature guide.'
+		? ' The main input image is the STRICT, AUTHORITATIVE lighting, shadow-depth, contrast, and light-falloff blueprint — match its exact dark shadow zones, dramatic key falloff, and shadow brightness without brightening or flattening shadows. Reference 1 is provided ONLY for fine facial/subject identity, pores, hair/fabric micro-texture, and unlit base pigment hues — NEVER copy Reference 1’s flat shadowless lighting or bright exposure.'
+		: ''
+	const lockBg = options.lockBackground !== false
+	const bgClause = lockBg
+		? ' Keep the background’s underlying material and unlit wall hue faithful without inventing unrelated colors, while strictly preserving every dark shadow falloff, vignette, and spotlight pool cast onto the background in the main input.'
+		: ''
+	const steeringClause = options.userPrompt?.trim()
+		? ` User art direction (highest priority): ${options.userPrompt.trim()}.`
 		: ''
 	const paddingClause = options.padded
 		? ' Preserve any outer transparent padding bars untouched without zooming or cropping.'
 		: ''
-	return `Re-illuminate this photograph physically so the active virtual light setup is the SOLE illumination source.${refClause} Completely erase any residual conflicting shadows, overhead lamp hotspots, or specular highlights from the original room lighting, and synthesize physically grounded new cast shadows opposite the virtual light directions, soft contact shadows, multi-bounce global illumination, and cohesive glossy inter-reflections. Preserve exact subject identity, geometry, camera framing, palette, and typography.${extra}${paddingClause}`
+	return `Re-illuminate this photograph physically so the final render matches every lighting, shadow, occlusion, and material nuance of the main GPU-relit input with photorealistic fidelity.${refClause} Completely erase any residual conflicting shadows or overhead lamp hotspots from the original room lighting, and refine the main input’s directional cast shadows, soft contact shadows, crevice ambient occlusion, subsurface scattering, and natural multi-bounce global illumination while honoring the specified material finish without artificial plastic shine.${bgClause} Preserve exact subject identity, geometry, camera framing, palette, and typography.${extra}${steeringClause}${paddingClause}`
 }
 
 export function buildPerceptionPrompt(

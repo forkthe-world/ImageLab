@@ -4,6 +4,7 @@
 // as a new visible layer directly above the source layer(s) while hiding the originals.
 
 import { DEFAULT_ADJUSTMENTS } from './demoProjects'
+import { type LayerBox, remapPerceptionTransformBetweenBoxes } from './perceptionAlign'
 import type { Layer } from './types'
 
 export function insertAiFilterLayerAbove(
@@ -110,4 +111,105 @@ export function buildDerivedAiFilterLayer(
 		...(source.colorTag ? { colorTag: source.colorTag } : {}),
 		...(params.aiMeta ? { aiMeta: params.aiMeta } : {})
 	}
+}
+
+/**
+ * Collects existing 3D perception maps (normals, depth, segmentation, PBR) from the active
+ * document's layers and remaps their UV transforms onto a full-artboard derived layer
+ * (such as `NB3 Render Polish`) so AI relight polishing never erases the scene's normal/depth maps.
+ */
+export function collectInheritedArtboardPerception(
+	layers: ReadonlyArray<Layer>,
+	selectedLayerId: string | null,
+	docWidth: number,
+	docHeight: number
+): Partial<Layer['perception']> {
+	const toBox: LayerBox = {
+		x: 0,
+		y: 0,
+		width: docWidth,
+		height: docHeight,
+		scaleX: 1,
+		scaleY: 1,
+		rotation: 0
+	}
+
+	// Candidate priority: selected layer -> topmost visible layers -> any remaining layers
+	const selected = selectedLayerId ? layers.find((l) => l.id === selectedLayerId) : undefined
+	const visibleTopDown = [...layers].reverse().filter((l) => l.visible && l.id !== selected?.id)
+	const hiddenTopDown = [...layers].reverse().filter((l) => !l.visible && l.id !== selected?.id)
+	const ordered: Layer[] = [...(selected ? [selected] : []), ...visibleTopDown, ...hiddenTopDown]
+
+	const makeFromBox = (src: Layer): LayerBox => ({
+		x: src.x,
+		y: src.y,
+		width: src.width,
+		height: src.height,
+		scaleX: src.scaleX,
+		scaleY: src.scaleY,
+		rotation: src.rotation
+	})
+
+	const out: Partial<Layer['perception']> = {}
+
+	const normSrc = ordered.find((l) => Boolean(l.perception.normalDataUrl))
+	if (normSrc?.perception.normalDataUrl) {
+		out.normalDataUrl = normSrc.perception.normalDataUrl
+		const remapped = remapPerceptionTransformBetweenBoxes(
+			makeFromBox(normSrc),
+			toBox,
+			normSrc.perception.normalTransform
+		)
+		if (remapped) out.normalTransform = remapped
+	}
+
+	const depthSrc = ordered.find((l) => Boolean(l.perception.depthDataUrl))
+	if (depthSrc?.perception.depthDataUrl) {
+		out.depthDataUrl = depthSrc.perception.depthDataUrl
+		const remapped = remapPerceptionTransformBetweenBoxes(
+			makeFromBox(depthSrc),
+			toBox,
+			depthSrc.perception.depthTransform
+		)
+		if (remapped) out.depthTransform = remapped
+	}
+
+	const segSrc = ordered.find((l) => Boolean(l.perception.segmentationDataUrl))
+	if (segSrc?.perception.segmentationDataUrl) {
+		out.segmentationDataUrl = segSrc.perception.segmentationDataUrl
+		const remapped = remapPerceptionTransformBetweenBoxes(
+			makeFromBox(segSrc),
+			toBox,
+			segSrc.perception.segmentationTransform
+		)
+		if (remapped) out.segmentationTransform = remapped
+	}
+
+	const albedoSrc = ordered.find((l) => Boolean(l.perception.albedoDataUrl))
+	if (albedoSrc?.perception.albedoDataUrl) {
+		out.albedoDataUrl = albedoSrc.perception.albedoDataUrl
+		const remapped = remapPerceptionTransformBetweenBoxes(
+			makeFromBox(albedoSrc),
+			toBox,
+			albedoSrc.perception.albedoTransform
+		)
+		if (remapped) out.albedoTransform = remapped
+	}
+
+	const roughSrc = ordered.find((l) => Boolean(l.perception.roughnessDataUrl))
+	if (roughSrc?.perception.roughnessDataUrl)
+		out.roughnessDataUrl = roughSrc.perception.roughnessDataUrl
+
+	const metalSrc = ordered.find((l) => Boolean(l.perception.metallicDataUrl))
+	if (metalSrc?.perception.metallicDataUrl)
+		out.metallicDataUrl = metalSrc.perception.metallicDataUrl
+
+	const aoSrc = ordered.find((l) => Boolean(l.perception.aoDataUrl))
+	if (aoSrc?.perception.aoDataUrl) out.aoDataUrl = aoSrc.perception.aoDataUrl
+
+	const emissiveSrc = ordered.find((l) => Boolean(l.perception.emissiveDataUrl))
+	if (emissiveSrc?.perception.emissiveDataUrl)
+		out.emissiveDataUrl = emissiveSrc.perception.emissiveDataUrl
+
+	return out
 }

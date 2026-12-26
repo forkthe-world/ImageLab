@@ -24,7 +24,7 @@ export function SmartBreadcrumbBar({
 	return (
 		<nav
 			aria-label="Smart Container isolation"
-			className="floating-panel border-accent/55 bg-panel/95 absolute top-7 left-1/2 z-30 flex max-w-[calc(100%-3rem)] -translate-x-1/2 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] shadow-lg backdrop-blur-sm select-none"
+			className="floating-panel border-border-strong bg-panel/95 absolute top-7 left-1/2 z-30 flex max-w-[calc(100%-3rem)] -translate-x-1/2 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] shadow-lg backdrop-blur-sm select-none"
 		>
 			<Box className="text-accent h-3.5 w-3.5 shrink-0" aria-hidden="true" />
 

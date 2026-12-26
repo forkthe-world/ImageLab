@@ -1,3 +1,4 @@
+import { isDockPanelOpen, saveDockLayoutToStorage, type DockLayoutState } from '../lib/dockLayout'
 import {
 	commitDeltaHistory,
 	computeHistoryDelta,
@@ -13,8 +14,10 @@ import {
 	createInitialTimelineFromSnapshot,
 	deriveProceduralFeatureFromTransition,
 	evaluateProceduralTimeline,
+	isPureVisibilityOrToggleTransition,
 	patchFeatureInPlaceFromTransition,
-	recordFeatureAtRollback
+	recordFeatureAtRollback,
+	syncVisibilityToggleIntoTimeline
 } from '../lib/proceduralTimeline'
 import type {
 	ApiSettings,
@@ -41,7 +44,8 @@ export const DEFAULT_SETTINGS: ApiSettings = {
 	webSearchEnabled: false,
 	spendConfirmThresholdUsd: 0.25,
 	colorScheme: 'light',
-	locale: 'en'
+	locale: 'en',
+	keymapMode: 'auto'
 }
 
 export function loadInitialSettings(): ApiSettings {
@@ -157,7 +161,14 @@ export function pushDocHistory(
 			: prevCommittedSnap
 		const nowIso = new Date().toISOString()
 
-		if (baseTimeline.editingFeatureId) {
+		if (isPureVisibilityOrToggleTransition(prevCanvasSnap, rawNextSnap)) {
+			const syncedTimeline = syncVisibilityToggleIntoTimeline(
+				baseTimeline,
+				prevCanvasSnap,
+				rawNextSnap
+			)
+			finalDoc = { ...finalDoc, timeline: syncedTimeline }
+		} else if (baseTimeline.editingFeatureId) {
 			const patched = patchFeatureInPlaceFromTransition(
 				baseTimeline,
 				baseTimeline.editingFeatureId,
@@ -294,4 +305,22 @@ export function getSelectedLayerIds(state: StudioState): string[] {
 		state.selectedLayerIds,
 		doc.selectedLayerId
 	)
+}
+
+export function syncDockDerived(layout: DockLayoutState, persist = true) {
+	if (persist) saveDockLayoutToStorage(layout)
+	return {
+		dockLayout: layout,
+		leftPanelOpen:
+			!layout.zenMode &&
+			!layout.docksHidden &&
+			layout.left.mode !== 'hidden' &&
+			layout.left.groups.length > 0,
+		rightPanelOpen:
+			!layout.zenMode &&
+			!layout.docksHidden &&
+			layout.right.mode !== 'hidden' &&
+			layout.right.groups.length > 0,
+		scopesOpen: isDockPanelOpen(layout, 'scopes')
+	}
 }

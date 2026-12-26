@@ -27,6 +27,13 @@ import {
 	isPsdFileName,
 	psdBlendModeToImageLab
 } from '../psdInterop'
+import {
+	createDefaultFxItem,
+	type BevelFxItem,
+	type ColorOverlayFxItem,
+	type DropShadowFxItem,
+	type StrokeFxItem
+} from '../layerFx/fxSchema'
 import type { BlendMode, StudioDocument } from '../types'
 
 function makeSolidPngDataUrl(
@@ -382,6 +389,160 @@ describe('psdInterop — Layered PSD Import & Export', () => {
 		const importedTransparent = importPsdToDocument(psdTransparent, 'Transparent.psd')
 		assert.equal(importedTransparent.layers.length, 1)
 		assert.equal(importedTransparent.layers[0]!.name, 'Paint Layer 1')
+	})
+
+	it('round-trips Layer Styles v2 (multi-instance shadows/strokes/overlays, bevel, satin, glows, fillOpacity, Blend If)', async () => {
+		const fgUrl = makeSolidPngDataUrl(12, 12, 196, 104, 30, 255)
+		const ds1 = {
+			...(createDefaultFxItem('drop-shadow', 'ds-1') as DropShadowFxItem),
+			color: '#1b1410',
+			distance: 10,
+			size: 16,
+			opacity: 0.4
+		}
+		const ds2 = {
+			...(createDefaultFxItem('drop-shadow', 'ds-2') as DropShadowFxItem),
+			color: '#3a2214',
+			distance: 24,
+			size: 32,
+			opacity: 0.25,
+			useGlobalLight: false,
+			angle: 60
+		}
+		const st1 = {
+			...(createDefaultFxItem('stroke', 'st-1') as StrokeFxItem),
+			color: '#f8f4ed',
+			size: 6,
+			position: 'outside' as const
+		}
+		const st2 = {
+			...(createDefaultFxItem('stroke', 'st-2') as StrokeFxItem),
+			color: '#c4681e',
+			size: 2,
+			position: 'inside' as const
+		}
+		const co1 = {
+			...(createDefaultFxItem('color-overlay', 'co-1') as ColorOverlayFxItem),
+			color: '#d49d3b',
+			opacity: 0.5
+		}
+		const bv = {
+			...(createDefaultFxItem('bevel', 'bv-1') as BevelFxItem),
+			style: 'emboss' as const,
+			technique: 'chisel-hard' as const,
+			depth: 1.5,
+			size: 8
+		}
+		const doc: StudioDocument = {
+			id: 'doc_psd_fx',
+			name: 'FX RoundTrip',
+			formatVersion: 1,
+			width: 12,
+			height: 12,
+			aspectRatio: '1:1',
+			backgroundColor: '#f9f6f1',
+			layers: [
+				{
+					id: 'l_styled',
+					name: 'Styled Badge',
+					kind: 'raster',
+					visible: true,
+					locked: false,
+					opacity: 0.9,
+					fillOpacity: 0.35,
+					blendMode: 'normal',
+					blendOptions: {
+						transparencyShapesLayer: false,
+						blendIf: {
+							gray: {
+								srcMin: 20,
+								srcMinFeather: 60,
+								srcMaxFeather: 210,
+								srcMax: 245,
+								dstMin: 10,
+								dstMinFeather: 40,
+								dstMaxFeather: 220,
+								dstMax: 250
+							},
+							red: {
+								srcMin: 50,
+								srcMinFeather: 50,
+								srcMaxFeather: 255,
+								srcMax: 255,
+								dstMin: 0,
+								dstMinFeather: 0,
+								dstMaxFeather: 255,
+								dstMax: 255
+							}
+						}
+					},
+					effects: {
+						enabled: true,
+						items: [
+							ds1,
+							ds2,
+							createDefaultFxItem('inner-shadow', 'is-1'),
+							createDefaultFxItem('outer-glow', 'og-1'),
+							createDefaultFxItem('inner-glow', 'ig-1'),
+							bv,
+							createDefaultFxItem('satin', 'sa-1'),
+							co1,
+							createDefaultFxItem('gradient-overlay', 'go-1'),
+							createDefaultFxItem('pattern-overlay', 'po-1'),
+							st1,
+							st2
+						]
+					},
+					x: 0,
+					y: 0,
+					width: 12,
+					height: 12,
+					scaleX: 1,
+					scaleY: 1,
+					rotation: 0,
+					zDepth: 0.5,
+					srcDataUrl: fgUrl,
+					maskInverted: false,
+					maskFeather: 0,
+					adjustments: { ...DEFAULT_ADJUSTMENTS },
+					perception: {}
+				}
+			],
+			selectedLayerId: 'l_styled',
+			relight: defaultRelight(),
+			depthFx: defaultDepthFx(),
+			references: [],
+			brandKit: { swatches: [], fonts: [] },
+			conversation: [],
+			history: [],
+			historyIndex: -1,
+			modifiedAt: Date.now()
+		}
+
+		const psdBytes = await exportDocumentToPsd(doc, { includeBackground: false })
+		const imported = importPsdToDocument(psdBytes, 'FX_RoundTrip.psd')
+		const styled = imported.layers.find((l) => l.name === 'Styled Badge')
+		assert.ok(styled)
+		assert.ok(Math.abs((styled.fillOpacity ?? 1) - 0.35) < 0.02)
+		assert.equal(styled.blendOptions?.transparencyShapesLayer, false)
+		assert.deepEqual(styled.blendOptions?.blendIf?.gray, doc.layers[0]!.blendOptions!.blendIf!.gray)
+		assert.deepEqual(styled.blendOptions?.blendIf?.red, doc.layers[0]!.blendOptions!.blendIf!.red)
+
+		const items = styled.effects?.items ?? []
+		assert.equal(items.filter((i) => i.kind === 'drop-shadow').length, 2)
+		assert.equal(items.filter((i) => i.kind === 'inner-shadow').length, 1)
+		assert.equal(items.filter((i) => i.kind === 'outer-glow').length, 1)
+		assert.equal(items.filter((i) => i.kind === 'inner-glow').length, 1)
+		assert.equal(items.filter((i) => i.kind === 'bevel').length, 1)
+		assert.equal(items.filter((i) => i.kind === 'satin').length, 1)
+		assert.equal(items.filter((i) => i.kind === 'color-overlay').length, 1)
+		assert.equal(items.filter((i) => i.kind === 'gradient-overlay').length, 1)
+		assert.equal(items.filter((i) => i.kind === 'pattern-overlay').length, 1)
+		assert.equal(items.filter((i) => i.kind === 'stroke').length, 2)
+
+		const outBevel = items.find((i) => i.kind === 'bevel') as BevelFxItem
+		assert.equal(outBevel.style, 'emboss')
+		assert.equal(outBevel.technique, 'chisel-hard')
 	})
 })
 

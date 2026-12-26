@@ -13,6 +13,20 @@ export interface PaletteCommand {
 
 export const PALETTE_COMMANDS: PaletteCommand[] = [
 	{
+		id: 'toggle-outline-view',
+		label: 'View: Outline View (Vector Wireframe)',
+		keywords: ['outline', 'wireframe', 'vector', 'fil de fer', 'view', 'skeleton'],
+		shortcut: 'Ctrl+Y',
+		category: 'view'
+	},
+	{
+		id: 'toggle-pixel-preview',
+		label: 'View: Pixel Preview (1×)',
+		keywords: ['pixel', 'preview', 'apercu', '1x', 'grid', 'vector', 'view'],
+		shortcut: 'Alt+Ctrl+Y',
+		category: 'view'
+	},
+	{
 		id: 'explode',
 		label: 'AI: Explode Scene into 3–6 Layers',
 		keywords: ['explode', 'decompose', 'layers', 'split', 'ai'],
@@ -90,6 +104,157 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
 		keywords: ['invert', 'selection', 'flip', 'marquee'],
 		shortcut: 'Ctrl+Shift+I',
 		category: 'tool'
+	},
+	{
+		id: 'filter-gallery',
+		label: 'Filter Gallery… (42 Live GPU Filters)',
+		keywords: [
+			'filter',
+			'gallery',
+			'blur',
+			'sharpen',
+			'distort',
+			'stylize',
+			'pixel',
+			'kuwahara',
+			'glass',
+			'halation',
+			'crt',
+			'watercolor',
+			'ascii',
+			'glitch',
+			'3d'
+		],
+		category: 'layer'
+	},
+	{
+		id: 'filter:kuwahara',
+		label: 'Filter: Anisotropic Oil Paint (Kuwahara)',
+		keywords: ['filter', 'oil', 'paint', 'kuwahara', 'painterly', 'stylize', 'artistic'],
+		category: 'layer',
+		payload: 'kuwahara'
+	},
+	{
+		id: 'filter:fluted-glass',
+		label: 'Filter: Fluted & Frosted Glass Refraction',
+		keywords: ['filter', 'glass', 'fluted', 'frosted', 'prism', 'refract', 'distort'],
+		category: 'layer',
+		payload: 'fluted-glass'
+	},
+	{
+		id: 'filter:halation',
+		label: 'Filter: Anamorphic Film Halation',
+		keywords: ['filter', 'halation', 'anamorphic', 'glow', 'cinema', 'film', 'streak'],
+		category: 'layer',
+		payload: 'halation'
+	},
+	{
+		id: 'filter:gaussian-blur',
+		label: 'Filter: Gaussian Blur',
+		keywords: ['filter', 'gaussian', 'blur', 'soft'],
+		category: 'layer',
+		payload: 'gaussian-blur'
+	},
+	{
+		id: 'filter:unsharp-mask',
+		label: 'Filter: Unsharp Mask',
+		keywords: ['filter', 'sharpen', 'unsharp', 'crisp', 'detail'],
+		category: 'layer',
+		payload: 'unsharp-mask'
+	},
+	{
+		id: 'filter:glitch',
+		label: 'Filter: Glitch & RGB Scanlines',
+		keywords: ['filter', 'glitch', 'rgb', 'scanlines', 'cyber', 'distort'],
+		category: 'layer',
+		payload: 'glitch'
+	},
+	{
+		id: 'filter:toon-3d',
+		label: 'Filter: 3D Normal Cel / Toon Ink',
+		keywords: ['filter', '3d', 'toon', 'cel', 'normal', 'ink', 'comic'],
+		category: 'layer',
+		payload: 'toon-3d'
+	},
+	{
+		id: 'filter:iridescence-3d',
+		label: 'Filter: 3D Thin-Film Iridescence',
+		keywords: ['filter', '3d', 'iridescence', 'dichroic', 'pearl', 'oil slick', 'normal'],
+		category: 'layer',
+		payload: 'iridescence-3d'
+	},
+	{
+		id: 'filter:mosaic',
+		label: 'Filter: Mosaic & Pixel Art Studio',
+		keywords: [
+			'filter',
+			'pixel',
+			'pixel art',
+			'mosaic',
+			'gameboy',
+			'pico-8',
+			'nes',
+			'retro',
+			'bayer'
+		],
+		category: 'layer',
+		payload: 'mosaic'
+	},
+	{
+		id: 'filter:crt-monitor',
+		label: 'Filter: CRT Arcade Monitor',
+		keywords: ['filter', 'crt', 'arcade', 'phosphor', 'scanlines', 'retro', 'monitor'],
+		category: 'layer',
+		payload: 'crt-monitor'
+	},
+	{
+		id: 'filter:watercolor',
+		label: 'Filter: Watercolor Wash',
+		keywords: ['filter', 'watercolor', 'wash', 'pigment', 'paint', 'artistic', 'paper'],
+		category: 'layer',
+		payload: 'watercolor'
+	},
+	{
+		id: 'filter:stained-glass',
+		label: 'Filter: Stained Glass / Lead',
+		keywords: ['filter', 'stained', 'glass', 'voronoi', 'lead', 'cathedral', 'mosaic'],
+		category: 'layer',
+		payload: 'stained-glass'
+	},
+	{
+		id: 'filter:ascii-art',
+		label: 'Filter: ASCII / Block Art',
+		keywords: ['filter', 'ascii', 'braille', 'terminal', 'blocks', 'text', 'retro'],
+		category: 'layer',
+		payload: 'ascii-art'
+	},
+	{
+		id: 'filter:orton-glow',
+		label: 'Filter: Orton Ethereal Glow',
+		keywords: ['filter', 'orton', 'glow', 'dreamy', 'ethereal', 'landscape', 'soft'],
+		category: 'layer',
+		payload: 'orton-glow'
+	},
+	{
+		id: 'filter:starburst',
+		label: 'Filter: Starburst Diffraction',
+		keywords: ['filter', 'starburst', 'diffraction', 'star', 'glint', 'sparkle', 'lens'],
+		category: 'layer',
+		payload: 'starburst'
+	},
+	{
+		id: 'filter:infrared-aero',
+		label: 'Filter: Infrared Aerochrome',
+		keywords: ['filter', 'infrared', 'aerochrome', 'kodak', 'foliage', 'film', 'ir'],
+		category: 'layer',
+		payload: 'infrared-aero'
+	},
+	{
+		id: 'filter:fresnel-rim-3d',
+		label: 'Filter: 3D Fresnel Rim Glow',
+		keywords: ['filter', '3d', 'fresnel', 'rim', 'backlight', 'glow', 'normal'],
+		category: 'layer',
+		payload: 'fresnel-rim-3d'
 	},
 	{
 		id: 'relight',
@@ -385,6 +550,22 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
 		payload: 'shape'
 	},
 	{
+		id: 'tool:perspective-grid',
+		label: 'Tool: Perspective Grid (1-Pt / 2-Pt / 3-Pt)',
+		keywords: ['tool', 'perspective', 'grid', 'vanishing', 'plane', 'homography', '3d', 'vector'],
+		shortcut: 'Shift+P',
+		category: 'tool',
+		payload: 'perspective-grid'
+	},
+	{
+		id: 'tool:graph',
+		label: 'Tool: Live Vector Graph (Column / Line / Area / Pie / Radar / Scatter)',
+		keywords: ['tool', 'graph', 'chart', 'bar', 'column', 'line', 'pie', 'radar', 'scatter', 'csv', 'data'],
+		shortcut: 'J',
+		category: 'tool',
+		payload: 'graph'
+	},
+	{
 		id: 'tool:text',
 		label: 'Tool: Text Type',
 		keywords: ['tool', 'text', 'type', 'font'],
@@ -418,6 +599,18 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
 		id: 'demo-sol',
 		label: 'Open SOL 3-Layer NB3 Demo',
 		keywords: ['sol', 'cactus', 'demo', 'layers'],
+		category: 'file'
+	},
+	{
+		id: 'demo-neon',
+		label: 'Open Nocturne Bar (Glass & Neon FX) Demo',
+		keywords: ['nocturne', 'neon', 'glass', 'foil', 'demo', 'fx'],
+		category: 'file'
+	},
+	{
+		id: 'demo-sticker',
+		label: 'Open Field Guide (Sticker & Print FX) Demo',
+		keywords: ['sticker', 'camera', 'rangefinder', 'long shadow', 'demo', 'fx'],
 		category: 'file'
 	},
 	{

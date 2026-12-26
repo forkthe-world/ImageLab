@@ -790,20 +790,58 @@ export async function preparePerceptionSource(
 	return prepareAlignedSource(dataUrl, kind === 'depth' ? 'black' : 'auto-black')
 }
 
+/**
+ * Computes exact target pixel dimensions for an unpadded perception map so it matches
+ * the base layer's exact aspect ratio and size (capped safely at `maxEdge` for huge RAWs).
+ */
+export function resolvePerceptionTargetDims(
+	srcW: number,
+	srcH: number,
+	maxEdge = 2048
+): { width: number; height: number } {
+	const w = Math.max(1, Math.round(srcW))
+	const h = Math.max(1, Math.round(srcH))
+	const longest = Math.max(w, h)
+	if (longest <= maxEdge) return { width: w, height: h }
+	const scale = maxEdge / longest
+	return {
+		width: Math.max(1, Math.round(w * scale)),
+		height: Math.max(1, Math.round(h * scale))
+	}
+}
+
 export async function unpadImageResult(
 	imageDataUrl: string,
 	prep: PreparedPerceptionSource,
-	smooth = true
+	smooth = true,
+	matchBaseDims = false
 ): Promise<{ dataUrl: string; outW: number; outH: number; unpadded: boolean }> {
 	const img = await loadImageElement(imageDataUrl)
 	const outW = Math.max(1, img.naturalWidth)
 	const outH = Math.max(1, img.naturalHeight)
 	const rect = computeUnpadRect(prep, outW, outH)
+	const target = matchBaseDims ? resolvePerceptionTargetDims(prep.srcW, prep.srcH) : null
+
 	if (!rect) {
-		return { dataUrl: imageDataUrl, outW, outH, unpadded: false }
+		if (!target || (outW === target.width && outH === target.height)) {
+			return { dataUrl: imageDataUrl, outW, outH, unpadded: false }
+		}
+		const canvas = document.createElement('canvas')
+		canvas.width = target.width
+		canvas.height = target.height
+		const ctx = canvas.getContext('2d')!
+		ctx.imageSmoothingEnabled = smooth
+		ctx.drawImage(img, 0, 0, outW, outH, 0, 0, target.width, target.height)
+		return {
+			dataUrl: canvas.toDataURL('image/png'),
+			outW: target.width,
+			outH: target.height,
+			unpadded: true
+		}
 	}
-	const dstW = Math.max(1, Math.round(rect.cropW))
-	const dstH = Math.max(1, Math.round(rect.cropH))
+
+	const dstW = target ? target.width : Math.max(1, Math.round(rect.cropW))
+	const dstH = target ? target.height : Math.max(1, Math.round(rect.cropH))
 	const canvas = document.createElement('canvas')
 	canvas.width = dstW
 	canvas.height = dstH
@@ -823,7 +861,7 @@ export async function unpadPerceptionResult(
 	prep: PreparedPerceptionSource,
 	kind: 'normals' | 'depth' | 'segmentation'
 ): Promise<{ dataUrl: string; outW: number; outH: number; unpadded: boolean }> {
-	return unpadImageResult(mapDataUrl, prep, kind !== 'segmentation')
+	return unpadImageResult(mapDataUrl, prep, kind !== 'segmentation', true)
 }
 
 export async function autoAlignImageToSource(
@@ -926,6 +964,23 @@ export async function autoAlignPerceptionMap(
 	const mapW = Math.max(1, mapImg.naturalWidth)
 	const mapH = Math.max(1, mapImg.naturalHeight)
 
+	const ratioMismatch = Math.abs(srcW / srcH / (mapW / mapH) - 1) > 0.025
+
+	// Depth maps are smooth scene-distance gradients whose Sobel edges do not match high-frequency
+	// RGB textures; when aspect ratio already matches the base image, lock 1:1 to prevent edge drift.
+	if (kind === 'depth' && !ratioMismatch) {
+		return {
+			transform: { ...DEFAULT_PERCEPTION_TRANSFORM },
+			baselineScore: 1,
+			bestScore: 1,
+			applied: false,
+			srcW,
+			srcH,
+			mapW,
+			mapH
+		}
+	}
+
 	const scale = 96 / Math.max(srcW, srcH)
 	const gw = Math.max(24, Math.round(srcW * scale))
 	const gh = Math.max(24, Math.round(srcH * scale))
@@ -943,12 +998,16 @@ export async function autoAlignPerceptionMap(
 	const mapEdge = computeRgbaEdgeField(rasterize(mapImg), gw, gh, kind !== 'depth')
 
 	const seedScales: Array<[number, number]> = []
-	if (Math.abs(srcW / srcH / (mapW / mapH) - 1) > 0.025) {
+	if (ratioMismatch) {
 		const contain = computeAspectFitTransform(srcW, srcH, mapW, mapH, 'contain')
 		const cover = computeAspectFitTransform(srcW, srcH, mapW, mapH, 'cover')
 		seedScales.push([contain.scaleX, contain.scaleY], [cover.scaleX, cover.scaleY])
 	}
 
-	const est = estimatePerceptionTransformFromEdges(srcEdge, mapEdge, gw, gh, seedScales)
+	const bounds: EdgeAlignBounds = ratioMismatch
+		? { maxOffset: 0.25, minScale: 0.45, maxScale: 2.2, minGain: 0.03 }
+		: { maxOffset: 0.035, minScale: 0.95, maxScale: 1.05, minGain: 0.12 }
+
+	const est = estimateMaskedEdgeTransform(srcEdge, mapEdge, null, gw, gh, seedScales, bounds)
 	return { ...est, srcW, srcH, mapW, mapH }
 }

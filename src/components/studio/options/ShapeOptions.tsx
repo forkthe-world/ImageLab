@@ -9,11 +9,15 @@ import { useT } from '../../../lib/i18n'
 import { normalizeSelectedIds } from '../../../lib/layerSelection'
 import { buildStarterProceduralSwatches } from '../../../lib/patternLibrary'
 import type { ShapePatternFill, VectorShapeKind } from '../../../lib/types'
+import { isVectorCapableLayer } from '../../../lib/vector'
 import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
 import { ToolSubIcon } from '../StudioIcons'
 import { StudioSlider } from '../StudioSlider'
 import { SHAPE_KINDS, VECTOR_BOOLEAN_OPS } from '../toolVariants'
 import { OptionsMorePopover } from './OptionsMorePopover'
+
+const safeHexColor = (val: string | undefined, fallback: string): string =>
+	val && /^#[0-9a-f]{6}$/i.test(val.trim()) ? val.trim() : fallback
 
 export function ShapeOptions() {
 	const t = useT()
@@ -30,6 +34,7 @@ export function ShapeOptions() {
 
 	const setShapeOptions = useStudioStore((s) => s.setShapeOptions)
 	const rawSelectedIds = useStudioStore((s) => s.selectedLayerIds)
+	const selectedVectorTargets = useStudioStore((s) => s.selectedVectorTargets)
 	const updateVectorShapeSpec = useStudioStore((s) => s.updateVectorShapeSpec)
 	const convertLayerShapeToPath = useStudioStore((s) => s.convertLayerShapeToPath)
 	const applyVectorBoolean = useStudioStore((s) => s.applyVectorBoolean)
@@ -44,10 +49,13 @@ export function ShapeOptions() {
 		activeDoc.selectedLayerId
 	)
 	const selectedLayer = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId)
-	const vectorSelectedCount = selectedIds.filter((id) => {
-		const l = activeDoc.layers.find((item) => item.id === id)
-		return Boolean(l?.kind === 'svg' && l.shapeSpec)
-	}).length
+	const vectorSelectedCount = Math.max(
+		selectedVectorTargets.length,
+		selectedIds.filter((id) => {
+			const l = activeDoc.layers.find((item) => item.id === id)
+			return Boolean(l && isVectorCapableLayer(l, activeDoc.brandKit))
+		}).length
+	)
 	const starterSwatches = useMemo(() => buildStarterProceduralSwatches(), [])
 	const shapePatternSwatches = useMemo(
 		() => [...customPatterns, ...starterSwatches],
@@ -110,7 +118,13 @@ export function ShapeOptions() {
 			...(patch.strokeWidth !== undefined ? { strokeWidth: patch.strokeWidth } : {})
 		})
 		if (selectedLayer?.shapeSpec) {
-			updateVectorShapeSpec(selectedLayer.id, patch, commit)
+			const cleanPatch =
+				selectedLayer.shapeSpec.kind === 'path' && 'kind' in patch
+					? (({ kind: _ignored, ...rest }) => rest)(patch)
+					: patch
+			if (Object.keys(cleanPatch).length > 0) {
+				updateVectorShapeSpec(selectedLayer.id, cleanPatch, commit)
+			}
 		}
 	}
 
@@ -141,11 +155,20 @@ export function ShapeOptions() {
 				<button
 					type="button"
 					aria-pressed={shapeDrawMode === 'layer'}
-					title="Create editable vector shape layer"
+					title="Create standalone vector shape layer (or append if a Vector Group is selected)"
 					onClick={() => setShapeOptions({ drawMode: 'layer' })}
 					className="ds-segmented-btn h-6 px-2 text-[11px]"
 				>
 					Layer
+				</button>
+				<button
+					type="button"
+					aria-pressed={shapeDrawMode === 'group'}
+					title="Draw into active Vector Group (auto-creates a Vector Group)"
+					onClick={() => setShapeOptions({ drawMode: 'group' })}
+					className="ds-segmented-btn h-6 px-2 text-[11px]"
+				>
+					Group
 				</button>
 				<button
 					type="button"
@@ -190,7 +213,7 @@ export function ShapeOptions() {
 						<span className="text-ink-muted">{t('shapeFill')}</span>
 						<input
 							type="color"
-							value={curFill}
+							value={safeHexColor(curFill, '#c4681e')}
 							onChange={(e) => {
 								const val = e.target.value
 								scheduleColorUpdate(() => patchShape({ fillColor: val }, false))
@@ -205,7 +228,7 @@ export function ShapeOptions() {
 						<input
 							type="color"
 							aria-label="Secondary gradient color"
-							value={curFill2}
+							value={safeHexColor(curFill2, '#e58e45')}
 							onChange={(e) => {
 								const val = e.target.value
 								scheduleColorUpdate(() => patchShape({ fillColor2: val }, false))
@@ -242,7 +265,7 @@ export function ShapeOptions() {
 									)
 								}
 								className={`checker-bg h-5 w-5 overflow-hidden rounded border ${
-									active ? 'border-accent ring-accent/40 ring-1' : 'border-border-subtle'
+									active ? 'border-border-strong ring-border-strong ring-1' : 'border-border-subtle'
 								}`}
 							>
 								<img src={sw.tileDataUrl} alt={sw.name} className="h-full w-full object-cover" />
@@ -257,7 +280,7 @@ export function ShapeOptions() {
 					id="options-shape-stroke-color"
 					name="shapeStrokeColor"
 					type="color"
-					value={curStroke}
+					value={safeHexColor(curStroke, '#201815')}
 					onChange={(e) => {
 						const val = e.target.value
 						scheduleColorUpdate(() => patchShape({ strokeColor: val }, false))
@@ -289,7 +312,7 @@ export function ShapeOptions() {
 							key={op.id}
 							type="button"
 							title={`Pathfinder: ${op.label}`}
-							onClick={() => applyVectorBoolean(op.id)}
+							onClick={(e) => applyVectorBoolean(op.id, undefined, { compound: e.altKey })}
 							className="ds-segmented-btn gap-1 px-1.5 text-[10.5px]"
 						>
 							<ToolSubIcon icon={op.icon} className="h-3.5 w-3.5" />

@@ -1,17 +1,35 @@
 // Imperative WebGL2 + Canvas2D Fallback Compositor
 // --------------------------------------------------
-// Description: Ping-pong FBO compositor supporting 12 blend modes, 3D normal relighting,
+// Description: Ping-pong FBO compositor supporting 35 blend modes, 3D normal relighting,
 // Vogel DoF bokeh, depth fog, 2.5D parallax, live text rasterization, and clean export.
 
-import { evaluateDarkroomRgb } from '../darkroomMath'
+import { computeArtboardsUnionBounds } from '../artboards'
+import { BLEND_MODE_INDEX } from '../blendModes'
+import { hasActiveLayerFilters } from '../filterCatalog'
 import { buildGroupMap, resolveEffectiveLayerProps } from '../layerGroups'
-import { hasActiveLayerEffects } from '../layerModules'
+import { layerNeedsFxPipeline } from '../layerModules'
+import { LayerFxGpuState, runLayerFxStack } from './layerFxRunner'
 import { clampMaskDensity, computeEffectiveMaskAlpha } from '../maskOps'
 import { renderPatternSpecToCanvas } from '../patternMaker'
-import { applyPerceptionUv } from '../perceptionAlign'
 import { proceduralSvgToDataUrl, renderProceduralSvgMarkup } from '../proceduralSvg'
+import { DEFAULT_RAW_DEVELOP } from '../raw/rawFormats'
+import {
+	computeRawCalibrationMatrix,
+	computeRawWbGain,
+	packRawHslUniformArray,
+	RAW_PROFILE_INDEX
+} from '../raw/rawMath'
+import { getCachedRawBuffer, subscribeRawCacheChange } from '../raw/rawTextureCache'
 import { sanitizeSvgMarkup } from '../svgParser'
 import { buildCombinedRgbaCurveLut, isDefaultToneCurveSet } from '../toneCurve'
+import {
+	computeTextStyleGlyphBleed,
+	computeVectorSceneBleed,
+	isLayerCrispVectorOrText,
+	renderVectorMaskToCanvas,
+	renderVectorSceneToCanvas,
+	resolveLayerVectorScene
+} from '../vector'
 import type {
 	BlendMode,
 	CanvasWrapMode,
@@ -21,12 +39,35 @@ import type {
 	PerceptionUvTransform,
 	RelightSettings,
 	StudioDocument,
-	TextLayerStyle,
 	ViewChannel
 } from '../types'
-import { computeNormalRotMat2, decodeNormalSample } from './normalMath'
 import {
-	computeCalibratedWorldDepth,
+	hexToRgb01,
+	invertAffine3x3,
+	renderDocumentCanvas2D,
+	renderExportCanvas2D,
+	renderTextToCanvas,
+	type Canvas2DFallbackHost
+} from './compositorCanvas2d'
+import {
+	getDocumentPerceptionDimensions,
+	hitTestDocumentLayerAt,
+	inspectDocumentPixelAt,
+	sampleCompositorCompositeRgba,
+	sampleCompositorPixelHex,
+	sampleDocumentWorldDepth,
+	type CompositorInspectHost,
+	type InspectPixelSample,
+	type PerceptionDimInfo
+} from './compositorInspect'
+import {
+	createEmptyFilterPrograms,
+	disposeFilterPrograms,
+	runSingleGpuFilter,
+	type GpuFilterPrograms
+} from './filterRunner'
+import { computeNormalRotMat2 } from './normalMath'
+import {
 	computeLayerBaseZ,
 	DEFAULT_LAYER_DEPTH_SPREAD,
 	DEFAULT_SHADOW_SOFTNESS,
@@ -43,131 +84,21 @@ import {
 	WORLD_DEPTH_FRAG
 } from './shaders'
 
-const BLEND_MODE_INDEX: Record<BlendMode, number> = {
-	normal: 0,
-	multiply: 1,
-	screen: 2,
-	overlay: 3,
-	darken: 4,
-	lighten: 5,
-	'color-dodge': 6,
-	'color-burn': 7,
-	'hard-light': 8,
-	'soft-light': 9,
-	difference: 10,
-	exclusion: 11
-}
+export { renderTextToCanvas }
+export type { InspectPixelSample, PerceptionDimInfo }
 
-const CANVAS2D_BLEND: Record<BlendMode, GlobalCompositeOperation> = {
-	normal: 'source-over',
-	multiply: 'multiply',
-	screen: 'screen',
-	overlay: 'overlay',
-	darken: 'darken',
-	lighten: 'lighten',
-	'color-dodge': 'color-dodge',
-	'color-burn': 'color-burn',
-	'hard-light': 'hard-light',
-	'soft-light': 'soft-light',
-	difference: 'difference',
-	exclusion: 'exclusion'
-}
+const MAX_FILTER_CACHE_ENTRIES = 4
+const objRefVersions = new WeakMap<object, number>()
+let nextObjRefVersion = 1
 
-function hexToRgb01(hex: string): [number, number, number] {
-	const clean = hex.replace('#', '')
-	if (clean.length === 3) {
-		const r = parseInt(clean[0] + clean[0], 16) / 255
-		const g = parseInt(clean[1] + clean[1], 16) / 255
-		const b = parseInt(clean[2] + clean[2], 16) / 255
-		return [r, g, b]
+function getObjectRefId(value: object | null | undefined): number {
+	if (!value || typeof value !== 'object') return 0
+	let id = objRefVersions.get(value)
+	if (id === undefined) {
+		id = nextObjRefVersion++
+		objRefVersions.set(value, id)
 	}
-	if (clean.length >= 6) {
-		const r = parseInt(clean.slice(0, 2), 16) / 255
-		const g = parseInt(clean.slice(2, 4), 16) / 255
-		const b = parseInt(clean.slice(4, 6), 16) / 255
-		return [Number.isFinite(r) ? r : 1, Number.isFinite(g) ? g : 1, Number.isFinite(b) ? b : 1]
-	}
-	return [1, 1, 1]
-}
-
-function invertAffine3x3(layer: Layer, docW: number, docH: number): Float32Array {
-	const absSx = Math.max(0.01, Math.abs(layer.scaleX))
-	const absSy = Math.max(0.01, Math.abs(layer.scaleY))
-	const cx = layer.x + layer.width * absSx * 0.5
-	const cy = layer.y + layer.height * absSy * 0.5
-	const rad = (layer.rotation * Math.PI) / 180
-	const cos = Math.cos(rad)
-	const sin = Math.sin(rad)
-	const sx = (layer.scaleX < 0 ? -1 : 1) * absSx * layer.width
-	const sy = (layer.scaleY < 0 ? -1 : 1) * absSy * layer.height
-
-	// Forward maps layerUv (0..1) -> artPx (0..docW, 0..docH):
-	// First center UV at (-0.5..0.5), scale by (sx, sy), rotate by (cos, sin), translate by (cx, cy).
-	// Inverse maps artPx -> layerUv:
-	// dx = artPx.x - cx, dy = artPx.y - cy
-	// rx = (dx * cos + dy * sin) / sx + 0.5
-	// ry = (-dx * sin + dy * cos) / sy + 0.5
-	const a00 = cos / sx
-	const a01 = sin / sx
-	const a02 = 0.5 - (cx * cos + cy * sin) / sx
-
-	const a10 = -sin / sy
-	const a11 = cos / sy
-	const a12 = 0.5 - (-cx * sin + cy * cos) / sy
-
-	void docW
-	void docH
-	// Column-major 3x3 for GLSL mat3
-	return new Float32Array([a00, a10, 0, a01, a11, 0, a02, a12, 1])
-}
-
-export function renderTextToCanvas(
-	style: TextLayerStyle,
-	width: number,
-	height: number,
-	supersample = 1
-): HTMLCanvasElement {
-	const ss = Math.max(1, Math.min(4, supersample))
-	const logicalW = Math.max(16, Math.round(width))
-	const logicalH = Math.max(16, Math.round(height))
-	const canvas = document.createElement('canvas')
-	canvas.width = Math.max(16, Math.round(logicalW * ss))
-	canvas.height = Math.max(16, Math.round(logicalH * ss))
-	const ctx = canvas.getContext('2d')
-	if (!ctx) return canvas
-
-	ctx.clearRect(0, 0, canvas.width, canvas.height)
-	ctx.save()
-	ctx.scale(ss, ss)
-	const italic = style.italic ? 'italic ' : ''
-	ctx.font = `${italic}${style.fontWeight} ${style.fontSize}px "${style.fontFamily}", sans-serif`
-	ctx.fillStyle = style.color
-	ctx.textBaseline = 'top'
-	ctx.textAlign = style.align
-
-	if (style.shadowBlur > 0 || style.shadowOffsetX !== 0 || style.shadowOffsetY !== 0) {
-		ctx.shadowBlur = style.shadowBlur * ss
-		ctx.shadowColor = style.shadowColor
-		ctx.shadowOffsetX = style.shadowOffsetX * ss
-		ctx.shadowOffsetY = style.shadowOffsetY * ss
-	}
-
-	const lines = style.text.split('\n')
-	const linePx = style.fontSize * style.lineHeight
-	const anchorX =
-		style.align === 'center' ? logicalW * 0.5 : style.align === 'right' ? logicalW - 8 : 8
-	let y = 8
-
-	for (const line of lines) {
-		if (style.letterSpacing !== 0 && 'letterSpacing' in ctx) {
-			;(ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing =
-				`${style.letterSpacing}px`
-		}
-		ctx.fillText(line, anchorX, y)
-		y += linePx
-	}
-	ctx.restore()
-	return canvas
+	return id
 }
 
 interface CachedTex {
@@ -185,34 +116,6 @@ export interface CompositorCamera {
 	zoom: number
 }
 
-export interface InspectPixelSample {
-	layerId: string
-	layerName: string
-	channel: ViewChannel
-	hasMap: boolean
-	inBounds: boolean
-	artX: number
-	artY: number
-	alpha: number
-	nx?: number
-	ny?: number
-	nz?: number
-	rawLen?: number
-	validity?: number
-	depth?: number
-	hex?: string
-	maskPct?: number
-	maskMode?: 'ai-edit' | 'opacity'
-}
-
-export interface PerceptionDimInfo {
-	srcW: number
-	srcH: number
-	mapW: number
-	mapH: number
-	ratioMismatch: boolean
-}
-
 export interface CompositorViewOptions {
 	channel: ViewChannel
 	inspectSoloSelected?: boolean
@@ -226,10 +129,19 @@ export interface CompositorViewOptions {
 	compareUnlit?: boolean
 	maskRubylithOverlay?: boolean
 	liveMaskOverride?: { layerId: string; canvas: HTMLCanvasElement } | null
-	liveRasterOverride?: { layerId: string; canvas: HTMLCanvasElement } | null
+	liveRasterOverride?: {
+		layerId: string
+		canvas: HTMLCanvasElement
+	} | null
 	wrapMode?: CanvasWrapMode
 	showZebras?: boolean
+	rawCompareAsShot?: boolean
+	blendPreview?: { layerId: string; mode: BlendMode } | null
 	pixelArtMode?: boolean
+	/** Illustrator-style Outline / Wireframe view (Ctrl+Y): hides vector fills so 1px skeletons show cleanly. */
+	outlineView?: boolean
+	/** Intentional 1x document pixel grid preview (Alt+Ctrl+Y) bypassing infinite-zoom vector crispness. */
+	pixelPreview?: boolean
 	workspaceBgHex: string
 	doodleCanvas?: HTMLCanvasElement | null
 }
@@ -247,6 +159,8 @@ export class ImageLabCompositor {
 	private progPresent: WebGLProgram | null = null
 	private progFxBlur: WebGLProgram | null = null
 	private progFxStyle: WebGLProgram | null = null
+	private filterProgs: GpuFilterPrograms = createEmptyFilterPrograms()
+	private layerFxState = new LayerFxGpuState()
 	private emptyVao: WebGLVertexArrayObject | null = null
 	private useFloatFbo = false
 
@@ -260,21 +174,49 @@ export class ImageLabCompositor {
 	private fboShadow0: { fbo: WebGLFramebuffer; tex: WebGLTexture } | null = null
 	private fboShadow1: { fbo: WebGLFramebuffer; tex: WebGLTexture } | null = null
 	private fboFxSrc: { fbo: WebGLFramebuffer; tex: WebGLTexture } | null = null
+	private fboFxAlt: { fbo: WebGLFramebuffer; tex: WebGLTexture } | null = null
 	private fboFxTmp: { fbo: WebGLFramebuffer; tex: WebGLTexture } | null = null
 	private fboFxBlur: { fbo: WebGLFramebuffer; tex: WebGLTexture } | null = null
 	private fboW = 0
 	private fboH = 0
+	private fboRect: [number, number, number, number] = [0, 0, 1, 1]
+	private frustumActive = false
 	private shadowW = 0
 	private shadowH = 0
 
 	private texCache = new Map<string, CachedTex>()
+	private rawTexCache = new Map<
+		string,
+		{ assetId: string; width: number; height: number; tex: WebGLTexture }
+	>()
+	private unsubscribeRawCache: (() => void) | null = null
 	private curveLutCache = new Map<string, { key: string; tex: WebGLTexture }>()
 	private masked2dCache = new Map<string, { key: string; canvas: HTMLCanvasElement }>()
+	private filterCache = new Map<
+		string,
+		{
+			key: string
+			fbo: { fbo: WebGLFramebuffer; tex: WebGLTexture }
+			w: number
+			h: number
+			tick: number
+		}
+	>()
+	private filterCacheTick = 0
+	private texLoadRevision = 0
+	private sceneCacheKey = ''
+	private postOutMipDirty = true
+	private postOutHasMipmaps = false
+	private scratchPosKind = new Float32Array(24)
+	private scratchColInt = new Float32Array(24)
+	private scratchSpecRad = new Float32Array(24)
+	private scratchLightMask = new Float32Array(6)
+	private scratchDepthMatInv = new Float32Array(9)
 	private uniformCache = new Map<WebGLProgram, Map<string, WebGLUniformLocation | null>>()
 	private liveMaskTex: WebGLTexture | null = null
 	private liveRasterTex: WebGLTexture | null = null
-	private hitCanvas: HTMLCanvasElement | null = null
-	private hitCtx: CanvasRenderingContext2D | null = null
+	private liveRasterW = 0
+	private liveRasterH = 0
 	private dirty = true
 	private exportStraightAlpha = false
 	private fboCapOverride: number | null = null
@@ -306,18 +248,42 @@ export class ImageLabCompositor {
 		})
 
 		if (gl) {
-			this.gl = gl
-			this.isWebGL2 = true
-			this.initGlResources()
-			onBackendChange?.('webgl2')
-			canvas.addEventListener('webglcontextlost', this.handleContextLost)
-			canvas.addEventListener('webglcontextrestored', this.handleContextRestored)
+			try {
+				this.gl = gl
+				this.isWebGL2 = true
+				this.initGlResources()
+				onBackendChange?.('webgl2')
+				canvas.addEventListener('webglcontextlost', this.handleContextLost)
+				canvas.addEventListener('webglcontextrestored', this.handleContextRestored)
+			} catch (err) {
+				console.warn('WebGL2 init failed, falling back to Canvas2D:', err)
+				this.gl = null
+				this.isWebGL2 = false
+				this.ctx2d = canvas.getContext('2d')
+				onBackendChange?.('canvas2d')
+			}
 		} else {
 			this.ctx2d = canvas.getContext('2d')
 			this.isWebGL2 = false
 			onBackendChange?.('canvas2d')
 		}
 
+		this.unsubscribeRawCache = subscribeRawCacheChange((assetId) => {
+			const glCtx = this.gl
+			if (glCtx) {
+				for (const [key, entry] of this.rawTexCache.entries()) {
+					if (entry.assetId === assetId) {
+						glCtx.deleteTexture(entry.tex)
+						this.rawTexCache.delete(key)
+					}
+				}
+			} else {
+				this.rawTexCache.clear()
+			}
+			this.texLoadRevision++
+			this.sceneCacheKey = ''
+			this.requestRender()
+		})
 		this.requestRender()
 	}
 
@@ -334,6 +300,8 @@ export class ImageLabCompositor {
 		this.progPresent = null
 		this.progFxBlur = null
 		this.progFxStyle = null
+		this.filterProgs = createEmptyFilterPrograms()
+		this.layerFxState = new LayerFxGpuState()
 		this.fboA = null
 		this.fboB = null
 		this.fboRaw = null
@@ -344,13 +312,22 @@ export class ImageLabCompositor {
 		this.fboShadow0 = null
 		this.fboShadow1 = null
 		this.fboFxSrc = null
+		this.fboFxAlt = null
 		this.fboFxTmp = null
 		this.fboFxBlur = null
+		this.layerFxState.clearFbos(null)
 		this.liveMaskTex = null
 		this.liveRasterTex = null
+		this.liveRasterW = 0
+		this.liveRasterH = 0
 		this.emptyVao = null
 		this.texCache.clear()
+		this.rawTexCache.clear()
 		this.curveLutCache.clear()
+		this.filterCache.clear()
+		this.sceneCacheKey = ''
+		this.postOutMipDirty = true
+		this.postOutHasMipmaps = false
 		this.uniformCache.clear()
 		this.onContextStatus?.('lost')
 	}
@@ -372,11 +349,41 @@ export class ImageLabCompositor {
 	private handleContextRestored = () => {
 		if (!this.gl) return
 		this.texCache.clear()
+		this.rawTexCache.clear()
 		this.curveLutCache.clear()
+		this.filterCache.clear()
+		this.sceneCacheKey = ''
+		this.postOutMipDirty = true
+		this.postOutHasMipmaps = false
 		this.fboW = 0
 		this.fboH = 0
-		this.initGlResources()
-		this.onContextStatus?.('restored')
+		try {
+			this.initGlResources()
+			this.onContextStatus?.('restored')
+		} catch (err) {
+			console.warn('WebGL2 restore failed, falling back to Canvas2D:', err)
+			this.gl = null
+			this.isWebGL2 = false
+			this.ctx2d = this.canvas.getContext('2d')
+			this.onContextStatus?.('lost')
+			return
+		}
+		this.unsubscribeRawCache = subscribeRawCacheChange((assetId) => {
+			const glCtx = this.gl
+			if (glCtx) {
+				for (const [key, entry] of this.rawTexCache.entries()) {
+					if (entry.assetId === assetId) {
+						glCtx.deleteTexture(entry.tex)
+						this.rawTexCache.delete(key)
+					}
+				}
+			} else {
+				this.rawTexCache.clear()
+			}
+			this.texLoadRevision++
+			this.sceneCacheKey = ''
+			this.requestRender()
+		})
 		this.requestRender()
 	}
 
@@ -496,6 +503,7 @@ export class ImageLabCompositor {
 			this.fboShadow0,
 			this.fboShadow1,
 			this.fboFxSrc,
+			this.fboFxAlt,
 			this.fboFxTmp,
 			this.fboFxBlur
 		]) {
@@ -505,8 +513,14 @@ export class ImageLabCompositor {
 			}
 		}
 		this.fboFxSrc = null
+		this.fboFxAlt = null
 		this.fboFxTmp = null
 		this.fboFxBlur = null
+		this.clearFilterCache(gl)
+		this.layerFxState.clearFbos(gl)
+		this.sceneCacheKey = ''
+		this.postOutMipDirty = true
+		this.postOutHasMipmaps = false
 		const shScale = Math.min(1, 512 / Math.max(1, w, h))
 		const sw = Math.max(32, Math.round(w * shScale))
 		const sh = Math.max(32, Math.round(h * shScale))
@@ -534,6 +548,7 @@ export class ImageLabCompositor {
 
 	private ensureFxFbos(): void {
 		if (!this.fboFxSrc) this.fboFxSrc = this.makeFbo(this.fboW, this.fboH, true)
+		if (!this.fboFxAlt) this.fboFxAlt = this.makeFbo(this.fboW, this.fboH, true)
 		if (!this.fboFxTmp) this.fboFxTmp = this.makeFbo(this.fboW, this.fboH, true)
 		if (!this.fboFxBlur) this.fboFxBlur = this.makeFbo(this.fboW, this.fboH, true)
 	}
@@ -547,7 +562,8 @@ export class ImageLabCompositor {
 		const gl = this.gl
 		const prog = this.progFxBlur
 		if (!gl || !prog || !this.fboFxTmp) return
-		const fboScale = this.fboW / Math.max(1, docW)
+		const spanW = this.frustumActive ? Math.max(1, this.fboRect[2]) : Math.max(1, docW)
+		const fboScale = this.fboW / spanW
 		const rPx = Math.max(0, radiusArtPx * fboScale)
 
 		gl.useProgram(prog)
@@ -622,7 +638,7 @@ export class ImageLabCompositor {
 			gl.uniform1i(sLoc('uLightOffset'), offset)
 
 			for (const occ of occluders) {
-				const primary = this.getLayerPrimaryTex(occ)
+				const primary = this.getLayerPrimaryTex(occ, false)
 				if (!primary.tex) continue
 				const maskTex = this.resolveLayerMaskTex(occ)
 				gl.activeTexture(gl.TEXTURE0)
@@ -647,6 +663,64 @@ export class ImageLabCompositor {
 		gl.disable(gl.BLEND)
 	}
 
+	private clearFilterCache(gl: WebGL2RenderingContext | null): void {
+		if (gl) {
+			for (const entry of this.filterCache.values()) {
+				gl.deleteFramebuffer(entry.fbo.fbo)
+				gl.deleteTexture(entry.fbo.tex)
+			}
+		}
+		this.filterCache.clear()
+	}
+
+	private pruneFilterCache(activeLayerIds: Set<string>): void {
+		const gl = this.gl
+		for (const [layerId, entry] of this.filterCache.entries()) {
+			if (!activeLayerIds.has(layerId)) {
+				if (gl) {
+					gl.deleteFramebuffer(entry.fbo.fbo)
+					gl.deleteTexture(entry.fbo.tex)
+				}
+				this.filterCache.delete(layerId)
+			}
+		}
+	}
+
+	private getOrAllocFilterCacheFbo(
+		layerId: string,
+		w: number,
+		h: number
+	): { fbo: WebGLFramebuffer; tex: WebGLTexture } | null {
+		const gl = this.gl
+		if (!gl) return null
+		const existing = this.filterCache.get(layerId)
+		if (existing && existing.w === w && existing.h === h) {
+			return existing.fbo
+		}
+		if (existing) {
+			gl.deleteFramebuffer(existing.fbo.fbo)
+			gl.deleteTexture(existing.fbo.tex)
+			this.filterCache.delete(layerId)
+		}
+		if (this.filterCache.size >= MAX_FILTER_CACHE_ENTRIES) {
+			let oldestId: string | null = null
+			let oldestTick = Infinity
+			for (const [id, entry] of this.filterCache.entries()) {
+				if (entry.tick < oldestTick) {
+					oldestTick = entry.tick
+					oldestId = id
+				}
+			}
+			if (oldestId) {
+				const old = this.filterCache.get(oldestId)!
+				gl.deleteFramebuffer(old.fbo.fbo)
+				gl.deleteTexture(old.fbo.tex)
+				this.filterCache.delete(oldestId)
+			}
+		}
+		return this.makeFbo(w, h, true)
+	}
+
 	private resolveLayerCurveLutTex(layer: Layer): WebGLTexture | null {
 		const gl = this.gl
 		if (!gl || isDefaultToneCurveSet(layer.adjustments.curves)) {
@@ -655,7 +729,7 @@ export class ImageLabCompositor {
 			if (stale) this.curveLutCache.delete(layer.id)
 			return null
 		}
-		const key = JSON.stringify(layer.adjustments.curves)
+		const key = String(getObjectRefId(layer.adjustments.curves))
 		const existing = this.curveLutCache.get(layer.id)
 		if (existing && existing.key === key) return existing.tex
 		const lutBytes = buildCombinedRgbaCurveLut(layer.adjustments.curves)
@@ -671,8 +745,163 @@ export class ImageLabCompositor {
 		return tex
 	}
 
-	private resolveLayerMaskTex(layer: Layer): WebGLTexture | null {
+	private buildCombinedVectorMaskCanvas(
+		layer: Layer,
+		subUv: [number, number, number, number],
+		outW: number,
+		outH: number
+	): HTMLCanvasElement {
+		const vecCanvas = renderVectorMaskToCanvas(
+			layer.vectorMask!,
+			layer.width,
+			layer.height,
+			outW,
+			outH,
+			{ u0: subUv[0], v0: subUv[1], uSpan: subUv[2], vSpan: subUv[3] },
+			{
+				inverted: layer.vectorMaskInverted,
+				featherPx: layer.vectorMaskFeather
+			}
+		)
+		// If layer ALSO carries an active opacity raster mask, multiply both masks cleanly!
+		if (layer.maskMode !== 'ai-edit' && !layer.maskDisabled) {
+			const live = this.latestOpts.liveMaskOverride
+			const rasterSrc =
+				live && live.layerId === layer.id
+					? live.canvas
+					: (this.getOrLoadUrlTex(`${layer.id}:mask`, layer.maskDataUrl)?.source ?? null)
+			if (rasterSrc) {
+				const vctx = vecCanvas.getContext('2d')
+				const rCanvas = document.createElement('canvas')
+				rCanvas.width = outW
+				rCanvas.height = outH
+				const rctx = rCanvas.getContext('2d')
+				if (vctx && rctx) {
+					const srcW =
+						rasterSrc instanceof HTMLImageElement ? rasterSrc.naturalWidth : rasterSrc.width
+					const srcH =
+						rasterSrc instanceof HTMLImageElement ? rasterSrc.naturalHeight : rasterSrc.height
+					const feather = Math.max(0, Number(layer.maskFeather) || 0)
+					if (feather > 0.1) rctx.filter = `blur(${feather.toFixed(2)}px)`
+					rctx.drawImage(
+						rasterSrc,
+						subUv[0] * srcW,
+						subUv[1] * srcH,
+						Math.max(1, subUv[2] * srcW),
+						Math.max(1, subUv[3] * srcH),
+						0,
+						0,
+						outW,
+						outH
+					)
+					rctx.filter = 'none'
+					const vImg = vctx.getImageData(0, 0, outW, outH)
+					const rData = rctx.getImageData(0, 0, outW, outH).data
+					const vd = vImg.data
+					const density = clampMaskDensity(layer.maskDensity)
+					const inv = Boolean(layer.maskInverted)
+					for (let i = 0; i < vd.length; i += 4) {
+						const rRaw = (rData[i]! / 255) * (rData[i + 3]! / 255)
+						const rEff = computeEffectiveMaskAlpha(rRaw, {
+							inverted: inv,
+							density,
+							disabled: false
+						})
+						const combined = Math.round(vd[i]! * rEff)
+						vd[i] = combined
+						vd[i + 1] = combined
+						vd[i + 2] = combined
+						vd[i + 3] = 255
+					}
+					vctx.putImageData(vImg, 0, 0)
+				}
+			}
+		}
+		return vecCanvas
+	}
+
+	private uploadMaskCanvasTex(
+		cacheId: string,
+		sourceKey: string,
+		canvasEl: HTMLCanvasElement
+	): WebGLTexture | null {
+		const gl = this.gl
+		const existing = this.texCache.get(cacheId)
+		if (existing && existing.key === sourceKey) {
+			return existing.tex
+		}
+		if (!gl) {
+			this.texCache.set(cacheId, { key: sourceKey, tex: null, source: canvasEl, loading: false })
+			return null
+		}
+		const tex = existing?.tex ?? gl.createTexture()!
+		gl.bindTexture(gl.TEXTURE_2D, tex)
+		gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0)
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvasEl)
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+		this.texCache.set(cacheId, {
+			key: sourceKey,
+			tex,
+			source: canvasEl,
+			loading: false,
+			hasMipmaps: false
+		})
+		return tex
+	}
+
+	private resolveLayerMaskTex(
+		layer: Layer,
+		doc?: StudioDocument
+	): {
+		tex: WebGLTexture | null
+		subUv: [number, number, number, number]
+		preBaked: boolean
+	} {
 		const gl = this.gl!
+		if (layer.vectorMask && !layer.vectorMaskDisabled) {
+			const subUv =
+				doc && this.frustumActive && !this.exportStraightAlpha
+					? (this.computeLayerFrustumSubUv(layer, doc) ?? [0, 0, 1, 1])
+					: ([0, 0, 1, 1] as [number, number, number, number])
+			const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
+			const effZoom = this.exportStraightAlpha ? 1 : this.latestCam.zoom * dpr
+			const subW = Math.max(1, layer.width * Math.abs(layer.scaleX) * subUv[2])
+			const subH = Math.max(1, layer.height * Math.abs(layer.scaleY) * subUv[3])
+			const scale = Math.max(1, Math.min(8, effZoom))
+			const maxDim = Math.max(subW * scale, subH * scale)
+			const cap = maxDim > 2048 ? 2048 / maxDim : 1
+			const outW = Math.max(16, Math.round(subW * scale * cap))
+			const outH = Math.max(16, Math.round(subH * scale * cap))
+			const hasLiveRasterMask = Boolean(
+				this.latestOpts.liveMaskOverride && this.latestOpts.liveMaskOverride.layerId === layer.id
+			)
+			const cacheId = `${layer.id}:vmask`
+			const sourceKey = [
+				getObjectRefId(layer.vectorMask),
+				layer.vectorMaskInverted ? 1 : 0,
+				Math.round((layer.vectorMaskFeather ?? 0) * 10),
+				layer.maskDataUrl?.length ?? 0,
+				layer.maskDisabled ? 1 : 0,
+				layer.maskInverted ? 1 : 0,
+				layer.maskFeather ?? 0,
+				layer.maskDensity ?? 1,
+				layer.maskMode ?? '',
+				subUv.map((n) => Math.round(n * 64)).join(','),
+				`${outW}x${outH}`,
+				hasLiveRasterMask ? Date.now() : 0
+			].join('|')
+			const existing = this.texCache.get(cacheId)
+			if (existing && existing.key === sourceKey && existing.tex) {
+				return { tex: existing.tex, subUv, preBaked: true }
+			}
+			const canvasEl = this.buildCombinedVectorMaskCanvas(layer, subUv, outW, outH)
+			const tex = this.uploadMaskCanvasTex(cacheId, sourceKey, canvasEl)
+			return { tex, subUv, preBaked: true }
+		}
+
 		const liveOverride = this.latestOpts.liveMaskOverride
 		if (liveOverride && liveOverride.layerId === layer.id) {
 			if (!this.liveMaskTex) this.liveMaskTex = gl.createTexture()
@@ -684,11 +913,11 @@ export class ImageLabCompositor {
 				gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
 				gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
 				gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-				return this.liveMaskTex
+				return { tex: this.liveMaskTex, subUv: [0, 0, 1, 1], preBaked: false }
 			}
 		}
 		const maskEntry = this.getOrLoadUrlTex(`${layer.id}:mask`, layer.maskDataUrl)
-		return maskEntry?.tex ?? null
+		return { tex: maskEntry?.tex ?? null, subUv: [0, 0, 1, 1], preBaked: false }
 	}
 
 	private uploadCanvasTex(
@@ -839,57 +1068,416 @@ export class ImageLabCompositor {
 				latest.hasMipmaps = useMipmaps
 			}
 			resolveLoad()
+			this.texLoadRevision++
+			this.sceneCacheKey = ''
 			this.requestRender()
 		}
 		img.src = dataUrl
 		return entry
 	}
 
-	private getLayerPrimaryTex(layer: Layer): {
+	private getOrUploadRawLinearTex(
+		layerId: string,
+		assetId: string
+	): { tex: WebGLTexture; width: number; height: number } | null {
+		const gl = this.gl
+		if (!gl) return null
+		const buf = getCachedRawBuffer(assetId)
+		if (!buf) return null
+		const cacheKey = `${layerId}:raw`
+		const existing = this.rawTexCache.get(cacheKey)
+		if (
+			existing &&
+			existing.assetId === assetId &&
+			existing.width === buf.width &&
+			existing.height === buf.height
+		) {
+			return existing
+		}
+		if (existing) {
+			gl.deleteTexture(existing.tex)
+			this.rawTexCache.delete(cacheKey)
+		}
+		const tex = gl.createTexture()
+		if (!tex) return null
+		gl.bindTexture(gl.TEXTURE_2D, tex)
+		gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0)
+		gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0)
+		gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4)
+		gl.texImage2D(
+			gl.TEXTURE_2D,
+			0,
+			gl.RGBA16F,
+			buf.width,
+			buf.height,
+			0,
+			gl.RGBA,
+			gl.HALF_FLOAT,
+			buf.halfFloatRgba
+		)
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+		const entry = { assetId, width: buf.width, height: buf.height, tex }
+		this.rawTexCache.set(cacheKey, entry)
+		return entry
+	}
+
+	/**
+	 * Synchronously commits an already-decoded clean layer canvas (e.g. from GpuBrushEngine on
+	 * pen-up) straight into texCache so liveRasterOverride -> srcDataUrl handoff never flashes
+	 * stale pre-stroke pixels while waiting for async Image() PNG decoding.
+	 */
+	public commitLayerSource(
+		layerId: string,
+		srcDataUrl: string,
+		sourceCanvas: HTMLCanvasElement
+	): void {
+		if (!layerId || !srcDataUrl) return
+		const cacheId = `${layerId}:src`
+		if (this.gl) {
+			const gl = this.gl
+			const existing = this.texCache.get(cacheId)
+			const tex = existing?.tex ?? gl.createTexture()
+			if (!tex) return
+			gl.bindTexture(gl.TEXTURE_2D, tex)
+			gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+			gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1)
+			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sourceCanvas)
+			gl.generateMipmap(gl.TEXTURE_2D)
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+			gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0)
+			this.texCache.set(cacheId, {
+				key: srcDataUrl,
+				tex,
+				source: sourceCanvas,
+				loading: false,
+				hasMipmaps: true
+			})
+		} else {
+			this.texCache.set(cacheId, {
+				key: srcDataUrl,
+				tex: null,
+				source: sourceCanvas,
+				loading: false,
+				hasMipmaps: false
+			})
+		}
+	}
+
+	/**
+	 * Synchronously commits an already-baked impasto normal + cavity AO canvas into texCache
+	 * so oil impasto volume transitions seamlessly from live stroke sheen to persistent shader sheen.
+	 */
+	public commitLayerNormalSource(
+		layerId: string,
+		normalDataUrl: string,
+		normalCanvas: HTMLCanvasElement
+	): void {
+		if (!layerId || !normalDataUrl) return
+		const cacheId = `${layerId}:norm`
+		if (this.gl) {
+			const gl = this.gl
+			const existing = this.texCache.get(cacheId)
+			const tex = existing?.tex ?? gl.createTexture()
+			if (!tex) return
+			gl.bindTexture(gl.TEXTURE_2D, tex)
+			gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+			// Normal maps are stored linear/straight (alpha holds cavity AO), matching getOrLoadUrlTex.
+			gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0)
+			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, normalCanvas)
+			gl.generateMipmap(gl.TEXTURE_2D)
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+			this.texCache.set(cacheId, {
+				key: normalDataUrl,
+				tex,
+				source: normalCanvas,
+				loading: false,
+				hasMipmaps: true
+			})
+		} else {
+			this.texCache.set(cacheId, {
+				key: normalDataUrl,
+				tex: null,
+				source: normalCanvas,
+				loading: false,
+				hasMipmaps: false
+			})
+		}
+	}
+
+	private computeLayerFrustumSubUv(
+		layer: Layer,
+		doc: StudioDocument
+	): [number, number, number, number] | null {
+		if (!this.frustumActive) return [0, 0, 1, 1]
+		const [rx, ry, rw, rh] = this.fboRect
+		const m = invertAffine3x3(layer, doc.width, doc.height)
+		const corners: [number, number][] = [
+			[rx, ry],
+			[rx + rw, ry],
+			[rx + rw, ry + rh],
+			[rx, ry + rh]
+		]
+		let minU = Infinity
+		let maxU = -Infinity
+		let minV = Infinity
+		let maxV = -Infinity
+		for (const [ax, ay] of corners) {
+			const u = m[0] * ax + m[3] * ay + m[6]
+			const v = m[1] * ax + m[4] * ay + m[7]
+			if (u < minU) minU = u
+			if (u > maxU) maxU = u
+			if (v < minV) minV = v
+			if (v > maxV) maxV = v
+		}
+		if (maxU <= 0 || minU >= 1 || maxV <= 0 || minV >= 1) return null
+		// Quantize outward to 1/64 buckets so smooth panning reuses cached vector textures across frames
+		const padU = 2 / Math.max(32, layer.width)
+		const padV = 2 / Math.max(32, layer.height)
+		const q0 = Math.max(0, Math.floor((minU - padU) * 64) / 64)
+		const q1 = Math.min(1, Math.ceil((maxU + padU) * 64) / 64)
+		const r0 = Math.max(0, Math.floor((minV - padV) * 64) / 64)
+		const r1 = Math.min(1, Math.ceil((maxV + padV) * 64) / 64)
+		const uSpan = q1 - q0
+		const vSpan = r1 - r0
+		if (uSpan <= 1e-4 || vSpan <= 1e-4) return null
+		return [q0, r0, uSpan, vSpan]
+	}
+
+	private getLayerPrimaryTex(
+		layer: Layer,
+		allowFrustumSubUv = true
+	): {
 		tex: WebGLTexture | null
 		source: HTMLImageElement | HTMLCanvasElement | null
 		hasMipmaps?: boolean
+		isRawLinear?: boolean
+		rawWidth?: number
+		rawHeight?: number
+		subUv?: [number, number, number, number]
+		paddedLayer?: Layer
 	} {
 		const liveRaster = this.latestOpts.liveRasterOverride
 		if (liveRaster && liveRaster.layerId === layer.id) {
 			if (this.gl) {
-				if (!this.liveRasterTex) this.liveRasterTex = this.gl.createTexture()
+				if (!this.liveRasterTex) {
+					this.liveRasterTex = this.gl.createTexture()
+					this.liveRasterW = 0
+					this.liveRasterH = 0
+				}
 				if (this.liveRasterTex) {
+					const cw = liveRaster.canvas.width
+					const ch = liveRaster.canvas.height
 					this.gl.bindTexture(this.gl.TEXTURE_2D, this.liveRasterTex)
+					this.gl.pixelStorei(this.gl.UNPACK_FLIP_Y_WEBGL, false)
+					// Always upload with UNPACK_PREMULTIPLY_ALPHA_WEBGL = 1: WebGL2 transfers
+					// premultipliedAlpha: true canvas sources directly as premultiplied (and
+					// un-premultiplies them to straight alpha when set to 0!), matching LAYER_FRAG.
 					this.gl.pixelStorei(this.gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1)
-					this.gl.texImage2D(
+					if (this.liveRasterW === cw && this.liveRasterH === ch) {
+						this.gl.texSubImage2D(
+							this.gl.TEXTURE_2D,
+							0,
+							0,
+							0,
+							this.gl.RGBA,
+							this.gl.UNSIGNED_BYTE,
+							liveRaster.canvas
+						)
+					} else {
+						this.gl.texImage2D(
+							this.gl.TEXTURE_2D,
+							0,
+							this.gl.RGBA,
+							this.gl.RGBA,
+							this.gl.UNSIGNED_BYTE,
+							liveRaster.canvas
+						)
+						this.liveRasterW = cw
+						this.liveRasterH = ch
+					}
+					const isLivePixelArt =
+						layer.pixelSampling === 'nearest'
+							? true
+							: layer.pixelSampling === 'smooth'
+								? false
+								: Boolean(
+										this.latestDoc?.pixelArtMode || this.latestOpts.pixelArtMode || layer.pixelSpec
+									)
+					// Match commitLayerSource() mipmap filtering so thin 3D bristles never pop between
+					// aliased live textures and smooth mipmapped resting textures on pointerdown/pointerup.
+					const useLiveMips = !isLivePixelArt
+					if (useLiveMips) {
+						this.gl.generateMipmap(this.gl.TEXTURE_2D)
+					}
+					this.gl.texParameteri(
 						this.gl.TEXTURE_2D,
-						0,
-						this.gl.RGBA,
-						this.gl.RGBA,
-						this.gl.UNSIGNED_BYTE,
-						liveRaster.canvas
+						this.gl.TEXTURE_MIN_FILTER,
+						useLiveMips ? this.gl.LINEAR_MIPMAP_LINEAR : this.gl.LINEAR
 					)
-					this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MIN_FILTER, this.gl.LINEAR)
 					this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MAG_FILTER, this.gl.LINEAR)
 					this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_S, this.gl.CLAMP_TO_EDGE)
 					this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_T, this.gl.CLAMP_TO_EDGE)
-					return { tex: this.liveRasterTex, source: liveRaster.canvas, hasMipmaps: false }
+					return { tex: this.liveRasterTex, source: liveRaster.canvas, hasMipmaps: useLiveMips }
 				}
 			}
 			return { tex: null, source: liveRaster.canvas, hasMipmaps: false }
 		}
-		const fboScale =
-			this.fboW > 0 && this.latestDoc ? this.fboW / Math.max(1, this.latestDoc.width) : 1
+		const activeSpanW =
+			this.frustumActive && this.fboRect[2] > 0 ? this.fboRect[2] : (this.latestDoc?.width ?? 1)
+		const fboScale = this.fboW > 0 && this.latestDoc ? this.fboW / Math.max(1, activeSpanW) : 1
 		if (layer.kind === 'text' && layer.textStyle) {
-			// Rasterize text directly to exact destination FBO pixel dimensions (1:1 Skia AA, zero mip blur)
-			const effScale = Math.max(Math.abs(layer.scaleX || 1), Math.abs(layer.scaleY || 1)) * fboScale
-			const maxDim = Math.max(16, layer.width, layer.height)
-			const maxAllowedSs = Math.max(0.25, 2048 / maxDim)
-			const ss = Math.max(0.25, Math.min(maxAllowedSs, Math.round(effScale * 4) / 4))
-			const styleKey = JSON.stringify(layer.textStyle) + `:${layer.width}x${layer.height}@${ss}`
-			const existing = this.texCache.get(`${layer.id}:text`)
-			if (existing && existing.key === styleKey) {
-				return { tex: existing.tex, source: existing.source }
+			// Rasterize text directly to exact destination FBO pixel dimensions (1:1 crisp AA even at 1600%!)
+			// Pad symmetrically whenever Touch Type / Type-on-Path glyphs overflow the nominal box!
+			const bleed =
+				!layer.maskDataUrl && !layer.vectorMask
+					? computeTextStyleGlyphBleed(layer.textStyle, layer.width, layer.height)
+					: 0
+			let renderLayer = layer
+			if (bleed > 0) {
+				const absSx = Math.max(0.01, Math.abs(layer.scaleX || 1))
+				const absSy = Math.max(0.01, Math.abs(layer.scaleY || 1))
+				renderLayer = {
+					...layer,
+					x: layer.x - bleed * absSx,
+					y: layer.y - bleed * absSy,
+					width: layer.width + bleed * 2,
+					height: layer.height + bleed * 2
+				}
 			}
-			const c = renderTextToCanvas(layer.textStyle, layer.width, layer.height, ss)
-			const tex = this.uploadCanvasTex(`${layer.id}:text`, styleKey, c, false)
-			return { tex, source: c }
+			const subUv =
+				allowFrustumSubUv && this.latestDoc
+					? this.computeLayerFrustumSubUv(renderLayer, this.latestDoc)
+					: ([0, 0, 1, 1] as [number, number, number, number])
+			if (!subUv) return { tex: null, source: null, subUv: [0, 0, 1, 1] }
+			const effScale = Math.max(Math.abs(layer.scaleX || 1), Math.abs(layer.scaleY || 1)) * fboScale
+			const subW = Math.max(16, renderLayer.width * subUv[2])
+			const subH = Math.max(16, renderLayer.height * subUv[3])
+			const maxAllowedSs = Math.min(16, Math.max(0.25, 2048 / Math.max(subW, subH)))
+			const ss = Math.max(0.25, Math.min(maxAllowedSs, Math.round(effScale * 4) / 4))
+			const subKey =
+				subUv[0] === 0 && subUv[1] === 0 && subUv[2] === 1 && subUv[3] === 1
+					? 'full'
+					: `${subUv[0]}:${subUv[1]}:${subUv[2]}:${subUv[3]}`
+			const styleKey = `${getObjectRefId(layer.textStyle)}:${bleed}:${layer.width}x${layer.height}@${ss}:${subKey}`
+			const cacheId = allowFrustumSubUv ? `${layer.id}:text` : `${layer.id}:text-full`
+			const existing = this.texCache.get(cacheId)
+			if (existing && existing.key === styleKey) {
+				return {
+					tex: existing.tex,
+					source: existing.source,
+					subUv,
+					...(bleed > 0 ? { paddedLayer: renderLayer } : {})
+				}
+			}
+			const c = renderTextToCanvas(
+				layer.textStyle,
+				layer.width,
+				layer.height,
+				ss,
+				{
+					u0: subUv[0],
+					v0: subUv[1],
+					uSpan: subUv[2],
+					vSpan: subUv[3]
+				},
+				bleed
+			)
+			const tex = this.uploadCanvasTex(cacheId, styleKey, c, false)
+			return { tex, source: c, subUv, ...(bleed > 0 ? { paddedLayer: renderLayer } : {}) }
+		}
+		// Direct Synchronous Core Vector Engine Renderer (zero XML rebuild, zero async Image lag, crisp at 6400%!)
+		const vecScene = !layer.patternSpec
+			? resolveLayerVectorScene(layer, this.latestDoc?.brandKit)
+			: null
+		if (vecScene) {
+			const bleed = !layer.maskDataUrl && !layer.vectorMask ? computeVectorSceneBleed(vecScene) : 0
+			let renderLayer = layer
+			let renderScene = vecScene
+			if (bleed > 0) {
+				const vb = vecScene.viewBox
+				const bx = bleed * (layer.width / Math.max(1, vb.width))
+				const by = bleed * (layer.height / Math.max(1, vb.height))
+				const absSx = Math.max(0.01, Math.abs(layer.scaleX || 1))
+				const absSy = Math.max(0.01, Math.abs(layer.scaleY || 1))
+				renderLayer = {
+					...layer,
+					x: layer.x - bx * absSx,
+					y: layer.y - by * absSy,
+					width: layer.width + bx * 2,
+					height: layer.height + by * 2
+				}
+				renderScene = {
+					...vecScene,
+					viewBox: {
+						x: vb.x - bleed,
+						y: vb.y - bleed,
+						width: vb.width + bleed * 2,
+						height: vb.height + bleed * 2
+					}
+				}
+			}
+			const subUv =
+				allowFrustumSubUv && this.latestDoc
+					? this.computeLayerFrustumSubUv(renderLayer, this.latestDoc)
+					: ([0, 0, 1, 1] as [number, number, number, number])
+			if (!subUv) return { tex: null, source: null, subUv: [0, 0, 1, 1] }
+			const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
+			const targetDensity = this.exportStraightAlpha
+				? fboScale
+				: Math.max(fboScale, Math.min(16, this.latestCam.zoom * dpr))
+			const rawW = Math.max(
+				8,
+				Math.round(renderLayer.width * Math.abs(renderLayer.scaleX || 1) * subUv[2] * targetDensity)
+			)
+			const rawH = Math.max(
+				8,
+				Math.round(
+					renderLayer.height * Math.abs(renderLayer.scaleY || 1) * subUv[3] * targetDensity
+				)
+			)
+			const cap = Math.min(1, 2048 / Math.max(rawW, rawH))
+			const outW = Math.max(8, Math.round(rawW * cap))
+			const outH = Math.max(8, Math.round(rawH * cap))
+			const subKey =
+				subUv[0] === 0 && subUv[1] === 0 && subUv[2] === 1 && subUv[3] === 1
+					? 'full'
+					: `${subUv[0]}:${subUv[1]}:${subUv[2]}:${subUv[3]}`
+			const vecKey = `${getObjectRefId(vecScene)}:${bleed}:${outW}x${outH}:${subKey}`
+			const cacheId = allowFrustumSubUv ? `${layer.id}:vec` : `${layer.id}:vec-full`
+			const existing = this.texCache.get(cacheId)
+			if (existing && existing.key === vecKey) {
+				return {
+					tex: existing.tex,
+					source: existing.source,
+					hasMipmaps: existing.hasMipmaps,
+					subUv,
+					...(bleed > 0 ? { paddedLayer: renderLayer } : {})
+				}
+			}
+			const c = renderVectorSceneToCanvas(renderScene, outW, outH, {
+				u0: subUv[0],
+				v0: subUv[1],
+				uSpan: subUv[2],
+				vSpan: subUv[3]
+			})
+			const useMips = !this.frustumActive
+			const tex = this.uploadCanvasTex(cacheId, vecKey, c, useMips)
+			return {
+				tex,
+				source: c,
+				hasMipmaps: useMips,
+				subUv,
+				...(bleed > 0 ? { paddedLayer: renderLayer } : {})
+			}
 		}
 		if (layer.patternSpec) {
 			const spec = layer.patternSpec
@@ -911,7 +1499,7 @@ export class ImageLabCompositor {
 			const sc = Math.min(1, maxDim / Math.max(rw, rh))
 			const outW = Math.max(16, Math.round(rw * sc))
 			const outH = Math.max(16, Math.round(rh * sc))
-			const patKey = `${JSON.stringify(spec)}:${outW}x${outH}:${tileReady ? '1' : '0'}`
+			const patKey = `${getObjectRefId(spec)}:${outW}x${outH}:${tileReady ? '1' : '0'}`
 			const existing = this.texCache.get(`${layer.id}:pat`)
 			if (existing && existing.key === patKey) {
 				return { tex: existing.tex, source: existing.source }
@@ -920,11 +1508,21 @@ export class ImageLabCompositor {
 			const tex = this.uploadCanvasTex(`${layer.id}:pat`, patKey, c)
 			return { tex, source: c }
 		}
+		const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
+		const vecZoomScale = this.exportStraightAlpha
+			? fboScale
+			: Math.max(fboScale, Math.min(4, Math.ceil(this.latestCam.zoom * dpr * 2) / 2))
 		if (layer.kind === 'svg' && layer.svgMarkup) {
 			const safe = sanitizeSvgMarkup(layer.svgMarkup)
 			const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(safe)}`
-			const rawW = Math.max(16, Math.round(layer.width * Math.abs(layer.scaleX || 1) * fboScale))
-			const rawH = Math.max(16, Math.round(layer.height * Math.abs(layer.scaleY || 1) * fboScale))
+			const rawW = Math.max(
+				16,
+				Math.round(layer.width * Math.abs(layer.scaleX || 1) * vecZoomScale)
+			)
+			const rawH = Math.max(
+				16,
+				Math.round(layer.height * Math.abs(layer.scaleY || 1) * vecZoomScale)
+			)
 			const cap = Math.min(1, 2048 / Math.max(rawW, rawH))
 			const dims = {
 				width: Math.max(16, Math.round(rawW * cap)),
@@ -939,12 +1537,34 @@ export class ImageLabCompositor {
 		}
 		let svgDims: { width: number; height: number } | undefined
 		if (layer.srcDataUrl?.startsWith('data:image/svg+xml')) {
-			const rawW = Math.max(16, Math.round(layer.width * Math.abs(layer.scaleX || 1) * fboScale))
-			const rawH = Math.max(16, Math.round(layer.height * Math.abs(layer.scaleY || 1) * fboScale))
+			const rawW = Math.max(
+				16,
+				Math.round(layer.width * Math.abs(layer.scaleX || 1) * vecZoomScale)
+			)
+			const rawH = Math.max(
+				16,
+				Math.round(layer.height * Math.abs(layer.scaleY || 1) * vecZoomScale)
+			)
 			const cap = Math.min(1, 2048 / Math.max(rawW, rawH))
 			svgDims = {
 				width: Math.max(16, Math.round(rawW * cap)),
 				height: Math.max(16, Math.round(rawH * cap))
+			}
+		}
+		if (layer.rawSpec?.rawAssetId) {
+			const rawTex = this.getOrUploadRawLinearTex(layer.id, layer.rawSpec.rawAssetId)
+			if (rawTex) {
+				const fallbackEntry = layer.srcDataUrl
+					? this.getOrLoadUrlTex(`${layer.id}:src`, layer.srcDataUrl)
+					: null
+				return {
+					tex: rawTex.tex,
+					source: fallbackEntry?.source ?? null,
+					hasMipmaps: false,
+					isRawLinear: true,
+					rawWidth: rawTex.width,
+					rawHeight: rawTex.height
+				}
 			}
 		}
 		const entry = this.getOrLoadUrlTex(`${layer.id}:src`, layer.srcDataUrl, svgDims)
@@ -973,6 +1593,13 @@ export class ImageLabCompositor {
 					this.texCache.delete(key)
 				}
 			}
+			for (const [key, entry] of this.rawTexCache.entries()) {
+				const layerPrefix = key.split(':')[0] ?? ''
+				if (!activeLayerIds.has(layerPrefix)) {
+					if (this.gl) this.gl.deleteTexture(entry.tex)
+					this.rawTexCache.delete(key)
+				}
+			}
 			for (const [layerId, entry] of this.curveLutCache.entries()) {
 				if (!activeLayerIds.has(layerId)) {
 					if (this.gl) this.gl.deleteTexture(entry.tex)
@@ -982,6 +1609,7 @@ export class ImageLabCompositor {
 			for (const layerId of this.masked2dCache.keys()) {
 				if (!activeLayerIds.has(layerId)) this.masked2dCache.delete(layerId)
 			}
+			this.pruneFilterCache(activeLayerIds)
 		}
 		this.requestRender()
 	}
@@ -1000,6 +1628,17 @@ export class ImageLabCompositor {
 		if (!this.destroyed && this.rafId === 0 && typeof requestAnimationFrame !== 'undefined') {
 			this.rafId = requestAnimationFrame(this.onFrame)
 		}
+	}
+
+	/** Synchronously flushes any pending frame immediately (prevents cleared-buffer flashes after canvas resize). */
+	public flushRender(): void {
+		if (this.destroyed || !this.latestDoc) return
+		if (this.rafId !== 0 && typeof cancelAnimationFrame !== 'undefined') {
+			cancelAnimationFrame(this.rafId)
+			this.rafId = 0
+		}
+		this.dirty = false
+		this.renderNow()
 	}
 
 	private renderNow(): void {
@@ -1021,7 +1660,9 @@ export class ImageLabCompositor {
 	): { activeDepthTex: WebGLTexture | null; activeDepthLayer: Layer | null } {
 		const gl = this.gl!
 		const prog = this.progLayer!
-		this.ensureFbos(doc.width, doc.height)
+		if (!this.fboA || !this.fboB) {
+			this.ensureFbos(doc.width, doc.height)
+		}
 
 		gl.viewport(0, 0, this.fboW, this.fboH)
 		gl.useProgram(prog)
@@ -1043,10 +1684,13 @@ export class ImageLabCompositor {
 
 		const uLoc = (n: string) => this.getUniformLoc(prog, n)
 
-		// Pack lights once
-		const posKind = new Float32Array(24)
-		const colInt = new Float32Array(24)
-		const specRad = new Float32Array(24)
+		// Pack lights once into pre-allocated scratch buffers
+		const posKind = this.scratchPosKind
+		const colInt = this.scratchColInt
+		const specRad = this.scratchSpecRad
+		posKind.fill(0)
+		colInt.fill(0)
+		specRad.fill(0)
 		const enabledLights = relight.lights.filter((l) => l.enabled).slice(0, 6)
 		for (let i = 0; i < enabledLights.length; i++) {
 			const l = enabledLights[i]
@@ -1065,6 +1709,19 @@ export class ImageLabCompositor {
 		const [ambR, ambG, ambB] = hexToRgb01(relight.ambientColor)
 
 		const layerList = layersOverride ?? doc.layers
+		const resolveBlendMode = (l: Layer): BlendMode =>
+			this.latestOpts.blendPreview?.layerId === l.id
+				? this.latestOpts.blendPreview.mode
+				: l.blendMode
+		const needsSceneDepth =
+			inspectChannelIdx === 0 &&
+			layerList.some((l) => l.visible && resolveBlendMode(l) === 'depth-intersect')
+		const sceneDepthTex = needsSceneDepth ? this.renderWorldDepthPass(doc, true) : null
+		if (needsSceneDepth) {
+			gl.viewport(0, 0, this.fboW, this.fboH)
+			gl.useProgram(prog)
+			gl.bindVertexArray(this.emptyVao)
+		}
 		const layerDepthSpread = relight.layerDepthSpread ?? DEFAULT_LAYER_DEPTH_SPREAD
 		const castShadowsEnabled =
 			relightOverride &&
@@ -1077,7 +1734,11 @@ export class ImageLabCompositor {
 		const shadowSoftness = relight.shadowSoftness ?? DEFAULT_SHADOW_SOFTNESS
 		let clipBaseLayer: Layer | null = null
 		let clipBaseTex: WebGLTexture | null = null
+		let clipBaseSubUv: [number, number, number, number] = [0, 0, 1, 1]
 		const groupMap = buildGroupMap(doc.groups)
+		const fboRectKey = this.frustumActive
+			? `${Math.round(this.fboRect[0] * 4)},${Math.round(this.fboRect[1] * 4)},${Math.round(this.fboRect[2] * 4)},${Math.round(this.fboRect[3] * 4)}`
+			: 'full'
 
 		for (let layerIdx = 0; layerIdx < layerList.length; layerIdx++) {
 			const layer = layerList[layerIdx]
@@ -1087,7 +1748,8 @@ export class ImageLabCompositor {
 
 			// Full-GPU Adjustment Layer Pass: grades accumulated backdrop without overwriting clipBaseLayer
 			if (layer.kind === 'adjustment') {
-				const maskTex = this.resolveLayerMaskTex(layer)
+				const maskRes = this.resolveLayerMaskTex(layer, doc)
+				const maskTex = maskRes.tex
 				if (inspectChannelIdx !== 0 && !(inspectChannelIdx === 4 && maskTex)) continue
 				const useClipBase = Boolean(layer.clippedToBelow && clipBaseLayer && clipBaseTex)
 				const curveLutTex = this.resolveLayerCurveLutTex(layer)
@@ -1124,6 +1786,28 @@ export class ImageLabCompositor {
 				gl.uniform1i(uLoc('uHasCurveLut'), curveLutTex ? 1 : 0)
 
 				gl.uniform2f(uLoc('uArtboardSize'), doc.width, doc.height)
+				gl.uniform4f(
+					uLoc('uFboRect'),
+					this.fboRect[0],
+					this.fboRect[1],
+					this.fboRect[2],
+					this.fboRect[3]
+				)
+				gl.uniform4f(uLoc('uLayerSubUv'), 0, 0, 1, 1)
+				gl.uniform4f(
+					uLoc('uMaskSubUv'),
+					maskRes.subUv[0],
+					maskRes.subUv[1],
+					maskRes.subUv[2],
+					maskRes.subUv[3]
+				)
+				gl.uniform4f(
+					uLoc('uClipBaseSubUv'),
+					clipBaseSubUv[0],
+					clipBaseSubUv[1],
+					clipBaseSubUv[2],
+					clipBaseSubUv[3]
+				)
 				gl.uniform1f(uLoc('uArtboardAspect'), artboardAspect)
 				gl.uniform2f(
 					uLoc('uLayerTexelSize'),
@@ -1131,15 +1815,23 @@ export class ImageLabCompositor {
 					1 / Math.max(1, this.fboH)
 				)
 				gl.uniform1i(uLoc('uIsAdjustment'), 1)
+				gl.uniform1i(uLoc('uIsRawLinear'), 0)
 				gl.uniform1f(uLoc('uOpacity'), effProps.opacity)
-				gl.uniform1i(uLoc('uBlendMode'), BLEND_MODE_INDEX[layer.blendMode] ?? 0)
+				gl.uniform1i(uLoc('uBlendMode'), BLEND_MODE_INDEX[resolveBlendMode(layer)] ?? 0)
+				gl.uniform1i(uLoc('uHasSceneDepth'), 0)
 				gl.uniform1i(uLoc('uHasMask'), maskTex ? 1 : 0)
-				const isAiMask = layer.maskMode === 'ai-edit'
+				const isAiMask = !maskRes.preBaked && layer.maskMode === 'ai-edit'
 				gl.uniform1i(uLoc('uMaskMode'), isAiMask ? 1 : 0)
-				gl.uniform1i(uLoc('uMaskInverted'), layer.maskInverted ? 1 : 0)
-				gl.uniform1f(uLoc('uMaskFeather'), Math.max(0, Number(layer.maskFeather) || 0))
-				gl.uniform1f(uLoc('uMaskDensity'), clampMaskDensity(layer.maskDensity))
-				gl.uniform1i(uLoc('uMaskDisabled'), layer.maskDisabled ? 1 : 0)
+				gl.uniform1i(uLoc('uMaskInverted'), maskRes.preBaked ? 0 : layer.maskInverted ? 1 : 0)
+				gl.uniform1f(
+					uLoc('uMaskFeather'),
+					maskRes.preBaked ? 0 : Math.max(0, Number(layer.maskFeather) || 0)
+				)
+				gl.uniform1f(
+					uLoc('uMaskDensity'),
+					maskRes.preBaked ? 1 : clampMaskDensity(layer.maskDensity)
+				)
+				gl.uniform1i(uLoc('uMaskDisabled'), maskRes.preBaked ? 0 : layer.maskDisabled ? 1 : 0)
 				const showRubylith =
 					inspectChannelIdx === 0 &&
 					!this.exportStraightAlpha &&
@@ -1185,15 +1877,28 @@ export class ImageLabCompositor {
 				continue
 			}
 
+			// Outline View (Ctrl+Y): hide filled vector/SVG layers so 120 FPS overlay draws crisp 1px skeletons
+			if (
+				this.latestOpts.outlineView &&
+				!this.exportStraightAlpha &&
+				inspectChannelIdx === 0 &&
+				resolveLayerVectorScene(layer, doc.brandKit)
+			) {
+				continue
+			}
+
 			const primary = this.getLayerPrimaryTex(layer)
 			if (!primary.tex) continue
+			const layerSubUv: [number, number, number, number] = primary.subUv ?? [0, 0, 1, 1]
 			if (!layer.clippedToBelow) {
-				clipBaseLayer = layer
+				clipBaseLayer = primary.paddedLayer ?? layer
 				clipBaseTex = primary.tex
+				clipBaseSubUv = layerSubUv
 			}
 			const useClipBase = Boolean(layer.clippedToBelow && clipBaseLayer && clipBaseTex)
 
-			const maskTex = this.resolveLayerMaskTex(layer)
+			const maskRes = this.resolveLayerMaskTex(layer, doc)
+			const maskTex = maskRes.tex
 
 			const normEntry = this.getOrLoadUrlTex(`${layer.id}:norm`, layer.perception.normalDataUrl)
 			const depthEntry = this.getOrLoadUrlTex(`${layer.id}:depth`, layer.perception.depthDataUrl)
@@ -1264,10 +1969,147 @@ export class ImageLabCompositor {
 				}
 			}
 
+			const layerFiltersActive = inspectChannelIdx === 0 && hasActiveLayerFilters(layer.filters)
 			const layerFxActive =
 				inspectChannelIdx === 0 &&
-				hasActiveLayerEffects(layer.effects) &&
+				(layerNeedsFxPipeline(layer) || layerFiltersActive) &&
 				Boolean(this.progFxBlur && this.progFxStyle)
+			const isLiveRasterHere = Boolean(
+				this.latestOpts.liveRasterOverride &&
+				this.latestOpts.liveRasterOverride.layerId === layer.id
+			)
+			const isLiveMaskHere = Boolean(
+				this.latestOpts.liveMaskOverride && this.latestOpts.liveMaskOverride.layerId === layer.id
+			)
+			const filterCacheKey =
+				layerFxActive && layerFiltersActive && !isLiveRasterHere && !isLiveMaskHere
+					? [
+							layer.width,
+							layer.height,
+							layer.x,
+							layer.y,
+							layer.scaleX,
+							layer.scaleY,
+							layer.rotation,
+							layer.srcDataUrl?.length ?? 0,
+							layer.maskDataUrl?.length ?? 0,
+							layer.maskDisabled ? 1 : 0,
+							layer.maskInverted ? 1 : 0,
+							layer.maskFeather ?? 0,
+							layer.maskDensity ?? 1,
+							layer.maskMode ?? '',
+							getObjectRefId(layer.vectorMask),
+							layer.vectorMaskDisabled ? 1 : 0,
+							layer.vectorMaskInverted ? 1 : 0,
+							layer.vectorMaskFeather ?? 0,
+							getObjectRefId(layer.textStyle),
+							getObjectRefId(layer.shapeSpec),
+							getObjectRefId(layer.vectorScene),
+							getObjectRefId(layer.patternSpec),
+							getObjectRefId(layer.adjustments),
+							getObjectRefId(layer.filters),
+							getObjectRefId(layer.perception),
+							layer.rawSpec?.rawAssetId ?? '',
+							getObjectRefId(layer.rawSpec?.develop),
+							this.latestOpts.rawCompareAsShot ? 1 : 0,
+							layerRelightActive ? getObjectRefId(relight) : 0,
+							layerRelightActive ? getObjectRefId(layer.relight) : 0,
+							dfx.parallaxEnabled ? `${dfx.parallaxX}:${dfx.parallaxY}:${dfx.parallaxStrength}` : 0,
+							useClipBase ? (clipBaseLayer?.id ?? '') : '',
+							hasShadowMap ? 1 : 0,
+							!this.exportStraightAlpha &&
+							!layer.maskDisabled &&
+							(layer.maskMode === 'ai-edit' ||
+								(Boolean(this.latestOpts.maskRubylithOverlay) && layer.id === doc.selectedLayerId))
+								? 1
+								: 0,
+							this.texLoadRevision,
+							this.fboW,
+							this.fboH,
+							fboRectKey
+						].join('|')
+					: ''
+			const filterCacheEntry = filterCacheKey ? this.filterCache.get(layer.id) : undefined
+			const filterCacheHit =
+				Boolean(filterCacheEntry) &&
+				filterCacheEntry!.key === filterCacheKey &&
+				filterCacheEntry!.w === this.fboW &&
+				filterCacheEntry!.h === this.fboH
+
+			if (layerFxActive && filterCacheHit && this.fboFxSrc && this.fboFxAlt && this.fboFxBlur) {
+				this.ensureFxFbos()
+				filterCacheEntry!.tick = ++this.filterCacheTick
+				gl.bindFramebuffer(gl.READ_FRAMEBUFFER, filterCacheEntry!.fbo.fbo)
+				gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.fboFxSrc.fbo)
+				gl.blitFramebuffer(
+					0,
+					0,
+					this.fboW,
+					this.fboH,
+					0,
+					0,
+					this.fboW,
+					this.fboH,
+					gl.COLOR_BUFFER_BIT,
+					gl.NEAREST
+				)
+				const hasLiveRaster = isLiveRasterHere
+				const sdfCacheKey = [
+					layer.width,
+					layer.height,
+					layer.x,
+					layer.y,
+					layer.scaleX,
+					layer.scaleY,
+					layer.rotation,
+					layer.srcDataUrl?.length ?? 0,
+					layer.maskDataUrl?.length ?? 0,
+					layer.maskDisabled ? 1 : 0,
+					getObjectRefId(layer.vectorMask),
+					layer.vectorMaskDisabled ? 1 : 0,
+					layer.vectorMaskInverted ? 1 : 0,
+					layer.vectorMaskFeather ?? 0,
+					getObjectRefId(layer.textStyle),
+					getObjectRefId(layer.shapeSpec),
+					getObjectRefId(layer.vectorScene),
+					getObjectRefId(layer.patternSpec),
+					layer.effects?.blurRadius ?? 0,
+					getObjectRefId(layer.filters),
+					this.fboW,
+					this.fboH,
+					fboRectKey,
+					hasLiveRaster ? this.layerFxState.bumpDirtyTick() : 0
+				].join('|')
+				const effBlend = resolveBlendMode(layer)
+				const fxRes = runLayerFxStack({
+					gl,
+					state: this.layerFxState,
+					emptyVao: this.emptyVao!,
+					linkProgram: (v, f) => this.linkProgram(v, f),
+					getUniformLoc: (p, n) => this.getUniformLoc(p, n),
+					runBlur: (s, d, r) => this.runFxBlurPass(s, d, r, doc.width),
+					doc,
+					layer,
+					effBlend,
+					effOpacity: effProps.opacity,
+					fboW: this.fboW,
+					fboH: this.fboH,
+					fboRect: this.fboRect,
+					useFloatFbo: this.useFloatFbo,
+					sdfCacheKey,
+					normalTex: normEntry?.tex ?? null,
+					fxSrc: this.fboFxSrc,
+					fxBlur: this.fboFxBlur,
+					readBuf,
+					writeBuf
+				})
+				readBuf = fxRes.readBuf
+				writeBuf = fxRes.writeBuf
+				gl.useProgram(prog)
+				gl.bindVertexArray(this.emptyVao)
+				continue
+			}
+
 			if (layerFxActive) {
 				this.ensureFxFbos()
 				// Clear fboFxTmp as transparent backdrop and isolate this layer into fboFxSrc
@@ -1388,13 +2230,17 @@ export class ImageLabCompositor {
 					? depthSrc.naturalHeight || layer.height
 					: depthSrc?.height || layer.height
 			const priW =
-				primary.source instanceof HTMLImageElement
-					? primary.source.naturalWidth || layer.width
-					: primary.source?.width || layer.width
+				primary.isRawLinear && primary.rawWidth
+					? primary.rawWidth
+					: primary.source instanceof HTMLImageElement
+						? primary.source.naturalWidth || layer.width
+						: primary.source?.width || layer.width
 			const priH =
-				primary.source instanceof HTMLImageElement
-					? primary.source.naturalHeight || layer.height
-					: primary.source?.height || layer.height
+				primary.isRawLinear && primary.rawHeight
+					? primary.rawHeight
+					: primary.source instanceof HTMLImageElement
+						? primary.source.naturalHeight || layer.height
+						: primary.source?.height || layer.height
 
 			const toneMapperIdx =
 				relight.toneMapper === 'agx'
@@ -1407,18 +2253,44 @@ export class ImageLabCompositor {
 								? 4
 								: 0
 			const [sssR, sssG, sssB] = hexToRgb01(relight.subsurfaceColor ?? '#ff6b4a')
-			const lightLayerMask = new Float32Array(6)
-			for (let li = 0; li < enabledLights.length; li++) {
-				const aff = enabledLights[li].affectedLayerIds
-				lightLayerMask[li] = !aff || aff.length === 0 || aff.includes(layer.id) ? 1 : 0
+			const lightLayerMask = this.scratchLightMask
+			for (let li = 0; li < 6; li++) {
+				if (li < enabledLights.length) {
+					const aff = enabledLights[li].affectedLayerIds
+					lightLayerMask[li] = !aff || aff.length === 0 || aff.includes(layer.id) ? 1 : 0
+				} else {
+					lightLayerMask[li] = 0
+				}
 			}
 
 			gl.uniform2f(uLoc('uArtboardSize'), doc.width, doc.height)
+			gl.uniform4f(
+				uLoc('uFboRect'),
+				this.fboRect[0],
+				this.fboRect[1],
+				this.fboRect[2],
+				this.fboRect[3]
+			)
+			gl.uniform4f(uLoc('uLayerSubUv'), layerSubUv[0], layerSubUv[1], layerSubUv[2], layerSubUv[3])
+			gl.uniform4f(
+				uLoc('uMaskSubUv'),
+				maskRes.subUv[0],
+				maskRes.subUv[1],
+				maskRes.subUv[2],
+				maskRes.subUv[3]
+			)
+			gl.uniform4f(
+				uLoc('uClipBaseSubUv'),
+				clipBaseSubUv[0],
+				clipBaseSubUv[1],
+				clipBaseSubUv[2],
+				clipBaseSubUv[3]
+			)
 			gl.uniform1f(uLoc('uArtboardAspect'), artboardAspect)
 			gl.uniformMatrix3fv(
 				uLoc('uLayerMatInv'),
 				false,
-				invertAffine3x3(layer, doc.width, doc.height)
+				invertAffine3x3(primary.paddedLayer ?? layer, doc.width, doc.height)
 			)
 			gl.uniformMatrix2fv(
 				uLoc('uNormalRotMat'),
@@ -1426,20 +2298,95 @@ export class ImageLabCompositor {
 				computeNormalRotMat2(layer.scaleX, layer.scaleY, layer.rotation)
 			)
 			gl.uniform1i(uLoc('uIsAdjustment'), 0)
+			if (primary.isRawLinear && layer.rawSpec) {
+				const bypassCompare = Boolean(this.latestOpts.rawCompareAsShot) && !this.exportStraightAlpha
+				const dev = bypassCompare
+					? {
+							...DEFAULT_RAW_DEVELOP,
+							temperatureK: layer.rawSpec.asShotKelvin ?? 5500,
+							tint: layer.rawSpec.asShotTint ?? 0,
+							highlightRecovery: 0.25,
+							highlightRolloff: 0.15,
+							profile: 'camera-standard' as const
+						}
+					: { ...DEFAULT_RAW_DEVELOP, ...layer.rawSpec.develop }
+				const [wbR, wbG, wbB] = computeRawWbGain(
+					dev.temperatureK,
+					dev.tint,
+					layer.rawSpec.asShotKelvin ?? 5500,
+					layer.rawSpec.asShotTint ?? 0
+				)
+				const cal = computeRawCalibrationMatrix(dev.calibration)
+				const hsl = packRawHslUniformArray(dev.hsl)
+				gl.uniform1i(uLoc('uIsRawLinear'), 1)
+				gl.uniform3f(uLoc('uRawWbGain'), wbR, wbG, wbB)
+				gl.uniform4f(
+					uLoc('uRawToneA'),
+					dev.exposureEv,
+					dev.contrast,
+					dev.highlights,
+					dev.shadowLift
+				)
+				gl.uniform4f(
+					uLoc('uRawToneB'),
+					dev.whites,
+					dev.blacks,
+					dev.highlightRecovery,
+					dev.highlightRolloff
+				)
+				gl.uniform4f(
+					uLoc('uRawPresence'),
+					dev.dehaze,
+					dev.vibrance,
+					dev.saturation,
+					dev.profileStrength
+				)
+				gl.uniform1i(uLoc('uRawProfile'), RAW_PROFILE_INDEX[dev.profile] ?? 0)
+				gl.uniform1f(uLoc('uRawMonoFilterRad'), ((dev.monoFilterHue ?? 40) * Math.PI) / 180)
+				gl.uniform4f(
+					uLoc('uRawOptics'),
+					dev.lensDistortion,
+					dev.caRedCyan,
+					dev.caBlueYellow,
+					dev.lensVignette
+				)
+				gl.uniform4f(
+					uLoc('uRawDetail'),
+					dev.chromaDenoise,
+					dev.lumaDenoise,
+					dev.sharpen,
+					dev.sharpenMask
+				)
+				gl.uniformMatrix3fv(uLoc('uRawCalibMat'), false, cal.mat3)
+				gl.uniform1i(uLoc('uRawHslActive'), hsl.active ? 1 : 0)
+				if (hsl.active) {
+					gl.uniform3fv(uLoc('uRawHsl'), hsl.data)
+				}
+			} else {
+				gl.uniform1i(uLoc('uIsRawLinear'), 0)
+			}
+			const effBlend = resolveBlendMode(layer)
+			gl.activeTexture(gl.TEXTURE15)
+			gl.bindTexture(gl.TEXTURE_2D, sceneDepthTex ?? texToDraw)
+			gl.uniform1i(uLoc('uSceneDepthTex'), 15)
+			gl.uniform1i(uLoc('uHasSceneDepth'), sceneDepthTex && effBlend === 'depth-intersect' ? 1 : 0)
 			gl.uniform1f(uLoc('uOpacity'), layerFxActive ? 1 : effProps.opacity)
-			gl.uniform1i(uLoc('uBlendMode'), layerFxActive ? 0 : (BLEND_MODE_INDEX[layer.blendMode] ?? 0))
+			gl.uniform1i(uLoc('uBlendMode'), layerFxActive ? 0 : (BLEND_MODE_INDEX[effBlend] ?? 0))
 			gl.uniform1i(uLoc('uHasMask'), maskTex ? 1 : 0)
-			const isAiMask = layer.maskMode === 'ai-edit'
+			const isAiMask = !maskRes.preBaked && layer.maskMode === 'ai-edit'
 			gl.uniform1i(uLoc('uMaskMode'), isAiMask ? 1 : 0)
-			gl.uniform1i(uLoc('uMaskInverted'), layer.maskInverted ? 1 : 0)
-			gl.uniform1f(uLoc('uMaskFeather'), Math.max(0, Number(layer.maskFeather) || 0))
-			gl.uniform1f(uLoc('uMaskDensity'), clampMaskDensity(layer.maskDensity))
-			gl.uniform1i(uLoc('uMaskDisabled'), layer.maskDisabled ? 1 : 0)
+			gl.uniform1i(uLoc('uMaskInverted'), maskRes.preBaked ? 0 : layer.maskInverted ? 1 : 0)
+			gl.uniform1f(
+				uLoc('uMaskFeather'),
+				maskRes.preBaked ? 0 : Math.max(0, Number(layer.maskFeather) || 0)
+			)
+			gl.uniform1f(uLoc('uMaskDensity'), maskRes.preBaked ? 1 : clampMaskDensity(layer.maskDensity))
+			gl.uniform1i(uLoc('uMaskDisabled'), maskRes.preBaked ? 0 : layer.maskDisabled ? 1 : 0)
 			const showRubylith =
 				inspectChannelIdx === 0 &&
 				!this.exportStraightAlpha &&
 				Boolean(maskTex) &&
-				!layer.maskDisabled &&
+				(maskRes.preBaked || !layer.maskDisabled) &&
 				(isAiMask ||
 					(Boolean(this.latestOpts.maskRubylithOverlay) && layer.id === doc.selectedLayerId))
 			gl.uniform1i(uLoc('uMaskRubylith'), showRubylith ? 1 : 0)
@@ -1490,7 +2437,17 @@ export class ImageLabCompositor {
 			)
 			gl.uniform1f(uLoc('uLayerZDepth'), layer.zDepth)
 
+			const isLiveRasterThisLayer = Boolean(
+				this.latestOpts.liveRasterOverride &&
+				this.latestOpts.liveRasterOverride.layerId === layer.id
+			)
+			const hasImpastoSheen =
+				!layerRelightActive &&
+				!isLiveRasterThisLayer &&
+				Boolean(layer.impastoHeightDataUrl) &&
+				Boolean(normEntry?.tex)
 			gl.uniform1f(uLoc('uRelightEnabled'), layerRelightActive ? 1 : 0)
+			gl.uniform1i(uLoc('uHasImpastoSheen'), hasImpastoSheen ? 1 : 0)
 			gl.uniform1f(uLoc('uAmbientIntensity'), relight.ambientIntensity)
 			gl.uniform3f(uLoc('uAmbientColor'), ambR, ambG, ambB)
 			gl.uniform1f(uLoc('uRoughness'), layer.relight?.roughness ?? relight.roughness)
@@ -1533,115 +2490,161 @@ export class ImageLabCompositor {
 
 			gl.drawArrays(gl.TRIANGLES, 0, 6)
 
-			if (layerFxActive && this.progFxStyle && this.fboFxSrc && this.fboFxBlur) {
-				const fx = layer.effects!
-				const fboScale = this.fboW / Math.max(1, doc.width)
-				const sProg = this.progFxStyle
-				const sLoc = (n: string) => this.getUniformLoc(sProg, n)
+			if (layerFxActive && this.progFxStyle && this.fboFxSrc && this.fboFxAlt && this.fboFxBlur) {
+				const fboScale = this.fboW / Math.max(1, this.frustumActive ? this.fboRect[2] : doc.width)
 
-				// 1. Optional Gaussian blur directly on isolated artboard-space layer
-				if ((fx.blurRadius ?? 0) > 0.15) {
-					this.runFxBlurPass(this.fboFxSrc, this.fboFxSrc, fx.blurRadius!, doc.width)
+				// 0. Non-destructive GPU Filter Stack (ping-pong fboFxSrc <-> fboFxAlt)
+				if (layerFiltersActive && layer.filters && layer.filters.length > 0) {
+					let curSrc = this.fboFxSrc
+					let curDst = this.fboFxAlt
+					const layerMatInv = invertAffine3x3(layer, doc.width, doc.height)
+					const parallaxShiftPx: [number, number] = dfx.parallaxEnabled
+						? [
+								dfx.parallaxX * dfx.parallaxStrength * (1 - layer.zDepth),
+								dfx.parallaxY * dfx.parallaxStrength * (1 - layer.zDepth)
+							]
+						: [0, 0]
+					const nt = layer.perception.normalTransform
+					const dt = layer.perception.depthTransform
+					const normalUvXform: [number, number, number, number] = [
+						nt?.offsetX ?? 0,
+						nt?.offsetY ?? 0,
+						nt?.scaleX ?? 1,
+						nt?.scaleY ?? 1
+					]
+					const depthUvXform: [number, number, number, number] = [
+						dt?.offsetX ?? 0,
+						dt?.offsetY ?? 0,
+						dt?.scaleX ?? 1,
+						dt?.scaleY ?? 1
+					]
+					for (const flt of layer.filters) {
+						const ran = runSingleGpuFilter(
+							{
+								gl,
+								emptyVao: this.emptyVao,
+								programs: this.filterProgs,
+								linkProgram: (v, f) => this.linkProgram(v, f),
+								getUniformLoc: (p, n) => this.getUniformLoc(p, n),
+								runBlur: (s, d, r) => this.runFxBlurPass(s, d, r, doc.width),
+								width: this.fboW,
+								height: this.fboH,
+								fboScale,
+								normalTex: normEntry?.tex ?? null,
+								depthTex: depthEntry?.tex ?? null,
+								artboardSize: [doc.width, doc.height],
+								parallaxShiftPx,
+								layerMatInv,
+								normalUvXform,
+								depthUvXform
+							},
+							flt,
+							curSrc,
+							curDst,
+							this.fboFxBlur
+						)
+						if (ran) {
+							const swap = curSrc
+							curSrc = curDst
+							curDst = swap
+						}
+					}
+					if (curSrc !== this.fboFxSrc) {
+						gl.bindFramebuffer(gl.READ_FRAMEBUFFER, curSrc.fbo)
+						gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.fboFxSrc.fbo)
+						gl.blitFramebuffer(
+							0,
+							0,
+							this.fboW,
+							this.fboH,
+							0,
+							0,
+							this.fboW,
+							this.fboH,
+							gl.COLOR_BUFFER_BIT,
+							gl.NEAREST
+						)
+					}
+					if (filterCacheKey) {
+						const cacheFbo = this.getOrAllocFilterCacheFbo(layer.id, this.fboW, this.fboH)
+						if (cacheFbo) {
+							gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.fboFxSrc.fbo)
+							gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, cacheFbo.fbo)
+							gl.blitFramebuffer(
+								0,
+								0,
+								this.fboW,
+								this.fboH,
+								0,
+								0,
+								this.fboW,
+								this.fboH,
+								gl.COLOR_BUFFER_BIT,
+								gl.NEAREST
+							)
+							this.filterCache.set(layer.id, {
+								key: filterCacheKey,
+								fbo: cacheFbo,
+								w: this.fboW,
+								h: this.fboH,
+								tick: ++this.filterCacheTick
+							})
+						}
+					}
 				}
 
-				// 2. Optional Drop Shadow behind layer
-				if (fx.dropShadow?.enabled && fx.dropShadow.opacity > 0.001) {
-					const ds = fx.dropShadow
-					const shadowSrc =
-						ds.blur > 0.15
-							? (() => {
-									this.runFxBlurPass(this.fboFxSrc!, this.fboFxBlur!, ds.blur, doc.width)
-									return this.fboFxBlur!
-								})()
-							: this.fboFxSrc
-					const [sr, sg, sb] = hexToRgb01(ds.color)
-					gl.useProgram(sProg)
-					gl.bindVertexArray(this.emptyVao)
-					gl.bindFramebuffer(gl.FRAMEBUFFER, writeBuf.fbo)
-					gl.activeTexture(gl.TEXTURE0)
-					gl.bindTexture(gl.TEXTURE_2D, readBuf.tex)
-					gl.uniform1i(sLoc('uBackdrop'), 0)
-					gl.activeTexture(gl.TEXTURE1)
-					gl.bindTexture(gl.TEXTURE_2D, shadowSrc.tex)
-					gl.uniform1i(sLoc('uSrcTex'), 1)
-					gl.uniform1i(sLoc('uMode'), 0)
-					// FBO Y=0 is bottom, so +offsetY down in artboard coords samples higher FBO Y!
-					gl.uniform2f(
-						sLoc('uOffsetUv'),
-						-ds.offsetX / Math.max(1, doc.width),
-						ds.offsetY / Math.max(1, doc.height)
-					)
-					gl.uniform3f(sLoc('uTintColor'), sr, sg, sb)
-					gl.uniform1f(sLoc('uTintOpacity'), Math.max(0, Math.min(1, ds.opacity)))
-					gl.uniform1f(sLoc('uSpread'), Math.max(0, Math.min(0.9, ds.spread)))
-					gl.uniform1i(sLoc('uScreenBlend'), 0)
-					gl.uniform1f(sLoc('uOpacity'), effProps.opacity)
-					gl.drawArrays(gl.TRIANGLES, 0, 6)
-					const tmpS = readBuf
-					readBuf = writeBuf
-					writeBuf = tmpS
-				}
-
-				// 3. Optional Outer Glow behind layer
-				if (fx.outerGlow?.enabled && fx.outerGlow.opacity > 0.001) {
-					const og = fx.outerGlow
-					const glowSrc =
-						og.blur > 0.15
-							? (() => {
-									this.runFxBlurPass(this.fboFxSrc!, this.fboFxBlur!, og.blur, doc.width)
-									return this.fboFxBlur!
-								})()
-							: this.fboFxSrc
-					const [gr, gg, gb] = hexToRgb01(og.color)
-					gl.useProgram(sProg)
-					gl.bindVertexArray(this.emptyVao)
-					gl.bindFramebuffer(gl.FRAMEBUFFER, writeBuf.fbo)
-					gl.activeTexture(gl.TEXTURE0)
-					gl.bindTexture(gl.TEXTURE_2D, readBuf.tex)
-					gl.uniform1i(sLoc('uBackdrop'), 0)
-					gl.activeTexture(gl.TEXTURE1)
-					gl.bindTexture(gl.TEXTURE_2D, glowSrc.tex)
-					gl.uniform1i(sLoc('uSrcTex'), 1)
-					gl.uniform1i(sLoc('uMode'), 0)
-					gl.uniform2f(sLoc('uOffsetUv'), 0, 0)
-					gl.uniform3f(sLoc('uTintColor'), gr, gg, gb)
-					gl.uniform1f(sLoc('uTintOpacity'), Math.max(0, Math.min(1, og.opacity)))
-					gl.uniform1f(sLoc('uSpread'), Math.max(0, Math.min(0.9, og.spread)))
-					gl.uniform1i(sLoc('uScreenBlend'), 1)
-					gl.uniform1f(sLoc('uOpacity'), effProps.opacity)
-					gl.drawArrays(gl.TRIANGLES, 0, 6)
-					const tmpG = readBuf
-					readBuf = writeBuf
-					writeBuf = tmpG
-				}
-
-				// 4. Composite isolated layer + optional Stroke with true blend mode & opacity
-				const st = fx.stroke
-				const [strR, strG, strB] = hexToRgb01(st?.color ?? '#c4681e')
-				const strokePosIdx = st?.position === 'inside' ? 2 : st?.position === 'center' ? 1 : 0
-				gl.useProgram(sProg)
-				gl.bindVertexArray(this.emptyVao)
-				gl.bindFramebuffer(gl.FRAMEBUFFER, writeBuf.fbo)
-				gl.activeTexture(gl.TEXTURE0)
-				gl.bindTexture(gl.TEXTURE_2D, readBuf.tex)
-				gl.uniform1i(sLoc('uBackdrop'), 0)
-				gl.activeTexture(gl.TEXTURE1)
-				gl.bindTexture(gl.TEXTURE_2D, this.fboFxSrc.tex)
-				gl.uniform1i(sLoc('uSrcTex'), 1)
-				gl.uniform1i(sLoc('uMode'), 1)
-				gl.uniform1i(sLoc('uStrokeEnabled'), st?.enabled ? 1 : 0)
-				gl.uniform1f(sLoc('uStrokeWidthPx'), (st?.width ?? 0) * fboScale)
-				gl.uniform1i(sLoc('uStrokePos'), strokePosIdx)
-				gl.uniform3f(sLoc('uStrokeColor'), strR, strG, strB)
-				gl.uniform1f(sLoc('uStrokeOpacity'), Math.max(0, Math.min(1, st?.opacity ?? 1)))
-				gl.uniform2f(sLoc('uFboTexelSize'), 1 / Math.max(1, this.fboW), 1 / Math.max(1, this.fboH))
-				gl.uniform1i(sLoc('uBlendMode'), BLEND_MODE_INDEX[layer.blendMode] ?? 0)
-				gl.uniform1f(sLoc('uOpacity'), effProps.opacity)
-				gl.drawArrays(gl.TRIANGLES, 0, 6)
-
-				const tmpL = readBuf
-				readBuf = writeBuf
-				writeBuf = tmpL
+				// 1–4. Execute complete Layer Styles Studio stack (JFA SDF + 10 PS styles + Fill Opacity)
+				const hasLiveRaster = isLiveRasterHere
+				const sdfCacheKey = [
+					layer.width,
+					layer.height,
+					layer.x,
+					layer.y,
+					layer.scaleX,
+					layer.scaleY,
+					layer.rotation,
+					layer.srcDataUrl?.length ?? 0,
+					layer.maskDataUrl?.length ?? 0,
+					layer.maskDisabled ? 1 : 0,
+					getObjectRefId(layer.vectorMask),
+					layer.vectorMaskDisabled ? 1 : 0,
+					layer.vectorMaskInverted ? 1 : 0,
+					layer.vectorMaskFeather ?? 0,
+					getObjectRefId(layer.textStyle),
+					getObjectRefId(layer.shapeSpec),
+					getObjectRefId(layer.vectorScene),
+					getObjectRefId(layer.patternSpec),
+					layer.effects?.blurRadius ?? 0,
+					layerFiltersActive ? getObjectRefId(layer.filters) : 0,
+					this.fboW,
+					this.fboH,
+					fboRectKey,
+					hasLiveRaster ? this.layerFxState.bumpDirtyTick() : 0
+				].join('|')
+				const fxRes = runLayerFxStack({
+					gl,
+					state: this.layerFxState,
+					emptyVao: this.emptyVao!,
+					linkProgram: (v, f) => this.linkProgram(v, f),
+					getUniformLoc: (p, n) => this.getUniformLoc(p, n),
+					runBlur: (s, d, r) => this.runFxBlurPass(s, d, r, doc.width),
+					doc,
+					layer,
+					effBlend,
+					effOpacity: effProps.opacity,
+					fboW: this.fboW,
+					fboH: this.fboH,
+					fboRect: this.fboRect,
+					useFloatFbo: this.useFloatFbo,
+					sdfCacheKey,
+					normalTex: normEntry?.tex ?? null,
+					fxSrc: this.fboFxSrc,
+					fxBlur: this.fboFxBlur,
+					readBuf,
+					writeBuf
+				})
+				readBuf = fxRes.readBuf
+				writeBuf = fxRes.writeBuf
 
 				// Restore layer shader for subsequent layers
 				gl.useProgram(prog)
@@ -1674,7 +2677,10 @@ export class ImageLabCompositor {
 		return { activeDepthTex, activeDepthLayer }
 	}
 
-	private renderWorldDepthPass(doc: StudioDocument): WebGLTexture | null {
+	private renderWorldDepthPass(
+		doc: StudioDocument,
+		excludeDepthIntersect = false
+	): WebGLTexture | null {
 		const gl = this.gl
 		const prog = this.progWorldDepth
 		if (!gl || !prog || !this.fboWorldDepthA || !this.fboWorldDepthB) return null
@@ -1693,9 +2699,17 @@ export class ImageLabCompositor {
 		const dfx = doc.depthFx
 		for (const layer of doc.layers) {
 			if (!layer.visible || layer.opacity <= 0.02) continue
+			if (excludeDepthIntersect) {
+				const effMode =
+					this.latestOpts.blendPreview?.layerId === layer.id
+						? this.latestOpts.blendPreview.mode
+						: layer.blendMode
+				if (effMode === 'depth-intersect') continue
+			}
 			const primary = this.getLayerPrimaryTex(layer)
 			if (!primary.tex) continue
-			const maskTex = this.resolveLayerMaskTex(layer)
+			const wdMaskRes = this.resolveLayerMaskTex(layer, doc)
+			const maskTex = wdMaskRes.tex
 			const depthEntry = this.getOrLoadUrlTex(`${layer.id}:depth`, layer.perception.depthDataUrl)
 
 			gl.bindFramebuffer(gl.FRAMEBUFFER, writeBuf.fbo)
@@ -1716,17 +2730,36 @@ export class ImageLabCompositor {
 			gl.uniform1i(wLoc('uDepthTex'), 3)
 
 			gl.uniform2f(wLoc('uArtboardSize'), doc.width, doc.height)
+			gl.uniform4f(
+				wLoc('uFboRect'),
+				this.fboRect[0],
+				this.fboRect[1],
+				this.fboRect[2],
+				this.fboRect[3]
+			)
+			const wdSub = primary.subUv ?? [0, 0, 1, 1]
+			gl.uniform4f(wLoc('uLayerSubUv'), wdSub[0], wdSub[1], wdSub[2], wdSub[3])
+			gl.uniform4f(
+				wLoc('uMaskSubUv'),
+				wdMaskRes.subUv[0],
+				wdMaskRes.subUv[1],
+				wdMaskRes.subUv[2],
+				wdMaskRes.subUv[3]
+			)
 			gl.uniformMatrix3fv(
 				wLoc('uLayerMatInv'),
 				false,
-				invertAffine3x3(layer, doc.width, doc.height)
+				invertAffine3x3(primary.paddedLayer ?? layer, doc.width, doc.height)
 			)
 			gl.uniform1f(wLoc('uOpacity'), layer.opacity)
 			gl.uniform1i(wLoc('uHasMask'), maskTex ? 1 : 0)
-			gl.uniform1i(wLoc('uMaskMode'), layer.maskMode === 'ai-edit' ? 1 : 0)
-			gl.uniform1i(wLoc('uMaskInverted'), layer.maskInverted ? 1 : 0)
-			gl.uniform1f(wLoc('uMaskDensity'), clampMaskDensity(layer.maskDensity))
-			gl.uniform1i(wLoc('uMaskDisabled'), layer.maskDisabled ? 1 : 0)
+			gl.uniform1i(wLoc('uMaskMode'), !wdMaskRes.preBaked && layer.maskMode === 'ai-edit' ? 1 : 0)
+			gl.uniform1i(wLoc('uMaskInverted'), wdMaskRes.preBaked ? 0 : layer.maskInverted ? 1 : 0)
+			gl.uniform1f(
+				wLoc('uMaskDensity'),
+				wdMaskRes.preBaked ? 1 : clampMaskDensity(layer.maskDensity)
+			)
+			gl.uniform1i(wLoc('uMaskDisabled'), wdMaskRes.preBaked ? 0 : layer.maskDisabled ? 1 : 0)
 			gl.uniform1i(wLoc('uHasDepth'), depthEntry?.tex ? 1 : 0)
 			const dt = layer.perception.depthTransform
 			gl.uniform4f(
@@ -1754,7 +2787,6 @@ export class ImageLabCompositor {
 
 	private renderWebGL2(doc: StudioDocument): void {
 		const gl = this.gl!
-		this.ensureFbos(doc.width, doc.height)
 		const channelIdx =
 			this.latestOpts.channel === 'alpha'
 				? 1
@@ -1770,134 +2802,242 @@ export class ImageLabCompositor {
 									? 6
 									: 0
 
+		const dprNow = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
+		const effZoomNow = this.latestCam.zoom * dprNow
+		const isPixelPreview = Boolean(
+			doc.pixelArtMode || this.latestOpts.pixelArtMode || this.latestOpts.pixelPreview
+		)
+		const wrapIdxNow =
+			this.latestOpts.wrapMode === 'grid'
+				? 1
+				: this.latestOpts.wrapMode === 'brick-row'
+					? 2
+					: this.latestOpts.wrapMode === 'brick-col'
+						? 3
+						: 0
+		const hasCrispLayer = doc.layers.some((l) => isLayerCrispVectorOrText(l))
+		const useFrustum =
+			!this.exportStraightAlpha &&
+			!isPixelPreview &&
+			!this.latestOpts.outlineView &&
+			channelIdx === 0 &&
+			wrapIdxNow === 0 &&
+			hasCrispLayer &&
+			effZoomNow > 1.05 &&
+			this.canvas.width > 32 &&
+			this.canvas.height > 32
+
+		const hasMultiArtboards = !this.exportStraightAlpha && Boolean(doc.artboards && doc.artboards.length > 1)
+		if (useFrustum) {
+			// Window FBO to visible screen frustum + 32px screen bleed so 400%-6400% zoom renders at
+			// 1:1 physical Retina pixels with ZERO FBO reallocation during panning or zooming!
+			const padPx = 32
+			const reqW = Math.min(2048, this.canvas.width + padPx * 2)
+			const reqH = Math.min(2048, this.canvas.height + padPx * 2)
+			this.ensureFbos(reqW, reqH)
+			const panX = this.latestCam.panX * dprNow
+			const panY = this.latestCam.panY * dprNow
+			const minX = (-padPx - panX) / effZoomNow
+			const minY = (-padPx - panY) / effZoomNow
+			const spanW = (this.canvas.width + padPx * 2) / effZoomNow
+			const spanH = (this.canvas.height + padPx * 2) / effZoomNow
+			this.fboRect = [minX, minY, spanW, spanH]
+			this.frustumActive = true
+		} else if (hasMultiArtboards && doc.artboards) {
+			const ub = computeArtboardsUnionBounds(doc.artboards)
+			this.ensureFbos(ub.width, ub.height)
+			this.fboRect = [ub.minX, ub.minY, ub.width, ub.height]
+			this.frustumActive = true
+		} else {
+			this.ensureFbos(doc.width, doc.height)
+			this.fboRect = [0, 0, doc.width, doc.height]
+			this.frustumActive = false
+		}
+
 		const compareUnlit = Boolean(this.latestOpts.compareUnlit) && channelIdx === 0
 		const wipeActive = !compareUnlit && this.latestOpts.wipeEnabled && channelIdx === 0
-		if (wipeActive) {
-			const prevLayers =
-				this.latestOpts.wipeMode === 'history' ? this.latestOpts.historyPrevLayers : undefined
-			this.renderPassLayers(doc, this.fboRaw!, false, 0, prevLayers)
-		}
-		const { activeDepthTex, activeDepthLayer } = this.renderPassLayers(
-			doc,
-			this.fboFinal!,
-			compareUnlit ? false : doc.relight.enabled,
-			channelIdx
+		const hasLiveOverride = Boolean(
+			this.latestOpts.liveMaskOverride || this.latestOpts.liveRasterOverride
 		)
+		const hasSvgLayer = hasCrispLayer
+		const vecZoomTier = hasSvgLayer ? Math.min(16, Math.ceil(effZoomNow * 2) / 2) : 0
+		const fboRectKey = this.frustumActive
+			? `${Math.round(this.fboRect[0] * 4)},${Math.round(this.fboRect[1] * 4)},${Math.round(this.fboRect[2] * 4)},${Math.round(this.fboRect[3] * 4)}`
+			: 'full'
+		const nextSceneKey =
+			!this.exportStraightAlpha && !hasLiveOverride
+				? [
+						doc.id,
+						doc.width,
+						doc.height,
+						doc.backgroundColor,
+						doc.selectedLayerId ?? '',
+						isPixelPreview ? 1 : 0,
+						this.latestOpts.outlineView ? 1 : 0,
+						vecZoomTier,
+						fboRectKey,
+						this.fboW,
+						this.fboH,
+						this.texLoadRevision,
+						channelIdx,
+						compareUnlit ? 1 : 0,
+						wipeActive ? `${this.latestOpts.wipeX}:${this.latestOpts.wipeMode ?? ''}` : 0,
+						getObjectRefId(doc.layers),
+						getObjectRefId(doc.groups),
+						getObjectRefId(doc.relight),
+						getObjectRefId(doc.depthFx),
+						getObjectRefId(doc.postFx),
+						getObjectRefId(doc.globalLight),
+						getObjectRefId(this.latestOpts.historyPrevLayers),
+						(this.latestOpts.inspectSoloSelected ?? true) ? 1 : 0,
+						this.latestOpts.depthColormap ?? '',
+						this.latestOpts.normalDiagOverlay ? 1 : 0,
+						this.latestOpts.inspectOverlayOpacity ?? 1,
+						this.latestOpts.maskRubylithOverlay ? 1 : 0,
+						this.latestOpts.showZebras ? 1 : 0,
+						this.latestOpts.rawCompareAsShot ? 1 : 0,
+						this.latestOpts.pixelArtMode ? 1 : 0,
+						this.latestOpts.blendPreview
+							? `${this.latestOpts.blendPreview.layerId}:${this.latestOpts.blendPreview.mode}`
+							: ''
+					].join('|')
+				: ''
 
-		const dfx = doc.depthFx
-		const ssaoStrength = compareUnlit ? 0 : (doc.relight.ssaoStrength ?? 0)
-		const needsWorldDepth =
-			channelIdx === 0 &&
-			!compareUnlit &&
-			(dfx.dofEnabled || dfx.fogEnabled || ssaoStrength > 0.001)
-		const worldDepthTex = needsWorldDepth ? this.renderWorldDepthPass(doc) : null
-
-		// Post pass: DoF bokeh + SSAO + Depth fog + Split wipe + triangular dithering -> fboPostOut (RGBA8)
-		gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboPostOut!.fbo)
-		gl.viewport(0, 0, this.fboW, this.fboH)
-		gl.useProgram(this.progPost!)
-		gl.bindVertexArray(this.emptyVao)
-		const pLoc = (n: string) => this.getUniformLoc(this.progPost!, n)
-
-		gl.activeTexture(gl.TEXTURE0)
-		gl.bindTexture(gl.TEXTURE_2D, this.fboFinal!.tex)
-		gl.uniform1i(pLoc('uColorTex'), 0)
-
-		gl.activeTexture(gl.TEXTURE1)
-		gl.bindTexture(gl.TEXTURE_2D, this.fboRaw!.tex)
-		gl.uniform1i(pLoc('uRawTex'), 1)
-
-		gl.activeTexture(gl.TEXTURE2)
-		gl.bindTexture(gl.TEXTURE_2D, worldDepthTex ?? activeDepthTex ?? this.fboFinal!.tex)
-		gl.uniform1i(pLoc('uDepthTex'), 2)
-
-		gl.uniform1i(
-			pLoc('uHasDepth'),
-			!compareUnlit && channelIdx === 0 && (Boolean(worldDepthTex) || Boolean(activeDepthTex))
-				? 1
-				: 0
-		)
-		gl.uniform1i(pLoc('uUseWorldDepth'), worldDepthTex ? 1 : 0)
-		gl.uniform2f(pLoc('uResolution'), this.fboW, this.fboH)
-		gl.uniform2f(pLoc('uArtboardSize'), doc.width, doc.height)
-
-		if (activeDepthLayer) {
-			gl.uniformMatrix3fv(
-				pLoc('uDepthLayerMatInv'),
-				false,
-				invertAffine3x3(activeDepthLayer, doc.width, doc.height)
+		const sceneCacheHit = Boolean(nextSceneKey && nextSceneKey === this.sceneCacheKey)
+		if (!sceneCacheHit) {
+			if (wipeActive) {
+				const prevLayers =
+					this.latestOpts.wipeMode === 'history' ? this.latestOpts.historyPrevLayers : undefined
+				this.renderPassLayers(doc, this.fboRaw!, false, 0, prevLayers)
+			}
+			const { activeDepthTex, activeDepthLayer } = this.renderPassLayers(
+				doc,
+				this.fboFinal!,
+				compareUnlit ? false : doc.relight.enabled,
+				channelIdx
 			)
-			const dt = activeDepthLayer.perception.depthTransform
+
+			const dfx = doc.depthFx
+			const ssaoStrength = compareUnlit ? 0 : (doc.relight.ssaoStrength ?? 0)
+			const needsWorldDepth =
+				channelIdx === 0 &&
+				!compareUnlit &&
+				(dfx.dofEnabled || dfx.fogEnabled || ssaoStrength > 0.001)
+			const worldDepthTex = needsWorldDepth ? this.renderWorldDepthPass(doc) : null
+
+			// Post pass: DoF bokeh + SSAO + Depth fog + Split wipe + triangular dithering -> fboPostOut (RGBA8)
+			gl.bindFramebuffer(gl.FRAMEBUFFER, this.fboPostOut!.fbo)
+			gl.viewport(0, 0, this.fboW, this.fboH)
+			gl.useProgram(this.progPost!)
+			gl.bindVertexArray(this.emptyVao)
+			const pLoc = (n: string) => this.getUniformLoc(this.progPost!, n)
+
+			gl.activeTexture(gl.TEXTURE0)
+			gl.bindTexture(gl.TEXTURE_2D, this.fboFinal!.tex)
+			gl.uniform1i(pLoc('uColorTex'), 0)
+
+			gl.activeTexture(gl.TEXTURE1)
+			gl.bindTexture(gl.TEXTURE_2D, this.fboRaw!.tex)
+			gl.uniform1i(pLoc('uRawTex'), 1)
+
+			gl.activeTexture(gl.TEXTURE2)
+			gl.bindTexture(gl.TEXTURE_2D, worldDepthTex ?? activeDepthTex ?? this.fboFinal!.tex)
+			gl.uniform1i(pLoc('uDepthTex'), 2)
+
+			gl.uniform1i(
+				pLoc('uHasDepth'),
+				!compareUnlit && channelIdx === 0 && (Boolean(worldDepthTex) || Boolean(activeDepthTex))
+					? 1
+					: 0
+			)
+			gl.uniform1i(pLoc('uUseWorldDepth'), worldDepthTex ? 1 : 0)
+			gl.uniform2f(pLoc('uResolution'), this.fboW, this.fboH)
+			gl.uniform2f(pLoc('uArtboardSize'), doc.width, doc.height)
 			gl.uniform4f(
-				pLoc('uDepthUvXform'),
-				dt?.offsetX ?? 0,
-				dt?.offsetY ?? 0,
-				dt?.scaleX ?? 1,
-				dt?.scaleY ?? 1
+				pLoc('uFboRect'),
+				this.fboRect[0],
+				this.fboRect[1],
+				this.fboRect[2],
+				this.fboRect[3]
 			)
-			gl.uniform1f(pLoc('uDepthLayerZDepth'), activeDepthLayer.zDepth)
-		} else {
-			gl.uniformMatrix3fv(
-				pLoc('uDepthLayerMatInv'),
-				false,
-				new Float32Array([
-					1 / Math.max(1, doc.width),
-					0,
-					0,
-					0,
-					1 / Math.max(1, doc.height),
-					0,
-					0,
-					0,
-					1
-				])
+
+			if (activeDepthLayer) {
+				gl.uniformMatrix3fv(
+					pLoc('uDepthLayerMatInv'),
+					false,
+					invertAffine3x3(activeDepthLayer, doc.width, doc.height)
+				)
+				const dt = activeDepthLayer.perception.depthTransform
+				gl.uniform4f(
+					pLoc('uDepthUvXform'),
+					dt?.offsetX ?? 0,
+					dt?.offsetY ?? 0,
+					dt?.scaleX ?? 1,
+					dt?.scaleY ?? 1
+				)
+				gl.uniform1f(pLoc('uDepthLayerZDepth'), activeDepthLayer.zDepth)
+			} else {
+				const dm = this.scratchDepthMatInv
+				dm[0] = 1 / Math.max(1, doc.width)
+				dm[1] = 0
+				dm[2] = 0
+				dm[3] = 0
+				dm[4] = 1 / Math.max(1, doc.height)
+				dm[5] = 0
+				dm[6] = 0
+				dm[7] = 0
+				dm[8] = 1
+				gl.uniformMatrix3fv(pLoc('uDepthLayerMatInv'), false, dm)
+				gl.uniform4f(pLoc('uDepthUvXform'), 0, 0, 1, 1)
+				gl.uniform1f(pLoc('uDepthLayerZDepth'), 0.5)
+			}
+			gl.uniform1f(
+				pLoc('uDepthParallaxEnabled'),
+				!compareUnlit && dfx.parallaxEnabled && channelIdx === 0 ? 1 : 0
 			)
-			gl.uniform4f(pLoc('uDepthUvXform'), 0, 0, 1, 1)
-			gl.uniform1f(pLoc('uDepthLayerZDepth'), 0.5)
+			gl.uniform2f(
+				pLoc('uDepthParallaxOffset'),
+				dfx.parallaxX * dfx.parallaxStrength,
+				dfx.parallaxY * dfx.parallaxStrength
+			)
+
+			gl.uniform1f(pLoc('uDofEnabled'), dfx.dofEnabled && channelIdx === 0 ? 1 : 0)
+			gl.uniform1f(pLoc('uFocusDepth'), dfx.focusDepth)
+			gl.uniform1f(pLoc('uAperture'), dfx.aperture)
+			gl.uniform1f(pLoc('uMaxBlurPx'), dfx.maxBlurPx)
+
+			gl.uniform1f(pLoc('uSsaoStrength'), channelIdx === 0 ? ssaoStrength : 0)
+			gl.uniform1f(pLoc('uSsaoRadius'), doc.relight.ssaoRadius ?? 8)
+
+			const [fogR, fogG, fogB] = hexToRgb01(dfx.fogColor)
+			gl.uniform1f(pLoc('uFogEnabled'), !compareUnlit && dfx.fogEnabled && channelIdx === 0 ? 1 : 0)
+			gl.uniform3f(pLoc('uFogColor'), fogR, fogG, fogB)
+			gl.uniform1f(pLoc('uFogDensity'), dfx.fogDensity)
+			gl.uniform1f(pLoc('uFogStart'), dfx.fogStart)
+
+			gl.uniform1f(pLoc('uWipeEnabled'), wipeActive ? 1 : 0)
+			gl.uniform1f(pLoc('uWipeX'), this.latestOpts.wipeX)
+
+			const pfx = doc.postFx
+			const pfxOn = !compareUnlit && channelIdx === 0 && Boolean(pfx)
+			gl.uniform1f(pLoc('uFilmGrain'), pfxOn ? (pfx?.filmGrain ?? 0) : 0)
+			gl.uniform1f(pLoc('uChromaticAberration'), pfxOn ? (pfx?.chromaticAberration ?? 0) : 0)
+			gl.uniform1f(pLoc('uHalftone'), pfxOn ? (pfx?.halftone ?? 0) : 0)
+			gl.uniform1f(pLoc('uHalftoneScale'), pfx?.halftoneScale ?? 10)
+			gl.uniform1f(pLoc('uRisograph'), pfxOn ? (pfx?.risograph ?? 0) : 0)
+			gl.uniform1f(pLoc('uPaperEmboss'), pfxOn ? (pfx?.paperEmboss ?? 0) : 0)
+			gl.uniform1f(pLoc('uBloom'), pfxOn ? (pfx?.bloom ?? 0) : 0)
+			gl.uniform1i(pLoc('uOutputPremult'), this.exportStraightAlpha ? 0 : 1)
+			gl.uniform1i(
+				pLoc('uShowZebras'),
+				Boolean(this.latestOpts.showZebras) && channelIdx === 0 && !this.exportStraightAlpha ? 1 : 0
+			)
+
+			gl.drawArrays(gl.TRIANGLES, 0, 6)
+			this.postOutMipDirty = true
+			this.postOutHasMipmaps = false
+			this.sceneCacheKey = this.exportStraightAlpha ? '' : nextSceneKey
 		}
-		gl.uniform1f(
-			pLoc('uDepthParallaxEnabled'),
-			!compareUnlit && dfx.parallaxEnabled && channelIdx === 0 ? 1 : 0
-		)
-		gl.uniform2f(
-			pLoc('uDepthParallaxOffset'),
-			dfx.parallaxX * dfx.parallaxStrength,
-			dfx.parallaxY * dfx.parallaxStrength
-		)
-
-		gl.uniform1f(pLoc('uDofEnabled'), dfx.dofEnabled && channelIdx === 0 ? 1 : 0)
-		gl.uniform1f(pLoc('uFocusDepth'), dfx.focusDepth)
-		gl.uniform1f(pLoc('uAperture'), dfx.aperture)
-		gl.uniform1f(pLoc('uMaxBlurPx'), dfx.maxBlurPx)
-
-		gl.uniform1f(pLoc('uSsaoStrength'), channelIdx === 0 ? ssaoStrength : 0)
-		gl.uniform1f(pLoc('uSsaoRadius'), doc.relight.ssaoRadius ?? 8)
-
-		const [fogR, fogG, fogB] = hexToRgb01(dfx.fogColor)
-		gl.uniform1f(pLoc('uFogEnabled'), !compareUnlit && dfx.fogEnabled && channelIdx === 0 ? 1 : 0)
-		gl.uniform3f(pLoc('uFogColor'), fogR, fogG, fogB)
-		gl.uniform1f(pLoc('uFogDensity'), dfx.fogDensity)
-		gl.uniform1f(pLoc('uFogStart'), dfx.fogStart)
-
-		gl.uniform1f(pLoc('uWipeEnabled'), wipeActive ? 1 : 0)
-		gl.uniform1f(pLoc('uWipeX'), this.latestOpts.wipeX)
-
-		const pfx = doc.postFx
-		const pfxOn = !compareUnlit && channelIdx === 0 && Boolean(pfx)
-		gl.uniform1f(pLoc('uFilmGrain'), pfxOn ? (pfx?.filmGrain ?? 0) : 0)
-		gl.uniform1f(pLoc('uChromaticAberration'), pfxOn ? (pfx?.chromaticAberration ?? 0) : 0)
-		gl.uniform1f(pLoc('uHalftone'), pfxOn ? (pfx?.halftone ?? 0) : 0)
-		gl.uniform1f(pLoc('uHalftoneScale'), pfx?.halftoneScale ?? 10)
-		gl.uniform1f(pLoc('uRisograph'), pfxOn ? (pfx?.risograph ?? 0) : 0)
-		gl.uniform1f(pLoc('uPaperEmboss'), pfxOn ? (pfx?.paperEmboss ?? 0) : 0)
-		gl.uniform1f(pLoc('uBloom'), pfxOn ? (pfx?.bloom ?? 0) : 0)
-		gl.uniform1i(pLoc('uOutputPremult'), this.exportStraightAlpha ? 0 : 1)
-		gl.uniform1i(
-			pLoc('uShowZebras'),
-			Boolean(this.latestOpts.showZebras) && channelIdx === 0 && !this.exportStraightAlpha ? 1 : 0
-		)
-
-		gl.drawArrays(gl.TRIANGLES, 0, 6)
 
 		// When rendering strictly for straight-alpha export readback, skip screen presentation
 		if (this.exportStraightAlpha) return
@@ -1912,11 +3052,20 @@ export class ImageLabCompositor {
 		const prLoc = (n: string) => this.getUniformLoc(this.progPresent!, n)
 		gl.activeTexture(gl.TEXTURE0)
 		gl.bindTexture(gl.TEXTURE_2D, this.fboPostOut!.tex)
-		const isDocPixelArt = Boolean(doc.pixelArtMode || this.latestOpts.pixelArtMode)
+		const isDocPixelArt = Boolean(
+			doc.pixelArtMode || this.latestOpts.pixelArtMode || this.latestOpts.pixelPreview
+		)
 		const needsMipMin =
-			!isDocPixelArt && effZoom * (doc.width / Math.max(1, this.fboW)) < 0.999 && channelIdx !== 5
+			!isDocPixelArt &&
+			!this.frustumActive &&
+			effZoom * (doc.width / Math.max(1, this.fboW)) < 0.999 &&
+			channelIdx !== 5
 		if (needsMipMin) {
-			gl.generateMipmap(gl.TEXTURE_2D)
+			if (this.postOutMipDirty || !this.postOutHasMipmaps) {
+				gl.generateMipmap(gl.TEXTURE_2D)
+				this.postOutMipDirty = false
+				this.postOutHasMipmaps = true
+			}
 			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
 		} else {
 			gl.texParameteri(
@@ -1935,8 +3084,16 @@ export class ImageLabCompositor {
 
 		gl.uniform2f(prLoc('uViewportPx'), this.canvas.width, this.canvas.height)
 		gl.uniform2f(prLoc('uArtboardPx'), doc.width, doc.height)
+		gl.uniform4f(
+			prLoc('uFboRect'),
+			this.fboRect[0],
+			this.fboRect[1],
+			this.fboRect[2],
+			this.fboRect[3]
+		)
 		gl.uniform2f(prLoc('uPanPx'), this.latestCam.panX * dpr, this.latestCam.panY * dpr)
 		gl.uniform1f(prLoc('uZoom'), effZoom)
+		gl.uniform1f(prLoc('uDpr'), dpr)
 
 		const [wsR, wsG, wsB] = hexToRgb01(this.latestOpts.workspaceBgHex)
 		gl.uniform3f(prLoc('uWorkspaceBg'), wsR, wsG, wsB)
@@ -1953,261 +3110,76 @@ export class ImageLabCompositor {
 						? 3
 						: 0
 		gl.uniform1i(prLoc('uWrapMode'), wrapIdx)
+		const multiAbs = doc.artboards && doc.artboards.length > 1 ? doc.artboards.slice(0, 16) : null
+		gl.uniform1i(prLoc('uArtboardCount'), multiAbs ? multiAbs.length : 1)
+		if (multiAbs) {
+			const abData = new Float32Array(64)
+			for (let i = 0; i < multiAbs.length; i++) {
+				const ab = multiAbs[i]!
+				abData[i * 4] = ab.x
+				abData[i * 4 + 1] = ab.y
+				abData[i * 4 + 2] = ab.width
+				abData[i * 4 + 3] = ab.height
+			}
+			gl.uniform4fv(prLoc('uArtboards[0]'), abData)
+		}
 
 		gl.drawArrays(gl.TRIANGLES, 0, 6)
 	}
 
-	private readSourceRgbaAt(
-		source: HTMLImageElement | HTMLCanvasElement,
-		u: number,
-		v: number
-	): [number, number, number, number] | null {
-		const srcW = source instanceof HTMLImageElement ? source.naturalWidth : source.width
-		const srcH = source instanceof HTMLImageElement ? source.naturalHeight : source.height
-		if (srcW <= 0 || srcH <= 0) return null
-		try {
-			if (!this.hitCanvas) {
-				this.hitCanvas = document.createElement('canvas')
-				this.hitCanvas.width = 1
-				this.hitCanvas.height = 1
-				this.hitCtx = this.hitCanvas.getContext('2d', { willReadFrequently: true })
-			}
-			if (!this.hitCtx) return null
-			this.hitCtx.clearRect(0, 0, 1, 1)
-			const sx = Math.min(srcW - 1, Math.max(0, Math.floor(u * srcW)))
-			const sy = Math.min(srcH - 1, Math.max(0, Math.floor(v * srcH)))
-			this.hitCtx.drawImage(source, sx, sy, 1, 1, 0, 0, 1, 1)
-			const d = this.hitCtx.getImageData(0, 0, 1, 1).data
-			return [d[0], d[1], d[2], d[3]]
-		} catch {
-			return null
-		}
-	}
-
 	private resolveLayerMaskSource(layer: Layer): HTMLImageElement | HTMLCanvasElement | null {
+		if (layer.vectorMask && !layer.vectorMaskDisabled) {
+			return this.buildCombinedVectorMaskCanvas(
+				layer,
+				[0, 0, 1, 1],
+				Math.max(16, Math.min(2048, Math.round(layer.width))),
+				Math.max(16, Math.min(2048, Math.round(layer.height)))
+			)
+		}
 		const live = this.latestOpts.liveMaskOverride
 		if (live && live.layerId === layer.id) return live.canvas
 		return this.getOrLoadUrlTex(`${layer.id}:mask`, layer.maskDataUrl)?.source ?? null
 	}
 
-	private buildMaskedCanvas2DSource(
-		layer: Layer,
-		source: HTMLImageElement | HTMLCanvasElement
-	): HTMLImageElement | HTMLCanvasElement {
-		if (layer.maskMode === 'ai-edit' || layer.maskDisabled) return source
-		const maskSrc = this.resolveLayerMaskSource(layer)
-		if (!maskSrc) return source
-		const isLiveMask = this.latestOpts.liveMaskOverride?.layerId === layer.id
-		const isLiveRaster = this.latestOpts.liveRasterOverride?.layerId === layer.id
-		const cacheKey =
-			!isLiveMask && !isLiveRaster
-				? `${layer.srcDataUrl?.length ?? 0}:${layer.maskDataUrl?.length ?? 0}:${layer.maskInverted ? 1 : 0}:${layer.maskFeather}:${clampMaskDensity(layer.maskDensity)}:${layer.width}x${layer.height}`
-				: null
-		if (cacheKey) {
-			const hit = this.masked2dCache.get(layer.id)
-			if (hit && hit.key === cacheKey) return hit.canvas
+	private getCanvas2DHost(): Canvas2DFallbackHost {
+		return {
+			canvas: this.canvas,
+			latestCam: this.latestCam,
+			latestOpts: this.latestOpts,
+			masked2dCache: this.masked2dCache,
+			getLayerPrimarySource: (layer) => this.getLayerPrimaryTex(layer, false).source,
+			getLayerPrimaryDrawInfo: (layer) => {
+				const primary = this.getLayerPrimaryTex(layer, false)
+				return { source: primary.source, drawLayer: primary.paddedLayer ?? layer }
+			},
+			getUrlSource: (cacheId, url) => this.getOrLoadUrlTex(cacheId, url)?.source ?? null,
+			resolveLayerMaskSource: (layer) => this.resolveLayerMaskSource(layer)
 		}
-		const w = Math.max(
-			1,
-			Math.round(
-				source instanceof HTMLImageElement
-					? source.naturalWidth || layer.width
-					: source.width || layer.width
-			)
-		)
-		const h = Math.max(
-			1,
-			Math.round(
-				source instanceof HTMLImageElement
-					? source.naturalHeight || layer.height
-					: source.height || layer.height
-			)
-		)
-		const out = document.createElement('canvas')
-		out.width = w
-		out.height = h
-		const octx = out.getContext('2d')
-		if (!octx) return source
-		octx.drawImage(source, 0, 0, w, h)
-		const srcData = octx.getImageData(0, 0, w, h)
+	}
 
-		const mCanvas = document.createElement('canvas')
-		mCanvas.width = w
-		mCanvas.height = h
-		const mctx = mCanvas.getContext('2d')
-		if (!mctx) return source
-		const feather = Math.max(0, Number(layer.maskFeather) || 0)
-		if (feather > 0.1) mctx.filter = `blur(${feather.toFixed(2)}px)`
-		mctx.drawImage(maskSrc, 0, 0, w, h)
-		mctx.filter = 'none'
-		const mData = mctx.getImageData(0, 0, w, h).data
-		const sp = srcData.data
-		const density = clampMaskDensity(layer.maskDensity)
-		const inverted = Boolean(layer.maskInverted)
-		for (let i = 0; i < sp.length; i += 4) {
-			const raw = (mData[i]! / 255) * (mData[i + 3]! / 255)
-			const eff = computeEffectiveMaskAlpha(raw, { inverted, density, disabled: false })
-			sp[i + 3] = Math.round(sp[i + 3]! * eff)
+	private getInspectHost(): CompositorInspectHost {
+		return {
+			canvas: this.canvas,
+			gl: this.gl,
+			ctx2d: this.ctx2d,
+			fboPostOut: this.fboPostOut,
+			fboW: this.fboW,
+			fboH: this.fboH,
+			liveMaskOverride: this.latestOpts.liveMaskOverride,
+			getLayerPrimarySource: (layer) => this.getLayerPrimaryTex(layer, false).source,
+			getLayerPrimaryDrawInfo: (layer) => {
+				const primary = this.getLayerPrimaryTex(layer, false)
+				return { source: primary.source, drawLayer: primary.paddedLayer ?? layer }
+			},
+			getUrlSource: (cacheId, url) => this.getOrLoadUrlTex(cacheId, url)?.source ?? null,
+			resolveLayerMaskSource: (layer) => this.resolveLayerMaskSource(layer),
+			renderNow: () => this.renderNow()
 		}
-		octx.putImageData(srcData, 0, 0)
-		if (cacheKey) this.masked2dCache.set(layer.id, { key: cacheKey, canvas: out })
-		return out
 	}
 
 	private renderCanvas2D(doc: StudioDocument): void {
-		const ctx = this.ctx2d!
-		const dpr = window.devicePixelRatio || 1
-		const channel = this.latestOpts.channel
-		const solo = this.latestOpts.inspectSoloSelected ?? true
-		const groupMap = buildGroupMap(doc.groups)
-		ctx.save()
-		ctx.fillStyle = this.latestOpts.workspaceBgHex
-		ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
-
-		ctx.translate(this.latestCam.panX * dpr, this.latestCam.panY * dpr)
-		ctx.scale(this.latestCam.zoom * dpr, this.latestCam.zoom * dpr)
-
-		ctx.fillStyle =
-			doc.backgroundColor === 'transparent' || channel !== 'composite'
-				? '#e5e5e5'
-				: doc.backgroundColor
-		ctx.fillRect(0, 0, doc.width, doc.height)
-
-		let baseLayer: Layer | null = null
-		let baseSource: HTMLImageElement | HTMLCanvasElement | null = null
-
-		for (const layer of doc.layers) {
-			const eff = resolveEffectiveLayerProps(layer, groupMap)
-			if (!eff.visible) continue
-			if (channel !== 'composite' && solo && layer.id !== doc.selectedLayerId) continue
-
-			// Canvas2D fallback for Adjustment Layers
-			if (layer.kind === 'adjustment') {
-				if (channel !== 'composite' || eff.opacity <= 0.001) continue
-				const artX = Math.max(0, Math.round(this.latestCam.panX * dpr))
-				const artY = Math.max(0, Math.round(this.latestCam.panY * dpr))
-				const artW = Math.min(
-					this.canvas.width - artX,
-					Math.max(1, Math.round(doc.width * this.latestCam.zoom * dpr))
-				)
-				const artH = Math.min(
-					this.canvas.height - artY,
-					Math.max(1, Math.round(doc.height * this.latestCam.zoom * dpr))
-				)
-				if (artW > 0 && artH > 0) {
-					const imgData = ctx.getImageData(artX, artY, artW, artH)
-					const d = imgData.data
-					const op = eff.opacity
-					for (let i = 0; i < d.length; i += 4) {
-						if (d[i + 3]! === 0) continue
-						const r0 = d[i]! / 255
-						const g0 = d[i + 1]! / 255
-						const b0 = d[i + 2]! / 255
-						const [gr, gg, gb] = evaluateDarkroomRgb([r0, g0, b0], layer.adjustments)
-						d[i] = Math.round((r0 + (gr - r0) * op) * 255)
-						d[i + 1] = Math.round((g0 + (gg - g0) * op) * 255)
-						d[i + 2] = Math.round((b0 + (gb - b0) * op) * 255)
-					}
-					ctx.putImageData(imgData, artX, artY)
-				}
-				continue
-			}
-
-			let drawSource = this.getLayerPrimaryTex(layer).source
-			if (channel === 'normals') {
-				drawSource =
-					this.getOrLoadUrlTex(`${layer.id}:norm`, layer.perception.normalDataUrl)?.source ?? null
-			} else if (channel === 'depth') {
-				drawSource =
-					this.getOrLoadUrlTex(`${layer.id}:depth`, layer.perception.depthDataUrl)?.source ?? null
-			} else if (channel === 'albedo') {
-				drawSource =
-					this.getOrLoadUrlTex(`${layer.id}:albedo`, layer.perception.albedoDataUrl)?.source ?? null
-			} else if (channel === 'segmentation') {
-				drawSource =
-					this.getOrLoadUrlTex(`${layer.id}:seg`, layer.perception.segmentationDataUrl)?.source ??
-					null
-			} else if (channel === 'mask') {
-				drawSource = this.resolveLayerMaskSource(layer)
-			} else if (drawSource) {
-				drawSource = this.buildMaskedCanvas2DSource(layer, drawSource)
-			}
-			if (!drawSource) continue
-			if (!layer.clippedToBelow) {
-				baseLayer = layer
-				baseSource = drawSource
-			}
-
-			const absW = layer.width * Math.abs(layer.scaleX)
-			const absH = layer.height * Math.abs(layer.scaleY)
-			const cx = layer.x + absW * 0.5
-			const cy = layer.y + absH * 0.5
-
-			if (channel === 'composite' && layer.clippedToBelow && baseLayer && baseSource) {
-				const tmpClip = document.createElement('canvas')
-				tmpClip.width = doc.width
-				tmpClip.height = doc.height
-				const tctx = tmpClip.getContext('2d')
-				if (tctx) {
-					tctx.save()
-					tctx.translate(cx, cy)
-					tctx.rotate((layer.rotation * Math.PI) / 180)
-					tctx.scale(layer.scaleX < 0 ? -1 : 1, layer.scaleY < 0 ? -1 : 1)
-					tctx.drawImage(drawSource, -absW * 0.5, -absH * 0.5, absW, absH)
-					tctx.restore()
-					tctx.globalCompositeOperation = 'destination-in'
-					const bw = baseLayer.width * Math.abs(baseLayer.scaleX)
-					const bh = baseLayer.height * Math.abs(baseLayer.scaleY)
-					tctx.save()
-					tctx.translate(baseLayer.x + bw * 0.5, baseLayer.y + bh * 0.5)
-					tctx.rotate((baseLayer.rotation * Math.PI) / 180)
-					tctx.scale(baseLayer.scaleX < 0 ? -1 : 1, baseLayer.scaleY < 0 ? -1 : 1)
-					tctx.drawImage(baseSource, -bw * 0.5, -bh * 0.5, bw, bh)
-					tctx.restore()
-					ctx.save()
-					ctx.globalAlpha = eff.opacity
-					ctx.globalCompositeOperation = CANVAS2D_BLEND[layer.blendMode] ?? 'source-over'
-					ctx.drawImage(tmpClip, 0, 0)
-					ctx.restore()
-					continue
-				}
-			}
-
-			ctx.save()
-			ctx.globalAlpha = channel === 'composite' ? eff.opacity : 1
-			ctx.globalCompositeOperation =
-				channel === 'composite' ? (CANVAS2D_BLEND[layer.blendMode] ?? 'source-over') : 'source-over'
-			ctx.imageSmoothingEnabled =
-				channel !== 'segmentation' &&
-				!doc.pixelArtMode &&
-				!this.latestOpts.pixelArtMode &&
-				!layer.pixelSpec
-			const fx = channel === 'composite' ? layer.effects : undefined
-			if (fx) {
-				if ((fx.blurRadius ?? 0) > 0.15) {
-					ctx.filter = `blur(${(fx.blurRadius! * this.latestCam.zoom * dpr).toFixed(1)}px)`
-				}
-				if (fx.dropShadow?.enabled && fx.dropShadow.opacity > 0.01) {
-					const [sr, sg, sb] = hexToRgb01(fx.dropShadow.color)
-					ctx.shadowColor = `rgba(${Math.round(sr * 255)},${Math.round(sg * 255)},${Math.round(sb * 255)},${fx.dropShadow.opacity.toFixed(2)})`
-					ctx.shadowBlur = fx.dropShadow.blur * this.latestCam.zoom * dpr
-					ctx.shadowOffsetX = fx.dropShadow.offsetX * this.latestCam.zoom * dpr
-					ctx.shadowOffsetY = fx.dropShadow.offsetY * this.latestCam.zoom * dpr
-				} else if (fx.outerGlow?.enabled && fx.outerGlow.opacity > 0.01) {
-					const [gr, gg, gb] = hexToRgb01(fx.outerGlow.color)
-					ctx.shadowColor = `rgba(${Math.round(gr * 255)},${Math.round(gg * 255)},${Math.round(gb * 255)},${fx.outerGlow.opacity.toFixed(2)})`
-					ctx.shadowBlur = fx.outerGlow.blur * this.latestCam.zoom * dpr
-					ctx.shadowOffsetX = 0
-					ctx.shadowOffsetY = 0
-				}
-			}
-			ctx.translate(cx, cy)
-			ctx.rotate((layer.rotation * Math.PI) / 180)
-			ctx.scale(layer.scaleX < 0 ? -1 : 1, layer.scaleY < 0 ? -1 : 1)
-			ctx.drawImage(drawSource, -absW * 0.5, -absH * 0.5, absW, absH)
-			ctx.restore()
-		}
-		ctx.restore()
+		if (!this.ctx2d) return
+		renderDocumentCanvas2D(this.ctx2d, this.getCanvas2DHost(), doc)
 	}
 
 	public inspectPixelAt(
@@ -2217,135 +3189,7 @@ export class ImageLabCompositor {
 		artY: number,
 		soloSelected = true
 	): InspectPixelSample | null {
-		if (channel === 'composite') return null
-		const hasMapFor = (l: Layer): boolean => {
-			if (channel === 'alpha') return true
-			if (channel === 'albedo') return Boolean(l.perception.albedoDataUrl || l.srcDataUrl)
-			if (channel === 'normals') return Boolean(l.perception.normalDataUrl)
-			if (channel === 'depth') return Boolean(l.perception.depthDataUrl)
-			if (channel === 'segmentation') return Boolean(l.perception.segmentationDataUrl)
-			if (channel === 'mask') {
-				const live = this.latestOpts.liveMaskOverride
-				return Boolean(l.maskDataUrl || (live && live.layerId === l.id))
-			}
-			return false
-		}
-
-		let target: Layer | null = null
-		if (soloSelected) {
-			target = doc.layers.find((l) => l.id === doc.selectedLayerId) ?? null
-		} else {
-			for (let i = doc.layers.length - 1; i >= 0; i--) {
-				const l = doc.layers[i]
-				if (!l.visible || !hasMapFor(l)) continue
-				const m = invertAffine3x3(l, doc.width, doc.height)
-				const u = m[0] * artX + m[3] * artY + m[6]
-				const v = m[1] * artX + m[4] * artY + m[7]
-				if (u >= 0 && u <= 1 && v >= 0 && v <= 1) {
-					target = l
-					break
-				}
-			}
-			if (!target) {
-				target = doc.layers.find((l) => l.id === doc.selectedLayerId) ?? null
-			}
-		}
-		if (!target) return null
-
-		const hasMap = hasMapFor(target)
-		const m = invertAffine3x3(target, doc.width, doc.height)
-		const u = m[0] * artX + m[3] * artY + m[6]
-		const v = m[1] * artX + m[4] * artY + m[7]
-		if (u < 0 || u > 1 || v < 0 || v > 1) {
-			return {
-				layerId: target.id,
-				layerName: target.name,
-				channel,
-				hasMap,
-				inBounds: false,
-				artX: Math.round(artX),
-				artY: Math.round(artY),
-				alpha: 0
-			}
-		}
-
-		const primary = this.getLayerPrimaryTex(target)
-		const rgba = primary.source ? this.readSourceRgbaAt(primary.source, u, v) : null
-		const alpha = rgba ? rgba[3] / 255 : 0
-		const base: InspectPixelSample = {
-			layerId: target.id,
-			layerName: target.name,
-			channel,
-			hasMap,
-			inBounds: true,
-			artX: Math.round(artX),
-			artY: Math.round(artY),
-			alpha
-		}
-		if (!hasMap) return base
-
-		if (channel === 'normals') {
-			const [mu, mv] = applyPerceptionUv(u, v, target.perception.normalTransform)
-			if (mu < 0 || mu > 1 || mv < 0 || mv > 1) return { ...base, inBounds: false }
-			const normSrc = this.getOrLoadUrlTex(
-				`${target.id}:norm`,
-				target.perception.normalDataUrl
-			)?.source
-			const nRgba = normSrc ? this.readSourceRgbaAt(normSrc, mu, mv) : null
-			if (nRgba) {
-				const decoded = decodeNormalSample(nRgba[0], nRgba[1], nRgba[2], nRgba[3], {
-					flipX: doc.relight.flipNormalX,
-					flipY: doc.relight.flipNormalY,
-					strength: doc.relight.normalStrength,
-					rotMat: computeNormalRotMat2(target.scaleX, target.scaleY, target.rotation)
-				})
-				base.nx = decoded.nx
-				base.ny = decoded.ny
-				base.nz = decoded.nz
-				base.rawLen = decoded.rawLen
-				base.validity = decoded.validity
-			}
-		} else if (channel === 'depth') {
-			const [mu, mv] = applyPerceptionUv(u, v, target.perception.depthTransform)
-			if (mu < 0 || mu > 1 || mv < 0 || mv > 1) return { ...base, inBounds: false }
-			const depthSrc = this.getOrLoadUrlTex(
-				`${target.id}:depth`,
-				target.perception.depthDataUrl
-			)?.source
-			const dRgba = depthSrc ? this.readSourceRgbaAt(depthSrc, mu, mv) : null
-			if (dRgba) base.depth = dRgba[0] / 255
-		} else if (channel === 'segmentation') {
-			const [mu, mv] = applyPerceptionUv(u, v, target.perception.segmentationTransform)
-			if (mu < 0 || mu > 1 || mv < 0 || mv > 1) return { ...base, inBounds: false }
-			const segSrc = this.getOrLoadUrlTex(
-				`${target.id}:seg`,
-				target.perception.segmentationDataUrl
-			)?.source
-			const sRgba = segSrc ? this.readSourceRgbaAt(segSrc, mu, mv) : null
-			if (sRgba) {
-				const toHex = (n: number) => n.toString(16).padStart(2, '0')
-				base.hex = `#${toHex(sRgba[0])}${toHex(sRgba[1])}${toHex(sRgba[2])}`.toUpperCase()
-			}
-		} else if (channel === 'mask') {
-			const live = this.latestOpts.liveMaskOverride
-			const maskSrc =
-				live && live.layerId === target.id
-					? live.canvas
-					: (this.getOrLoadUrlTex(`${target.id}:mask`, target.maskDataUrl)?.source ?? null)
-			const mRgba = maskSrc ? this.readSourceRgbaAt(maskSrc, u, v) : null
-			if (mRgba) {
-				const raw = (mRgba[0] / 255) * (mRgba[3] / 255)
-				const mv = computeEffectiveMaskAlpha(raw, {
-					inverted: target.maskInverted,
-					density: target.maskDensity,
-					disabled: false
-				})
-				base.maskPct = Math.round(mv * 100)
-				base.maskMode = target.maskMode ?? 'opacity'
-			}
-		}
-
-		return base
+		return inspectDocumentPixelAt(this.getInspectHost(), doc, channel, artX, artY, soloSelected)
 	}
 
 	public getPerceptionDimensions(
@@ -2353,101 +3197,11 @@ export class ImageLabCompositor {
 		layerId: string | null,
 		channel: ViewChannel
 	): PerceptionDimInfo | null {
-		if (
-			channel !== 'normals' &&
-			channel !== 'depth' &&
-			channel !== 'segmentation' &&
-			channel !== 'albedo'
-		)
-			return null
-		const layer = doc.layers.find((l) => l.id === layerId)
-		if (!layer) return null
-		const mapUrl =
-			channel === 'normals'
-				? layer.perception.normalDataUrl
-				: channel === 'depth'
-					? layer.perception.depthDataUrl
-					: channel === 'albedo'
-						? layer.perception.albedoDataUrl
-						: layer.perception.segmentationDataUrl
-		if (!mapUrl) return null
-
-		const primary = this.getLayerPrimaryTex(layer).source
-		const mapCacheId =
-			channel === 'normals'
-				? `${layer.id}:norm`
-				: channel === 'depth'
-					? `${layer.id}:depth`
-					: channel === 'albedo'
-						? `${layer.id}:albedo`
-						: `${layer.id}:seg`
-		const mapSrc = this.getOrLoadUrlTex(mapCacheId, mapUrl)?.source
-		if (!primary || !mapSrc) return null
-
-		const srcW = primary instanceof HTMLImageElement ? primary.naturalWidth : primary.width
-		const srcH = primary instanceof HTMLImageElement ? primary.naturalHeight : primary.height
-		const mapW = mapSrc instanceof HTMLImageElement ? mapSrc.naturalWidth : mapSrc.width
-		const mapH = mapSrc instanceof HTMLImageElement ? mapSrc.naturalHeight : mapSrc.height
-		if (srcW <= 0 || srcH <= 0 || mapW <= 0 || mapH <= 0) return null
-
-		const ratioMismatch = Math.abs(srcW / srcH / (mapW / mapH) - 1) > 0.025
-		return { srcW, srcH, mapW, mapH, ratioMismatch }
+		return getDocumentPerceptionDimensions(this.getInspectHost(), doc, layerId, channel)
 	}
 
 	public hitTestLayerAt(doc: StudioDocument, artX: number, artY: number): Layer | null {
-		const groupMap = buildGroupMap(doc.groups)
-		for (let i = doc.layers.length - 1; i >= 0; i--) {
-			const layer = doc.layers[i]
-			if (layer.kind === 'adjustment') continue
-			const effProps = resolveEffectiveLayerProps(layer, groupMap)
-			if (!effProps.visible) continue
-			const m = invertAffine3x3(layer, doc.width, doc.height)
-			const u = m[0] * artX + m[3] * artY + m[6]
-			const v = m[1] * artX + m[4] * artY + m[7]
-			if (u < 0 || u > 1 || v < 0 || v > 1) continue
-
-			if (layer.kind === 'text') return layer
-
-			const primary = this.getLayerPrimaryTex(layer)
-			const src = primary.source
-			if (!src) return layer
-			const srcW = src instanceof HTMLImageElement ? src.naturalWidth : src.width
-			const srcH = src instanceof HTMLImageElement ? src.naturalHeight : src.height
-			if (srcW <= 0 || srcH <= 0) return layer
-
-			try {
-				if (!this.hitCanvas) {
-					this.hitCanvas = document.createElement('canvas')
-					this.hitCanvas.width = 1
-					this.hitCanvas.height = 1
-					this.hitCtx = this.hitCanvas.getContext('2d', { willReadFrequently: true })
-				}
-				if (this.hitCtx) {
-					this.hitCtx.clearRect(0, 0, 1, 1)
-					const sx = Math.min(srcW - 1, Math.max(0, Math.floor(u * srcW)))
-					const sy = Math.min(srcH - 1, Math.max(0, Math.floor(v * srcH)))
-					this.hitCtx.drawImage(src, sx, sy, 1, 1, 0, 0, 1, 1)
-					const alpha = this.hitCtx.getImageData(0, 0, 1, 1).data[3]
-					let effAlpha = alpha
-					if (effAlpha > 16 && layer.maskMode !== 'ai-edit' && !layer.maskDisabled) {
-						const maskSrc = this.resolveLayerMaskSource(layer)
-						const mRgba = maskSrc ? this.readSourceRgbaAt(maskSrc, u, v) : null
-						if (mRgba) {
-							const raw = (mRgba[0] / 255) * (mRgba[3] / 255)
-							effAlpha *= computeEffectiveMaskAlpha(raw, {
-								inverted: layer.maskInverted,
-								density: layer.maskDensity,
-								disabled: false
-							})
-						}
-					}
-					if (effAlpha > 16) return layer
-				}
-			} catch {
-				return layer
-			}
-		}
-		return null
+		return hitTestDocumentLayerAt(this.getInspectHost(), doc, artX, artY)
 	}
 
 	public async exportCanvasDataUrl(doc: StudioDocument, transparentBg = false): Promise<string> {
@@ -2461,94 +3215,15 @@ export class ImageLabCompositor {
 	}
 
 	public samplePixelHex(screenX: number, screenY: number): string | null {
-		const dpr = window.devicePixelRatio || 1
-		const px = Math.round(screenX * dpr)
-		const toHex = (n: number) => n.toString(16).padStart(2, '0')
-		if (!this.gl) {
-			if (!this.ctx2d) return null
-			const py2d = Math.round(screenY * dpr)
-			if (px < 0 || py2d < 0 || px >= this.canvas.width || py2d >= this.canvas.height) return null
-			this.renderNow()
-			const d = this.ctx2d.getImageData(px, py2d, 1, 1).data
-			return `#${toHex(d[0]!)}${toHex(d[1]!)}${toHex(d[2]!)}`
-		}
-		const py = Math.round(this.canvas.height - screenY * dpr)
-		if (px < 0 || py < 0 || px >= this.canvas.width || py >= this.canvas.height) return null
-		this.renderNow()
-		const buf = new Uint8Array(4)
-		this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null)
-		this.gl.readPixels(px, py, 1, 1, this.gl.RGBA, this.gl.UNSIGNED_BYTE, buf)
-		return `#${toHex(buf[0]!)}${toHex(buf[1]!)}${toHex(buf[2]!)}`
+		return sampleCompositorPixelHex(this.getInspectHost(), screenX, screenY)
 	}
 
 	public sampleWorldDepth(doc: StudioDocument, artX: number, artY: number): number | null {
-		for (let i = doc.layers.length - 1; i >= 0; i--) {
-			const layer = doc.layers[i]
-			if (!layer.visible || layer.opacity <= 0.02) continue
-			const primary = this.getLayerPrimaryTex(layer)
-			if (!primary.source) continue
-			const matInv = invertAffine3x3(layer, doc.width, doc.height)
-			const u = matInv[0] * artX + matInv[3] * artY + matInv[6]
-			const v = matInv[1] * artX + matInv[4] * artY + matInv[7]
-			if (u < 0 || u > 1 || v < 0 || v > 1) continue
-			const rgba = this.readSourceRgbaAt(primary.source, u, v)
-			if (!rgba || rgba[3] <= 25) continue
-
-			const depthEntry = this.getOrLoadUrlTex(`${layer.id}:depth`, layer.perception.depthDataUrl)
-			let dVal: number | null = null
-			if (depthEntry?.source) {
-				const [du, dv] = applyPerceptionUv(u, v, layer.perception.depthTransform)
-				if (du >= 0 && du <= 1 && dv >= 0 && dv <= 1) {
-					const dRgba = this.readSourceRgbaAt(depthEntry.source, du, dv)
-					if (dRgba) dVal = dRgba[0] / 255
-				}
-			}
-			return computeCalibratedWorldDepth(layer.zDepth, dVal, dVal !== null)
-		}
-		return null
+		return sampleDocumentWorldDepth(this.getInspectHost(), doc, artX, artY)
 	}
 
 	public sampleCompositeRgba(maxDim = 160): Uint8ClampedArray | null {
-		if (!this.gl) {
-			if (!this.ctx2d || this.canvas.width <= 0 || this.canvas.height <= 0) return null
-			this.renderNow()
-			const cw = this.canvas.width
-			const ch = this.canvas.height
-			const step = Math.max(1, Math.floor(Math.max(cw, ch) / Math.max(16, maxDim)))
-			const sw = Math.max(1, Math.floor(cw / step))
-			const sh = Math.max(1, Math.floor(ch / step))
-			const tmp = document.createElement('canvas')
-			tmp.width = sw
-			tmp.height = sh
-			const tctx = tmp.getContext('2d')
-			if (!tctx) return null
-			tctx.drawImage(this.canvas, 0, 0, sw, sh)
-			return tctx.getImageData(0, 0, sw, sh).data
-		}
-		if (!this.fboPostOut || this.fboW <= 0 || this.fboH <= 0) return null
-		this.renderNow()
-		const w = this.fboW
-		const h = this.fboH
-		const raw = new Uint8Array(w * h * 4)
-		this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, this.fboPostOut.fbo)
-		this.gl.readPixels(0, 0, w, h, this.gl.RGBA, this.gl.UNSIGNED_BYTE, raw)
-		const step = Math.max(1, Math.floor(Math.max(w, h) / Math.max(16, maxDim)))
-		if (step === 1) return new Uint8ClampedArray(raw)
-		const sw = Math.max(1, Math.floor(w / step))
-		const sh = Math.max(1, Math.floor(h / step))
-		const out = new Uint8ClampedArray(sw * sh * 4)
-		for (let sy = 0; sy < sh; sy++) {
-			const srcY = sy * step
-			for (let sx = 0; sx < sw; sx++) {
-				const srcOff = (srcY * w + sx * step) * 4
-				const dstOff = (sy * sw + sx) * 4
-				out[dstOff] = raw[srcOff]
-				out[dstOff + 1] = raw[srcOff + 1]
-				out[dstOff + 2] = raw[srcOff + 2]
-				out[dstOff + 3] = raw[srcOff + 3]
-			}
-		}
-		return out
+		return sampleCompositorCompositeRgba(this.getInspectHost(), maxDim)
 	}
 
 	private async waitForPendingAssets(doc: StudioDocument): Promise<void> {
@@ -2674,63 +3349,7 @@ export class ImageLabCompositor {
 			ctx.drawImage(tmp, 0, 0, doc.width, doc.height)
 		} else {
 			await this.waitForPendingAssets(doc)
-			if (!transparentBg && doc.backgroundColor !== 'transparent') {
-				ctx.fillStyle = doc.backgroundColor
-				ctx.fillRect(0, 0, doc.width, doc.height)
-			}
-			let baseLayer2d: Layer | null = null
-			let baseSource2d: HTMLImageElement | HTMLCanvasElement | null = null
-			const groupMap2d = buildGroupMap(doc.groups)
-			for (const layer of doc.layers) {
-				const eff2d = resolveEffectiveLayerProps(layer, groupMap2d)
-				if (!eff2d.visible) continue
-				const primary = this.getLayerPrimaryTex(layer)
-				if (!primary.source) continue
-				const maskedSource = this.buildMaskedCanvas2DSource(layer, primary.source)
-				if (!layer.clippedToBelow) {
-					baseLayer2d = layer
-					baseSource2d = maskedSource
-				}
-				const absW = layer.width * Math.abs(layer.scaleX)
-				const absH = layer.height * Math.abs(layer.scaleY)
-				const cx = layer.x + absW * 0.5
-				const cy = layer.y + absH * 0.5
-				if (layer.clippedToBelow && baseLayer2d && baseSource2d) {
-					const tmpClip = document.createElement('canvas')
-					tmpClip.width = doc.width
-					tmpClip.height = doc.height
-					const tctx = tmpClip.getContext('2d')!
-					tctx.save()
-					tctx.translate(cx, cy)
-					tctx.rotate((layer.rotation * Math.PI) / 180)
-					tctx.scale(layer.scaleX < 0 ? -1 : 1, layer.scaleY < 0 ? -1 : 1)
-					tctx.drawImage(maskedSource, -absW * 0.5, -absH * 0.5, absW, absH)
-					tctx.restore()
-					tctx.globalCompositeOperation = 'destination-in'
-					const bw = baseLayer2d.width * Math.abs(baseLayer2d.scaleX)
-					const bh = baseLayer2d.height * Math.abs(baseLayer2d.scaleY)
-					tctx.save()
-					tctx.translate(baseLayer2d.x + bw * 0.5, baseLayer2d.y + bh * 0.5)
-					tctx.rotate((baseLayer2d.rotation * Math.PI) / 180)
-					tctx.scale(baseLayer2d.scaleX < 0 ? -1 : 1, baseLayer2d.scaleY < 0 ? -1 : 1)
-					tctx.drawImage(baseSource2d, -bw * 0.5, -bh * 0.5, bw, bh)
-					tctx.restore()
-					ctx.save()
-					ctx.globalAlpha = eff2d.opacity
-					ctx.globalCompositeOperation = CANVAS2D_BLEND[layer.blendMode] ?? 'source-over'
-					ctx.drawImage(tmpClip, 0, 0)
-					ctx.restore()
-				} else {
-					ctx.save()
-					ctx.globalAlpha = eff2d.opacity
-					ctx.globalCompositeOperation = CANVAS2D_BLEND[layer.blendMode] ?? 'source-over'
-					ctx.translate(cx, cy)
-					ctx.rotate((layer.rotation * Math.PI) / 180)
-					ctx.scale(layer.scaleX < 0 ? -1 : 1, layer.scaleY < 0 ? -1 : 1)
-					ctx.drawImage(maskedSource, -absW * 0.5, -absH * 0.5, absW, absH)
-					ctx.restore()
-				}
-			}
+			renderExportCanvas2D(ctx, this.getCanvas2DHost(), doc, transparentBg)
 		}
 
 		return new Promise((resolve, reject) => {
@@ -2742,8 +3361,51 @@ export class ImageLabCompositor {
 		})
 	}
 
+	/** Renders a single layer (with its live GPU filter stack applied) to a PNG data URL for 1-click Bake. */
+	public async renderSingleLayerWithFiltersDataUrl(
+		doc: StudioDocument,
+		layerId: string
+	): Promise<string | null> {
+		const target = doc.layers.find((l) => l.id === layerId)
+		if (!target) return null
+		const isolatedDoc: StudioDocument = {
+			...doc,
+			backgroundColor: 'transparent',
+			relight: { ...doc.relight, enabled: false },
+			depthFx: { ...doc.depthFx, dofEnabled: false, fogEnabled: false, parallaxEnabled: false },
+			postFx: {
+				filmGrain: 0,
+				chromaticAberration: 0,
+				halftone: 0,
+				halftoneScale: 8,
+				risograph: 0,
+				paperEmboss: 0,
+				bloom: 0
+			},
+			layers: [
+				{
+					...target,
+					visible: true,
+					opacity: 1,
+					blendMode: 'normal',
+					clippedToBelow: false,
+					groupId: undefined
+				}
+			]
+		}
+		const blob = await this.exportCompositedBlob(isolatedDoc, 'image/png', 1, false)
+		return new Promise((resolve, reject) => {
+			const reader = new FileReader()
+			reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null)
+			reader.onerror = () => reject(new Error('Failed to encode baked layer'))
+			reader.readAsDataURL(blob)
+		})
+	}
+
 	public dispose(): void {
 		this.destroyed = true
+		this.unsubscribeRawCache?.()
+		this.unsubscribeRawCache = null
 		cancelAnimationFrame(this.rafId)
 		this.canvas.removeEventListener('webglcontextlost', this.handleContextLost)
 		this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored)
@@ -2751,6 +3413,9 @@ export class ImageLabCompositor {
 			const gl = this.gl
 			for (const entry of this.texCache.values()) {
 				if (entry.tex) gl.deleteTexture(entry.tex)
+			}
+			for (const entry of this.rawTexCache.values()) {
+				gl.deleteTexture(entry.tex)
 			}
 			for (const entry of this.curveLutCache.values()) {
 				gl.deleteTexture(entry.tex)
@@ -2766,6 +3431,7 @@ export class ImageLabCompositor {
 				this.fboShadow0,
 				this.fboShadow1,
 				this.fboFxSrc,
+				this.fboFxAlt,
 				this.fboFxTmp,
 				this.fboFxBlur
 			]) {
@@ -2776,6 +3442,9 @@ export class ImageLabCompositor {
 			}
 			if (this.liveMaskTex) gl.deleteTexture(this.liveMaskTex)
 			if (this.liveRasterTex) gl.deleteTexture(this.liveRasterTex)
+			this.clearFilterCache(gl)
+			disposeFilterPrograms(gl, this.filterProgs)
+			this.layerFxState.dispose(gl)
 			if (this.progLayer) gl.deleteProgram(this.progLayer)
 			if (this.progShadow) gl.deleteProgram(this.progShadow)
 			if (this.progWorldDepth) gl.deleteProgram(this.progWorldDepth)
@@ -2786,7 +3455,9 @@ export class ImageLabCompositor {
 			if (this.emptyVao) gl.deleteVertexArray(this.emptyVao)
 		}
 		this.texCache.clear()
+		this.rawTexCache.clear()
 		this.curveLutCache.clear()
+		this.filterCache.clear()
 		this.masked2dCache.clear()
 		this.uniformCache.clear()
 	}

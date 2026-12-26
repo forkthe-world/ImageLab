@@ -16,7 +16,7 @@ ImageLab combines **Astro 7 + React 19 + Tailwind CSS v4 + Zustand 5 + Raw WebGL
 
 ```sh
 npm install
-npm run dev        # http://localhost:4321
+npm run dev        # http://localhost:4329
 ```
 
 ### Verification & Builds

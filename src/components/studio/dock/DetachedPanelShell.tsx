@@ -55,7 +55,7 @@ export function DetachedPanelShell({ role }: { role: PanelRole }) {
 			>
 				<div
 					role="tablist"
-					className="ds-rail-scroller flex min-w-0 flex-1 items-stretch overflow-x-auto overflow-y-hidden"
+					className="ds-rail-scroller relative z-10 -mb-px flex min-w-0 flex-1 items-end gap-0.5 overflow-x-auto overflow-y-hidden px-1 pt-[4px]"
 				>
 					{role.panels.map((panelId) => {
 						const active = activePanel === panelId
@@ -66,18 +66,12 @@ export function DetachedPanelShell({ role }: { role: PanelRole }) {
 								role="tab"
 								aria-selected={active}
 								onClick={() => setActivePanel(panelId)}
-								className={`relative flex shrink-0 items-center px-2.5 text-[11px] whitespace-nowrap ${
+								className={`focus-visible:ring-ink-faint/55 relative flex shrink-0 items-center px-2.5 text-[11px] whitespace-nowrap focus-visible:ring-1 focus-visible:outline-none focus-visible:ring-inset ${
 									active
-										? 'bg-panel text-ink border-border-subtle border-r font-semibold'
-										: 'text-ink-muted hover:text-ink hover:bg-hover/60 font-medium'
+										? 'ds-glass-tab h-[27px] rounded-t-[6px] font-semibold'
+										: 'text-ink-muted hover:text-ink hover:bg-hover/60 mb-[3px] h-[23px] rounded-[5px] border border-transparent font-medium'
 								}`}
 							>
-								{active && (
-									<span
-										className="bg-accent pointer-events-none absolute top-0 right-0 left-0 h-[2px]"
-										aria-hidden="true"
-									/>
-								)}
 								<DockPanelTabLabel panelId={panelId} compact={role.panels.length >= 4} />
 							</button>
 						)

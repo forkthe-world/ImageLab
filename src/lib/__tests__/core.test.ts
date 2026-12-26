@@ -60,7 +60,13 @@ import {
 } from '../canvasCrop'
 import { computeHistoryCoalesceKey, pushCoalescedHistory } from '../historyCoalesce'
 import { ContainerFormatError, validateAndNormalizeProjectV1 } from '../containerMigrations'
-import { loadProjectContainer, saveProjectContainer } from '../container'
+import {
+	defaultProjectFileName,
+	isBrushBundleFileName,
+	isProjectFileName,
+	loadProjectContainer,
+	saveProjectContainer
+} from '../container'
 import { loadProjectContainerAsync, saveProjectContainerAsync } from '../containerClient'
 import { createBlankDocument, DEFAULT_ADJUSTMENTS, DEFAULT_POST_FX } from '../demoProjects'
 import {
@@ -110,7 +116,8 @@ import {
 	pickClosestAspectRatio,
 	premultiplyTransparentRgba,
 	remapPerceptionTransformBetweenBoxes,
-	resolveExplodeBackgroundTransform
+	resolveExplodeBackgroundTransform,
+	resolvePerceptionTargetDims
 } from '../perceptionAlign'
 import {
 	ASPECT_RATIOS,
@@ -347,8 +354,18 @@ test('container: .imagelab ZIP round-trip, unknown-part preservation, tamper & v
 	v99Entries['manifest.json'] = strToU8(JSON.stringify(m))
 	await assert.rejects(
 		() => loadProjectContainer(zipSync(v99Entries)),
-		/Unsupported .imagelab format version/
+		/Unsupported \.ilb format version/
 	)
+
+	// Extension helpers accept primary .ilb/.ilbr and legacy .imagelab/.imagelab-brush
+	assert.equal(defaultProjectFileName('Hero Shot!'), 'hero_shot_.ilb')
+	assert.equal(isProjectFileName('hero.ilb'), true)
+	assert.equal(isProjectFileName('HERO.ILB'), true)
+	assert.equal(isProjectFileName('legacy.imagelab'), true)
+	assert.equal(isProjectFileName('photo.png'), false)
+	assert.equal(isBrushBundleFileName('atelier.ilbr'), true)
+	assert.equal(isBrushBundleFileName('atelier.imagelab-brush'), true)
+	assert.equal(isBrushBundleFileName('pack.abr'), false)
 })
 
 test('svgParser: strips XSS vectors and extracts live text + raster layers', () => {
@@ -513,6 +530,12 @@ test('perceptionAlign: estimatePerceptionTransformFromEdges recovers shift and s
 	assert.ok(Math.abs(est.transform.offsetY - -0.04) <= 0.02, `offsetY ${est.transform.offsetY}`)
 	assert.ok(Math.abs(est.transform.scaleX - 0.92) <= 0.025, `scaleX ${est.transform.scaleX}`)
 	assert.ok(Math.abs(est.transform.scaleY - 1.06) <= 0.025, `scaleY ${est.transform.scaleY}`)
+
+	// Perception map sizing locks exact base dimensions and preserves aspect ratio when capped
+	assert.deepEqual(resolvePerceptionTargetDims(1832, 1031), { width: 1832, height: 1031 })
+	const capped = resolvePerceptionTargetDims(6000, 4000, 2048)
+	assert.equal(capped.width, 2048)
+	assert.ok(Math.abs(capped.width / capped.height - 1.5) < 0.005)
 })
 
 test('workspacePersistence: deduplicates shared base64 assets, trims history, and round-trips', () => {
@@ -1896,7 +1919,18 @@ test('toolCursors: covers all 19 studio tools, clamps hotspots, formats CSS url(
 		'fill',
 		'pen',
 		'shape',
+		'shape-builder',
+		'width',
+		'blend',
+		'mesh',
+		'live-paint',
+		'intertwine',
 		'text',
+		'touch-type',
+		'symbol-sprayer',
+		'artboard',
+		'perspective-grid',
+		'graph',
 		'light',
 		'eyedropper',
 		'hand',
@@ -1967,8 +2001,9 @@ test('shootLibrary: filters/sorts shots, merges live folder scans, and extracts/
 	assert.equal(isSupportedShootImage('DSC_0001.JPG'), true)
 	assert.equal(isSupportedShootImage('hero.webp'), true)
 	assert.equal(isSupportedShootImage('.DS_Store'), false)
+	assert.equal(isSupportedShootImage('hero.ilb'), false)
 	assert.equal(isSupportedShootImage('hero.imagelab'), false)
-	assert.equal(getSidecarNameForPhoto('DSC_0042.JPG'), 'DSC_0042.imagelab')
+	assert.equal(getSidecarNameForPhoto('DSC_0042.JPG'), 'DSC_0042.ilb')
 
 	const items: ShootItem[] = [
 		{
@@ -2106,7 +2141,7 @@ test('viewportRulers: computeRulerStep prevents label overlap across zoom levels
 	const darkPalette = getRulerThemePalette('dark')
 	const lightPalette = getRulerThemePalette('light')
 	assert.equal(darkPalette.bg, '#191411')
-	assert.equal(lightPalette.bg, '#efe9e0')
+	assert.equal(lightPalette.bg, '#ebe5db')
 	assert.equal(darkPalette.cursorTick, '#c4681e')
 	assert.equal(lightPalette.cursorTick, '#c4681e')
 })
@@ -2417,7 +2452,18 @@ test('toolVariants: cycles marquee shapes, clamps flyout top, and assigns sub-ic
 		'fill',
 		'pen',
 		'shape',
+		'shape-builder',
+		'width',
+		'blend',
+		'mesh',
+		'live-paint',
+		'intertwine',
 		'text',
+		'touch-type',
+		'symbol-sprayer',
+		'artboard',
+		'perspective-grid',
+		'graph',
 		'light',
 		'eyedropper',
 		'hand',

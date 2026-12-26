@@ -74,7 +74,7 @@ export function OptionsMorePopover({
 				onClick={() => setOpen((v) => !v)}
 				className={`flex h-[22px] shrink-0 items-center gap-1 rounded border px-1.5 text-[10.5px] font-medium whitespace-nowrap transition-colors ${
 					open || activeCount > 0
-						? 'bg-accent-soft border-accent text-accent'
+						? 'bg-accent-soft border-transparent text-accent'
 						: 'border-border-subtle bg-panel hover:bg-hover text-ink-muted hover:text-ink'
 				}`}
 			>

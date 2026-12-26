@@ -29,17 +29,40 @@ export type ReasoningEffort = 'none' | 'minimal' | 'high'
 
 export type BlendMode =
 	| 'normal'
-	| 'multiply'
-	| 'screen'
-	| 'overlay'
+	| 'behind'
+	| 'erase'
 	| 'darken'
-	| 'lighten'
-	| 'color-dodge'
+	| 'multiply'
 	| 'color-burn'
-	| 'hard-light'
+	| 'linear-burn'
+	| 'darker-color'
+	| 'lighten'
+	| 'screen'
+	| 'color-dodge'
+	| 'linear-dodge'
+	| 'optical-add'
+	| 'lighter-color'
+	| 'overlay'
 	| 'soft-light'
+	| 'hard-light'
+	| 'vivid-light'
+	| 'linear-light'
+	| 'pin-light'
+	| 'hard-mix'
 	| 'difference'
 	| 'exclusion'
+	| 'subtract'
+	| 'divide'
+	| 'grain-extract'
+	| 'grain-merge'
+	| 'hue'
+	| 'saturation'
+	| 'color'
+	| 'luminosity'
+	| 'oklab-color'
+	| 'oklab-luminosity'
+	| 'pigment-mix'
+	| 'depth-intersect'
 
 export type WorkspaceMode = 'compose' | 'generate' | 'shoot' | 'layout'
 
@@ -54,7 +77,11 @@ export type AiInputSource = 'layer' | 'canvas'
 
 export type MaskMode = 'ai-edit' | 'opacity'
 
-export type LayerEditTarget = 'content' | 'mask'
+export type LayerEditTarget = 'content' | 'mask' | 'vector-mask'
+
+export type RailCraftMode = 'auto' | 'photo' | 'vector'
+
+export type KeymapMode = 'auto' | 'photoshop' | 'illustrator'
 
 export type ToolId =
 	| 'select'
@@ -71,7 +98,18 @@ export type ToolId =
 	| 'fill'
 	| 'pen'
 	| 'shape'
+	| 'shape-builder'
+	| 'width'
+	| 'blend'
+	| 'mesh'
+	| 'live-paint'
+	| 'intertwine'
 	| 'text'
+	| 'touch-type'
+	| 'symbol-sprayer'
+	| 'perspective-grid'
+	| 'graph'
+	| 'artboard'
 	| 'light'
 	| 'eyedropper'
 	| 'hand'
@@ -87,7 +125,7 @@ export type GenerateStageMode = 'canvas' | 'batch' | 'pixel'
 
 export type BatchSweepMode = 'seed' | 'models'
 
-export type ShootStageMode = 'loupe' | 'grid' | 'compare'
+export type ShootStageMode = 'loupe' | 'grid' | 'compare' | 'liveview'
 
 export type DomainProfileId =
 	'freeform' | 'pixel-16-cozy' | 'pixel-32-iso' | 'icon-pack' | 'sticker-pack'
@@ -159,6 +197,7 @@ export interface PixelPostProcessParams {
 export interface LayerPixelSpec {
 	rawSrcDataUrl: string
 	chromaKeyHex?: string
+	spriteForgeCardId?: string
 	frameW: number
 	frameH: number
 	anchorX?: number
@@ -217,9 +256,23 @@ export type BrushTargetMode = 'auto' | 'ai-mask'
 
 export type EraserMode = 'pixel' | 'mask'
 
-export type PenToolMode = 'pen' | 'curvature' | 'add-anchor' | 'delete-anchor' | 'convert-anchor'
+export type PenToolMode =
+	| 'pen'
+	| 'curvature'
+	| 'pencil'
+	| 'smooth'
+	| 'join'
+	| 'path-eraser'
+	| 'scissors'
+	| 'knife'
+	| 'add-anchor'
+	| 'delete-anchor'
+	| 'convert-anchor'
 
-export type VectorBooleanOp = 'unite' | 'subtract' | 'intersect' | 'exclude'
+export type VectorShapeBooleanOp = 'unite' | 'subtract' | 'intersect' | 'exclude'
+
+export type VectorBooleanOp =
+	VectorShapeBooleanOp | 'divide' | 'trim' | 'merge' | 'crop' | 'outline' | 'minus-back'
 
 export interface SelectionPoint {
 	x: number
@@ -382,6 +435,14 @@ export interface VectorShapeSpec {
 	cornerRadius?: number
 	sides?: number
 	path?: VectorPathSpec
+	/** Non-destructive Live Corner per-node radii/styles (Phase 2). */
+	cornerRadii?: import('./vector/vectorTypes').VectorCornerRadius[]
+	/** Un-filleted base path preserved whenever Live Corners are active. */
+	cornerBasePath?: VectorPathSpec
+	/** Illustrator-class multi-fill, multi-stroke, live vector effects & brush Appearance stack (Phase 3). */
+	appearance?: import('./vector/vectorTypes').VectorAppearance
+	/** Bicubic Coons-patch Gradient Mesh clipped to this shape silhouette (Phase 4). */
+	mesh?: import('./vector/vectorTypes').VectorGradientMeshSpec
 }
 
 export type GradientKind = 'linear' | 'radial' | 'conic'
@@ -392,6 +453,8 @@ export interface GradientStop {
 	offset: number
 	color: string
 	opacity?: number
+	/** Midpoint bias between this stop and the next stop in [0.05..0.95] (default 0.5). */
+	midpoint?: number
 }
 
 export interface GradientSpec {
@@ -431,12 +494,56 @@ export interface LayerStrokeFx {
 	position: 'outside' | 'center' | 'inside'
 }
 
+export type {
+	LayerRawSpec,
+	RawColorProfile,
+	RawDevelopParams,
+	RawExifMeta,
+	RawWbPreset
+} from './raw/rawFormats'
+
+export interface LayerFilterNode {
+	id: string
+	type: import('./filterCatalog').LayerFilterId
+	enabled: boolean
+	opacity: number
+	/** Separates interior fill opacity (0..1) from Layer FX opacity, matching Photoshop Fill %. */
+	fillOpacity?: number
+	blendMode: BlendMode
+	blendOptions?: import('./layerFx/fxSchema').LayerBlendOptions
+	params: Record<string, number | string>
+}
+
 export interface LayerEffects {
+	enabled?: boolean
 	blurRadius?: number
+	items?: import('./layerFx/fxSchema').LayerFxItem[]
+	// Legacy flat fields retained for seamless reading & migration of older .imagelab files
 	dropShadow?: LayerDropShadowFx
 	outerGlow?: LayerOuterGlowFx
 	stroke?: LayerStrokeFx
 }
+
+export type {
+	BevelFxItem,
+	BevelStyle,
+	BevelTechnique,
+	BlendIfRange,
+	ColorOverlayFxItem,
+	DropShadowFxItem,
+	FxGlobalLight,
+	FxKind,
+	GradientOverlayFxItem,
+	InnerGlowFxItem,
+	InnerShadowFxItem,
+	LayerBlendOptions,
+	LayerEffectsV2,
+	LayerFxItem,
+	OuterGlowFxItem,
+	PatternOverlayFxItem,
+	SatinFxItem,
+	StrokeFxItem
+} from './layerFx/fxSchema'
 
 export type LayerModuleId =
 	| 'shape'
@@ -444,6 +551,8 @@ export type LayerModuleId =
 	| 'pattern'
 	| 'gradient'
 	| 'effects'
+	| 'filters'
+	| 'raw'
 	| 'text'
 	| 'tone'
 	| 'darkroom'
@@ -463,6 +572,7 @@ export type LayerTypeFamily = 'raster' | 'vector' | 'text' | 'dynamic' | 'smart'
 export type LayerSubtype =
 	| 'raster'
 	| 'pixel-art'
+	| 'vector-ink'
 	| 'path'
 	| 'path-only'
 	| 'shape'
@@ -554,6 +664,94 @@ export interface LayerGroup {
 	colorTag?: LayerColorTag
 }
 
+export interface TouchTypeGlyphTransform {
+	dx: number
+	dy: number
+	scaleX: number
+	scaleY: number
+	rotationDeg: number
+}
+
+export interface TextPathOptions {
+	/** Local-space cubic Bézier path along which live text flows. */
+	path: VectorPathSpec
+	/** Start offset along path length in [0..100]%. */
+	startOffsetPct: number
+	/** End clip offset along path length in [0..100]%. */
+	endOffsetPct: number
+	/** Flip text to the opposite side (inside) of the path. */
+	flipSide: boolean
+	/** Vertical offset perpendicular to the path tangent (px). */
+	baselineShift: number
+}
+
+export interface TextAreaOptions {
+	columns: number
+	gutterPx: number
+	insetPx: number
+	verticalAlign: 'top' | 'middle' | 'bottom'
+}
+
+export type SymbolSprayerMode = 'spray' | 'shift' | 'size' | 'spin' | 'stain' | 'screen'
+
+export interface ArtboardSpec {
+	id: string
+	name: string
+	x: number
+	y: number
+	width: number
+	height: number
+	preset?: string
+	backgroundColor?: string | 'transparent'
+}
+
+export type PerspectiveGridMode = '1-point' | '2-point' | '3-point'
+
+export type PerspectivePlaneId = 'left' | 'right' | 'floor' | 'none'
+
+export interface PerspectiveGridSpec {
+	mode: PerspectiveGridMode
+	visible: boolean
+	snapEnabled: boolean
+	activePlane: PerspectivePlaneId
+	horizonY: number
+	groundY: number
+	spineX: number
+	vpLeft: { x: number; y: number }
+	vpRight: { x: number; y: number }
+	vpVertical: { x: number; y: number }
+	planeWidthPx: number
+	planeHeightPx: number
+	floorDepthPx: number
+	gridCells: number
+	opacity: number
+}
+
+export type VectorGraphKind = 'column' | 'line' | 'area' | 'pie' | 'radar' | 'scatter'
+
+export interface VectorGraphRow {
+	label: string
+	values: number[]
+}
+
+export interface VectorGraphSpec {
+	kind: VectorGraphKind
+	title?: string
+	headers: string[]
+	rows: VectorGraphRow[]
+	stacked?: boolean
+	horizontal?: boolean
+	smoothCurve?: boolean
+	donutRatio?: number
+	explodeIndex?: number
+	showGrid?: boolean
+	showLegend?: boolean
+	showValues?: boolean
+	showTrendline?: boolean
+	paletteColors: string[]
+	useBrandKit?: boolean
+}
+
 export interface TextLayerStyle {
 	text: string
 	fontFamily: string
@@ -568,6 +766,12 @@ export interface TextLayerStyle {
 	shadowColor: string
 	shadowOffsetX: number
 	shadowOffsetY: number
+	/** Universal Touch Type per-character offset/scale/rotation overrides (Phase 5). */
+	glyphTransforms?: Record<number, TouchTypeGlyphTransform>
+	/** Layout mode: point text, multi-column area type, or type on a curved path (Phase 5). */
+	textMode?: 'point' | 'area' | 'path'
+	pathOptions?: TextPathOptions
+	areaOptions?: TextAreaOptions
 }
 
 export interface PerceptionUvTransform {
@@ -622,7 +826,10 @@ export interface Layer {
 	visible: boolean
 	locked: boolean
 	opacity: number
+	/** Separates interior fill opacity (0..1) from Layer FX opacity, matching Photoshop Fill %. */
+	fillOpacity?: number
 	blendMode: BlendMode
+	blendOptions?: import('./layerFx/fxSchema').LayerBlendOptions
 	x: number
 	y: number
 	width: number
@@ -648,6 +855,13 @@ export interface Layer {
 	groupId?: string
 	/** Links a `kind: 'smart'` layer instance to a reusable `SmartContainerSource` in `doc.smartSources`. */
 	smartSourceId?: string
+	/** Unified resolution-independent hierarchical vector scene graph (.imagelab v1.8). */
+	vectorScene?: import('./vector/vectorTypes').VectorScene
+	/** Non-destructive per-layer vector clipping mask usable on raster, 3D, group, or vector layers. */
+	vectorMask?: VectorPathSpec
+	vectorMaskInverted?: boolean
+	vectorMaskFeather?: number
+	vectorMaskDisabled?: boolean
 	svgMarkup?: string
 	shapeSpec?: VectorShapeSpec
 	proceduralSpec?: ProceduralSvgSpec
@@ -655,6 +869,12 @@ export interface Layer {
 	gradientSpec?: GradientSpec
 	pixelSpec?: LayerPixelSpec
 	effects?: LayerEffects
+	filters?: LayerFilterNode[]
+	rawSpec?: import('./raw/rawFormats').LayerRawSpec
+	/** Lazy per-layer 3D Impasto heightmap PNG (allocated only when impasto strokes are painted). */
+	impastoHeightDataUrl?: string
+	/** Editable non-destructive brush strokes for Dedicated Vector Brush Layers (`vector-ink`). */
+	vectorBrushStrokes?: import('./brush/brushTypes').VectorBrushStroke[]
 	enabledModules?: LayerModuleId[]
 	textStyle?: TextLayerStyle
 	adjustments: ColorAdjustments
@@ -734,6 +954,8 @@ export interface BrandSwatch {
 	id: string
 	name: string
 	hex: string
+	/** When true, editing this swatch updates every linked vector fill/stroke document-wide. */
+	isGlobal?: boolean
 }
 
 export interface BrandKit {
@@ -936,7 +1158,12 @@ export interface DocumentContentSnapshot {
 	groups?: LayerGroup[]
 	smartSources?: Record<string, SmartContainerSource>
 	guides?: CanvasGuide[]
+	artboards?: ArtboardSpec[]
+	activeArtboardId?: string | null
+	vectorSymbols?: import('./vector/vectorTypes').VectorSymbolDef[]
+	perspectiveGrid?: PerspectiveGridSpec
 	postFx?: PostFilterSettings
+	globalLight?: import('./layerFx/fxSchema').FxGlobalLight
 	domainProfile?: DomainProfileId
 	styleBible?: StyleBible
 	pixelArtMode?: boolean
@@ -956,6 +1183,10 @@ export interface DocumentHistoryDelta {
 	groups?: LayerGroup[] | null
 	smartSources?: Record<string, SmartContainerSource> | null
 	guides?: CanvasGuide[] | null
+	artboards?: ArtboardSpec[] | null
+	activeArtboardId?: string | null
+	vectorSymbols?: import('./vector/vectorTypes').VectorSymbolDef[] | null
+	perspectiveGrid?: PerspectiveGridSpec | null
 	postFx?: PostFilterSettings | null
 	domainProfile?: DomainProfileId | null
 	styleBible?: StyleBible | null
@@ -1014,6 +1245,7 @@ export interface StudioDocument {
 	smartEditStack?: SmartEditFrame[]
 	guides?: CanvasGuide[]
 	postFx?: PostFilterSettings
+	globalLight?: import('./layerFx/fxSchema').FxGlobalLight
 	domainProfile?: DomainProfileId
 	styleBible?: StyleBible
 	pixelArtMode?: boolean
@@ -1022,6 +1254,15 @@ export interface StudioDocument {
 	depthFx: DepthFxSettings
 	references: ReferenceSlot[]
 	brandKit: BrandKit
+	/** Saved reusable Illustrator-class Graphic Styles (Phase 3). */
+	graphicStyles?: import('./vector/vectorTypes').VectorGraphicStyle[]
+	/** Document-level reusable Vector Symbol masters (Phase 5). */
+	vectorSymbols?: import('./vector/vectorTypes').VectorSymbolDef[]
+	/** Multi-Artboard desk frames (Phase 5). Empty/undefined implies a single implicit artboard at (0,0,width,height). */
+	artboards?: ArtboardSpec[]
+	activeArtboardId?: string | null
+	/** Interactive 1/2/3-point Perspective Grid configuration (Phase 5B). */
+	perspectiveGrid?: PerspectiveGridSpec
 	conversation: ConversationTurn[]
 	history: HistoryOp[]
 	historyIndex: number
@@ -1046,6 +1287,7 @@ export interface ApiSettings {
 	spendConfirmThresholdUsd?: number
 	colorScheme: 'system' | 'light' | 'dark'
 	locale: 'en' | 'fr'
+	keymapMode?: KeymapMode
 }
 
 export interface UsageLedgerEntry {
@@ -1095,6 +1337,8 @@ export interface AiRequest {
 	layerCount?: number
 	sourceImageDataUrl?: string
 	sourcePadded?: boolean
+	relightUserPrompt?: string
+	relightLockBackground?: boolean
 	maskImageDataUrl?: string
 	doodleImageDataUrl?: string
 	references?: ReferenceSlot[]

@@ -42,9 +42,24 @@ export interface NativeShootScanResult {
 	sidecars: NativeFileMeta[]
 }
 
+export type NativeDragKind = 'image' | 'document' | 'folder' | 'mixed' | 'unsupported'
+
+export interface NativeDragHoverPayload {
+	hovering: boolean
+	x?: number
+	y?: number
+	nx?: number
+	ny?: number
+	dragKind?: NativeDragKind
+}
+
 export interface NativeDropPayload {
 	files: NativeFileMeta[]
 	folder: NativeFolderMeta | null
+	x?: number
+	y?: number
+	nx?: number
+	ny?: number
 }
 
 export interface DetachedWindowBounds {
@@ -238,6 +253,15 @@ export async function takeTauriStartupFolder(): Promise<NativeFolderMeta | null>
 export async function pickShootFolderNative(): Promise<NativeFolderMeta | null> {
 	if (!isTauriRuntime()) return null
 	return invoke<NativeFolderMeta | null>('pick_shoot_folder')
+}
+
+export async function ensureDefaultShootFolderNative(
+	sessionLabel?: string
+): Promise<NativeFolderMeta | null> {
+	if (!isTauriRuntime()) return null
+	return invoke<NativeFolderMeta>('ensure_default_shoot_folder', {
+		sessionLabel: sessionLabel ?? null
+	})
 }
 
 export async function scanShootFolderNative(folderPath: string): Promise<NativeShootScanResult> {
@@ -500,7 +524,14 @@ export async function subscribeDesktopCloseRequested(opts: {
 export async function subscribeTauriDesktopEvents(handlers: {
 	onOpenFiles?: (files: NativeFileMeta[]) => void
 	onOpenFolder?: (folder: NativeFolderMeta) => void
-	onDragHover?: (hovering: boolean) => void
+	onDragHover?: (
+		hovering: boolean,
+		x?: number,
+		y?: number,
+		nx?: number,
+		ny?: number,
+		dragKind?: NativeDragKind
+	) => void
 	onNativeDrop?: (payload: NativeDropPayload) => void
 }): Promise<() => void> {
 	if (!isTauriRuntime()) return () => {}
@@ -521,7 +552,20 @@ export async function subscribeTauriDesktopEvents(handlers: {
 	}
 	if (handlers.onDragHover) {
 		unlisteners.push(
-			await listen<boolean>('imagelab://drag-hover', (e) => handlers.onDragHover?.(e.payload))
+			await listen<boolean | NativeDragHoverPayload>('imagelab://drag-hover', (e) => {
+				if (typeof e.payload === 'boolean') {
+					handlers.onDragHover?.(e.payload)
+				} else if (e.payload && typeof e.payload === 'object') {
+					handlers.onDragHover?.(
+						Boolean(e.payload.hovering),
+						typeof e.payload.x === 'number' ? e.payload.x : undefined,
+						typeof e.payload.y === 'number' ? e.payload.y : undefined,
+						typeof e.payload.nx === 'number' ? e.payload.nx : undefined,
+						typeof e.payload.ny === 'number' ? e.payload.ny : undefined,
+						e.payload.dragKind
+					)
+				}
+			})
 		)
 	}
 	if (handlers.onNativeDrop) {
@@ -586,20 +630,27 @@ export async function copyImageBlobToClipboard(blob: Blob): Promise<boolean> {
 	}
 }
 
+const CLIPBOARD_IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|bmp|avif|svg)$/i
+
+function isClipboardImageFile(file: File | null | undefined): file is File {
+	if (!file) return false
+	if (file.type && file.type.startsWith('image/')) return true
+	return CLIPBOARD_IMAGE_EXT_RE.test(file.name || '')
+}
+
 export function extractClipboardImageFiles(dt: DataTransfer | null): File[] {
 	if (!dt) return []
 	const out: File[] = []
 	if (dt.items) {
 		for (const item of Array.from(dt.items)) {
-			if (item.kind === 'file' && item.type.startsWith('image/')) {
-				const f = item.getAsFile()
-				if (f) out.push(f)
-			}
+			if (item.kind !== 'file') continue
+			const f = item.getAsFile()
+			if (isClipboardImageFile(f)) out.push(f)
 		}
 	}
 	if (out.length === 0 && dt.files) {
 		for (const f of Array.from(dt.files)) {
-			if (f.type.startsWith('image/')) out.push(f)
+			if (isClipboardImageFile(f)) out.push(f)
 		}
 	}
 	return out

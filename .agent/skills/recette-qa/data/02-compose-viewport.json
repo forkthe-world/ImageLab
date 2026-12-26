@@ -1,0 +1,1725 @@
+{
+	"$schema": "../schema/recette.schema.json",
+	"schemaVersion": "1.0.0",
+	"page": {
+		"id": "P2",
+		"order": 2,
+		"name": "Composer : Navigation sur la Toile & Outils Principaux",
+		"workspace": "compose",
+		"summary": "Déplacement et zoom fluides sur l'image, règles et repères magnétiques, symétrie et motif répété, aperçu des canaux et avant/après, ainsi que chaque variante des outils quotidiens (Déplacer, Sélection rectangle/ellipse, Lassos, Sélection intelligente, Recadrage, Remplissage/Dégradé, Retouche, Densité, Pipette, Texte et Crayon Pixel).",
+		"subModules": [
+			{
+				"id": "SM-2.1",
+				"name": "Déplacement sur la Toile, Zoom, Repères & Comparaison",
+				"description": "Navigation fluide, règles graduées, repères d'alignement magnétiques, peinture en symétrie ou motif sans couture et comparaison Avant/Après.",
+				"tools": [
+					{
+						"id": "TL-2.1.1",
+						"name": "Outil Main (Déplacer la vue — H)",
+						"hotkey": "H / Espace",
+						"description": "Permet de faire glisser la vue librement, ou temporairement en maintenant la barre Espace depuis n'importe quel outil.",
+						"features": [
+							{
+								"id": "FT-2.1.1.1",
+								"name": "Déplacer la vue (H), Maintien Espace & Zoom molette sous le curseur",
+								"summary": "Fait glisser la toile avec fluidité, passe temporairement en Main avec Espace maintenu et zoome exactement sur le point visé par la souris avec Ctrl+Molette.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/Viewport.tsx",
+									"src/components/studio/viewport/viewportPointerDown.ts",
+									"src/components/studio/viewport/viewportGeometry.ts"
+								],
+								"coverageRefs": {
+									"tools": ["hand"]
+								},
+								"userNeeds": [
+									{
+										"id": "BES-P2-001",
+										"persona": "Illustrateur / Photographe",
+										"story": "En tant que créateur, je veux naviguer fluidement sur une grande image avec H ou Espace+glisser et zoomer pile sous ma souris sans décalage.",
+										"businessValue": "critique",
+										"acceptanceCriteria": [
+											"AC1 : En maintenant Espace pendant que j'utilise le Pinceau (B), le curseur devient une Main pour bouger la vue, puis redevient Pinceau dès que je relâche.",
+											"AC2 : Faire Ctrl+Molette zoome en gardant le détail visé immobile sous le pointeur."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-001",
+										"title": "Main (H), déplacement temporaire avec Espace et zoom molette centré",
+										"needIds": ["BES-P2-001"],
+										"type": "perf-gpu",
+										"priority": "P0",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Une image ouverte dans Composer."],
+										"steps": [
+											{
+												"action": "Sélectionner le Pinceau (B), maintenir la barre Espace, faire glisser l'image puis relâcher Espace.",
+												"expected": "La vue bouge avec fluidité sans rien dessiner, puis le Pinceau redevient actif au relâchement."
+											},
+											{
+												"action": "Pointer un coin précis de l'image et tourner la molette avec Ctrl maintenu.",
+												"expected": "Le zoom grossit et dézoome en gardant le détail visé juste sous la souris."
+											}
+										],
+										"expectedResult": "Navigation sur l'image fluide et précise.",
+										"tags": ["hand", "pan", "camera", "p0"]
+									}
+								]
+							}
+						]
+					},
+					{
+						"id": "TL-2.1.2",
+						"name": "Outil Loupe (Zoom — Z)",
+						"hotkey": "Z",
+						"description": "Zoom au clic, dézoom avec Alt+Clic, zoom sur une zone encadrée à la souris et raccourcis 100 % / Ajuster.",
+						"features": [
+							{
+								"id": "FT-2.1.2.1",
+								"name": "Loupe au clic / Alt+Clic, Barre de zoom & Ajuster (Ctrl+0 / Ctrl+1)",
+								"summary": "Zoome par paliers au clic gauche, dézoome avec Alt+Clic et revient en un clic à 100 % (taille réelle) ou Ajuster à l'écran.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/Viewport.tsx",
+									"src/components/studio/viewport/viewportPointerDown.ts"
+								],
+								"coverageRefs": {
+									"tools": ["zoom"]
+								},
+								"userNeeds": [
+									{
+										"id": "BES-P2-002",
+										"persona": "Photographe / Retoucheur",
+										"story": "En tant que retoucheur, je veux cliquer pour zoomer, faire Alt+Clic pour dézoomer et revenir en un geste à 100 % ou à l'image entière.",
+										"businessValue": "critique",
+										"acceptanceCriteria": [
+											"AC1 : Clic gauche avec la Loupe (Z) zoome vers le point cliqué ; Alt+Clic dézoome.",
+											"AC2 : Ctrl+0 (ou Ajuster) cadre toute l'image ; Ctrl+1 (ou 100 %) affiche la taille réelle."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-002",
+										"title": "Loupe (Z) au clic, Alt+Clic, 100 % et Ajuster à l'écran",
+										"needIds": ["BES-P2-002"],
+										"type": "nominal",
+										"priority": "P0",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Une image ouverte."],
+										"steps": [
+											{
+												"action": "Appuyer sur Z, cliquer 3 fois sur un détail, faire Alt+Clic 2 fois puis cliquer sur Ajuster et sur 100 %.",
+												"expected": "Chaque clic zoome/dézoome sur l'endroit cliqué ; Ajuster et 100 % répondent exactement."
+											}
+										],
+										"expectedResult": "Zoom ponctuel précis et prévisible.",
+										"tags": ["zoom", "loupe", "p0"]
+									}
+								]
+							},
+							{
+								"id": "FT-2.1.2.2",
+								"name": "Loupe par cadre de zone (Cliquer-glisser) & Alt+Glisser dézoom",
+								"summary": "Trace un rectangle autour d'un détail avec la Loupe pour l'afficher immédiatement en plein écran.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/viewport/viewportPointerDown.ts",
+									"src/components/studio/viewport/drawViewportOverlay.ts"
+								],
+								"userNeeds": [
+									{
+										"id": "BES-P2-003",
+										"persona": "Retoucheur / Illustrateur",
+										"story": "En tant qu'artiste, je veux encadrer une petite zone à la souris avec la Loupe (Z) pour zoomer directement dessus.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Cliquer-glisser avec Z dessine un cadre cuivre ; au relâchement, l'écran zoome exactement sur cette zone.",
+											"AC2 : Maintenir Alt pendant le glisser affiche un cadre de dézoom et élargit la vue."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-003",
+										"title": "Zoom par rectangle de zone avec la Loupe (Z) et Alt+Glisser",
+										"needIds": ["BES-P2-003"],
+										"type": "nominal",
+										"priority": "P0",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Image affichée à 50 % avec la Loupe (Z) active."],
+										"steps": [
+											{
+												"action": "Cliquer-glisser un petit rectangle autour d'un détail puis relâcher.",
+												"expected": "Un rectangle suit la souris et la vue zoome aussitôt pile sur ce détail."
+											},
+											{
+												"action": "Maintenir Alt et tracer un cadre avec la Loupe.",
+												"expected": "La vue dézoome proprement."
+											}
+										],
+										"expectedResult": "Zoom sur zone rapide et exact.",
+										"tags": ["zoom", "marquee-zoom", "p0"]
+									}
+								]
+							}
+						]
+					},
+					{
+						"id": "TL-2.1.3",
+						"name": "Règles, Repères manuels & Repères magnétiques",
+						"description": "Règles graduées autour de l'image, repères tirés à la souris et aimantation automatique pour aligner les éléments.",
+						"features": [
+							{
+								"id": "FT-2.1.3.1",
+								"name": "Règles graduées & Repères manuels (Créer, déplacer, effacer)",
+								"summary": "Tire des lignes de repère depuis les règles en haut ou à gauche, les repositionne précisément et les supprime ou les sauvegarde avec le projet.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/Viewport.tsx",
+									"src/components/studio/viewport/drawViewportOverlay.ts"
+								],
+								"userNeeds": [
+									{
+										"id": "BES-P2-004",
+										"persona": "Designer Mise en Page",
+										"story": "En tant que designer, je veux tirer des repères depuis les règles pour aligner ma mise en page et les retrouver quand je rouvre mon projet .ilb.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Glisser depuis la règle du haut crée un repère horizontal ; depuis la règle de gauche un repère vertical.",
+											"AC2 : Les repères sont annulables par Ctrl+Z et conservés dans la sauvegarde .ilb."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-004",
+										"title": "Création, déplacement et effacement des repères depuis les règles",
+										"needIds": ["BES-P2-004"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Un document ouvert avec les règles visibles sur les bords."],
+										"steps": [
+											{
+												"action": "Tirer 1 repère horizontal depuis la règle du haut et 1 repère vertical depuis la règle de gauche, puis cliquer sur Image > Effacer les guides.",
+												"expected": "Les deux repères se posent proprement, disparaissent à l'effacement et reviennent avec Ctrl+Z."
+											}
+										],
+										"expectedResult": "Repères manuels précis et réversibles.",
+										"tags": ["guides", "rulers"]
+									}
+								]
+							},
+							{
+								"id": "FT-2.1.3.2",
+								"name": "Repères magnétiques intelligents (Bords, Centres & Espacements égaux)",
+								"summary": "Affiche des lignes de guidage cuivre (jamais violettes) qui aimantent un élément sur les bords, les centres et les intervalles égaux des autres calques.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/smartGuides.ts",
+									"src/components/studio/viewport/drawViewportOverlay.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/track1-tools.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P2-005",
+										"persona": "Designer UI / Graphiste",
+										"story": "En tant que designer, je veux que mes éléments s'aimantent automatiquement sur le centre, les bords et les espacements égaux des éléments voisins.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Approcher un calque du centre de la page ou du bord d'un autre calque fait apparaître un trait cuivre et cale l'alignement.",
+											"AC2 : Avec 3 formes, déplacer la 3e montre un repère dès que les écarts deviennent égaux."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-005",
+										"title": "Aimantation automatique des bords, centres et espacements égaux",
+										"needIds": ["BES-P2-005"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Un document avec 3 formes ou images distinctes."],
+										"steps": [
+											{
+												"action": "Avec l'outil Déplacer (V), approcher la 3e forme du centre de la toile puis aligner son écart avec les 2 premières.",
+												"expected": "Des repères fins couleur cuivre apparaissent et aimantent la forme au bon endroit."
+											}
+										],
+										"expectedResult": "Repères magnétiques précis et visuellement discrets.",
+										"tags": ["smart-guides", "snapping"],
+										"automatedRef": "src/lib/__tests__/track1-tools.test.ts"
+									}
+								]
+							}
+						]
+					},
+					{
+						"id": "TL-2.1.4",
+						"name": "Peinture en Symétrie & Motif Répété Sans Couture",
+						"description": "Dessin en miroir (horizontal, vertical, 4 axes, mandala) et affichage répété 3×3 pour créer des motifs sans couture.",
+						"features": [
+							{
+								"id": "FT-2.1.4.1",
+								"name": "Symétrie de dessin (Horizontal / Vertical / 4 axes / Mandala)",
+								"summary": "Reproduit en direct chaque coup de pinceau en miroir ou en rosace autour d'un axe affiché au centre.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/options/PaintMaskOptions.tsx",
+									"src/lib/brush/viewportBrushSession.ts",
+									"src/components/studio/viewport/drawViewportOverlay.ts"
+								],
+								"userNeeds": [
+									{
+										"id": "BES-P2-006",
+										"persona": "Illustrateur / Concept Artist",
+										"story": "En tant qu'illustrateur, je veux dessiner en symétrie miroir ou en mandala radial pour créer facilement des visages, blasons ou rosaces.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Choisir Symétrie Horizontale, Verticale, Quad ou Mandala affiche les axes et reproduit chaque trait en direct.",
+											"AC2 : Faire Ctrl+Z annule tout le trait symétrique d'un seul coup."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-006",
+										"title": "Peinture en symétrie Horizontale, 4 axes et Mandala",
+										"needIds": ["BES-P2-006"],
+										"type": "visuel",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Toile carrée 1024×1024 vierge, Pinceau (B) sélectionné."],
+										"steps": [
+											{
+												"action": "Activer successivement Symétrie Horizontale, Quad (4 axes) puis Mandala, et tracer une courbe à chaque fois.",
+												"expected": "Toutes les symétries se dessinent en temps réel ; Ctrl+Z annule le trait complet en une fois."
+											}
+										],
+										"expectedResult": "Symétrie fluide, précise et annulable en un coup.",
+										"tags": ["symmetry", "mandala", "brush"]
+									}
+								]
+							},
+							{
+								"id": "FT-2.1.4.2",
+								"name": "Affichage Motif Répété Sans Couture (Wrap 3×3)",
+								"summary": "Répète l'image en mosaïque 3×3 autour de la toile afin de dessiner à cheval sur les bords sans jamais créer de coupure visible.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/webgl/compositor.ts",
+									"src/lib/brush/viewportBrushSession.ts",
+									"src/components/studio/AppMenuBar.tsx"
+								],
+								"userNeeds": [
+									{
+										"id": "BES-P2-007",
+										"persona": "Créateur de textures / Jeu 2D",
+										"story": "En tant que créateur de motifs, je veux activer la vue répétée 3×3 et peindre en dépassant les bords pour créer des motifs parfaitement raccords.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Activer le mode Wrap affiche l'image répétée autour des 4 côtés.",
+											"AC2 : Peindre au-delà du bord droit continue automatiquement sur le bord gauche sans aucune ligne de coupure."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-007",
+										"title": "Peinture d'un motif sans couture en dépassant les bords (Mode Wrap)",
+										"needIds": ["BES-P2-007"],
+										"type": "visuel",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Toile carrée 512×512 ouverte."],
+										"steps": [
+											{
+												"action": "Activer le mode motif répété (Wrap) et tracer un trait au pinceau qui traverse le bord droit et le bord bas.",
+												"expected": "Le trait réapparaît instantanément du côté opposé avec un raccord continu sans couture."
+											}
+										],
+										"expectedResult": "Création de motifs sans couture intuitive et propre.",
+										"tags": ["wrap", "seamless", "texture"]
+									}
+								]
+							}
+						]
+					},
+					{
+						"id": "TL-2.1.5",
+						"name": "Aperçu des Canaux & Comparateur Avant/Après (\\)",
+						"hotkey": "\\",
+						"description": "Affichage isolé d'une couche particulière (transparence, relief, profondeur, couleurs brutes) et comparaison Avant/Après.",
+						"features": [
+							{
+								"id": "FT-2.1.5.1",
+								"name": "Sélecteur de vue (Transparence / Relief / Profondeur) & Bandeau de retour",
+								"summary": "Affiche isolément la transparence ou les cartes de relief/profondeur d'un projet avec un bandeau bien visible pour revenir à l'image normale en un clic.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/viewport/InspectChannelBanner.tsx",
+									"src/lib/webgl/compositorInspect.ts"
+								],
+								"userNeeds": [
+									{
+										"id": "BES-P2-008",
+										"persona": "Compositeur / Artiste 3D",
+										"story": "En tant que créateur, je veux inspecter la transparence, la carte de relief ou la profondeur de mon sujet tout en ayant un bandeau clair pour revenir à la vue normale.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Choisir Normals (relief), Depth (profondeur) ou Alpha (transparence) affiche la vue correspondante avec un bandeau d'alerte en haut.",
+											"AC2 : Cliquer sur le bouton de retour dans le bandeau rétablit immédiatement l'image normale en couleurs."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-008",
+										"title": "Inspection des vues Relief, Profondeur et Transparence puis retour normal",
+										"needIds": ["BES-P2-008"],
+										"type": "visuel",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Ouvrir le projet démo « Mug 3D Relight »."],
+										"steps": [
+											{
+												"action": "Dans le sélecteur de vue en haut de la toile, choisir successivement Relief (Normals), Profondeur (Depth) puis Transparence (Alpha), puis cliquer sur le bouton de retour du bandeau.",
+												"expected": "Chaque vue s'affiche nettement et le bandeau ramène instantanément l'image normale."
+											}
+										],
+										"expectedResult": "Inspection des couches claire et impossible à oublier grâce au bandeau.",
+										"tags": ["inspect", "channels"]
+									}
+								]
+							},
+							{
+								"id": "FT-2.1.5.2",
+								"name": "Comparaison Avant/Après (Maintien \\ & Rideau glissant)",
+								"summary": "Maintenir la touche \\ montre l'image avant retouches ; le bouton Rideau affiche une séparation verticale à faire glisser pour comparer Avant et Après.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/Viewport.tsx",
+									"src/lib/webgl/compositor.ts"
+								],
+								"userNeeds": [
+									{
+										"id": "BES-P2-009",
+										"persona": "Photographe / Étalonneur",
+										"story": "En tant que photographe, je veux comparer mon image retouchée à l'originale en maintenant une touche ou en glissant un rideau vertical Avant/Après.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Maintenir « \\ » affiche instantanément l'image d'origine ; relâcher réaffiche les réglages.",
+											"AC2 : Activer le rideau comparateur affiche une barre verticale fluide à glisser de gauche à droite."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-009",
+										"title": "Comparaison Avant/Après par touche « \\ » et par rideau glissant",
+										"needIds": ["BES-P2-009"],
+										"type": "visuel",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Projet démo Mug avec éclairage 3D ou filtre activé."],
+										"steps": [
+											{
+												"action": "Maintenir la touche « \\ » 1 seconde puis la relâcher ; activer ensuite le mode rideau (Wipe) et faire glisser la séparation.",
+												"expected": "Bascule instantanée Avant/Après puis balayage fluide du rideau de gauche à droite."
+											}
+										],
+										"expectedResult": "Comparaison Avant/Après rapide et agréable.",
+										"tags": ["compare", "wipe", "before-after"]
+									}
+								]
+							}
+						]
+					}
+				]
+			},
+			{
+				"id": "SM-2.2",
+				"name": "Déplacement, Sélections & Recadrage (V, M, L, W, C)",
+				"description": "Chaque outil et variante testé séparément : Déplacer, Rectangle/Ellipse, Lassos (libre/polygonal/magnétique), Sélection intelligente et Recadrage.",
+				"tools": [
+					{
+						"id": "TL-2.2.1",
+						"name": "Outil Déplacer & Transformer (V)",
+						"hotkey": "V",
+						"description": "Déplace, agrandit, pivote et aligne un ou plusieurs calques directement sur la toile.",
+						"features": [
+							{
+								"id": "FT-2.2.1.1",
+								"name": "Déplacement, Redimensionnement (Shift proportions) & Rotation (Shift 15°)",
+								"summary": "Déplace le calque actif, redimensionne via 8 poignées cuivre et pivote autour du centre avec crans de 15° en maintenant Shift.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/viewport/viewportPointerDown.ts",
+									"src/components/studio/viewport/viewportPointerMove.ts",
+									"src/components/studio/options/SelectOptions.tsx"
+								],
+								"coverageRefs": {
+									"tools": ["select"]
+								},
+								"userNeeds": [
+									{
+										"id": "BES-P2-010",
+										"persona": "Graphiste / Compositeur",
+										"story": "En tant que graphiste, je veux déplacer, redimensionner sans déformer et pivoter mes calques directement sur l'image avec des poignées réactives.",
+										"businessValue": "critique",
+										"acceptanceCriteria": [
+											"AC1 : Les 8 poignées et la poignée de rotation suivent exactement la souris, même après avoir déjà pivoté le calque.",
+											"AC2 : Maintenir Shift garde les proportions ou tourne par crans de 15° ; Ctrl+Z annule chaque geste en un coup."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-010",
+										"title": "Déplacer (V), redimensionner avec Shift, pivoter par crans de 15° et annuler",
+										"needIds": ["BES-P2-010"],
+										"type": "undo-redo",
+										"priority": "P0",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Ouvrir le projet démo « SOL 3-Layer » et sélectionner le calque Cactus."],
+										"steps": [
+											{
+												"action": "Déplacer le Cactus, l'agrandir par un coin en maintenant Shift puis le pivoter de 30° en maintenant Shift.",
+												"expected": "Le cadre de transformation suit au pixel près, les proportions restent intactes et la rotation saute par crans de 15°."
+											},
+											{
+												"action": "Appuyer sur Ctrl+Z trois fois.",
+												"expected": "La rotation, la taille puis la position reviennent exactement à leur point de départ."
+											}
+										],
+										"expectedResult": "Transformations directes précises et parfaitement annulables.",
+										"tags": ["move", "transform", "p0"]
+									}
+								]
+							},
+							{
+								"id": "FT-2.2.1.2",
+								"name": "Multi-sélection, Alignement, Distribution & Déplacement fin aux flèches",
+								"summary": "Déplace plusieurs calques ensemble, les aligne ou les répartit à intervalles égaux et décale finement avec les flèches clavier (1 px ou 10 px avec Shift).",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/layerAlign.ts",
+									"src/lib/layerSelection.ts",
+									"src/components/studio/options/SelectOptions.tsx"
+								],
+								"automatedTests": ["src/lib/__tests__/core.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P2-011",
+										"persona": "Designer UI",
+										"story": "En tant que designer, je veux sélectionner plusieurs éléments ensemble pour les aligner, les répartir régulièrement et ajuster leur position au pixel près avec les flèches.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Sélectionner 2+ calques (Shift/Ctrl) permet de les déplacer en bloc et de les aligner/distribuer en un clic.",
+											"AC2 : Les flèches clavier décalent de 1 px ; Shift+Flèches de 10 px."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-011",
+										"title": "Alignement et répartition de 3 calques + déplacement fin aux flèches",
+										"needIds": ["BES-P2-011"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Un document avec 3 calques ou formes placés en désordre."],
+										"steps": [
+											{
+												"action": "Sélectionner les 3 calques, cliquer sur « Centrer horizontalement » puis « Distribuer verticalement ».",
+												"expected": "Les 3 éléments s'alignent et s'espacent rigoureusement."
+											},
+											{
+												"action": "Appuyer 2 fois sur Flèche Droite puis 1 fois sur Shift+Flèche Bas.",
+												"expected": "L'ensemble se décale finement de 2 pixels à droite puis de 10 pixels vers le bas."
+											}
+										],
+										"expectedResult": "Alignement, distribution et réglage fin au clavier exacts.",
+										"tags": ["align", "nudge", "multi-select"]
+									}
+								]
+							}
+						]
+					},
+					{
+						"id": "TL-2.2.2",
+						"name": "Sélection Géométrique (Rectangle / Ellipse — M)",
+						"hotkey": "M / Shift+M",
+						"description": "Sélection en rectangle ou en ovale, combinaison de zones et petite barre flottante d'actions rapides sous la sélection.",
+						"features": [
+							{
+								"id": "FT-2.2.2.1",
+								"name": "Sélection Rectangle (M) + Carré parfait (Shift)",
+								"summary": "Trace une zone rectangulaire ou carrée (avec Shift) entourée de pointillés animés et annulable par Ctrl+D.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/options/MarqueeOptions.tsx",
+									"src/lib/selectionMask.ts",
+									"src/store/slices/selectionAndCropSlice.ts"
+								],
+								"coverageRefs": {
+									"tools": ["marquee"]
+								},
+								"userNeeds": [
+									{
+										"id": "BES-P2-012",
+										"persona": "Retoucheur / Graphiste",
+										"story": "En tant que graphiste, je veux tracer des sélections rectangulaires ou carrées parfaites et tout désélectionner par Ctrl+D.",
+										"businessValue": "critique",
+										"acceptanceCriteria": [
+											"AC1 : Glisser avec M crée un rectangle ; maintenir Shift force un carré exact.",
+											"AC2 : Ctrl+D retire aussitôt les pointillés de sélection."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-012",
+										"title": "Sélection Rectangle (M), carré avec Shift et désélection Ctrl+D",
+										"needIds": ["BES-P2-012"],
+										"type": "nominal",
+										"priority": "P0",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Une image ouverte."],
+										"steps": [
+											{
+												"action": "Prendre l'outil M, tracer un rectangle puis un carré en maintenant Shift, puis appuyer sur Ctrl+D.",
+												"expected": "Pointillés animés nets, carré parfait avec Shift, disparition immédiate sur Ctrl+D."
+											}
+										],
+										"expectedResult": "Sélection rectangulaire exacte et réactive.",
+										"tags": ["marquee", "rect", "selection", "p0"]
+									}
+								]
+							},
+							{
+								"id": "FT-2.2.2.2",
+								"name": "Sélection Ellipse / Cercle (Shift+M)",
+								"summary": "Passe en sélection ovale (ou cercle parfait avec Shift) via Shift+M ou un clic droit sur l'icône M.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/toolVariants.ts",
+									"src/lib/selectionMask.ts"
+								],
+								"userNeeds": [
+									{
+										"id": "BES-P2-013",
+										"persona": "Graphiste",
+										"story": "En tant que graphiste, je veux passer en sélection Ellipse (Shift+M) pour découper proprement des médaillons ou cercles.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Shift+M active la sélection Ellipse et trace un cercle lisse sans marches d'escalier.",
+											"AC2 : Dupliquer la sélection vers un nouveau calque crée un disque propre."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-013",
+										"title": "Sélection cercle (Shift+M) et découpe vers un nouveau calque",
+										"needIds": ["BES-P2-013"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Une photo ouverte."],
+										"steps": [
+											{
+												"action": "Appuyer sur M puis Shift+M, tracer un cercle en maintenant Shift et cliquer sur « Dupliquer vers un calque ».",
+												"expected": "Un nouveau calque contenant uniquement le rond découpé apparaît avec des bords lisses."
+											}
+										],
+										"expectedResult": "Sélection circulaire nette et facile à extraire.",
+										"tags": ["marquee", "ellipse", "selection"]
+									}
+								]
+							},
+							{
+								"id": "FT-2.2.2.3",
+								"name": "Combiner des sélections (Ajouter / Soustraire / Intersecter) & Barre flottante",
+								"summary": "Ajoute (Shift), retire (Alt) ou croise (Shift+Alt) des zones de sélection, adoucit les bords et propose une petite barre flottante d'actions rapides juste en dessous.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/viewport/SelectionFloatingPill.tsx",
+									"src/components/studio/options/SelectionActionsStrip.tsx",
+									"src/lib/selectionOps.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/selection-procedural.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P2-014",
+										"persona": "Retoucheur",
+										"story": "En tant que retoucheur, je veux ajouter ou retirer des morceaux à ma sélection existante et cliquer sur Masquer/Inverser/Supprimer directement sous la zone sélectionnée.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Shift+Glisser ajoute une zone ; Alt+Glisser creuse un trou ou retire une partie ; Shift+Alt+Glisser garde uniquement le croisement.",
+											"AC2 : La barre flottante suit la sélection sans sortir de l'écran et applique Masque, Inverser ou Supprimer."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-014",
+										"title": "Ajouter (Shift) et retirer (Alt) une zone, puis convertir en masque via la barre flottante",
+										"needIds": ["BES-P2-014"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Une image ouverte."],
+										"steps": [
+											{
+												"action": "Tracer un grand rectangle, agrandir la zone avec Shift+Glisser, creuser le centre avec Alt+Glisser, puis cliquer sur « Vers Masque » dans la barre flottante.",
+												"expected": "La sélection en forme de cadre percé se transforme exactement en masque sur le calque."
+											}
+										],
+										"expectedResult": "Combinaison de sélections et actions rapides parfaitement cohérentes.",
+										"tags": ["selection", "boolean", "floating-pill"],
+										"automatedRef": "src/lib/__tests__/selection-procedural.test.ts"
+									}
+								]
+							}
+						]
+					},
+					{
+						"id": "TL-2.2.3",
+						"name": "Outil Lasso (L — Libre / Polygonal / Magnétique)",
+						"hotkey": "L / Shift+L",
+						"description": "Trois façons de détourer une forme : à main levée, par traits droits ou en suivant automatiquement les bords contrastés.",
+						"features": [
+							{
+								"id": "FT-2.2.3.1",
+								"name": "Lasso Libre (Main levée — L)",
+								"summary": "Trace une sélection libre à la souris et referme automatiquement la boucle au relâchement.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/selectionOps.ts",
+									"src/components/studio/viewport/viewportPointerDown.ts"
+								],
+								"coverageRefs": {
+									"tools": ["lasso"]
+								},
+								"userNeeds": [
+									{
+										"id": "BES-P2-015",
+										"persona": "Illustrateur / Retoucheur",
+										"story": "En tant qu'illustrateur, je veux entourer rapidement une forme à main levée au Lasso (L) pour peindre uniquement dedans sans dépasser.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Glisser à main levée trace un contour fluide qui se ferme proprement dès qu'on relâche la souris.",
+											"AC2 : Peindre ensuite reste strictement contenu à l'intérieur de la zone entourée."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-015",
+										"title": "Lasso libre (L) et peinture confinée à l'intérieur",
+										"needIds": ["BES-P2-015"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Une toile ouverte."],
+										"steps": [
+											{
+												"action": "Entourer une forme à main levée avec L puis passer le Pinceau (B) largement en travers.",
+												"expected": "Seul l'intérieur de la zone entourée est peint ; rien ne déborde dehors."
+											}
+										],
+										"expectedResult": "Lasso libre fluide et parfaitement étanche.",
+										"tags": ["lasso", "freehand"]
+									}
+								]
+							},
+							{
+								"id": "FT-2.2.3.2",
+								"name": "Lasso Polygonal (Segments droits — Shift+L)",
+								"summary": "Pose des points reliés par des lignes droites, efface le dernier point avec Retour arrière et ferme au double-clic.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/selectionOps.ts",
+									"src/components/studio/viewport/viewportPointerDown.ts"
+								],
+								"userNeeds": [
+									{
+										"id": "BES-P2-016",
+										"persona": "Photographe Architecture / Produit",
+										"story": "En tant que photographe d'architecture, je veux détourer des bâtiments ou objets aux arêtes droites point par point, en pouvant revenir d'un point si je clique à côté.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Chaque clic ajoute un coin relié par un trait droit ; Retour arrière (Backspace) supprime le dernier coin posé.",
+											"AC2 : Un double-clic ou Entrée ferme le polygone ; Échap annule le tracé."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-016",
+										"title": "Lasso polygonal : pose de coins, Retour arrière et fermeture double-clic",
+										"needIds": ["BES-P2-016"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Une image ouverte."],
+										"steps": [
+											{
+												"action": "Passer sur Lasso Polygonal (Shift+L), poser 4 coins, appuyer sur Retour arrière, reposer 1 coin puis double-cliquer.",
+												"expected": "Le 4e coin disparaît proprement et le double-clic ferme exactement le polygone."
+											}
+										],
+										"expectedResult": "Lasso polygonal simple et sans blocage.",
+										"tags": ["lasso", "polygonal"]
+									}
+								]
+							},
+							{
+								"id": "FT-2.2.3.3",
+								"name": "Lasso Magnétique (Aimantation automatique sur les bords)",
+								"summary": "Suit automatiquement les contours nets de l'image autour de la souris pour détourer un objet bien détaché du fond.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/selectionOps.ts",
+									"src/components/studio/toolVariants.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/track1-tools.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P2-017",
+										"persona": "Retoucheur Produit",
+										"story": "En tant que retoucheur, je veux longer la silhouette d'un objet contrasté au Lasso Magnétique pour que le tracé se colle tout seul à son contour.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Longer le contour du mug dans le projet démo colle le tracé à la vraie bordure de l'objet.",
+											"AC2 : Cliquer pose un point d'ancrage manuel et double-cliquer ferme la sélection."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-017",
+										"title": "Lasso magnétique collant au contour d'un objet contrasté",
+										"needIds": ["BES-P2-017"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Ouvrir le projet démo « Mug 3D Relight »."],
+										"steps": [
+											{
+												"action": "Sélectionner Lasso Magnétique (Shift+L), longer le bord extérieur du mug puis double-cliquer pour fermer.",
+												"expected": "Le contour suit fidèlement le bord du mug sans dériver dans l'arrière-plan."
+											}
+										],
+										"expectedResult": "Détourage semi-automatique précis sur contours nets.",
+										"tags": ["lasso", "magnetic"],
+										"automatedRef": "src/lib/__tests__/track1-tools.test.ts"
+									}
+								]
+							}
+						]
+					},
+					{
+						"id": "TL-2.2.4",
+						"name": "Sélection Intelligente (W — Objet / Pinceau / Baguette / Plage)",
+						"hotkey": "W / Shift+W",
+						"description": "4 outils de sélection assistée 100 % gratuits et locaux : détection d'objet au clic, pinceau de sélection rapide, baguette magique et sélection par couleur/luminosité/profondeur.",
+						"features": [
+							{
+								"id": "FT-2.2.4.1",
+								"name": "Sélection d'Objet & Détection du Sujet (100 % local et gratuit)",
+								"summary": "Sélectionne automatiquement le sujet principal ou un objet en un clic directement sur votre ordinateur, même hors connexion, sans aucune clé API.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/smartSelect/engine.ts",
+									"src/lib/smartSelect/neuralClient.ts",
+									"src/lib/smartSelect/neuralWorker.ts",
+									"src/lib/smartSelect/guidedFilter.ts",
+									"src/lib/smartSelect/tier0.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/selection-procedural.test.ts"],
+								"coverageRefs": {
+									"tools": ["smart-select"]
+								},
+								"userNeeds": [
+									{
+										"id": "BES-P2-018",
+										"persona": "Photographe / E-Commerce",
+										"story": "En tant que photographe produit, je veux sélectionner mon sujet en un clic gratuitement sur mon poste, avec des bords propres, même sans connexion internet.",
+										"businessValue": "critique",
+										"acceptanceCriteria": [
+											"AC1 : Cliquer sur le sujet avec W (ou cliquer sur « Sélectionner le sujet ») entoure l'objet localement sans frais ni compte.",
+											"AC2 : Même hors connexion, la sélection fonctionne sans afficher d'erreur."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-018",
+										"title": "Sélection d'objet (W) et « Sélectionner le sujet » en local gratuit",
+										"needIds": ["BES-P2-018"],
+										"type": "nominal",
+										"priority": "P0",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Projet démo Mug ou photo d'un objet bien détaché ouvert."],
+										"steps": [
+											{
+												"action": "Prendre l'outil W (Sélection d'objet) et cliquer sur le mug (ou utiliser « Sélectionner le sujet »), puis convertir en masque.",
+												"expected": "Le contour du mug est détecté localement et permet de créer un masque propre."
+											}
+										],
+										"expectedResult": "Sélection automatique rapide, gratuite et utilisable hors-ligne.",
+										"tags": ["smart-select", "local-ai", "p0"]
+									}
+								]
+							},
+							{
+								"id": "FT-2.2.4.2",
+								"name": "Pinceau de Sélection Rapide (Quick Select)",
+								"summary": "Étend la sélection là où l'on passe le pinceau en reconnaissant les bordures de l'objet, et retire une zone en maintenant Alt.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/smartSelect/engine.ts",
+									"src/lib/smartSelect/tier0.ts"
+								],
+								"userNeeds": [
+									{
+										"id": "BES-P2-019",
+										"persona": "Retoucheur",
+										"story": "En tant que retoucheur, je veux brosser rapidement sur un objet pour le sélectionner jusqu'à ses bords et corriger les débordements avec Alt.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Peindre dans un objet étend la sélection jusqu'à son bord naturel sans déborder partout.",
+											"AC2 : Peindre en maintenant Alt retire proprement les parties en trop."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-019",
+										"title": "Pinceau de sélection rapide : ajout et retrait avec Alt",
+										"needIds": ["BES-P2-019"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Une photo ouverte, variante Pinceau de sélection rapide choisie (Shift+W)."],
+										"steps": [
+											{
+												"action": "Passer le pinceau sur le sujet puis maintenir Alt pour retirer une portion sur le bord.",
+												"expected": "La sélection épouse la silhouette du sujet puis recule proprement là où Alt est utilisé."
+											}
+										],
+										"expectedResult": "Pinceau de sélection rapide fluide et intuitif.",
+										"tags": ["smart-select", "quick-brush"]
+									}
+								]
+							},
+							{
+								"id": "FT-2.2.4.3",
+								"name": "Baguette Magique (Tolérance & Option Contigu)",
+								"summary": "Sélectionne d'un clic les zones de couleur proche (à l'œil nu) avec réglage de sensibilité et option zone collée ou toute l'image.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/smartSelect/tier0.ts",
+									"src/lib/selectionOps.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/selection-procedural.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P2-020",
+										"persona": "Graphiste / Pixel Artist",
+										"story": "En tant que graphiste, je veux cliquer sur un fond uni ou une couleur à la Baguette Magique en choisissant la tolérance et si la sélection reste collée ou prend toute l'image.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Augmenter la tolérance capture une gamme de nuances plus large.",
+											"AC2 : Décocher « Contigu » sélectionne tous les endroits de même couleur sur le calque."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-020",
+										"title": "Baguette magique : tolérance faible vs élevée et mode Contigu activé/désactivé",
+										"needIds": ["BES-P2-020"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Une image comportant plusieurs aplats de couleurs séparés."],
+										"steps": [
+											{
+												"action": "Avec la Baguette Magique, cliquer une zone à tolérance 15 (Contigu activé), puis à tolérance 40 (Contigu désactivé).",
+												"expected": "Avec Contigu activé seule la tache cliquée est prise ; sans Contigu toutes les zones de même couleur sont sélectionnées."
+											}
+										],
+										"expectedResult": "Baguette magique prévisible et rapide.",
+										"tags": ["smart-select", "wand"]
+									}
+								]
+							},
+							{
+								"id": "FT-2.2.4.4",
+								"name": "Sélection par Plage (Couleur, Luminosité ou Profondeur 3D)",
+								"summary": "Sélectionne automatiquement toutes les zones d'une teinte, d'un niveau de luminosité (ombres/clairs) ou d'une distance avant/arrière-plan (profondeur 3D).",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/smartSelect/engine.ts",
+									"src/lib/smartSelect/maskDecode.ts"
+								],
+								"userNeeds": [
+									{
+										"id": "BES-P2-021",
+										"persona": "Étalonneur / Artiste 2.5D",
+										"story": "En tant que retoucheur, je veux sélectionner uniquement les zones claires, une couleur précise ou le premier plan grâce à la carte de profondeur.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : En mode Profondeur (Depth) sur le projet démo Mug, cliquer le mug sélectionne le premier plan sans prendre le fond éloigné.",
+											"AC2 : En mode Couleur ou Luminosité, la transition sur les bords reste douce."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-021",
+										"title": "Sélection par plage de luminosité et par profondeur 3D sur la démo Mug",
+										"needIds": ["BES-P2-021"],
+										"type": "visuel",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Projet démo « Mug 3D Relight » ouvert."],
+										"steps": [
+											{
+												"action": "Choisir la variante Sélection par plage (Smart Range) > Profondeur (Depth), cliquer sur le mug et ajuster le curseur d'étendue.",
+												"expected": "Seul le mug au premier plan est sélectionné, pas le fond lointain."
+											}
+										],
+										"expectedResult": "Sélections par couleur, luminosité et profondeur 3D précises.",
+										"tags": ["smart-select", "range", "depth"]
+									}
+								]
+							}
+						]
+					},
+					{
+						"id": "TL-2.2.5",
+						"name": "Recadrage, Taille d'Image & Extension Hors-Cadre (C)",
+						"hotkey": "C",
+						"description": "Recadrage direct sur l'image, fenêtre de redimensionnement précis et agrandissement de la toile hors-cadre.",
+						"features": [
+							{
+								"id": "FT-2.2.5.1",
+								"name": "Recadrage interactif (C), Formats (Libre / 1:1 / 4:5 / 16:9) & Rognage automatique",
+								"summary": "Ajuste le cadrage sur l'image avec grille des tiers, proportions verrouillées et validation par Entrée (100 % annulable).",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/options/CropOptions.tsx",
+									"src/lib/canvasCrop.ts",
+									"src/store/slices/selectionAndCropSlice.ts"
+								],
+								"coverageRefs": {
+									"tools": ["crop"]
+								},
+								"userNeeds": [
+									{
+										"id": "BES-P2-022",
+										"persona": "Photographe / Réseaux sociaux",
+										"story": "En tant que photographe, je veux recadrer rapidement en carré (1:1), portrait (4:5) ou écran large (16:9) et pouvoir annuler par Ctrl+Z sans rien perdre.",
+										"businessValue": "critique",
+										"acceptanceCriteria": [
+											"AC1 : Choisir 1:1, 4:5 ou 16:9 verrouille strictement les proportions des poignées de recadrage.",
+											"AC2 : Valider par Entrée met à jour les dimensions ; Ctrl+Z rétablit intégralement la taille et les pixels d'origine."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-022",
+										"title": "Recadrage en 4:5, validation par Entrée et annulation Ctrl+Z",
+										"needIds": ["BES-P2-022"],
+										"type": "undo-redo",
+										"priority": "P0",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Une image 1920×1080 ouverte."],
+										"steps": [
+											{
+												"action": "Appuyer sur C, choisir le format 4:5, déplacer le cadre puis appuyer sur Entrée.",
+												"expected": "L'image est recadrée exactement au format 4:5 sans être étirée."
+											},
+											{
+												"action": "Appuyer sur Ctrl+Z.",
+												"expected": "L'image retrouve sa taille 1920×1080 complète sans perte."
+											}
+										],
+										"expectedResult": "Recadrage juste et intégralement annulable.",
+										"tags": ["crop", "aspect-ratio", "p0"]
+									}
+								]
+							},
+							{
+								"id": "FT-2.2.5.2",
+								"name": "Fenêtre Taille de l'Image & Taille de la Toile",
+								"summary": "Agrandit/réduit la toile autour de l'image (avec choix du coin d'ancrage 3×3) ou redimensionne l'image entière en pixels exacts.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/CropResizeDialog.tsx",
+									"src/lib/canvasCrop.ts"
+								],
+								"coverageRefs": {
+									"dialogs": ["CropResizeDialog.tsx"]
+								},
+								"userNeeds": [
+									{
+										"id": "BES-P2-023",
+										"persona": "Designer Print / Web",
+										"story": "En tant que designer, je veux agrandir ma toile d'un côté précis (ancrage 9 points) ou redimensionner mon image en gardant les proportions.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Agrandir la toile avec l'ancre en haut à gauche ajoute de l'espace uniquement en bas et à droite.",
+											"AC2 : Avec le cadenas de proportions actif, changer la largeur ajuste automatiquement la hauteur."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-023",
+										"title": "Agrandissement de toile avec ancrage Haut-Gauche et redimensionnement proportionnel",
+										"needIds": ["BES-P2-023"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Un document de 1000×1000 px ouvert."],
+										"steps": [
+											{
+												"action": "Ouvrir Image > Recadrer & Redimensionner, ajouter +200 px à la toile avec l'ancre en haut à gauche puis valider.",
+												"expected": "Le document passe à 1200×1200 px, l'image reste collée en haut à gauche et une marge vide apparaît en bas et à droite."
+											}
+										],
+										"expectedResult": "Redimensionnement de toile et d'image exact.",
+										"tags": ["dialog", "resize", "canvas-size"]
+									}
+								]
+							},
+							{
+								"id": "FT-2.2.5.3",
+								"name": "Extension Hors-Cadre (Outpaint — Agrandir la scène)",
+								"summary": "Tire le cadre de recadrage au-delà des bords de l'image pour ajouter de la marge prête à être complétée sans toucher à l'image existante.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/magicOps.ts",
+									"src/components/studio/options/CropOptions.tsx"
+								],
+								"automatedTests": ["src/lib/__tests__/track1-tools.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P2-024",
+										"persona": "Directeur Artistique",
+										"story": "En tant que DA, je veux pouvoir tirer le cadre de recadrage en dehors de ma photo pour agrandir le décor sans jamais modifier la photo d'origine.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Étirer une poignée de recadrage en dehors de la photo agrandit librement le cadre sans blocage.",
+											"AC2 : Après validation, l'image d'origine reste intacte à sa place et seule la bande ajoutée est vide/prête à être complétée."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-024",
+										"title": "Extension du cadre de recadrage au-delà du bord de l'image",
+										"needIds": ["BES-P2-024"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Une image ouverte, outil Recadrage (C) sélectionné."],
+										"steps": [
+											{
+												"action": "Tirer le bord droit du cadre de recadrage d'environ +200 px vers l'extérieur de l'image puis valider (Entrée).",
+												"expected": "La toile s'agrandit à droite de 200 px tandis que toute l'image d'origine reste parfaitement intacte."
+											}
+										],
+										"expectedResult": "Extension hors-cadre simple et non destructive.",
+										"tags": ["crop", "outpaint"],
+										"automatedRef": "src/lib/__tests__/track1-tools.test.ts"
+									}
+								]
+							}
+						]
+					}
+				]
+			},
+			{
+				"id": "SM-2.3",
+				"name": "Remplissage, Retouche, Pipette, Texte & Crayon Pixel (G, J, O, I, T, N)",
+				"description": "Outils créatifs du quotidien testés séparément pour chacun de leurs modes.",
+				"tools": [
+					{
+						"id": "TL-2.3.1",
+						"name": "Remplissage & Dégradés (G)",
+						"hotkey": "G / Shift+G",
+						"description": "Pot de peinture intelligent et outil Dégradé interactif (Linéaire, Radial, Conique).",
+						"features": [
+							{
+								"id": "FT-2.3.1.1",
+								"name": "Pot de Peinture (Remplissage zone fermée, Verrouillage transparence & Motif)",
+								"summary": "Remplit une zone délimitée selon la tolérance choisie, en respectant les zones sélectionnées et le verrouillage de la transparence.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/fillEngine.ts",
+									"src/components/studio/options/FillOptions.tsx"
+								],
+								"automatedTests": ["src/lib/__tests__/track1-tools.test.ts"],
+								"coverageRefs": {
+									"tools": ["fill"]
+								},
+								"userNeeds": [
+									{
+										"id": "BES-P2-025",
+										"persona": "Coloriste BD / Illustrateur",
+										"story": "En tant que coloriste, je veux remplir proprement l'intérieur d'une forme au Pot de Peinture (G) sans déborder, et que le verrouillage de transparence protège mon fond.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Cliquer dans un cercle fermé remplit uniquement l'intérieur sans fuir dehors.",
+											"AC2 : Si « Verrouiller la transparence » (Alpha Lock) est actif, cliquer sur la zone transparente ne la colorie pas."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-025",
+										"title": "Pot de peinture (G) dans une forme fermée et respect du verrouillage transparence",
+										"needIds": ["BES-P2-025"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Un calque contenant un cercle dessiné sur fond transparent."],
+										"steps": [
+											{
+												"action": "Prendre le Pot de Peinture (G), cliquer dans le cercle, puis activer Verrouiller la transparence (Alpha Lock) et cliquer dans le vide autour.",
+												"expected": "L'intérieur du cercle se remplit nettement ; la zone transparente autour reste intacte."
+											}
+										],
+										"expectedResult": "Pot de peinture propre et respectueux des verrous.",
+										"tags": ["fill", "bucket"],
+										"automatedRef": "src/lib/__tests__/track1-tools.test.ts"
+									}
+								]
+							},
+							{
+								"id": "FT-2.3.1.2",
+								"name": "Dégradés sur la toile (Linéaire / Radial / Conique, Shift 45° & Couleurs)",
+								"summary": "Trace un dégradé directement sur la toile en tirant une ligne (avec crans à 45° sous Shift) et des arrêts de couleurs modifiables.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/fillEngine.ts",
+									"src/components/studio/inspector/GradientControls.tsx",
+									"src/components/studio/options/FillOptions.tsx"
+								],
+								"automatedTests": ["src/lib/__tests__/track1-tools.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P2-026",
+										"persona": "Graphiste / Designer",
+										"story": "En tant que designer, je veux tracer des dégradés linéaires, radiaux et coniques en direct sur mon image avec contrainte à 45° et choix libre des couleurs.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Les 3 types (Linéaire, Radial, Conique) produisent des dégradés doux sans escaliers de couleurs marqués.",
+											"AC2 : Maintenir Shift aligne l'angle exactement à 0°, 45° ou 90°."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-026",
+										"title": "Dégradés Linéaire (avec Shift 45°), Radial et Conique",
+										"needIds": ["BES-P2-026"],
+										"type": "visuel",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Un calque vierge sélectionné."],
+										"steps": [
+											{
+												"action": "Basculer sur l'outil Dégradé (Shift+G) et tester successivement Linéaire (avec Shift), Radial puis Conique.",
+												"expected": "Chaque type de dégradé suit exactement le trait tiré à la souris avec une transition douce."
+											}
+										],
+										"expectedResult": "Outil Dégradé complet, doux et précis.",
+										"tags": ["gradient", "fill", "linear", "radial", "conic"]
+									}
+								]
+							}
+						]
+					},
+					{
+						"id": "TL-2.3.2",
+						"name": "Correcteur & Tampon de Duplication (J)",
+						"hotkey": "J / Shift+J",
+						"description": "Correction rapide de taches/poussières en un clic (gratuit local) et clonage précis d'une matière avec point source Alt+Clic.",
+						"features": [
+							{
+								"id": "FT-2.3.2.1",
+								"name": "Correcteur localisé (Spot Heal — Effacer taches & poussières)",
+								"summary": "Retire les petites imperfections ou poussières en raccordant automatiquement la texture et la luminosité voisines.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/retouchEngine.ts",
+									"src/components/studio/options/RetouchOptions.tsx"
+								],
+								"automatedTests": ["src/lib/__tests__/shoot-curves-retouch.test.ts"],
+								"coverageRefs": {
+									"tools": ["heal"]
+								},
+								"userNeeds": [
+									{
+										"id": "BES-P2-027",
+										"persona": "Photographe Portrait / Studio",
+										"story": "En tant que photographe, je veux effacer une poussière ou une petite imperfection en un clic localement sans utiliser l'IA.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Cliquer ou passer sur un petit défaut le fait disparaître avec un raccord naturel sans tache floue grossière.",
+											"AC2 : Chaque retouche s'annule proprement par Ctrl+Z."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-027",
+										"title": "Correcteur (J) sur un petit défaut et annulation Ctrl+Z",
+										"needIds": ["BES-P2-027"],
+										"type": "visuel",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Une photo contenant un petit détail ou une poussière à retirer."],
+										"steps": [
+											{
+												"action": "Prendre l'outil J (Correcteur), ajuster la taille avec [ / ] et cliquer sur le défaut, puis faire Ctrl+Z.",
+												"expected": "Le défaut disparaît proprement avec la texture environnante, puis revient avec Ctrl+Z."
+											}
+										],
+										"expectedResult": "Correction ponctuelle naturelle et réversible.",
+										"tags": ["heal", "retouch", "spot-heal"],
+										"automatedRef": "src/lib/__tests__/shoot-curves-retouch.test.ts"
+									}
+								]
+							},
+							{
+								"id": "FT-2.3.2.2",
+								"name": "Tampon de duplication (Clone Stamp — Source Alt+Clic)",
+								"summary": "Choisit une zone à copier par Alt+Clic, affiche une croix qui suit le point prélevé et recopie fidèlement la matière ailleurs.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/retouchEngine.ts",
+									"src/components/studio/viewport/drawViewportOverlay.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/shoot-curves-retouch.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P2-028",
+										"persona": "Retoucheur Photo",
+										"story": "En tant que retoucheur, je veux choisir un point source avec Alt+Clic et voir en direct d'où provient la matière que je duplique.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Cliquer sans avoir encore choisi de point source affiche un message clair invitant à faire Alt+Clic.",
+											"AC2 : Après Alt+Clic, peindre ailleurs recopie exactement la zone source tout en montrant le viseur qui se déplace en parallèle."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-028",
+										"title": "Tampon de duplication (Shift+J) : message avant Alt+Clic puis clonage avec viseur",
+										"needIds": ["BES-P2-028"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Une photo texturée ouverte."],
+										"steps": [
+											{
+												"action": "Passer sur le Tampon (Shift+J), cliquer directement (sans Alt), puis faire Alt+Clic sur un motif et peindre à côté.",
+												"expected": "Un message clair demande d'abord de faire Alt+Clic ; ensuite le motif se recopie à l'identique avec un repère suivant le point source."
+											}
+										],
+										"expectedResult": "Tampon de duplication précis et bien guidé.",
+										"tags": ["clone-stamp", "retouch"]
+									}
+								]
+							}
+						]
+					},
+					{
+						"id": "TL-2.3.3",
+						"name": "Éclaircir, Assombrir & Éponge Couleur (O)",
+						"hotkey": "O / Shift+O",
+						"description": "Retouche locale au pinceau : éclaircir (Dodge), assombrir (Burn) et saturer/désaturer (Sponge).",
+						"features": [
+							{
+								"id": "FT-2.3.3.1",
+								"name": "Éclaircir localement (Dodge — Ombres / Tons moyens / Zones claires)",
+								"summary": "Éclaircit en douceur la zone brossée en ciblant uniquement les ombres, les tons moyens ou les zones claires.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/retouchEngine.ts",
+									"src/components/studio/options/RetouchOptions.tsx"
+								],
+								"automatedTests": ["src/lib/__tests__/shoot-curves-retouch.test.ts"],
+								"coverageRefs": {
+									"tools": ["tone-brush"]
+								},
+								"userNeeds": [
+									{
+										"id": "BES-P2-029",
+										"persona": "Photographe Portrait",
+										"story": "En tant que photographe, je veux éclaircir délicatement un visage ou une zone sombre au pinceau sans brûler l'image.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Brosser avec Dodge éclaircit progressivement sans créer de tache blanche brutale.",
+											"AC2 : Choisir Ombres, Tons moyens ou Hautes lumières agit bien sur la zone tonale choisie."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-029",
+										"title": "Éclaircir au pinceau (O — Dodge) sur tons moyens et ombres",
+										"needIds": ["BES-P2-029"],
+										"type": "visuel",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Une photo ouverte."],
+										"steps": [
+											{
+												"action": "Prendre l'outil O (Dodge / Éclaircir, Tons moyens, force 30 %) et brosser une zone moyenne.",
+												"expected": "La zone s'éclaircit naturellement sans dénaturer les couleurs."
+											}
+										],
+										"expectedResult": "Éclaircissement local doux et progressif.",
+										"tags": ["dodge", "tone-brush", "retouch"]
+									}
+								]
+							},
+							{
+								"id": "FT-2.3.3.2",
+								"name": "Assombrir localement (Burn)",
+								"summary": "Assombrit localement une zone trop lumineuse ou renforce une ombre au pinceau.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/retouchEngine.ts",
+									"src/components/studio/options/RetouchOptions.tsx"
+								],
+								"automatedTests": ["src/lib/__tests__/shoot-curves-retouch.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P2-030",
+										"persona": "Photographe",
+										"story": "En tant que photographe, je veux assombrir un bord ou un fond un peu trop clair (Burn) pour mieux faire ressortir mon sujet.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Brosser en mode Burn assombrit progressivement sans noircir brutalement dès le premier passage."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-030",
+										"title": "Assombrir au pinceau (Shift+O — Burn) et annulation Ctrl+Z",
+										"needIds": ["BES-P2-030"],
+										"type": "visuel",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Une photo ouverte."],
+										"steps": [
+											{
+												"action": "Basculer sur Burn (Shift+O) et passer sur un coin clair de l'image, puis faire Ctrl+Z.",
+												"expected": "Le coin s'assombrit progressivement et revient à l'identique sur Ctrl+Z."
+											}
+										],
+										"expectedResult": "Assombrissement local naturel et maîtrisable.",
+										"tags": ["burn", "tone-brush"]
+									}
+								]
+							},
+							{
+								"id": "FT-2.3.3.3",
+								"name": "Éponge Couleur (Saturer / Désaturer localement)",
+								"summary": "Ravive ou atténue l'intensité des couleurs uniquement là où passe le pinceau, sans changer la luminosité.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/lib/retouchEngine.ts",
+									"src/components/studio/options/RetouchOptions.tsx"
+								],
+								"automatedTests": ["src/lib/__tests__/shoot-curves-retouch.test.ts"],
+								"userNeeds": [
+									{
+										"id": "BES-P2-031",
+										"persona": "Retoucheur Couleur",
+										"story": "En tant que retoucheur, je veux rendre une zone plus grise (désaturer) ou raviver un détail coloré (saturer) directement au pinceau.",
+										"businessValue": "moyenne",
+										"acceptanceCriteria": [
+											"AC1 : Le mode Désaturer retire progressivement la couleur vers le gris ; le mode Saturer ravive les couleurs sans brûler l'image."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-031",
+										"title": "Éponge couleur (Shift+O) : désaturer une zone et saturer une autre",
+										"needIds": ["BES-P2-031"],
+										"type": "visuel",
+										"priority": "P2",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Une photo bien colorée ouverte."],
+										"steps": [
+											{
+												"action": "Passer sur l'Éponge (Shift+O), brosser une zone en mode Désaturer puis une autre en mode Saturer.",
+												"expected": "La 1re zone passe vers le noir et blanc et la 2e devient plus vive."
+											}
+										],
+										"expectedResult": "Éponge couleur précise et naturelle.",
+										"tags": ["sponge", "tone-brush"]
+									}
+								]
+							}
+						]
+					},
+					{
+						"id": "TL-2.3.4",
+						"name": "Pipette Couleur (I / Alt+Clic)",
+						"hotkey": "I / Alt",
+						"description": "Prélève la couleur exacte sous la souris avec un anneau loupe comparateur, ou en un geste via Alt+Clic depuis le Pinceau.",
+						"features": [
+							{
+								"id": "FT-2.3.4.1",
+								"name": "Pipette avec anneau comparateur & Raccourci Alt+Clic depuis le Pinceau",
+								"summary": "Affiche en direct l'ancienne et la nouvelle couleur autour du pointeur et prélève la teinte exacte même très zoomé.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/viewport/viewportPointerDown.ts",
+									"src/components/studio/viewport/drawViewportOverlay.ts"
+								],
+								"coverageRefs": {
+									"tools": ["eyedropper"]
+								},
+								"userNeeds": [
+									{
+										"id": "BES-P2-032",
+										"persona": "Peintre Numérique",
+										"story": "En tant que peintre, je veux prélever une couleur avec I ou Alt+Clic depuis le Pinceau en voyant clairement la couleur capturée sous mon curseur.",
+										"businessValue": "critique",
+										"acceptanceCriteria": [
+											"AC1 : Cliquer-glisser avec I (ou Alt+Clic depuis B) affiche l'anneau comparateur et adopte exactement la couleur visée.",
+											"AC2 : La couleur prélevée reste exacte quel que soit le niveau de zoom."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-032",
+										"title": "Pipette (I) et Alt+Clic depuis le Pinceau à 200 % de zoom",
+										"needIds": ["BES-P2-032"],
+										"type": "nominal",
+										"priority": "P0",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Une image colorée ouverte à 200 % de zoom."],
+										"steps": [
+											{
+												"action": "Avec le Pinceau (B) actif, maintenir Alt et cliquer sur un détail coloré, puis refaire l'essai avec l'outil Pipette (I).",
+												"expected": "L'anneau autour du pointeur montre exactement la teinte visée et la pastille de couleur active prend aussitôt cette couleur."
+											}
+										],
+										"expectedResult": "Pipette exacte et instantanée à tout niveau de zoom.",
+										"tags": ["eyedropper", "color-picker", "p0"]
+									}
+								]
+							}
+						]
+					},
+					{
+						"id": "TL-2.3.5",
+						"name": "Outil Texte (T)",
+						"hotkey": "T",
+						"description": "Saisie et modification de texte directement sur l'image avec rendu net à tout zoom.",
+						"features": [
+							{
+								"id": "FT-2.3.5.1",
+								"name": "Saisie de texte sur la toile, Polices, Taille, Couleur & Réédition",
+								"summary": "Crée un calque texte éditable en double-cliquant, supporte les accents français et plusieurs lignes sans déclencher les raccourcis des outils.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/options/TextLightOptions.tsx",
+									"src/components/studio/Viewport.tsx"
+								],
+								"coverageRefs": {
+									"tools": ["text"]
+								},
+								"userNeeds": [
+									{
+										"id": "BES-P2-033",
+										"persona": "Graphiste / Affichiste",
+										"story": "En tant que graphiste, je veux écrire et corriger du texte (avec accents) directement sur mon visuel sans que les lettres ne changent d'outil par erreur.",
+										"businessValue": "critique",
+										"acceptanceCriteria": [
+											"AC1 : Taper du texte contenant des lettres-raccourcis (B, V, Z, /) écrit normalement le texte sans changer d'outil.",
+											"AC2 : Double-cliquer un texte existant permet de corriger les mots, la police, la taille ou la couleur."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-033",
+										"title": "Création de texte accentué sur 2 lignes, taille/couleur et réédition au double-clic",
+										"needIds": ["BES-P2-033"],
+										"type": "nominal",
+										"priority": "P0",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": ["Un document ouvert."],
+										"steps": [
+											{
+												"action": "Prendre l'outil Texte (T), cliquer sur l'image et taper « Atelier Écru / B-V-Z » sur 2 lignes.",
+												"expected": "Toutes les lettres et accents s'écrivent normalement sans changer d'outil ni ouvrir la recherche « / »."
+											},
+											{
+												"action": "Passer la couleur en cuivre et la taille à 96 px, puis double-cliquer sur le texte pour corriger un mot.",
+												"expected": "Le texte reste parfaitement net et se corrige facilement."
+											}
+										],
+										"expectedResult": "Outil texte net, rééditable et sans conflit de raccourcis.",
+										"tags": ["text", "typography", "p0"]
+									}
+								]
+							}
+						]
+					},
+					{
+						"id": "TL-2.3.6",
+						"name": "Crayon Pixel-Art (N)",
+						"hotkey": "N / Shift+N",
+						"description": "Dessin pixel par pixel parfaitement net (sans flou) pour les sprites de jeu, avec tracé propre sans doubles pixels et miroir horizontal.",
+						"features": [
+							{
+								"id": "FT-2.3.6.1",
+								"name": "Crayon Pixel 1×1 / 2×2, Tracé propre (Pixel-Perfect) & Miroir horizontal",
+								"summary": "Pose des carrés de pixels parfaitement nets sans bords flous, évite les pixels doublés dans les courbes et permet de dessiner en miroir droite/gauche.",
+								"status": "stable",
+								"sourceFiles": [
+									"src/components/studio/options/PixelPencilOptions.tsx",
+									"src/lib/pixelPipeline.ts",
+									"src/lib/pixelQuantize.ts"
+								],
+								"automatedTests": ["src/lib/__tests__/pixel-pipeline-oklab.test.ts"],
+								"coverageRefs": {
+									"tools": ["pixel-pencil"]
+								},
+								"userNeeds": [
+									{
+										"id": "BES-P2-034",
+										"persona": "Pixel Artist / Créateur de jeu 2D",
+										"story": "En tant que pixel artist, je veux dessiner en 1×1 ou 2×2 pixels parfaitement nets, sans angles doublés gênants et avec un mode miroir horizontal pour mes personnages.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : À très fort zoom (800 %), chaque pixel posé est un carré franc sans aucune bordure semi-transparente floue.",
+											"AC2 : Activer « Pixel-Perfect » évite les doubles pixels en escalier dans les diagonales ; « Miroir X » dessine symétriquement de l'autre côté."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P2-034",
+										"title": "Crayon Pixel (N) 1×1 et 2×2, tracé propre et Miroir X sur toile 64×64",
+										"needIds": ["BES-P2-034"],
+										"type": "visuel",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "hybrid",
+										"preconditions": ["Créer une petite toile 64×64 px et zoomer à 800 %."],
+										"steps": [
+											{
+												"action": "Prendre l'outil N (taille 1 px, activer Pixel-Perfect et Miroir X) et tracer la moitié d'un visage en courbe.",
+												"expected": "Ligne nette de 1 pixel sans doublons en escalier, parfaitement symétrique à droite, sans aucun flou."
+											},
+											{
+												"action": "Passer en taille 2×2 (Shift+N) et cliquer une fois.",
+												"expected": "Un carré net de 2×2 pixels est posé."
+											}
+										],
+										"expectedResult": "Outil pixel-art net, propre et confortable pour dessiner des sprites.",
+										"tags": ["pixel-art", "pixel-pencil", "mirror-x"],
+										"automatedRef": "src/lib/__tests__/pixel-pipeline-oklab.test.ts"
+									}
+								]
+							}
+						]
+					}
+				]
+			}
+		]
+	}
+}

@@ -1,13 +1,21 @@
 // Studio AppBar
 // -------------
 // Description: Top 36px bar with logo mark, desktop application menu bar, undo/redo/save,
-// document tabs, theme, shortcuts, settings, and Tauri window controls.
+// document tabs, theme, help menu, settings, and Tauri window controls.
 
 import { Plus, Redo2, Save, Undo2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { bytesToDataUrl } from '../../lib/container'
+import {
+	bytesToDataUrl,
+	defaultProjectFileName,
+	isProjectFileName,
+	PROJECT_FILE_ACCEPT,
+	PROJECT_FILE_EXTENSIONS
+} from '../../lib/container'
 import { loadProjectContainerAsync, saveProjectContainerAsync } from '../../lib/containerClient'
 import { formatPsdImportToast, importPsdToDocument, isPsdFileName } from '../../lib/psdInterop'
+import { isRawFileName, RAW_EXTENSIONS } from '../../lib/raw/rawFormats'
+import { importRawSourceToDocument, RAW_FILE_ACCEPT } from '../../lib/raw/rawImport'
 import { createDocumentFromImages } from '../../lib/documentFactory'
 import { ACTIVE_WORKFLOW_PERSONAS, WORKFLOW_CONFIGS } from '../../lib/toolRegistry'
 import { isSinglePaneMode } from '../../lib/viewportLayout'
@@ -53,10 +61,20 @@ export function AppBar() {
 	const setSettingsOpen = useStudioStore((s) => s.setSettingsOpen)
 	const setNewDocOpen = useStudioStore((s) => s.setNewDocOpen)
 	const setShortcutsOpen = useStudioStore((s) => s.setShortcutsOpen)
+	const setAboutOpen = useStudioStore((s) => s.setAboutOpen)
+	const initDemo = useStudioStore((s) => s.initDemo)
 	const showToast = useStudioStore((s) => s.showToast)
 
 	const [isDesktop] = useState(() => isTauriRuntime())
 	const [windowMaximized, setWindowMaximized] = useState(false)
+	const [systemIsDark, setSystemIsDark] = useState(() =>
+		typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+			? window.matchMedia('(prefers-color-scheme: dark)').matches
+			: false
+	)
+	const [helpMenuPos, setHelpMenuPos] = useState<{ top: number; right: number } | null>(null)
+	const helpBtnRef = useRef<HTMLButtonElement>(null)
+	const helpMenuRef = useRef<HTMLDivElement>(null)
 	const fileInputRef = useRef<HTMLInputElement>(null)
 	const folderInputRef = useRef<HTMLInputElement>(null)
 	const openFolderFromFileList = useShootStore((s) => s.openFolderFromFileList)
@@ -67,6 +85,15 @@ export function AppBar() {
 	const rootPane = viewportLayout.root.kind === 'pane' ? viewportLayout.root : null
 
 	useEffect(() => {
+		if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+		const mq = window.matchMedia('(prefers-color-scheme: dark)')
+		const onChange = (e: MediaQueryListEvent) => setSystemIsDark(e.matches)
+		setSystemIsDark(mq.matches)
+		mq.addEventListener('change', onChange)
+		return () => mq.removeEventListener('change', onChange)
+	}, [])
+
+	useEffect(() => {
 		if (!isDesktop) return
 		let cleanup: (() => void) | undefined
 		void subscribeDesktopWindowMaximized(setWindowMaximized).then((unsub) => {
@@ -74,6 +101,46 @@ export function AppBar() {
 		})
 		return () => cleanup?.()
 	}, [isDesktop])
+
+	useEffect(() => {
+		if (!helpMenuPos) return
+		const handlePointerDown = (e: PointerEvent) => {
+			const target = e.target as Node | null
+			if (helpMenuRef.current?.contains(target) || helpBtnRef.current?.contains(target)) return
+			setHelpMenuPos(null)
+		}
+		const handleKeyDown = (e: KeyboardEvent) => {
+			if (e.key === 'Escape') {
+				e.preventDefault()
+				setHelpMenuPos(null)
+				helpBtnRef.current?.focus({ preventScroll: true })
+			}
+		}
+		const handleClose = () => setHelpMenuPos(null)
+		window.addEventListener('pointerdown', handlePointerDown)
+		window.addEventListener('keydown', handleKeyDown)
+		window.addEventListener('resize', handleClose)
+		window.addEventListener('blur', handleClose)
+		return () => {
+			window.removeEventListener('pointerdown', handlePointerDown)
+			window.removeEventListener('keydown', handleKeyDown)
+			window.removeEventListener('resize', handleClose)
+			window.removeEventListener('blur', handleClose)
+		}
+	}, [helpMenuPos])
+
+	const toggleHelpMenu = () => {
+		if (helpMenuPos) {
+			setHelpMenuPos(null)
+			return
+		}
+		const r = helpBtnRef.current?.getBoundingClientRect()
+		if (!r) return
+		setHelpMenuPos({
+			top: r.bottom + 4,
+			right: Math.max(8, window.innerWidth - r.right)
+		})
+	}
 
 	const buildThumbnailPng = async (): Promise<Uint8Array | undefined> => {
 		try {
@@ -98,9 +165,7 @@ export function AppBar() {
 		try {
 			const thumb = await buildThumbnailPng()
 			const bytes = await saveProjectContainerAsync(targetDoc, thumb)
-			const safeName =
-				targetDoc.sourceFileName ||
-				`${targetDoc.name.replace(/[^a-zA-Z0-9_-]+/g, '_').toLowerCase() || 'project'}.imagelab`
+			const safeName = targetDoc.sourceFileName || defaultProjectFileName(targetDoc.name)
 			const res = await saveBytesToDocHandle(targetDoc.id, safeName, bytes, forceSaveAs)
 			if (res.saved) {
 				markDocumentSaved(targetDoc.id, res.fileName ?? safeName)
@@ -120,7 +185,7 @@ export function AppBar() {
 		bytes: Uint8Array,
 		nativePath?: string
 	) => {
-		if (name.toLowerCase().endsWith('.imagelab')) {
+		if (isProjectFileName(name)) {
 			try {
 				const loaded = await loadProjectContainerAsync(bytes)
 				loaded.sourceFileName = name
@@ -138,6 +203,14 @@ export function AppBar() {
 			} catch (err) {
 				showToast(err instanceof Error ? err.message : 'Failed to open PSD file', 'error')
 			}
+		} else if (isRawFileName(name)) {
+			try {
+				const loaded = await importRawSourceToDocument({ name, nativePath, bytes })
+				addDocument(loaded)
+				showToast(`Developed RAW ${name}`, 'success')
+			} catch (err) {
+				showToast(err instanceof Error ? err.message : 'Failed to decode Camera RAW', 'error')
+			}
 		} else {
 			const dataUrl = bytesToDataUrl(bytes, mime || 'image/png')
 			const dims = await measureImageDataUrl(dataUrl)
@@ -152,7 +225,7 @@ export function AppBar() {
 	const handleOpenFiles = async (files: FileList | null) => {
 		if (!files || files.length === 0) return
 		for (const file of Array.from(files)) {
-			if (file.name.toLowerCase().endsWith('.imagelab')) {
+			if (isProjectFileName(file.name)) {
 				try {
 					const buf = new Uint8Array(await file.arrayBuffer())
 					const loaded = await loadProjectContainerAsync(buf)
@@ -171,6 +244,14 @@ export function AppBar() {
 				} catch (err) {
 					showToast(err instanceof Error ? err.message : 'Failed to open PSD file', 'error')
 				}
+			} else if (isRawFileName(file.name)) {
+				try {
+					const loaded = await importRawSourceToDocument({ name: file.name, file })
+					addDocument(loaded)
+					showToast(`Developed RAW ${file.name}`, 'success')
+				} catch (err) {
+					showToast(err instanceof Error ? err.message : 'Failed to decode Camera RAW', 'error')
+				}
 			} else if (file.type.startsWith('image/')) {
 				const dataUrl = await fileToDataUrl(file)
 				const dims = await measureImageDataUrl(dataUrl)
@@ -185,8 +266,18 @@ export function AppBar() {
 
 	const handleOpenTrigger = async () => {
 		const nativeFiles = await openBinaryFilesNative({
-			description: 'ImageLab Project, PSD, or Image',
-			extensions: ['imagelab', 'psd', 'png', 'jpg', 'jpeg', 'webp', 'avif', 'svg'],
+			description: 'ImageLab Project, RAW, PSD, or Image',
+			extensions: [
+				...PROJECT_FILE_EXTENSIONS,
+				'psd',
+				'png',
+				'jpg',
+				'jpeg',
+				'webp',
+				'avif',
+				'svg',
+				...RAW_EXTENSIONS
+			],
 			multiple: true
 		})
 		if (nativeFiles !== null) {
@@ -198,7 +289,7 @@ export function AppBar() {
 		const picked = await openProjectWithHandle()
 		if (picked) {
 			const buf = new Uint8Array(await picked.file.arrayBuffer())
-			if (picked.file.name.toLowerCase().endsWith('.imagelab')) {
+			if (isProjectFileName(picked.file.name)) {
 				try {
 					const loaded = await loadProjectContainerAsync(buf)
 					loaded.sourceFileName = picked.file.name
@@ -216,10 +307,7 @@ export function AppBar() {
 	}
 
 	const isEffectiveDark =
-		settings.colorScheme === 'dark' ||
-		(settings.colorScheme === 'system' &&
-			typeof window !== 'undefined' &&
-			window.matchMedia('(prefers-color-scheme: dark)').matches)
+		settings.colorScheme === 'dark' || (settings.colorScheme === 'system' && systemIsDark)
 
 	const toggleTwoStateTheme = () => {
 		updateSettings({ colorScheme: isEffectiveDark ? 'light' : 'dark' })
@@ -228,7 +316,11 @@ export function AppBar() {
 	const handleTitlebarMouseDown = (e: React.MouseEvent<HTMLElement>) => {
 		if (!isDesktop || e.button !== 0) return
 		const target = e.target as HTMLElement | null
-		if (target?.closest('button, input, select, a, [popover], [role="menu"], [role="menubar"]'))
+		if (
+			target?.closest(
+				'button, input, select, a, [popover], [role="menu"], [role="menubar"], [data-doc-view-id], [data-doc-pane-tabs]'
+			)
+		)
 			return
 		if (e.detail === 2) {
 			void toggleDesktopWindowMaximize()
@@ -286,7 +378,7 @@ export function AppBar() {
 					id="appbar-open-file"
 					name="appbarOpenFile"
 					type="file"
-					accept=".imagelab,.psd,image/*"
+					accept={`${PROJECT_FILE_ACCEPT},.psd,image/*,${RAW_FILE_ACCEPT}`}
 					multiple
 					className="hidden"
 					onChange={(e) => {
@@ -322,7 +414,7 @@ export function AppBar() {
 					<button
 						type="button"
 						aria-label={t('redo')}
-						title={`${t('redo')} (${formatShortcut('Ctrl+Y')})`}
+						title={`${t('redo')} (${formatShortcut('Ctrl+Shift+Z')})`}
 						disabled={!canRedo}
 						onClick={() => canRedo && redo()}
 						className="hover:bg-hover rounded p-1 disabled:pointer-events-none disabled:opacity-40"
@@ -342,7 +434,10 @@ export function AppBar() {
 			</div>
 
 			{/* Center: Hybrid Document Tab Strip (shown here in 1-pane mode; moves onto panes when split/floating) */}
-			<div className="mx-1 flex min-w-0 flex-1 items-center gap-1 overflow-hidden xl:mx-2">
+			<div
+				data-appbar-tabs="true"
+				className="mx-1 flex h-full min-w-0 flex-1 items-center gap-1 overflow-hidden xl:mx-2"
+			>
 				{singlePane && rootPane ? (
 					<DocumentTabStrip
 						variant="appbar"
@@ -383,14 +478,138 @@ export function AppBar() {
 				</button>
 
 				<button
+					ref={helpBtnRef}
+					id="appbar-help-trigger"
 					type="button"
-					aria-label={t('shortcutsTitle')}
-					title={`${t('shortcutsTitle')} (?)`}
-					onClick={() => setShortcutsOpen(true)}
-					className="hover:bg-hover flex h-6 w-6 items-center justify-center rounded"
+					aria-label={t('helpMenu')}
+					title={t('helpMenu')}
+					aria-haspopup="menu"
+					aria-expanded={Boolean(helpMenuPos)}
+					aria-controls="appbar-help-menu"
+					onClick={toggleHelpMenu}
+					onKeyDown={(e) => {
+						if (e.key === 'ArrowDown' || e.key === 'Home') {
+							e.preventDefault()
+							if (!helpMenuPos) toggleHelpMenu()
+							window.requestAnimationFrame(() => {
+								helpMenuRef.current
+									?.querySelector<HTMLButtonElement>('button:not(:disabled)')
+									?.focus({ preventScroll: true })
+							})
+						}
+					}}
+					className={`hover:bg-hover flex h-6 w-6 items-center justify-center rounded ${
+						helpMenuPos ? 'bg-hover' : ''
+					}`}
 				>
 					<AtelierIconImg name="help" className="h-4 w-4" />
 				</button>
+
+				{helpMenuPos && (
+					<div
+						ref={helpMenuRef}
+						id="appbar-help-menu"
+						role="menu"
+						aria-labelledby="appbar-help-trigger"
+						style={{ top: helpMenuPos.top, right: helpMenuPos.right }}
+						onKeyDown={(e) => {
+							if (
+								e.key === 'ArrowDown' ||
+								e.key === 'ArrowUp' ||
+								e.key === 'Home' ||
+								e.key === 'End'
+							) {
+								const items = Array.from(
+									e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
+								)
+								if (items.length === 0) return
+								e.preventDefault()
+								const cur = items.indexOf(document.activeElement as HTMLButtonElement)
+								const nextIdx =
+									e.key === 'Home'
+										? 0
+										: e.key === 'End'
+											? items.length - 1
+											: (cur + (e.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length
+								items[nextIdx]?.focus({ preventScroll: true })
+							}
+						}}
+						className="bg-surface border-border-strong fixed z-[110] flex w-max max-w-72 min-w-52 flex-col rounded-[6px] border p-1 text-xs shadow-[var(--ds-panel-shadow)]"
+					>
+						<button
+							type="button"
+							role="menuitem"
+							onClick={() => {
+								setHelpMenuPos(null)
+								setShortcutsOpen(true)
+							}}
+							className="hover:bg-hover text-ink flex w-full items-center justify-between gap-4 rounded px-2.5 py-1.5 text-left"
+						>
+							<span className="whitespace-nowrap">{`${t('shortcutsTitle')}…`}</span>
+							<span className="text-ink-faint shrink-0 font-mono text-[10px]">?</span>
+						</button>
+						<div role="separator" className="border-border-subtle my-1 border-t" />
+						<div className="text-ink-faint px-2 py-0.5 text-[10px] font-semibold tracking-wide uppercase">
+							{t('sampleProjects')}
+						</div>
+						<button
+							type="button"
+							role="menuitem"
+							onClick={() => {
+								setHelpMenuPos(null)
+								void initDemo('mug')
+							}}
+							className="hover:bg-hover text-ink flex w-full items-center rounded px-2.5 py-1.5 text-left"
+						>
+							<span className="whitespace-nowrap">{t('loadMugDemo')}</span>
+						</button>
+						<button
+							type="button"
+							role="menuitem"
+							onClick={() => {
+								setHelpMenuPos(null)
+								void initDemo('sol')
+							}}
+							className="hover:bg-hover text-ink flex w-full items-center rounded px-2.5 py-1.5 text-left"
+						>
+							<span className="whitespace-nowrap">{t('loadSolDemo')}</span>
+						</button>
+						<button
+							type="button"
+							role="menuitem"
+							onClick={() => {
+								setHelpMenuPos(null)
+								void initDemo('neon')
+							}}
+							className="hover:bg-hover text-ink flex w-full items-center rounded px-2.5 py-1.5 text-left"
+						>
+							<span className="whitespace-nowrap">{t('loadNeonDemo')}</span>
+						</button>
+						<button
+							type="button"
+							role="menuitem"
+							onClick={() => {
+								setHelpMenuPos(null)
+								void initDemo('sticker')
+							}}
+							className="hover:bg-hover text-ink flex w-full items-center rounded px-2.5 py-1.5 text-left"
+						>
+							<span className="whitespace-nowrap">{t('loadStickerDemo')}</span>
+						</button>
+						<div role="separator" className="border-border-subtle my-1 border-t" />
+						<button
+							type="button"
+							role="menuitem"
+							onClick={() => {
+								setHelpMenuPos(null)
+								setAboutOpen(true)
+							}}
+							className="hover:bg-hover text-ink flex w-full items-center rounded px-2.5 py-1.5 text-left"
+						>
+							<span className="whitespace-nowrap">{`${t('aboutImageLab')}…`}</span>
+						</button>
+					</div>
+				)}
 
 				<button
 					type="button"

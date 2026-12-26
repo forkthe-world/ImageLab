@@ -74,6 +74,37 @@ export const TOOL_CURSOR_SPEC: Record<ToolId, ToolCursorSpec> = {
 		mode: 'css'
 	},
 	text: { icon: 'text', hxRatio: 0.5, hyRatio: 0.5, fallback: 'text', mode: 'css' },
+	'touch-type': { icon: 'text', hxRatio: 0.5, hyRatio: 0.5, fallback: 'pointer', mode: 'css' },
+	'symbol-sprayer': {
+		icon: 'paint',
+		hxRatio: 0.5,
+		hyRatio: 0.5,
+		fallback: 'crosshair',
+		mode: 'canvas-brush'
+	},
+	artboard: {
+		icon: 'crop',
+		hxRatio: 0.18,
+		hyRatio: 0.18,
+		fallback: 'crosshair',
+		mode: 'css',
+		badge: 'crosshair'
+	},
+	'perspective-grid': {
+		icon: 'select',
+		hxRatio: 0.41,
+		hyRatio: 0.37,
+		fallback: 'crosshair',
+		mode: 'css'
+	},
+	graph: {
+		icon: 'shape',
+		hxRatio: 0.18,
+		hyRatio: 0.18,
+		fallback: 'crosshair',
+		mode: 'css',
+		badge: 'crosshair'
+	},
 	light: { icon: 'light', hxRatio: 0.5, hyRatio: 0.5, fallback: 'grab', mode: 'css' },
 	pen: {
 		icon: 'doodle',
@@ -89,6 +120,51 @@ export const TOOL_CURSOR_SPEC: Record<ToolId, ToolCursorSpec> = {
 		fallback: 'crosshair',
 		mode: 'css',
 		badge: 'crosshair'
+	},
+	'shape-builder': {
+		icon: 'select',
+		hxRatio: 0.41,
+		hyRatio: 0.37,
+		fallback: 'crosshair',
+		mode: 'css',
+		badge: 'crosshair'
+	},
+	width: {
+		icon: 'direct-select',
+		hxRatio: 0.16,
+		hyRatio: 0.14,
+		fallback: 'crosshair',
+		mode: 'css'
+	},
+	blend: {
+		icon: 'select',
+		hxRatio: 0.41,
+		hyRatio: 0.37,
+		fallback: 'crosshair',
+		mode: 'css'
+	},
+	mesh: {
+		icon: 'fill',
+		hxRatio: 0.18,
+		hyRatio: 0.18,
+		fallback: 'crosshair',
+		mode: 'css',
+		badge: 'crosshair'
+	},
+	'live-paint': {
+		icon: 'fill',
+		hxRatio: 0.18,
+		hyRatio: 0.18,
+		fallback: 'crosshair',
+		mode: 'css',
+		badge: 'crosshair'
+	},
+	intertwine: {
+		icon: 'lasso',
+		hxRatio: 0.18,
+		hyRatio: 0.18,
+		fallback: 'crosshair',
+		mode: 'css'
 	},
 	fill: {
 		icon: 'fill',

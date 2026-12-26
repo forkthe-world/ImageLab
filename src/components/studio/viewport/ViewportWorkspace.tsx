@@ -15,6 +15,8 @@ import {
 import { useShootStore } from '../../../store/shootStore'
 import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
 import { ShootContactSheet } from '../ShootLibraryBar'
+import { SpriteForgeStage } from '../sprite-forge/SpriteForgeStage'
+import { TetherLiveViewStage } from '../TetherLiveViewStage'
 import { Viewport } from '../Viewport'
 import { BatchGridStage } from './BatchGridStage'
 import { DocumentTabStrip } from './DocumentTabStrip'
@@ -168,11 +170,11 @@ function ViewportPaneView({
 				if (!isActive) focusViewportPane(pane.id, activeTab.viewId)
 			}}
 			className={`relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded border ${
-				!singlePaneMode && isActive ? 'border-accent/70' : 'border-border-subtle'
+				!singlePaneMode && isActive ? 'border-border-strong' : 'border-border-subtle'
 			}`}
 		>
 			{!singlePaneMode && (
-				<div className="bg-toolbar border-border-subtle flex h-[26px] shrink-0 items-center justify-between border-b select-none">
+				<div className="bg-toolbar border-border-subtle flex h-[28px] shrink-0 items-end justify-between border-b select-none">
 					<DocumentTabStrip
 						variant="pane"
 						paneId={pane.id}
@@ -200,8 +202,16 @@ function ViewportPaneView({
 						<BatchGridStage />
 					</div>
 				)}
+				{isActive && workspaceMode === 'generate' && generateStageMode === 'pixel' && (
+					<div className="absolute inset-0 z-30 flex overflow-hidden">
+						<SpriteForgeStage />
+					</div>
+				)}
 				{isActive && workspaceMode === 'shoot' && shootStageMode === 'compare' && (
 					<ShootCompareStage primaryDocId={activeTab.docId} />
+				)}
+				{isActive && workspaceMode === 'shoot' && shootStageMode === 'liveview' && (
+					<TetherLiveViewStage />
 				)}
 				{isActive && (
 					<ShootContactSheet
@@ -340,7 +350,7 @@ function FloatingDocWindowCard({ win }: { win: FloatingDocWindow }) {
 				zIndex: win.zIndex
 			}}
 			className={`floating-panel fixed flex flex-col overflow-hidden shadow-2xl ${
-				isActive ? 'border-accent/80' : 'border-border-strong'
+				isActive ? 'border-border-strong' : 'border-border-strong'
 			}`}
 		>
 			<div className="bg-toolbar border-border-subtle flex h-[28px] shrink-0 items-center border-b select-none">

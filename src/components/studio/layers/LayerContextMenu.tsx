@@ -4,17 +4,33 @@
 // unified Convert Layer entry (+ 1-click zero-dialog chip), inline Transform strip,
 // auto-flipping flyout submenus (Layer Mask, Merge & Flatten, Export & Reuse), and Color Tags.
 
-import { Box, ChevronRight, FolderOutput, Unlink2 } from 'lucide-react'
+import {
+	Box,
+	ChevronRight,
+	ClipboardPaste,
+	Copy,
+	FolderOutput,
+	Scissors,
+	Unlink2
+} from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from '../../../lib/i18n'
 import { getLayerTypeInfo } from '../../../lib/layerClassification'
+import {
+	countActiveLayerFx,
+	FX_CATALOG,
+	getLayerFxItems,
+	isLayerFxMasterEnabled,
+	type FxKind
+} from '../../../lib/layerFx/fxSchema'
 import { hasAnyNonDefaultAdjustments } from '../../../lib/layerModules'
+import { computeLayerScaleInfo } from '../../../lib/layerScaleBake'
 import type { Layer, LayerColorTag, LayerConvertTarget } from '../../../lib/types'
 import { LayerActionIcon } from '../StudioIcons'
 import { clampContextMenuPos, TAG_SWATCH_HEX } from './layerPanelConstants'
 
-type SubmenuId = 'mask' | 'merge' | 'reuse' | null
+type SubmenuId = 'fx' | 'mask' | 'merge' | 'reuse' | null
 
 interface LayerContextMenuProps {
 	layer: Layer
@@ -23,14 +39,26 @@ interface LayerContextMenuProps {
 	containerWidth: number
 	containerHeight: number
 	multiCount: number
+	docPixelArtMode?: boolean
 	smartLinkedCount?: number
 	canMergeDown: boolean
 	alignPairLabel: string | null
 	copyMapsLabel: string | null
+	hasCopiedStyle: boolean
+	hasCopiedLayers: boolean
 	onClose: () => void
+	onOpenLayerStyle: () => void
+	onOpenLayerStyleKind: (kind: FxKind) => void
+	onCopyLayerStyle: () => void
+	onPasteLayerStyle: () => void
+	onToggleLayerFxEnabled: () => void
+	onClearLayerStyle: () => void
 	onRename: () => void
 	onSolo: () => void
 	onDuplicate: () => void
+	onCopy: () => void
+	onCut: () => void
+	onPaste: () => void
 	onGroup: () => void
 	onQuickConvert: (target: LayerConvertTarget) => void
 	onOpenConvertDialog: () => void
@@ -39,6 +67,7 @@ interface LayerContextMenuProps {
 	onUnpackSmartContainer: () => void
 	onMakeSmartIndependent: () => void
 	onTogglePixelSampling: () => void
+	onBakeScale: () => void
 	onToggleLock: () => void
 	onMerge: () => void
 	onCenter: () => void
@@ -59,6 +88,12 @@ interface LayerContextMenuProps {
 	onLoadMaskSelection: () => void
 	onApplyMask: () => void
 	onClearMask: () => void
+	onAddVectorMaskCircle: () => void
+	onAddVectorMaskRounded: () => void
+	onEditVectorMask: () => void
+	onToggleVectorMaskDisabled: () => void
+	onInvertVectorMask: () => void
+	onRemoveVectorMask: () => void
 	onSetColorTag: (tag: LayerColorTag) => void
 	onStampVisible: () => void
 	onFlattenVisible: () => void
@@ -76,14 +111,26 @@ export function LayerContextMenu({
 	containerWidth,
 	containerHeight,
 	multiCount,
+	docPixelArtMode = false,
 	smartLinkedCount = 0,
 	canMergeDown,
 	alignPairLabel,
 	copyMapsLabel,
+	hasCopiedStyle,
+	hasCopiedLayers,
 	onClose,
+	onOpenLayerStyle,
+	onOpenLayerStyleKind,
+	onCopyLayerStyle,
+	onPasteLayerStyle,
+	onToggleLayerFxEnabled,
+	onClearLayerStyle,
 	onRename,
 	onSolo,
 	onDuplicate,
+	onCopy,
+	onCut,
+	onPaste,
 	onGroup,
 	onQuickConvert,
 	onOpenConvertDialog,
@@ -92,6 +139,7 @@ export function LayerContextMenu({
 	onUnpackSmartContainer,
 	onMakeSmartIndependent,
 	onTogglePixelSampling,
+	onBakeScale,
 	onToggleLock,
 	onMerge,
 	onCenter,
@@ -112,6 +160,12 @@ export function LayerContextMenu({
 	onLoadMaskSelection,
 	onApplyMask,
 	onClearMask,
+	onAddVectorMaskCircle,
+	onAddVectorMaskRounded,
+	onEditVectorMask,
+	onToggleVectorMaskDisabled,
+	onInvertVectorMask,
+	onRemoveVectorMask,
 	onSetColorTag,
 	onStampVisible,
 	onFlattenVisible,
@@ -206,10 +260,18 @@ export function LayerContextMenu({
 	const multiSuffix = multiCount > 1 ? ` (${multiCount})` : ''
 	const typeInfo = getLayerTypeInfo(layer)
 	const isAdjustment = layer.kind === 'adjustment'
+	const fxItems = getLayerFxItems(layer.effects)
+	const fxMasterOn = isLayerFxMasterEnabled(layer.effects)
+	const fxActiveCount = countActiveLayerFx(layer.effects)
+	const hasAnyStyle =
+		fxItems.length > 0 ||
+		(layer.effects?.blurRadius ?? 0) > 0.05 ||
+		(layer.fillOpacity ?? 1) < 0.999
 	const canExtractAdjustment = !isAdjustment && hasAnyNonDefaultAdjustments(layer.adjustments)
 	const isCrisp =
 		layer.pixelSampling === 'nearest' ||
 		(layer.pixelSampling !== 'smooth' && Boolean(layer.pixelSpec))
+	const scaleInfo = computeLayerScaleInfo(layer, docPixelArtMode)
 
 	// Single zero-dialog inline conversion chip (keeps Convert Layer… unified while preserving 1-click speed)
 	const inlineConvert: { target: LayerConvertTarget; label: string; title: string } | null =
@@ -244,7 +306,7 @@ export function LayerContextMenu({
 	const pillClass = (active: boolean) =>
 		`flex h-6 flex-1 items-center justify-center gap-1 rounded border px-1 text-[10px] transition-colors ${
 			active
-				? 'bg-accent-soft border-accent text-accent font-medium'
+				? 'bg-accent-soft border-transparent text-accent font-medium'
 				: 'border-border-subtle bg-well/70 hover:bg-hover text-ink-muted hover:text-ink'
 		}`
 
@@ -327,7 +389,7 @@ export function LayerContextMenu({
 						onClick={onToggleLock}
 						className={`flex h-6 w-6 shrink-0 items-center justify-center rounded border transition-colors ${
 							layer.locked
-								? 'bg-accent-soft border-accent text-accent'
+								? 'bg-accent-soft text-accent border-transparent'
 								: 'border-border-subtle bg-well/70 hover:bg-hover text-ink-muted hover:text-ink'
 						}`}
 					>
@@ -372,13 +434,28 @@ export function LayerContextMenu({
 							)}
 						</div>
 
+						{scaleInfo.canBake && (
+							<button
+								type="button"
+								role="menuitem"
+								disabled={layer.locked}
+								onClick={onBakeScale}
+								className="hover:bg-hover flex w-full items-center justify-between gap-1 rounded px-1.5 py-1 text-left disabled:opacity-40"
+							>
+								<span className="truncate">Bake Scale · ×{scaleInfo.maxScale.toFixed(1)}</span>
+								<span className="text-ink-faint shrink-0 font-mono text-[9.5px]">
+									{scaleInfo.targetW}×{scaleInfo.targetH}
+								</span>
+							</button>
+						)}
+
 						{layer.kind === 'smart' ? (
 							<div className="flex items-center gap-1">
 								<button
 									type="button"
 									role="menuitem"
 									onClick={onEnterSmartContainer}
-									className="border-accent/45 bg-accent-soft text-accent hover:bg-accent/20 flex h-6 flex-1 items-center justify-center gap-1 rounded border px-1.5 text-[10px] font-medium"
+									className="bg-accent-soft text-accent hover:bg-accent/20 flex h-6 flex-1 items-center justify-center gap-1 rounded border border-transparent px-1.5 text-[10px] font-medium"
 								>
 									<Box className="h-3 w-3 shrink-0" aria-hidden="true" />
 									<span>Edit Contents</span>
@@ -454,6 +531,52 @@ export function LayerContextMenu({
 						</span>
 					</span>
 					<span className="text-ink-faint font-mono text-[10px]">Ctrl+J</span>
+				</button>
+				<button
+					type="button"
+					role="menuitem"
+					onMouseEnter={scheduleCloseSub}
+					onClick={onCopy}
+					className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+				>
+					<span className="flex items-center gap-2">
+						<Copy className="text-ink-muted h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+						<span>
+							{t('copyLayer')}
+							{multiSuffix}
+						</span>
+					</span>
+					<span className="text-ink-faint font-mono text-[10px]">Ctrl+C</span>
+				</button>
+				<button
+					type="button"
+					role="menuitem"
+					onMouseEnter={scheduleCloseSub}
+					onClick={onCut}
+					className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+				>
+					<span className="flex items-center gap-2">
+						<Scissors className="text-ink-muted h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+						<span>
+							{t('cutLayer')}
+							{multiSuffix}
+						</span>
+					</span>
+					<span className="text-ink-faint font-mono text-[10px]">Ctrl+X</span>
+				</button>
+				<button
+					type="button"
+					role="menuitem"
+					disabled={!hasCopiedLayers}
+					onMouseEnter={scheduleCloseSub}
+					onClick={onPaste}
+					className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left disabled:opacity-40"
+				>
+					<span className="flex items-center gap-2">
+						<ClipboardPaste className="text-ink-muted h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+						<span>{t('pasteLayer')}</span>
+					</span>
+					<span className="text-ink-faint font-mono text-[10px]">Ctrl+V</span>
 				</button>
 				<button
 					type="button"
@@ -547,7 +670,38 @@ export function LayerContextMenu({
 
 				<div className="border-border-subtle my-1 border-t" />
 
-				{/* Section 3: Flyout Submenus (Layer Mask, Merge & Flatten, Export & Reuse) */}
+				{/* Section 3: Flyout Submenus (Layer Style, Layer Mask, Merge & Flatten, Export & Reuse) */}
+				<button
+					type="button"
+					role="menuitem"
+					aria-haspopup="menu"
+					aria-expanded={openSub?.id === 'fx'}
+					onMouseEnter={(e) => triggerSub('fx', e.currentTarget)}
+					onMouseLeave={scheduleCloseSub}
+					onClick={onOpenLayerStyle}
+					className={`flex w-full items-center justify-between rounded px-2 py-1 text-left ${
+						openSub?.id === 'fx' ? 'bg-hover' : 'hover:bg-hover'
+					}`}
+				>
+					<span className="flex items-center gap-2">
+						<span
+							aria-hidden="true"
+							className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded text-[9px] font-bold italic ${
+								fxActiveCount > 0 ? 'bg-accent-soft text-accent' : 'text-ink-muted'
+							}`}
+						>
+							fx
+						</span>
+						<span>Layer Style…</span>
+					</span>
+					<span className="flex items-center gap-1">
+						{fxActiveCount > 0 && (
+							<span className="font-mono-num text-accent text-[9.5px]">{fxActiveCount}</span>
+						)}
+						<ChevronRight className="text-ink-faint h-3.5 w-3.5" aria-hidden="true" />
+					</span>
+				</button>
+
 				<button
 					type="button"
 					role="menuitem"
@@ -682,94 +836,254 @@ export function LayerContextMenu({
 					onMouseLeave={scheduleCloseSub}
 					className="floating-panel fixed z-[81] w-52 p-1 text-xs shadow-xl"
 				>
-					{openSub.id === 'mask' &&
-						(!layer.maskDataUrl ? (
-							<>
+					{openSub.id === 'fx' && (
+						<>
+							<button
+								type="button"
+								role="menuitem"
+								onClick={onOpenLayerStyle}
+								className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left font-medium"
+							>
+								<span>Blending Options…</span>
+								<span className="text-ink-faint text-[9.5px] italic">fx</span>
+							</button>
+							<div className="border-border-subtle my-1 border-t" />
+							{FX_CATALOG.filter((e) => !e.modern).map((entry) => {
+								const active = fxItems.some((i) => i.kind === entry.kind && i.enabled)
+								return (
+									<button
+										key={entry.kind}
+										type="button"
+										role="menuitem"
+										onClick={() => onOpenLayerStyleKind(entry.kind)}
+										className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+									>
+										<span>{entry.label}</span>
+										{active && (
+											<span
+												aria-hidden="true"
+												className="bg-accent h-1.5 w-1.5 shrink-0 rounded-full"
+											/>
+										)}
+									</button>
+								)
+							})}
+							<div className="border-border-subtle my-1 border-t" />
+							<div className="text-ink-faint px-2 py-0.5 text-[9.5px] font-semibold uppercase">
+								Modern &amp; 3D
+							</div>
+							{FX_CATALOG.filter((e) => e.modern).map((entry) => {
+								const active = fxItems.some((i) => i.kind === entry.kind && i.enabled)
+								return (
+									<button
+										key={entry.kind}
+										type="button"
+										role="menuitem"
+										onClick={() => onOpenLayerStyleKind(entry.kind)}
+										className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+									>
+										<span>{entry.label}</span>
+										{active && (
+											<span
+												aria-hidden="true"
+												className="bg-accent h-1.5 w-1.5 shrink-0 rounded-full"
+											/>
+										)}
+									</button>
+								)
+							})}
+							<div className="border-border-subtle my-1 border-t" />
+							<button
+								type="button"
+								role="menuitem"
+								disabled={!hasAnyStyle}
+								onClick={onCopyLayerStyle}
+								className="hover:bg-hover block w-full rounded px-2 py-1 text-left disabled:opacity-40"
+							>
+								Copy Layer Style
+							</button>
+							<button
+								type="button"
+								role="menuitem"
+								disabled={!hasCopiedStyle}
+								onClick={onPasteLayerStyle}
+								className="hover:bg-hover block w-full rounded px-2 py-1 text-left disabled:opacity-40"
+							>
+								Paste Layer Style{multiSuffix}
+							</button>
+							{fxItems.length > 0 && (
 								<button
 									type="button"
 									role="menuitem"
-									onClick={onAddMaskReveal}
+									onClick={onToggleLayerFxEnabled}
 									className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
 								>
-									{t('addLayerMask')}
+									{fxMasterOn ? 'Hide All Effects' : 'Show All Effects'}
 								</button>
-								<button
-									type="button"
-									role="menuitem"
-									onClick={onAddMaskHide}
-									className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
-								>
-									<span>{t('addMaskHideAll')}</span>
-									<span className="text-ink-faint text-[10px]">Alt</span>
-								</button>
-							</>
-						) : (
-							<>
-								<button
-									type="button"
-									role="menuitem"
-									onClick={onToggleMaskDisabled}
-									className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
-								>
-									<span>{layer.maskDisabled ? t('enableMask') : t('disableMask')}</span>
-									<span className="text-ink-faint text-[10px]">Shift</span>
-								</button>
-								<button
-									type="button"
-									role="menuitem"
-									onClick={onInvertMask}
-									className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
-								>
-									<span>{t('invertMask')}</span>
-									<span className="text-ink-faint font-mono text-[10px]">Ctrl+I</span>
-								</button>
-								<button
-									type="button"
-									role="menuitem"
-									onClick={onLoadMaskSelection}
-									className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
-								>
-									<span>{t('loadMaskSelection')}</span>
-									<span className="text-ink-faint text-[10px]">Ctrl</span>
-								</button>
-								<div className="border-border-subtle my-1 border-t" />
-								<button
-									type="button"
-									role="menuitem"
-									onClick={onFillMaskWhite}
-									className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-								>
-									{t('maskRevealAll')}
-								</button>
-								<button
-									type="button"
-									role="menuitem"
-									onClick={onFillMaskBlack}
-									className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
-								>
-									{t('maskHideAll')}
-								</button>
-								{layer.maskMode === 'opacity' && !layer.maskDisabled && (
+							)}
+							<button
+								type="button"
+								role="menuitem"
+								disabled={!hasAnyStyle && multiCount <= 1}
+								onClick={onClearLayerStyle}
+								className="hover:bg-hover text-danger block w-full rounded px-2 py-1 text-left disabled:opacity-40"
+							>
+								Clear Layer Style{multiSuffix}
+							</button>
+						</>
+					)}
+
+					{openSub.id === 'mask' && (
+						<>
+							{!layer.maskDataUrl ? (
+								<>
 									<button
 										type="button"
 										role="menuitem"
-										onClick={onApplyMask}
+										onClick={onAddMaskReveal}
 										className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
 									>
-										{t('applyMask')}
+										{t('addLayerMask')}
 									</button>
-								)}
-								<div className="border-border-subtle my-1 border-t" />
-								<button
-									type="button"
-									role="menuitem"
-									onClick={onClearMask}
-									className="hover:bg-hover text-danger block w-full rounded px-2 py-1 text-left"
-								>
-									{t('deleteMask')}
-								</button>
-							</>
-						))}
+									<button
+										type="button"
+										role="menuitem"
+										onClick={onAddMaskHide}
+										className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+									>
+										<span>{t('addMaskHideAll')}</span>
+										<span className="text-ink-faint text-[10px]">Alt</span>
+									</button>
+								</>
+							) : (
+								<>
+									<button
+										type="button"
+										role="menuitem"
+										onClick={onToggleMaskDisabled}
+										className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+									>
+										<span>{layer.maskDisabled ? t('enableMask') : t('disableMask')}</span>
+										<span className="text-ink-faint text-[10px]">Shift</span>
+									</button>
+									<button
+										type="button"
+										role="menuitem"
+										onClick={onInvertMask}
+										className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+									>
+										<span>{t('invertMask')}</span>
+										<span className="text-ink-faint font-mono text-[10px]">Ctrl+I</span>
+									</button>
+									<button
+										type="button"
+										role="menuitem"
+										onClick={onLoadMaskSelection}
+										className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+									>
+										<span>{t('loadMaskSelection')}</span>
+										<span className="text-ink-faint text-[10px]">Ctrl</span>
+									</button>
+									<div className="border-border-subtle my-1 border-t" />
+									<button
+										type="button"
+										role="menuitem"
+										onClick={onFillMaskWhite}
+										className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+									>
+										{t('maskRevealAll')}
+									</button>
+									<button
+										type="button"
+										role="menuitem"
+										onClick={onFillMaskBlack}
+										className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+									>
+										{t('maskHideAll')}
+									</button>
+									{layer.maskMode === 'opacity' && !layer.maskDisabled && (
+										<button
+											type="button"
+											role="menuitem"
+											onClick={onApplyMask}
+											className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+										>
+											{t('applyMask')}
+										</button>
+									)}
+									<div className="border-border-subtle my-1 border-t" />
+									<button
+										type="button"
+										role="menuitem"
+										onClick={onClearMask}
+										className="hover:bg-hover text-danger block w-full rounded px-2 py-1 text-left"
+									>
+										{t('deleteMask')}
+									</button>
+								</>
+							)}
+							<div className="border-border-subtle my-1 border-t" />
+							<div className="text-ink-faint px-2 py-0.5 text-[9.5px] font-semibold uppercase">
+								Vector Mask
+							</div>
+							{!layer.vectorMask ? (
+								<>
+									<button
+										type="button"
+										role="menuitem"
+										onClick={onAddVectorMaskCircle}
+										className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+									>
+										Add Vector Mask (Circle)
+									</button>
+									<button
+										type="button"
+										role="menuitem"
+										onClick={onAddVectorMaskRounded}
+										className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+									>
+										Add Vector Mask (Rounded Rect)
+									</button>
+								</>
+							) : (
+								<>
+									<button
+										type="button"
+										role="menuitem"
+										onClick={onEditVectorMask}
+										className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
+									>
+										<span>Edit Vector Mask</span>
+										<span className="text-ink-faint font-mono text-[10px]">A</span>
+									</button>
+									<button
+										type="button"
+										role="menuitem"
+										onClick={onToggleVectorMaskDisabled}
+										className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+									>
+										{layer.vectorMaskDisabled ? 'Enable Vector Mask' : 'Disable Vector Mask'}
+									</button>
+									<button
+										type="button"
+										role="menuitem"
+										onClick={onInvertVectorMask}
+										className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+									>
+										Invert Vector Mask
+									</button>
+									<button
+										type="button"
+										role="menuitem"
+										onClick={onRemoveVectorMask}
+										className="hover:bg-hover text-danger block w-full rounded px-2 py-1 text-left"
+									>
+										Remove Vector Mask
+									</button>
+								</>
+							)}
+						</>
+					)}
 
 					{openSub.id === 'merge' && (
 						<>

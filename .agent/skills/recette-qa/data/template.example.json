@@ -1,0 +1,84 @@
+{
+	"$schema": "../schema/recette.schema.json",
+	"schemaVersion": "1.0.0",
+	"page": {
+		"id": "P99",
+		"order": 99,
+		"name": "Nom de la Grande Page (ex. Compose — Nouvel Atelier)",
+		"workspace": "compose",
+		"summary": "Résumé fonctionnel clair de la grande page couverte par ce fichier JSON.",
+		"subModules": [
+			{
+				"id": "SM-99.1",
+				"name": "Nom du Sous-module",
+				"description": "Périmètre précis du sous-module dans la page.",
+				"tools": [
+					{
+						"id": "TL-99.1.1",
+						"name": "Nom de l'Outil ou Composant",
+						"hotkey": "X",
+						"description": "Rôle de l'outil dans le flux créatif.",
+						"features": [
+							{
+								"id": "FT-99.1.1.1",
+								"name": "Nom exact de la Feature de l'outil",
+								"summary": "Comportement attendu et invariants métier de cette feature.",
+								"status": "stable",
+								"sourceFiles": ["src/components/studio/Example.tsx"],
+								"automatedTests": ["src/lib/__tests__/core.test.ts"],
+								"coverageRefs": {
+									"tools": [],
+									"blends": [],
+									"filters": [],
+									"brushes": [],
+									"dialogs": [],
+									"rawFormats": []
+								},
+								"userNeeds": [
+									{
+										"id": "BES-P99-001",
+										"persona": "Illustrateur",
+										"story": "En tant qu'illustrateur, je veux utiliser cette feature de manière fluide afin de produire un rendu fidèle sans friction.",
+										"businessValue": "haute",
+										"acceptanceCriteria": [
+											"AC1 : Le comportement nominal s'exécute sans lag ni artefact visuel.",
+											"AC2 : L'opération est annulable en un seul Ctrl+Z et persistée dans .ilb."
+										]
+									}
+								],
+								"tests": [
+									{
+										"id": "TC-P99-001",
+										"title": "Cas nominal — Vérification complète de la feature",
+										"needIds": ["BES-P99-001"],
+										"type": "nominal",
+										"priority": "P1",
+										"cost": "free",
+										"runtime": "both",
+										"automation": "manual",
+										"preconditions": [
+											"Ouvrir un document vierge 1200×900 ou la démo Mug 3D Relight."
+										],
+										"steps": [
+											{
+												"action": "Activer l'outil avec le raccourci X et effectuer l'action principale.",
+												"expected": "Le canvas reflète immédiatement le changement à 60 FPS."
+											},
+											{
+												"action": "Presser Ctrl+Z puis Ctrl+Y.",
+												"expected": "L'état avant/après est restauré à l'identique sans fuite visuelle."
+											}
+										],
+										"expectedResult": "La feature fonctionne sans erreur console, respecte les invariants visuels et supporte Undo/Redo.",
+										"edgeCases": ["Tester en thème Light et Dark", "Tester à zoom 50 % et 200 %"],
+										"tags": ["template", "exemple"]
+									}
+								]
+							}
+						]
+					}
+				]
+			}
+		]
+	}
+}

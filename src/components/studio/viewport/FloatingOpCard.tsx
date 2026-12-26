@@ -3,7 +3,7 @@
 // Description: Compact, draggable floating card on the viewport that blooms open with live
 // parameters for the active tool, parametric shape, layer modifier, 3D light, or history tile.
 
-import { GripHorizontal, PanelRight, Sparkles, X } from 'lucide-react'
+import { GripHorizontal, PanelRight, RefreshCw, Sparkles, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BRUSH_SLIDER_CURVE, computeAdaptiveBrushMax } from '../../../lib/brushGeometry'
 import { DEFAULT_ADJUSTMENTS, DEFAULT_POST_FX } from '../../../lib/demoProjects'
@@ -23,8 +23,10 @@ import type {
 } from '../../../lib/types'
 import { useStudioStore } from '../../../store/studioStore'
 import { ColorWheelControl } from '../ColorWheelControl'
+import { FilterStackControls } from '../inspector/FilterStackControls'
 import { GradientControls } from '../inspector/GradientControls'
 import { LayerFxControls } from '../inspector/LayerFxControls'
+import { RawDevelopControls } from '../inspector/RawDevelopControls'
 import { PatternControls } from '../PatternControls'
 import { ProceduralControls } from '../ProceduralControls'
 import { StudioSlider } from '../StudioSlider'
@@ -37,12 +39,17 @@ export interface FloatingOpCardProps {
 	containerHeight: number
 }
 
+const safeHexColor = (val: string | undefined, fallback: string): string =>
+	val && /^#[0-9a-f]{6}$/i.test(val.trim()) ? val.trim() : fallback
+
 const CARD_TITLES: Record<ActiveOpCardKind, string> = {
+	raw: 'RAW Develop',
 	shape: 'Vector Shape',
 	procedural: 'Procedural Vector',
 	pattern: 'Pattern Fill',
 	gradient: 'Gradient Fill',
 	effects: 'Layer FX',
+	filters: 'Live Filters',
 	text: 'Live Text',
 	paint: 'Paint Brush',
 	tone: 'Tone & Exposure',
@@ -150,6 +157,24 @@ export function FloatingOpCard({
 		return () => window.removeEventListener('keydown', onKey)
 	}, [setActiveOpCard])
 
+	useEffect(() => {
+		if (
+			activeOpCard === 'shape' &&
+			selectedLayer &&
+			!selectedLayer.shapeSpec &&
+			!selectedLayer.vectorScene
+		) {
+			setActiveOpCard(null)
+		}
+	}, [
+		activeOpCard,
+		selectedLayer,
+		selectedLayer?.id,
+		selectedLayer?.shapeSpec,
+		selectedLayer?.vectorScene,
+		setActiveOpCard
+	])
+
 	if (!activeOpCard) return null
 
 	const dockToPanel = () => {
@@ -162,6 +187,7 @@ export function FloatingOpCard({
 		setRightPanelOpen(true)
 		setInspectorTab(tab)
 		if (
+			activeOpCard === 'raw' ||
 			activeOpCard === 'shape' ||
 			activeOpCard === 'procedural' ||
 			activeOpCard === 'pattern' ||
@@ -178,7 +204,7 @@ export function FloatingOpCard({
 		setActiveOpCard(null)
 	}
 
-	const clampX = Math.max(-(containerWidth - 280), Math.min(8, offset.dx))
+	const clampX = Math.max(-(containerWidth - 304), Math.min(8, offset.dx))
 	const clampY = Math.max(-24, Math.min(Math.max(40, containerHeight - 240), offset.dy))
 
 	const activeLight =
@@ -197,7 +223,7 @@ export function FloatingOpCard({
 	return (
 		<div
 			style={{ transform: `translate(${clampX}px, ${clampY}px)` }}
-			className="floating-panel absolute top-10 right-3 z-30 flex w-64 flex-col overflow-hidden text-[11px] shadow-lg"
+			className="floating-panel absolute top-10 right-3 z-30 flex w-72 flex-col overflow-hidden text-[11px] shadow-lg"
 		>
 			{/* Draggable Header */}
 			<div
@@ -253,7 +279,10 @@ export function FloatingOpCard({
 			</div>
 
 			{/* Card Body */}
-			<div className="max-h-[60vh] space-y-2 overflow-y-auto p-2.5">
+			<div className="max-h-[60vh] min-w-0 space-y-2 overflow-x-hidden overflow-y-auto p-2.5">
+				{activeOpCard === 'raw' && selectedLayer?.rawSpec && (
+					<RawDevelopControls layer={selectedLayer} />
+				)}
 				{activeOpCard === 'shape' &&
 					(() => {
 						const spec = selectedLayer?.shapeSpec
@@ -277,17 +306,22 @@ export function FloatingOpCard({
 							}>,
 							commit = true
 						) => {
+							setShapeOptions({
+								...(patch.kind ? { kind: patch.kind } : {}),
+								...(patch.fillColor ? { fill: patch.fillColor } : {}),
+								...(patch.fillColor2 ? { fill2: patch.fillColor2 } : {}),
+								...(patch.useGradient !== undefined ? { useGradient: patch.useGradient } : {}),
+								...(patch.strokeColor ? { stroke: patch.strokeColor } : {}),
+								...(patch.strokeWidth !== undefined ? { strokeWidth: patch.strokeWidth } : {})
+							})
 							if (selectedLayer?.shapeSpec) {
-								updateVectorShapeSpec(selectedLayer.id, patch, commit)
-							} else {
-								setShapeOptions({
-									...(patch.kind ? { kind: patch.kind } : {}),
-									...(patch.fillColor ? { fill: patch.fillColor } : {}),
-									...(patch.fillColor2 ? { fill2: patch.fillColor2 } : {}),
-									...(patch.useGradient !== undefined ? { useGradient: patch.useGradient } : {}),
-									...(patch.strokeColor ? { stroke: patch.strokeColor } : {}),
-									...(patch.strokeWidth !== undefined ? { strokeWidth: patch.strokeWidth } : {})
-								})
+								const cleanPatch =
+									selectedLayer.shapeSpec.kind === 'path' && 'kind' in patch
+										? (({ kind: _ignored, ...rest }) => rest)(patch)
+										: patch
+								if (Object.keys(cleanPatch).length > 0) {
+									updateVectorShapeSpec(selectedLayer.id, cleanPatch, commit)
+								}
 							}
 						}
 
@@ -296,7 +330,7 @@ export function FloatingOpCard({
 								<label className="flex items-center justify-between gap-2">
 									<span className="text-ink-muted">{t('shapeKind')}</span>
 									<select
-										value={curKind}
+										value={curKind === 'path' ? shapeKind : curKind}
 										onChange={(e) => updateShape({ kind: e.target.value as VectorShapeKind })}
 										className="bg-surface border-border-subtle rounded border px-1.5 py-0.5 text-[11px]"
 									>
@@ -344,7 +378,7 @@ export function FloatingOpCard({
 										<span className="text-ink-muted">{t('shapeFill')}</span>
 										<input
 											type="color"
-											value={curFill}
+											value={safeHexColor(curFill, '#c4681e')}
 											onChange={(e) => {
 												const val = e.target.value
 												scheduleColorUpdate(() => updateShape({ fillColor: val }, false))
@@ -359,7 +393,7 @@ export function FloatingOpCard({
 										<span className="text-ink-muted">{t('shapeStroke')}</span>
 										<input
 											type="color"
-											value={curStroke}
+											value={safeHexColor(curStroke, '#201815')}
 											onChange={(e) => {
 												const val = e.target.value
 												scheduleColorUpdate(() => updateShape({ strokeColor: val }, false))
@@ -383,7 +417,7 @@ export function FloatingOpCard({
 									{curGrad && (
 										<input
 											type="color"
-											value={curFill2}
+											value={safeHexColor(curFill2, '#e58e45')}
 											onChange={(e) => {
 												const val = e.target.value
 												scheduleColorUpdate(() => updateShape({ fillColor2: val }, false))
@@ -418,6 +452,10 @@ export function FloatingOpCard({
 				)}
 
 				{activeOpCard === 'effects' && selectedLayer && <LayerFxControls layer={selectedLayer} />}
+
+				{activeOpCard === 'filters' && selectedLayer && (
+					<FilterStackControls layer={selectedLayer} compact />
+				)}
 
 				{activeOpCard === 'paint' && (
 					<div className="space-y-1.5">
@@ -894,17 +932,76 @@ export function FloatingOpCard({
 				{activeOpCard === 'perception' && selectedLayer && (
 					<div className="space-y-1.5">
 						<div className="grid grid-cols-3 gap-1">
-							{(['normals', 'depth', 'segmentation'] as const).map((ch) => (
-								<button
-									key={ch}
-									type="button"
-									onClick={() => toggleInspectChannel(ch, selectedLayer.id)}
-									className="ds-btn ds-btn-secondary justify-center py-1 text-[10px] capitalize"
-								>
-									{ch === 'segmentation' ? 'Seg' : ch}
-								</button>
+							{(
+								[
+									['normals', 'Normals', Boolean(selectedLayer.perception.normalDataUrl)],
+									['depth', 'Depth', Boolean(selectedLayer.perception.depthDataUrl)],
+									['segmentation', 'Seg', Boolean(selectedLayer.perception.segmentationDataUrl)]
+								] as const
+							).map(([ch, lbl, ready]) => (
+								<div key={ch} className="flex items-center gap-0.5">
+									<button
+										type="button"
+										onClick={() => toggleInspectChannel(ch, selectedLayer.id)}
+										className={`ds-btn flex-1 justify-center py-1 text-[10px] ${
+											ready ? 'ds-btn-secondary' : 'ds-btn-ghost'
+										}`}
+									>
+										{lbl}
+									</button>
+									{selectedLayer.srcDataUrl && (
+										<button
+											type="button"
+											title={ready ? `Regenerate ${lbl}` : `Generate ${lbl}`}
+											aria-label={ready ? `Regenerate ${lbl}` : `Generate ${lbl}`}
+											onClick={() =>
+												void executeAiAction({
+													action: ch,
+													prompt: '',
+													resolution: '1K',
+													aspectRatio: activeDoc.aspectRatio,
+													transparent: true,
+													effort: 'minimal',
+													webSearch: false,
+													continueConversation: false,
+													bytePreserveMask: false
+												})
+											}
+											className="ds-btn ds-btn-ghost h-6 w-6 shrink-0 justify-center p-0"
+										>
+											<RefreshCw className="h-2.5 w-2.5" aria-hidden="true" />
+										</button>
+									)}
+								</div>
 							))}
 						</div>
+						{selectedLayer.srcDataUrl && (
+							<div className="grid grid-cols-5 gap-1">
+								{(
+									[
+										['albedo', 'Alb', Boolean(selectedLayer.perception.albedoDataUrl)],
+										['roughness', 'Rgh', Boolean(selectedLayer.perception.roughnessDataUrl)],
+										['metallic', 'Met', Boolean(selectedLayer.perception.metallicDataUrl)],
+										['ao', 'AO', Boolean(selectedLayer.perception.aoDataUrl)],
+										['emissive', 'Emt', Boolean(selectedLayer.perception.emissiveDataUrl)]
+									] as const
+								).map(([kind, lbl, ready]) => (
+									<button
+										key={kind}
+										type="button"
+										title={ready ? `Regenerate ${kind}` : `Generate ${kind}`}
+										onClick={() => void generatePbrMap(selectedLayer.id, kind, '1K')}
+										className={`rounded border py-0.5 text-[9.5px] font-medium ${
+											ready
+												? 'bg-accent-soft text-accent-ink border-transparent'
+												: 'border-border-subtle bg-surface text-ink-muted hover:text-ink'
+										}`}
+									>
+										{lbl}
+									</button>
+								))}
+							</div>
+						)}
 						{selectedLayer.srcDataUrl && (
 							<button
 								type="button"

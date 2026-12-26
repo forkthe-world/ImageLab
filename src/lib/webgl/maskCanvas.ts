@@ -79,6 +79,69 @@ function buildSoftRoundTipCanvas(
 	return c
 }
 
+function hash2d(x: number, y: number): number {
+	const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123
+	return v - Math.floor(v)
+}
+
+function valueNoise2d(x: number, y: number): number {
+	const ix = Math.floor(x)
+	const iy = Math.floor(y)
+	const fx = x - ix
+	const fy = y - iy
+	const ux = fx * fx * (3 - 2 * fx)
+	const uy = fy * fy * (3 - 2 * fy)
+	const a = hash2d(ix, iy)
+	const b = hash2d(ix + 1, iy)
+	const c = hash2d(ix, iy + 1)
+	const d = hash2d(ix + 1, iy + 1)
+	return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy
+}
+
+function buildCharcoalTipCanvas(color: string): HTMLCanvasElement {
+	const size = 128
+	const c = document.createElement('canvas')
+	c.width = size
+	c.height = size
+	const ctx = c.getContext('2d')
+	if (!ctx) return c
+	const img = ctx.createImageData(size, size)
+	const data = img.data
+	const { r: cr, g: cg, b: cb } = parseColorRgb(color)
+	const half = size * 0.5
+
+	for (let y = 0; y < size; y++) {
+		for (let x = 0; x < size; x++) {
+			const dx = (x - half) / half
+			const dy = (y - half) / half
+			const dist = Math.hypot(dx, dy)
+			const ang = Math.atan2(dy, dx)
+			// Organic irregular charcoal rim wobble
+			const rim =
+				0.84 +
+				0.1 * (valueNoise2d(Math.cos(ang) * 2.5 + 4, Math.sin(ang) * 2.5 + 4) - 0.5) * 2
+			const edge = Math.max(0, Math.min(1, (rim - dist) / 0.28))
+			if (edge <= 0.001) continue
+			// Multi-scale paper-tooth grain (fine speckle + medium charcoal clumps)
+			const nCoarse = valueNoise2d(x * 0.14, y * 0.14)
+			const nFine = valueNoise2d(x * 0.42 + 19.3, y * 0.42 + 7.1)
+			const tooth = hash2d(x, y)
+			const grain = nCoarse * 0.45 + nFine * 0.35 + tooth * 0.2
+			// Punch sharp tooth voids near the outer feather while keeping core rich & gritty
+			const threshold = 0.28 + (1 - edge) * 0.42
+			const mask = Math.max(0, Math.min(1, (grain - threshold) / 0.28))
+			const alpha = Math.round(edge * (0.18 + 0.82 * mask) * 255)
+			const off = (y * size + x) * 4
+			data[off] = cr
+			data[off + 1] = cg
+			data[off + 2] = cb
+			data[off + 3] = alpha
+		}
+	}
+	ctx.putImageData(img, 0, 0)
+	return c
+}
+
 export interface StrokeOptions {
 	size: number
 	hardness: number
@@ -481,7 +544,25 @@ export class StrokePaintEngine {
 			: solidErase
 				? '#000000'
 				: opts.color
-		const preset = opts.preset ?? 'round'
+		const rawPreset = String(opts.preset ?? 'round')
+		const preset =
+			rawPreset === 'sketch-charcoal' ||
+			rawPreset === 'sketch-hb' ||
+			rawPreset === 'sketch-pastel' ||
+			rawPreset === 'charcoal'
+				? 'charcoal'
+				: rawPreset === 'fx-spray-spatter' ||
+					  rawPreset === 'fx-foliage-scatter' ||
+					  rawPreset === 'spray'
+					? 'spray'
+					: rawPreset === 'paint-rake-bristle' ||
+						  rawPreset === 'paint-flat-oil' ||
+						  rawPreset === 'blend-oil-smudge' ||
+						  rawPreset === 'bristle'
+						? 'bristle'
+						: rawPreset === 'ink-calligraphy' || rawPreset === 'calligraphy'
+							? 'calligraphy'
+							: rawPreset
 		const dabAlpha = this.useStrokeBuffer
 			? Math.max(0.05, Math.min(1, opts.flow ?? 1))
 			: Math.max(0.01, Math.min(1, opts.opacity * (opts.flow ?? 1)))
@@ -520,17 +601,38 @@ export class StrokePaintEngine {
 			return
 		}
 
-		if (preset === 'spray' || preset === 'charcoal') {
+		if (preset === 'charcoal') {
+			const qKey = `charcoal:${paintColor.toLowerCase()}`
+			let stamp = this.tipCache.get(qKey)
+			if (!stamp) {
+				stamp = buildCharcoalTipCanvas(paintColor)
+				this.tipCache.set(qKey, stamp)
+				if (this.tipCache.size > MAX_TIP_CACHE_ENTRIES) {
+					const oldest = this.tipCache.keys().next().value
+					if (oldest !== undefined) this.tipCache.delete(oldest)
+				}
+			}
+			const rot = hash2d(Math.round(x * 0.7), Math.round(y * 0.7)) * Math.PI * 2
+			const drawSize = effDiameter * 1.12
+			targetCtx.translate(x, y)
+			targetCtx.rotate(rot)
+			targetCtx.imageSmoothingEnabled = true
+			targetCtx.imageSmoothingQuality = 'high'
+			targetCtx.drawImage(stamp, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize)
+			targetCtx.restore()
+			return
+		}
+
+		if (preset === 'spray') {
 			targetCtx.fillStyle = paintColor
-			const baseDots = preset === 'spray' ? 14 : 10
-			const dots = Math.min(36, Math.round(baseDots + Math.sqrt(r) * 0.85))
-			const spread = preset === 'spray' ? r * 1.15 : r * 0.85
+			const dots = Math.min(36, Math.round(14 + Math.sqrt(r) * 0.85))
+			const spread = r * 1.15
 			for (let i = 0; i < dots; i++) {
 				const h1 = Math.sin(x * 12.9898 + y * 78.233 + i * 37.719) * 43758.5453
 				const h2 = Math.cos(x * 39.346 + y * 11.135 + i * 19.13) * 24634.6345
 				const a = (h1 - Math.floor(h1)) * Math.PI * 2
 				const d = Math.sqrt(h2 - Math.floor(h2)) * spread
-				const dotR = preset === 'spray' ? Math.max(0.8, r * 0.11) : Math.max(1.1, r * 0.2)
+				const dotR = Math.max(0.8, r * 0.11)
 				targetCtx.beginPath()
 				targetCtx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, dotR, 0, Math.PI * 2)
 				targetCtx.fill()

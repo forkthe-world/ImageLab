@@ -13,7 +13,10 @@ import type {
 	VectorSubPath,
 	VectorTraceColorMode
 } from './types'
-import { BEZIER_CIRCLE_KAPPA, createCornerNode } from './vectorPath'
+import { flattenVectorSceneToRegions, importSvgMarkupToVectorScene } from './vector/svgCodec'
+import { IDENTITY_MATRIX } from './vector/matrix2d'
+import type { VectorNode, VectorPathNode, VectorScene } from './vector/vectorTypes'
+import { createCornerNode } from './vectorPath'
 
 export interface VectorTraceOptions {
 	/** Trace source mode: auto-detect, alpha cutout, B&W luminance, grayscale shades, or full color. */
@@ -32,6 +35,12 @@ export interface VectorTraceOptions {
 	minAreaPx?: number
 	/** Number of K-Means colors/shades for multicolor or grayscale trace (2..16; default 6). */
 	colorCount?: number
+	/** Optional locked palette HEX colors (e.g. Brand Kit swatches) to quantize traced regions into. */
+	paletteColors?: string[]
+	/** When true, traces dark ink strokes into single-stroke centerlines (Zhang-Suen skeleton + cubic fit). */
+	centerline?: boolean
+	/** Optional explicit centerline stroke width in px (auto-estimated when omitted). */
+	centerlineStrokeWidth?: number
 }
 
 export interface TracedVectorRegion {
@@ -749,42 +758,63 @@ export function traceRgbaMulticolorToVectorRegions(
 
 	if (opaqueIndices.length === 0) return []
 
-	// Deterministic farthest-point K-Means++ initialization
-	const centroids: Array<[number, number, number]> = []
-	const firstIdx = opaqueIndices[Math.floor(opaqueIndices.length / 2)]!
-	centroids.push([samplesR[firstIdx]!, samplesG[firstIdx]!, samplesB[firstIdx]!])
-
-	const stride = Math.max(1, Math.floor(opaqueIndices.length / 2500))
-	while (centroids.length < k) {
-		let bestIdx = -1
-		let bestDist = -1
-		for (let p = 0; p < opaqueIndices.length; p += stride) {
-			const idx = opaqueIndices[p]!
-			const r = samplesR[idx]!
-			const g = samplesG[idx]!
-			const b = samplesB[idx]!
-			let minD = Infinity
-			for (const c of centroids) {
-				const dr = r - c[0]
-				const dg = g - c[1]
-				const db = b - c[2]
-				const d = dr * dr + dg * dg + db * db
-				if (d < minD) minD = d
-			}
-			if (minD > bestDist) {
-				bestDist = minD
-				bestIdx = idx
-			}
+	// Optional locked Brand Kit / custom HEX palette (skips K-Means drift and preserves exact swatch HEX)
+	const parsedPalette: Array<[number, number, number, string]> = []
+	if (options.paletteColors && options.paletteColors.length > 0) {
+		for (const raw of options.paletteColors) {
+			const m = raw.trim().match(/^#([0-9a-f]{6})$/i)
+			if (!m) continue
+			const h = m[1]!
+			parsedPalette.push([
+				parseInt(h.slice(0, 2), 16),
+				parseInt(h.slice(2, 4), 16),
+				parseInt(h.slice(4, 6), 16),
+				`#${h.toLowerCase()}`
+			])
 		}
-		if (bestIdx === -1 || bestDist < 12) break
-		centroids.push([samplesR[bestIdx]!, samplesG[bestIdx]!, samplesB[bestIdx]!])
+	}
+
+	const centroids: Array<[number, number, number]> = []
+	if (parsedPalette.length > 0) {
+		for (const p of parsedPalette) centroids.push([p[0], p[1], p[2]])
+	} else {
+		// Deterministic farthest-point K-Means++ initialization
+		const firstIdx = opaqueIndices[Math.floor(opaqueIndices.length / 2)]!
+		centroids.push([samplesR[firstIdx]!, samplesG[firstIdx]!, samplesB[firstIdx]!])
+
+		const stride = Math.max(1, Math.floor(opaqueIndices.length / 2500))
+		while (centroids.length < k) {
+			let bestIdx = -1
+			let bestDist = -1
+			for (let p = 0; p < opaqueIndices.length; p += stride) {
+				const idx = opaqueIndices[p]!
+				const r = samplesR[idx]!
+				const g = samplesG[idx]!
+				const b = samplesB[idx]!
+				let minD = Infinity
+				for (const c of centroids) {
+					const dr = r - c[0]
+					const dg = g - c[1]
+					const db = b - c[2]
+					const d = dr * dr + dg * dg + db * db
+					if (d < minD) minD = d
+				}
+				if (minD > bestDist) {
+					bestDist = minD
+					bestIdx = idx
+				}
+			}
+			if (bestIdx === -1 || bestDist < 12) break
+			centroids.push([samplesR[bestIdx]!, samplesG[bestIdx]!, samplesB[bestIdx]!])
+		}
 	}
 
 	const numC = centroids.length
 	const labels = new Int16Array(gw * gh).fill(-1)
 
-	// Run 8 K-Means refinement iterations
-	for (let iter = 0; iter < 8; iter++) {
+	// Run 8 K-Means refinement iterations (1 assignment pass when locked to explicit palette)
+	const iters = parsedPalette.length > 0 ? 1 : 8
+	for (let iter = 0; iter < iters; iter++) {
 		const sumR = new Float64Array(numC)
 		const sumG = new Float64Array(numC)
 		const sumB = new Float64Array(numC)
@@ -815,9 +845,11 @@ export function traceRgbaMulticolorToVectorRegions(
 			counts[bestC]++
 		}
 
-		for (let c = 0; c < numC; c++) {
-			if (counts[c]! > 0) {
-				centroids[c] = [sumR[c]! / counts[c]!, sumG[c]! / counts[c]!, sumB[c]! / counts[c]!]
+		if (parsedPalette.length === 0) {
+			for (let c = 0; c < numC; c++) {
+				if (counts[c]! > 0) {
+					centroids[c] = [sumR[c]! / counts[c]!, sumG[c]! / counts[c]!, sumB[c]! / counts[c]!]
+				}
 			}
 		}
 	}
@@ -920,7 +952,140 @@ export function parseSvgPathDToSubPaths(
 		const n = Number(raw)
 		return Number.isFinite(n) ? n : 0
 	}
+	// SVG arc syntax permits glued single-digit flags like "A 50 50 0 01 100 100" or "01100"
+	const nextFlag = (): number => {
+		const raw = tokens[idx]
+		if (!raw) return 0
+		if (raw === '0' || raw === '1') {
+			idx++
+			return raw === '1' ? 1 : 0
+		}
+		if (/^[01]/.test(raw) && raw.length > 1) {
+			const flag = raw[0] === '1' ? 1 : 0
+			tokens[idx] = raw.slice(1)
+			return flag
+		}
+		idx++
+		return Number(raw) ? 1 : 0
+	}
 	const isCmd = (tok?: string) => Boolean(tok && /^[a-zA-Z]$/.test(tok))
+
+	// Exact W3C SVG 1.1 F.6.5 / F.6.6 endpoint-to-center elliptical arc -> cubic Bézier segments
+	const appendSvgArcToCurNodes = (
+		x1: number,
+		y1: number,
+		rxIn: number,
+		ryIn: number,
+		phiDeg: number,
+		largeArcFlag: number,
+		sweepFlag: number,
+		x2: number,
+		y2: number
+	) => {
+		let rx = Math.abs(rxIn)
+		let ry = Math.abs(ryIn)
+		if (Math.hypot(x2 - x1, y2 - y1) < 1e-6) return
+		if (rx < 1e-6 || ry < 1e-6) {
+			curNodes.push(createCornerNode(mapX(x2), mapY(y2)))
+			return
+		}
+		const phi = (phiDeg * Math.PI) / 180
+		const cosPhi = Math.cos(phi)
+		const sinPhi = Math.sin(phi)
+		const dx2 = (x1 - x2) * 0.5
+		const dy2 = (y1 - y2) * 0.5
+		const x1p = cosPhi * dx2 + sinPhi * dy2
+		const y1p = -sinPhi * dx2 + cosPhi * dy2
+
+		let rxSq = rx * rx
+		let rySq = ry * ry
+		const x1pSq = x1p * x1p
+		const y1pSq = y1p * y1p
+
+		// Scale up radii if too small (F.6.6.2)
+		const lambda = x1pSq / rxSq + y1pSq / rySq
+		if (lambda > 1) {
+			const s = Math.sqrt(lambda)
+			rx *= s
+			ry *= s
+			rxSq = rx * rx
+			rySq = ry * ry
+		}
+
+		const sign = largeArcFlag === sweepFlag ? -1 : 1
+		const num = Math.max(0, rxSq * rySq - rxSq * y1pSq - rySq * x1pSq)
+		const den = Math.max(1e-12, rxSq * y1pSq + rySq * x1pSq)
+		const coef = sign * Math.sqrt(num / den)
+		const cxp = (coef * rx * y1p) / ry
+		const cyp = (-coef * ry * x1p) / rx
+
+		const cx = cosPhi * cxp - sinPhi * cyp + (x1 + x2) * 0.5
+		const cy = sinPhi * cxp + cosPhi * cyp + (y1 + y2) * 0.5
+
+		const vecAngle = (ux: number, uy: number, vx: number, vy: number): number => {
+			const dot = ux * vx + uy * vy
+			const len = Math.max(1e-12, Math.hypot(ux, uy) * Math.hypot(vx, vy))
+			let ang = Math.acos(Math.max(-1, Math.min(1, dot / len)))
+			if (ux * vy - uy * vx < 0) ang = -ang
+			return ang
+		}
+
+		const ux = (x1p - cxp) / rx
+		const uy = (y1p - cyp) / ry
+		const vx = (-x1p - cxp) / rx
+		const vy = (-y1p - cyp) / ry
+		const theta1 = vecAngle(1, 0, ux, uy)
+		let dTheta = vecAngle(ux, uy, vx, vy)
+		if (sweepFlag === 0 && dTheta > 0) dTheta -= Math.PI * 2
+		else if (sweepFlag === 1 && dTheta < 0) dTheta += Math.PI * 2
+
+		const segs = Math.max(1, Math.ceil(Math.abs(dTheta) / (Math.PI * 0.5)))
+		const delta = dTheta / segs
+		const alpha = (4 / 3) * Math.tan(delta * 0.25)
+
+		const evalEllipse = (t: number) => {
+			const ct = Math.cos(t)
+			const st = Math.sin(t)
+			return {
+				x: cx + rx * ct * cosPhi - ry * st * sinPhi,
+				y: cy + rx * ct * sinPhi + ry * st * cosPhi
+			}
+		}
+		const evalEllipseDeriv = (t: number) => {
+			const ct = Math.cos(t)
+			const st = Math.sin(t)
+			return {
+				x: -rx * st * cosPhi - ry * ct * sinPhi,
+				y: -rx * st * sinPhi + ry * ct * cosPhi
+			}
+		}
+
+		for (let i = 0; i < segs; i++) {
+			const t1 = theta1 + i * delta
+			const t2 = t1 + delta
+			const p1 = evalEllipse(t1)
+			const d1 = evalEllipseDeriv(t1)
+			const p2 = evalEllipse(t2)
+			const d2 = evalEllipseDeriv(t2)
+			const c1x = p1.x + alpha * d1.x
+			const c1y = p1.y + alpha * d1.y
+			const c2x = p2.x - alpha * d2.x
+			const c2y = p2.y - alpha * d2.y
+			const endX = i === segs - 1 ? x2 : p2.x
+			const endY = i === segs - 1 ? y2 : p2.y
+
+			const prevNode = curNodes[curNodes.length - 1]
+			if (prevNode) {
+				prevNode.outX = mapX(c1x) - prevNode.x
+				prevNode.outY = mapY(c1y) - prevNode.y
+				if (Math.hypot(prevNode.inX, prevNode.inY) > 0.25) prevNode.kind = 'smooth'
+			}
+			const node = createCornerNode(mapX(endX), mapY(endY))
+			node.inX = mapX(c2x) - node.x
+			node.inY = mapY(c2y) - node.y
+			curNodes.push(node)
+		}
+	}
 
 	const flushSub = (closed: boolean) => {
 		if (curNodes.length >= 2) {
@@ -1063,17 +1228,16 @@ export function parseSvgPathDToSubPaths(
 		}
 
 		if (upper === 'A') {
-			// Consume arc params (rx, ry, xRot, largeArc, sweep, x, y) and connect cleanly
-			nextNum()
-			nextNum()
-			nextNum()
-			nextNum()
-			nextNum()
+			const rx = nextNum()
+			const ry = nextNum()
+			const xRot = nextNum()
+			const largeArc = nextFlag()
+			const sweep = nextFlag()
 			const x = (rel ? curX : 0) + nextNum()
 			const y = (rel ? curY : 0) + nextNum()
+			appendSvgArcToCurNodes(curX, curY, rx, ry, xRot, largeArc, sweep, x, y)
 			curX = x
 			curY = y
-			curNodes.push(createCornerNode(mapX(x), mapY(y)))
 			lastCmd = cmd
 			continue
 		}
@@ -1086,183 +1250,331 @@ export function parseSvgPathDToSubPaths(
 	return subPaths
 }
 
-function readAttr(tag: string, name: string): string | undefined {
-	const re = new RegExp(`\\b${name}\\s*=\\s*["']([^"']+)["']`, 'i')
-	const m = tag.match(re)
-	return m?.[1]?.trim()
-}
-
 /**
  * Extracts editable cubic Bézier vector regions directly from SVG markup (`blob-creator`
- * Procedural SVGs, vector icons, etc.) without rasterization loss.
+ * Procedural SVGs, vector icons, etc.) via the true DOM/Tree SVG codec (honoring `<defs>`,
+ * `<g transform>`, `<clipPath>`, `<linearGradient>`, `<radialGradient>`, `<use>`, and `<rect rx>`).
  */
 export function parseSvgMarkupToVectorRegions(
 	svgMarkup: string,
 	targetWidth: number,
 	targetHeight: number
 ): TracedVectorRegion[] {
-	// Parse viewBox to map SVG coordinates into layer pixel space
-	let ox = 0
-	let oy = 0
-	let vbW = targetWidth
-	let vbH = targetHeight
-	const vbMatch = svgMarkup.match(/\bviewBox\s*=\s*["']([^"']+)["']/i)
-	if (vbMatch?.[1]) {
-		const nums = vbMatch[1]
-			.trim()
-			.split(/[\s,]+/)
-			.map(Number)
-		if (nums.length === 4 && nums.every(Number.isFinite) && nums[2]! > 0 && nums[3]! > 0) {
-			ox = nums[0]!
-			oy = nums[1]!
-			vbW = nums[2]!
-			vbH = nums[3]!
+	const scene = importSvgMarkupToVectorScene(svgMarkup, targetWidth, targetHeight)
+	return flattenVectorSceneToRegions(scene)
+}
+
+/**
+ * Traces raster lineart or sketches into clean single-stroke cubic Bézier centerlines using
+ * Zhang-Suen morphological thinning -> 8-connected chain tracing -> Schneider cubic fitting.
+ */
+export function traceCenterlinePaths(
+	rgba: Uint8ClampedArray,
+	width: number,
+	height: number,
+	options: VectorTraceOptions = {}
+): TracedVectorRegion[] {
+	if (width < 2 || height < 2 || rgba.length < width * height * 4) return []
+	const threshold = options.threshold ?? 145
+	const invert = Boolean(options.invertThreshold)
+	const smoothness = Math.max(0, Math.min(1, options.smoothness ?? 0.45))
+
+	// Downsample cleanly to <= 280px max dim for fast deterministic thinning
+	const maxDim = 280
+	const scaleF = Math.min(1, maxDim / Math.max(width, height))
+	const gw = Math.max(4, Math.round(width * scaleF))
+	const gh = Math.max(4, Math.round(height * scaleF))
+	const sx = width / gw
+	const sy = height / gh
+
+	const bin = new Uint8Array(gw * gh)
+	let fgPixels = 0
+	let inkR = 0
+	let inkG = 0
+	let inkB = 0
+
+	for (let y = 0; y < gh; y++) {
+		const py = Math.min(height - 1, Math.floor((y + 0.5) * sy))
+		for (let x = 0; x < gw; x++) {
+			const px = Math.min(width - 1, Math.floor((x + 0.5) * sx))
+			const o = (py * width + px) * 4
+			const a = rgba[o + 3]!
+			if (a < 64) continue
+			const r = rgba[o]!
+			const g = rgba[o + 1]!
+			const b = rgba[o + 2]!
+			const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+			const isInk = invert ? luma >= threshold : luma <= threshold
+			if (isInk) {
+				bin[y * gw + x] = 1
+				fgPixels++
+				inkR += r
+				inkG += g
+				inkB += b
+			}
 		}
 	}
-	const sx = targetWidth / Math.max(1e-4, vbW)
-	const sy = targetHeight / Math.max(1e-4, vbH)
-	const mapX = (x: number) => (x - ox) * sx
-	const mapY = (y: number) => (y - oy) * sy
+	if (fgPixels < 4) return []
 
-	const regions: TracedVectorRegion[] = []
-	const elemRe = /<(path|rect|circle|ellipse|polygon|polyline)\b[^>]*>/gi
-	let match: RegExpExecArray | null
-
-	while ((match = elemRe.exec(svgMarkup)) !== null) {
-		const tag = match[0]!
-		const kind = match[1]!.toLowerCase()
-		const fillRaw = readAttr(tag, 'fill') ?? '#c4681e'
-		const strokeRaw = readAttr(tag, 'stroke')
-		const strokeW = Number(
-			readAttr(tag, 'stroke-width') ?? (strokeRaw && strokeRaw !== 'none' ? 2 : 0)
-		)
-		const fillOp = Number(readAttr(tag, 'fill-opacity') ?? 1)
-		const isFillNone = fillRaw === 'none' || fillRaw === 'transparent' || fillRaw.startsWith('url(')
-		const resolvedFill = isFillNone ? '#c4681e' : fillRaw
-
-		let subPaths: VectorSubPath[] = []
-
-		if (kind === 'path') {
-			const d = readAttr(tag, 'd')
-			if (d) subPaths = parseSvgPathDToSubPaths(d, sx, sy, ox, oy)
-		} else if (kind === 'rect') {
-			const x = Number(readAttr(tag, 'x') ?? 0)
-			const y = Number(readAttr(tag, 'y') ?? 0)
-			const w = Number(readAttr(tag, 'width') ?? 0)
-			const h = Number(readAttr(tag, 'height') ?? 0)
-			if (w > 0 && h > 0) {
-				subPaths = [
-					{
-						id: makeId('sub'),
-						closed: true,
-						nodes: [
-							createCornerNode(mapX(x), mapY(y)),
-							createCornerNode(mapX(x + w), mapY(y)),
-							createCornerNode(mapX(x + w), mapY(y + h)),
-							createCornerNode(mapX(x), mapY(y + h))
-						]
-					}
-				]
-			}
-		} else if (kind === 'circle' || kind === 'ellipse') {
-			const cx = mapX(Number(readAttr(tag, 'cx') ?? 0))
-			const cy = mapY(Number(readAttr(tag, 'cy') ?? 0))
-			const rx =
-				kind === 'circle'
-					? Number(readAttr(tag, 'r') ?? 0) * sx
-					: Number(readAttr(tag, 'rx') ?? 0) * sx
-			const ry =
-				kind === 'circle'
-					? Number(readAttr(tag, 'r') ?? 0) * sy
-					: Number(readAttr(tag, 'ry') ?? 0) * sy
-			if (rx > 0 && ry > 0) {
-				const kx = rx * BEZIER_CIRCLE_KAPPA
-				const ky = ry * BEZIER_CIRCLE_KAPPA
-				subPaths = [
-					{
-						id: makeId('sub'),
-						closed: true,
-						nodes: [
-							{
-								id: makeId('pt'),
-								x: cx,
-								y: cy - ry,
-								inX: -kx,
-								inY: 0,
-								outX: kx,
-								outY: 0,
-								kind: 'symmetric'
-							},
-							{
-								id: makeId('pt'),
-								x: cx + rx,
-								y: cy,
-								inX: 0,
-								inY: -ky,
-								outX: 0,
-								outY: ky,
-								kind: 'symmetric'
-							},
-							{
-								id: makeId('pt'),
-								x: cx,
-								y: cy + ry,
-								inX: kx,
-								inY: 0,
-								outX: -kx,
-								outY: 0,
-								kind: 'symmetric'
-							},
-							{
-								id: makeId('pt'),
-								x: cx - rx,
-								y: cy,
-								inX: 0,
-								inY: ky,
-								outX: 0,
-								outY: -ky,
-								kind: 'symmetric'
-							}
-						]
-					}
-				]
-			}
-		} else if (kind === 'polygon' || kind === 'polyline') {
-			const ptsStr = readAttr(tag, 'points')
-			if (ptsStr) {
-				const nums = ptsStr
-					.trim()
-					.split(/[\s,]+/)
-					.map(Number)
-				const nodes: VectorAnchorNode[] = []
-				for (let i = 0; i + 1 < nums.length; i += 2) {
-					if (Number.isFinite(nums[i]) && Number.isFinite(nums[i + 1])) {
-						nodes.push(createCornerNode(mapX(nums[i]!), mapY(nums[i + 1]!)))
+	// Zhang-Suen 2-subiteration thinning -> 1px skeleton
+	const toRemove = new Uint8Array(gw * gh)
+	for (let iter = 0; iter < 64; iter++) {
+		let changed = false
+		for (let step = 0; step < 2; step++) {
+			toRemove.fill(0)
+			for (let y = 1; y < gh - 1; y++) {
+				for (let x = 1; x < gw - 1; x++) {
+					const idx = y * gw + x
+					if (!bin[idx]) continue
+					const p2 = bin[(y - 1) * gw + x]!
+					const p3 = bin[(y - 1) * gw + x + 1]!
+					const p4 = bin[y * gw + x + 1]!
+					const p5 = bin[(y + 1) * gw + x + 1]!
+					const p6 = bin[(y + 1) * gw + x]!
+					const p7 = bin[(y + 1) * gw + x - 1]!
+					const p8 = bin[y * gw + x - 1]!
+					const p9 = bin[(y - 1) * gw + x - 1]!
+					const B = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9
+					if (B < 2 || B > 6) continue
+					const A =
+						(p2 === 0 && p3 === 1 ? 1 : 0) +
+						(p3 === 0 && p4 === 1 ? 1 : 0) +
+						(p4 === 0 && p5 === 1 ? 1 : 0) +
+						(p5 === 0 && p6 === 1 ? 1 : 0) +
+						(p6 === 0 && p7 === 1 ? 1 : 0) +
+						(p7 === 0 && p8 === 1 ? 1 : 0) +
+						(p8 === 0 && p9 === 1 ? 1 : 0) +
+						(p9 === 0 && p2 === 1 ? 1 : 0)
+					if (A !== 1) continue
+					const cond =
+						step === 0
+							? p2 * p4 * p6 === 0 && p4 * p6 * p8 === 0
+							: p2 * p4 * p8 === 0 && p2 * p6 * p8 === 0
+					if (cond) {
+						toRemove[idx] = 1
+						changed = true
 					}
 				}
-				if (nodes.length >= 2) {
-					subPaths = [{ id: makeId('sub'), closed: kind === 'polygon', nodes }]
-				}
+			}
+			for (let i = 0; i < gw * gh; i++) {
+				if (toRemove[i]) bin[i] = 0
 			}
 		}
+		if (!changed) break
+	}
 
-		if (subPaths.length > 0) {
-			const area = subPaths.reduce(
-				(acc, sp) => acc + computeRingArea(sp.nodes.map((n) => ({ x: n.x, y: n.y }))),
-				0
-			)
-			regions.push({
-				color: resolvedFill,
-				fillOpacity: isFillNone
-					? 0
-					: Math.max(0, Math.min(1, Number.isFinite(fillOp) ? fillOp : 1)),
-				strokeColor: strokeRaw && strokeRaw !== 'none' ? strokeRaw : resolvedFill,
-				strokeWidth: Number.isFinite(strokeW) ? Math.max(0, strokeW * Math.min(sx, sy)) : 0,
-				path: { subPaths, fillRule: 'evenodd', strokeLinecap: 'round', strokeLinejoin: 'round' },
-				area
+	// Build 8-neighbor adjacency for skeleton pixels
+	const nbrOffsets: ReadonlyArray<[number, number]> = [
+		[1, 0],
+		[0, 1],
+		[-1, 0],
+		[0, -1],
+		[1, 1],
+		[-1, 1],
+		[-1, -1],
+		[1, -1]
+	]
+	const getNeighbors = (idx: number): number[] => {
+		const x = idx % gw
+		const y = Math.floor(idx / gw)
+		const out: number[] = []
+		for (const [dx, dy] of nbrOffsets) {
+			const nx = x + dx
+			const ny = y + dy
+			if (nx >= 0 && nx < gw && ny >= 0 && ny < gh && bin[ny * gw + nx]) {
+				out.push(ny * gw + nx)
+			}
+		}
+		return out
+	}
+
+	let skelPixels = 0
+	const deg = new Uint8Array(gw * gh)
+	const nodes: number[] = []
+	for (let i = 0; i < gw * gh; i++) {
+		if (!bin[i]) continue
+		skelPixels++
+		const nbs = getNeighbors(i)
+		deg[i] = nbs.length
+		if (nbs.length !== 2) nodes.push(i)
+	}
+	if (skelPixels < 2) return []
+
+	const visitedEdges = new Set<string>()
+	const edgeKey = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`)
+	const chains: Array<{ pts: Vec2[]; closed: boolean }> = []
+
+	const traceFrom = (start: number, next: number) => {
+		const key0 = edgeKey(start, next)
+		if (visitedEdges.has(key0)) return
+		const chainIdx: number[] = [start, next]
+		visitedEdges.add(key0)
+		let prev = start
+		let cur = next
+		while (deg[cur] === 2) {
+			const nbs = getNeighbors(cur)
+			const candidate = nbs.find((nb) => nb !== prev && !visitedEdges.has(edgeKey(cur, nb)))
+			if (candidate === undefined) break
+			visitedEdges.add(edgeKey(cur, candidate))
+			chainIdx.push(candidate)
+			prev = cur
+			cur = candidate
+			if (cur === start) break
+		}
+		const closed = chainIdx.length >= 4 && cur === start
+		if (chainIdx.length >= 3) {
+			const pts = chainIdx.map((ci) => ({
+				x: ((ci % gw) + 0.5) * sx,
+				y: (Math.floor(ci / gw) + 0.5) * sy
+			}))
+			chains.push({ pts, closed })
+		}
+	}
+
+	// Trace all endpoint/junction-anchored chains first
+	for (const s of nodes) {
+		for (const nb of getNeighbors(s)) traceFrom(s, nb)
+	}
+	// Trace remaining closed deg-2 loops (e.g. circles)
+	for (let i = 0; i < gw * gh; i++) {
+		if (deg[i] !== 2) continue
+		for (const nb of getNeighbors(i)) {
+			if (!visitedEdges.has(edgeKey(i, nb))) traceFrom(i, nb)
+		}
+	}
+
+	const maxErr = Math.max(0.9, 0.75 + smoothness * 3.8) * Math.max(sx, sy)
+	const subPaths: VectorSubPath[] = []
+	for (const ch of chains) {
+		const simp = simplifyPolylineRdp(ch.pts, Math.max(0.6, smoothness * 2.2) * Math.max(sx, sy))
+		if (simp.length < 2) continue
+		const tHat1 = estimateEndTangent(simp, true)
+		const tHat2 = estimateEndTangent(simp, false)
+		const cubics = fitCubicChain(simp, tHat1, tHat2, maxErr)
+		if (cubics.length === 0) continue
+
+		const anchorNodes: VectorAnchorNode[] = []
+		for (let i = 0; i <= cubics.length; i++) {
+			const prevC = i > 0 ? cubics[i - 1]! : null
+			const nextC = i < cubics.length ? cubics[i]! : null
+			const p = nextC ? nextC.p0 : prevC!.p3
+			anchorNodes.push({
+				id: makeId('nd'),
+				x: p.x,
+				y: p.y,
+				inX: prevC ? prevC.p2.x - p.x : 0,
+				inY: prevC ? prevC.p2.y - p.y : 0,
+				outX: nextC ? nextC.p1.x - p.x : 0,
+				outY: nextC ? nextC.p1.y - p.y : 0,
+				kind: prevC && nextC ? 'smooth' : 'corner'
 			})
 		}
+		if (ch.closed && anchorNodes.length >= 4) {
+			const first = anchorNodes[0]!
+			const last = anchorNodes[anchorNodes.length - 1]!
+			first.inX = last.inX
+			first.inY = last.inY
+			anchorNodes.pop()
+		}
+		subPaths.push({
+			id: makeId('clsp'),
+			closed: ch.closed && anchorNodes.length >= 3,
+			nodes: anchorNodes
+		})
 	}
 
-	return regions
+	if (subPaths.length === 0) return []
+	const estStrokeW =
+		options.centerlineStrokeWidth ??
+		Math.max(
+			1.5,
+			Math.min(28, Number(((fgPixels / Math.max(1, skelPixels)) * Math.max(sx, sy)).toFixed(1)))
+		)
+	const strokeHex =
+		options.paletteColors?.[0] && /^#[0-9a-f]{6}$/i.test(options.paletteColors[0])
+			? options.paletteColors[0]
+			: rgbToHex(inkR / fgPixels, inkG / fgPixels, inkB / fgPixels)
+
+	return [
+		{
+			color: 'none',
+			strokeColor: strokeHex,
+			strokeWidth: estStrokeW,
+			path: {
+				subPaths,
+				fillRule: 'nonzero',
+				strokeLinecap: 'round',
+				strokeLinejoin: 'round'
+			},
+			area: fgPixels * sx * sy
+		}
+	]
+}
+
+/** Converts traced regions (filled or centerline stroked) into a single editable `VectorScene`. */
+export function tracedRegionsToVectorScene(
+	regions: ReadonlyArray<TracedVectorRegion>,
+	width: number,
+	height: number
+): VectorScene {
+	const children: VectorNode[] = regions.map((r, idx): VectorPathNode => {
+		const isFill = r.color !== 'none'
+		const hasStroke = Boolean(r.strokeColor && r.strokeColor !== 'none' && (r.strokeWidth ?? 0) > 0)
+		return {
+			type: 'path',
+			id: makeId('trp'),
+			name: hasStroke && !isFill ? `Centerline ${idx + 1}` : `Region ${idx + 1}`,
+			visible: true,
+			locked: false,
+			opacity: 1,
+			blendMode: 'normal',
+			transform: IDENTITY_MATRIX,
+			path: r.path,
+			appearance: {
+				fills: isFill
+					? [
+							{
+								id: makeId('vfill'),
+								visible: true,
+								opacity: r.fillOpacity ?? 1,
+								blendMode: 'normal',
+								paint: { kind: 'solid', color: r.color }
+							}
+						]
+					: [],
+				strokes: hasStroke
+					? [
+							{
+								id: makeId('vstrk'),
+								visible: true,
+								opacity: 1,
+								blendMode: 'normal',
+								paint: { kind: 'solid', color: r.strokeColor! },
+								width: r.strokeWidth ?? 2,
+								align: 'center',
+								cap: 'round',
+								join: 'round',
+								miterLimit: 4
+							}
+						]
+					: []
+			}
+		}
+	})
+	return {
+		version: 1,
+		viewBox: { x: 0, y: 0, width: Math.max(1, width), height: Math.max(1, height) },
+		sourceKind: 'trace',
+		root: {
+			type: 'group',
+			id: makeId('trgrp'),
+			name: 'Image Trace',
+			visible: true,
+			locked: false,
+			opacity: 1,
+			blendMode: 'normal',
+			transform: IDENTITY_MATRIX,
+			children
+		}
+	}
 }

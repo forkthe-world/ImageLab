@@ -1,28 +1,50 @@
 import { create } from 'zustand'
-import { computeVisibleLayersBounds, fitCropRectToAspect, parseCropAspect } from '../lib/canvasCrop'
+import { fitCropRectToAspect, parseCropAspect } from '../lib/canvasCrop'
 import { parseFlexibleHex } from '../lib/colorMath'
-import { nextDerivedLayerName, nextNumberedLayerName } from '../lib/layerNaming'
+import { DEFAULT_RAW_DEVELOP } from '../lib/raw/rawFormats'
+import { solveRawWbFromNeutralSample } from '../lib/raw/rawMath'
 import { createDefaultPixelParams, DOMAIN_PROFILES } from '../lib/domainProfiles'
 import { expandRampTo5HueShifted } from '../lib/oklabPalette'
 import {
 	createBlankDocument,
+	createFieldGuideStickerDemo,
 	createMugRelightDemo,
+	createNocturneNeonDemo,
 	createSolPosterDemo,
 	DEFAULT_ADJUSTMENTS
 } from '../lib/demoProjects'
+import {
+	absorbLayerIntoVectorGroup,
+	createDefaultPerspectiveGrid,
+	dedupeVectorTargets,
+	extractNodeFromVectorGroup,
+	findVectorNodeById,
+	isVectorCapableLayer,
+	isVectorGroupLayer,
+	propagateGlobalSwatchToLayers,
+	recolorVectorNode,
+	reframeVectorSceneLayer,
+	reorderVectorNodeInScene,
+	resolveLayerVectorScene,
+	sameVectorTarget,
+	serializeVectorSceneToSvg,
+	syncVectorSceneLayerFields,
+	translateVectorNodeByArtDelta,
+	ungroupNodeInScene,
+	ungroupVectorGroupLayer,
+	updateVectorNodeInScene
+} from '../lib/vector'
 import {
 	activateDockPanel,
 	bringFloatingDockToFront,
 	closeFloatingDock,
 	createDockPreset,
 	getDefaultDockPresetForWorkflow,
-	isDockPanelOpen,
 	loadDockLayoutFromStorage,
 	loadWorkflowDockLayouts,
 	moveDockTab,
 	removeDockPanel,
 	resizeDockGroupSplit,
-	saveDockLayoutToStorage,
 	saveWorkflowDockLayouts,
 	setDockColumnMode,
 	setDockColumnWidth,
@@ -53,6 +75,7 @@ import {
 	findViewLocation,
 	focusPaneOrView,
 	getDocViewCount,
+	getPaneActiveTab,
 	moveDocViewTab as moveDocViewTabLayout,
 	openDuplicateDocView as openDuplicateDocViewLayout,
 	reDockDetachedView,
@@ -65,82 +88,19 @@ import {
 	upsertDetachedWindow
 } from '../lib/viewportLayout'
 import { clearDocFileHandle } from '../lib/fileHandles'
-import {
-	ATELIER_GRADIENT_PRESETS,
-	computeFloodFillRgba,
-	renderGradientToCanvas,
-	renderGradientToDataUrl
-} from '../lib/fillEngine'
-import {
-	createDocumentSnapshot,
-	ensureInitialSnapshot,
-	getHistoryStateAt,
-	snapshotFromDoc
-} from '../lib/historyDelta'
-import {
-	clearFeatureStaleFlag,
-	deleteProceduralFeature as deleteTimelineFeaturePure,
-	ensureDocumentTimeline,
-	evaluateProceduralTimeline,
-	groupProceduralFeatures as groupTimelineFeaturesPure,
-	renameProceduralFeature as renameTimelineFeaturePure,
-	reorderProceduralFeature as reorderTimelineFeaturePure,
-	toggleFeatureSuppressed as toggleTimelineFeatureSuppressedPure,
-	toggleProceduralGroupCollapsed as toggleTimelineGroupCollapsedPure,
-	ungroupProceduralGroup as ungroupTimelineGroupPure
-} from '../lib/proceduralTimeline'
+import { ATELIER_GRADIENT_PRESETS } from '../lib/fillEngine'
+import { ensureInitialSnapshot, snapshotFromDoc } from '../lib/historyDelta'
+import { ensureDocumentTimeline } from '../lib/proceduralTimeline'
 import { detId, makeId } from '../lib/id'
-import { resolveHistoryOpFeature } from '../lib/layerModules'
-import { buildRasterizedLayerRecord, rasterizeLayerToDataUrl } from '../lib/layerRasterize'
-import { colorHexToMaskGray, fillMaskSelectionDataUrl } from '../lib/maskOps'
-import {
-	buildStarterProceduralSwatches,
-	capturePatternFromCanvas,
-	capturePatternFromLayer,
-	capturePatternFromSelection,
-	deleteCustomPattern,
-	loadCustomPatterns,
-	saveCustomPattern
-} from '../lib/patternLibrary'
-import { offsetImageDataUrl50 } from '../lib/patternMaker'
-import {
-	generateProceduralCohesiveSet,
-	getProceduralGenerator,
-	proceduralSvgToDataUrl,
-	renderProceduralHeightAndNormalMaps,
-	renderProceduralMaskDataUrl,
-	renderProceduralSvgMarkup,
-	renderTiledProceduralHeightAndNormalMaps
-} from '../lib/proceduralSvg'
-import {
-	combineCanvasSelections,
-	expandContractCanvasSelection,
-	invertCanvasSelection,
-	rasterizeSelectionToAlpha
-} from '../lib/selectionMask'
-import {
-	buildSelectionMaskDataUrlAsync,
-	clearLayerSelectionPixels,
-	extractLayerSelectionCutout,
-	fillLayerSelectionPixels
-} from '../lib/selectionOps'
-import {
-	runGuidedEdgeRefineSelection,
-	runLocalSelectSubject,
-	runSemanticPromptSelection,
-	runSmartRangeSelection
-} from '../lib/smartSelect/engine'
-import { NeuralCancelledError, subscribeNeuralProgress } from '../lib/smartSelect/neuralClient'
-import type {
-	AiActionKind,
-	ApiSettings,
-	DocumentContentSnapshot,
-	Layer,
-	StudioDocument
-} from '../lib/types'
+import { colorHexToMaskGray } from '../lib/maskOps'
+import type { AiActionKind, ApiSettings, Layer, StudioDocument } from '../lib/types'
 import { createAiSlice } from './slices/aiSlice'
 import { createLayerSlice } from './slices/layerSlice'
+import { createFilterAndFillSlice } from './slices/filterAndFillSlice'
+import { createHistorySlice } from './slices/historySlice'
+import { createProceduralAndPatternSlice } from './slices/proceduralAndPatternSlice'
 import { createRelightSlice } from './slices/relightSlice'
+import { createSelectionAndCropSlice } from './slices/selectionAndCropSlice'
 import {
 	applyColorSchemeMeta,
 	DEFAULT_SETTINGS,
@@ -149,6 +109,7 @@ import {
 	loadInitialSettings,
 	persistSettingsToStorage,
 	pushDocHistory,
+	syncDockDerived,
 	updateActiveDoc
 } from './studioHelpers'
 import type {
@@ -173,24 +134,6 @@ const DEFAULT_RECENT_COLORS = [
 	'#48a86c',
 	'#e05a47'
 ]
-
-function syncDockDerived(layout: DockLayoutState, persist = true) {
-	if (persist) saveDockLayoutToStorage(layout)
-	return {
-		dockLayout: layout,
-		leftPanelOpen:
-			!layout.zenMode &&
-			!layout.docksHidden &&
-			layout.left.mode !== 'hidden' &&
-			layout.left.groups.length > 0,
-		rightPanelOpen:
-			!layout.zenMode &&
-			!layout.docksHidden &&
-			layout.right.mode !== 'hidden' &&
-			layout.right.groups.length > 0,
-		scopesOpen: isDockPanelOpen(layout, 'scopes')
-	}
-}
 
 const initialDockLayout = loadDockLayoutFromStorage()
 const initialWorkflowDockMap = loadWorkflowDockLayouts()
@@ -228,6 +171,7 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 	toast: null,
 	selectedLightId: 'light-key',
 	pickingFocus: false,
+	pickingFilterTarget: null,
 	segPickAction: null,
 	brushSize: 42,
 	brushHardness: 0.72,
@@ -246,6 +190,33 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 	eraserMode: 'pixel',
 	penMode: 'pen',
 	penOutputMode: 'shape',
+	pencilFidelity: 2.5,
+	shapeBuilderActive: false,
+	widthToolActive: false,
+	vectorMeshMode: false,
+	selectedMeshVertexId: null,
+	selectedFreeformStopId: null,
+	selectedGradientStopIndex: null,
+	livePaintActive: false,
+	livePaintGapPx: 4,
+	transformEachDialogOpen: false,
+	imageTracePanelOpen: false,
+	railCraftOverride: 'auto',
+	blendPickFirstLayerId: null,
+	scrubJoinRadius: 18,
+	selectedGlyphIndex: null,
+	customFontRevision: 0,
+	symbolsPanelOpen: false,
+	activeSymbolId: 'sym-atelier-star',
+	symbolSprayerMode: 'spray',
+	symbolSprayerRadius: 90,
+	symbolSprayerDensity: 1.2,
+	symbolSprayerIntensity: 0.65,
+	symbolSprayerScaleJitter: 0.2,
+	symbolSprayerRotJitter: 25,
+	moveArtworkWithArtboard: true,
+	graphDataPanelOpen: false,
+	activeGraphKind: 'column',
 	marqueeKind: 'rect',
 	lassoKind: 'lasso',
 	smartSelectKind: 'smart-object',
@@ -290,10 +261,25 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 	gradientDither: true,
 	patternDialogOpen: false,
 	proceduralDialogOpen: false,
+	filterGalleryOpen: false,
+	recolorDialogOpen: false,
+	offsetPathDialogOpen: false,
+	layerStyleDialogState: null,
+	copiedLayerStyle: null,
+	copiedLayers: null,
+	lastUsedFilterType: null,
+	focusedFilterId: null,
 	convertDialogState: null,
 	customPatterns: [],
 	canvasWrapMode: 'off',
 	snapEnabled: true,
+	rulersVisible: true,
+	extrasVisible: true,
+	guidesVisible: true,
+	outlineView: false,
+	pixelPreview: false,
+	vectorIsolation: null,
+	selectedVectorTargets: [],
 	doodleColor: '#f59e0b',
 	hasDoodleOverlay: false,
 	doodleClearSeq: 0,
@@ -334,6 +320,8 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 	shootStageMode: 'loupe',
 	shootCompareItemId: null,
 	showClippingZebras: false,
+	rawCompareAsShot: false,
+	blendPreview: null,
 	pickingWhiteBalance: false,
 	healMode: 'spot-heal',
 	cloneSourcePt: null,
@@ -351,425 +339,689 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 
 	setWorkspaceHydrated: (workspaceHydrated) => set({ workspaceHydrated }),
 	setSnapEnabled: (snapEnabled) => set({ snapEnabled }),
-
-	setFillOptions: (patch) =>
+	toggleRulers: () => set((s) => ({ rulersVisible: !s.rulersVisible })),
+	toggleExtras: () => set((s) => ({ extrasVisible: !s.extrasVisible })),
+	toggleGuides: () => set((s) => ({ guidesVisible: !s.guidesVisible })),
+	togglePixelGrid: () => set((s) => ({ pixelGridVisible: !s.pixelGridVisible })),
+	toggleOutlineView: () =>
 		set((s) => ({
-			...(patch.mode !== undefined ? { fillToolMode: patch.mode } : {}),
-			...(patch.drawMode !== undefined ? { fillDrawMode: patch.drawMode } : {}),
-			...(patch.bucketSource !== undefined ? { fillBucketSource: patch.bucketSource } : {}),
-			...(patch.bucketPatternId !== undefined
-				? { fillBucketPatternId: patch.bucketPatternId }
-				: {}),
-			...(patch.tolerance !== undefined ? { fillBucketTolerance: patch.tolerance } : {}),
-			...(patch.contiguous !== undefined ? { fillBucketContiguous: patch.contiguous } : {}),
-			...(patch.opacity !== undefined ? { fillBucketOpacity: patch.opacity } : {}),
-			...(patch.stops !== undefined ? { gradientStops: patch.stops } : {}),
-			...(patch.reverse !== undefined ? { gradientReverse: patch.reverse } : {}),
-			...(patch.dither !== undefined ? { gradientDither: patch.dither } : {}),
-			activeOpCard: s.activeOpCard
+			outlineView: !s.outlineView,
+			pixelPreview: !s.outlineView ? false : s.pixelPreview
 		})),
-
-	applyGradientDrag: async (startAx, startAy, endAx, endAy) => {
-		const st = get()
-		const doc = getActiveDocument(st)
-		const kind = st.fillToolMode === 'bucket' ? 'linear' : st.fillToolMode
-		const selLayer = doc.layers.find((l) => l.id === doc.selectedLayerId)
-
-		const toNormSpec = (bx: number, by: number, bw: number, bh: number) => ({
-			kind,
-			startX: (startAx - bx) / Math.max(1, bw),
-			startY: (startAy - by) / Math.max(1, bh),
-			endX: (endAx - bx) / Math.max(1, bw),
-			endY: (endAy - by) / Math.max(1, bh),
-			stops: st.gradientStops.map((s) => ({ ...s })),
-			reverse: st.gradientReverse,
-			dither: st.gradientDither
-		})
-
-		// Mode 1: Non-destructive live Gradient Layer (default, or when editing an existing gradient layer)
-		if (st.fillDrawMode === 'layer' && !st.activeSelection) {
-			if (selLayer?.gradientSpec && !selLayer.locked) {
-				const lw = Math.max(1, Math.round(selLayer.width * Math.abs(selLayer.scaleX)))
-				const lh = Math.max(1, Math.round(selLayer.height * Math.abs(selLayer.scaleY)))
-				const nextSpec = toNormSpec(selLayer.x, selLayer.y, lw, lh)
-				const dataUrl = renderGradientToDataUrl(nextSpec, selLayer.width, selLayer.height)
-				set((s) =>
-					updateActiveDoc(s, (d) => {
-						const nextDoc = {
-							...d,
-							layers: d.layers.map((l) =>
-								l.id === selLayer.id ? { ...l, gradientSpec: nextSpec, srcDataUrl: dataUrl } : l
-							)
-						}
-						return pushDocHistory(nextDoc, 'Edit Gradient', 'layer')
-					})
+	togglePixelPreview: () =>
+		set((s) => ({
+			pixelPreview: !s.pixelPreview,
+			outlineView: !s.pixelPreview ? false : s.outlineView
+		})),
+	enterVectorIsolation: (layerId, groupId) =>
+		set((s) => {
+			const doc = getActiveDocument(s)
+			const layer = doc.layers.find((l) => l.id === layerId)
+			if (!layer || layer.locked) return s
+			const existingScene = layer.vectorScene ?? resolveLayerVectorScene(layer, doc.brandKit)
+			if (!existingScene) return s
+			const nextDocs = layer.vectorScene
+				? s.documents
+				: s.documents.map((d) =>
+						d.id !== doc.id
+							? d
+							: {
+									...d,
+									selectedLayerId: layerId,
+									layers: d.layers.map((l) =>
+										l.id === layerId ? { ...l, vectorScene: existingScene } : l
+									)
+								}
+					)
+			const cur = s.vectorIsolation
+			const groupPath =
+				cur && cur.layerId === layerId && groupId
+					? [...cur.groupPath, groupId]
+					: groupId
+						? [groupId]
+						: []
+			return {
+				documents: nextDocs,
+				selectedLayerIds: [layerId],
+				selectedVectorTargets: [],
+				vectorIsolation: {
+					layerId,
+					groupPath,
+					selectedNodeIds: []
+				}
+			}
+		}),
+	exitVectorIsolation: (depth) =>
+		set((s) => {
+			const cur = s.vectorIsolation
+			if (!cur) return s
+			if (depth === undefined || depth <= 0) {
+				return { vectorIsolation: null, selectedVectorTargets: [] }
+			}
+			return {
+				vectorIsolation: {
+					...cur,
+					groupPath: cur.groupPath.slice(0, depth),
+					selectedNodeIds: []
+				}
+			}
+		}),
+	selectIsolatedVectorNodes: (nodeIds) =>
+		set((s) => {
+			if (!s.vectorIsolation) return s
+			return {
+				vectorIsolation: {
+					...s.vectorIsolation,
+					selectedNodeIds: nodeIds
+				}
+			}
+		}),
+	updateIsolatedVectorNodeColor: (hex, target = 'fill') =>
+		set((s) => {
+			const iso = s.vectorIsolation
+			if (!iso || iso.selectedNodeIds.length === 0) return s
+			const doc = getActiveDocument(s)
+			const layer = doc.layers.find((l) => l.id === iso.layerId)
+			const baseScene =
+				layer?.vectorScene ?? (layer ? resolveLayerVectorScene(layer, doc.brandKit) : null)
+			if (!layer || !baseScene) return s
+			let nextScene = baseScene
+			for (const nid of iso.selectedNodeIds) {
+				nextScene = updateVectorNodeInScene(nextScene, nid, (n) =>
+					recolorVectorNode(n, hex, target)
 				)
-				return
 			}
-
-			const spec = toNormSpec(0, 0, doc.width, doc.height)
-			const dataUrl = renderGradientToDataUrl(spec, doc.width, doc.height)
-			const id = makeId('layer')
-			set((s) => ({
-				...updateActiveDoc(s, (d) => {
-					const layer: Layer = {
-						id,
-						name: nextNumberedLayerName(d.layers, 'Gradient'),
-						kind: 'raster',
-						visible: true,
-						locked: false,
-						opacity: 1,
-						blendMode: 'normal',
-						x: 0,
-						y: 0,
-						width: d.width,
-						height: d.height,
-						scaleX: 1,
-						scaleY: 1,
-						rotation: 0,
-						zDepth: 0.5,
-						srcDataUrl: dataUrl,
-						gradientSpec: spec,
-						maskInverted: false,
-						maskFeather: 0,
-						adjustments: { ...DEFAULT_ADJUSTMENTS },
-						perception: {}
-					}
-					const nextDoc = {
-						...d,
-						layers: [...d.layers, layer],
-						selectedLayerId: id
-					}
-					return pushDocHistory(nextDoc, 'Add Gradient Layer', 'layer')
-				}),
-				selectedLayerIds: [id],
-				activeOpCard: 'gradient',
-				focusedLayerModule: 'gradient'
-			}))
-			return
-		}
-
-		// Mode 2: Pixel stamp onto selected raster layer (or new raster layer), honoring activeSelection & alphaLock
-		const target =
-			selLayer && selLayer.kind === 'raster' && !selLayer.locked && !selLayer.gradientSpec
-				? selLayer
-				: null
-		const bw = target ? target.width : doc.width
-		const bh = target ? target.height : doc.height
-		const bx = target ? target.x : 0
-		const by = target ? target.y : 0
-		const scaleX = target ? Math.abs(target.scaleX) : 1
-		const scaleY = target ? Math.abs(target.scaleY) : 1
-		const spec = toNormSpec(bx, by, bw * scaleX, bh * scaleY)
-
-		const gradCanvas = renderGradientToCanvas(spec, bw, bh)
-		const outCanvas = document.createElement('canvas')
-		outCanvas.width = bw
-		outCanvas.height = bh
-		const octx = outCanvas.getContext('2d')!
-
-		if (target?.srcDataUrl) {
-			const img = new Image()
-			await new Promise<void>((resolve) => {
-				img.onload = () => resolve()
-				img.onerror = () => resolve()
-				img.src = target.srcDataUrl!
-			})
-			if (img.naturalWidth > 0) octx.drawImage(img, 0, 0, bw, bh)
-		}
-
-		let selMask: { alpha: Uint8Array; bufW: number; bufH: number } | null = null
-		if (st.activeSelection) {
-			selMask = await rasterizeSelectionToAlpha(st.activeSelection, doc.width, doc.height)
-		}
-
-		const dstImg = octx.getImageData(0, 0, bw, bh)
-		const srcImg = gradCanvas.getContext('2d')!.getImageData(0, 0, bw, bh)
-		const dd = dstImg.data
-		const sd = srcImg.data
-		const alphaLock = Boolean(target?.alphaLock)
-
-		for (let py = 0; py < bh; py++) {
-			for (let px = 0; px < bw; px++) {
-				let weight = 1
-				if (selMask) {
-					const ax = Math.floor(bx + px * scaleX)
-					const ay = Math.floor(by + py * scaleY)
-					if (ax < 0 || ay < 0 || ax >= doc.width || ay >= doc.height) {
-						weight = 0
-					} else {
-						const mx = Math.min(
-							selMask.bufW - 1,
-							Math.max(0, Math.floor((ax / doc.width) * selMask.bufW))
-						)
-						const my = Math.min(
-							selMask.bufH - 1,
-							Math.max(0, Math.floor((ay / doc.height) * selMask.bufH))
-						)
-						weight = (selMask.alpha[my * selMask.bufW + mx] ?? 0) / 255
-					}
-				}
-				if (weight <= 0) continue
-				const o = (py * bw + px) * 4
-				const sa = (sd[o + 3]! / 255) * weight
-				if (sa <= 0) continue
-				const da = dd[o + 3]! / 255
-				if (alphaLock) {
-					if (da <= 0) continue
-					dd[o] = Math.round(dd[o]! * (1 - sa) + sd[o]! * sa)
-					dd[o + 1] = Math.round(dd[o + 1]! * (1 - sa) + sd[o + 1]! * sa)
-					dd[o + 2] = Math.round(dd[o + 2]! * (1 - sa) + sd[o + 2]! * sa)
-				} else {
-					const outA = sa + da * (1 - sa)
-					if (outA > 1e-5) {
-						dd[o] = Math.round((sd[o]! * sa + dd[o]! * da * (1 - sa)) / outA)
-						dd[o + 1] = Math.round((sd[o + 1]! * sa + dd[o + 1]! * da * (1 - sa)) / outA)
-						dd[o + 2] = Math.round((sd[o + 2]! * sa + dd[o + 2]! * da * (1 - sa)) / outA)
-						dd[o + 3] = Math.round(outA * 255)
-					}
-				}
-			}
-		}
-		octx.putImageData(dstImg, 0, 0)
-		const outUrl = outCanvas.toDataURL('image/png')
-
-		if (target) {
-			set((s) =>
-				updateActiveDoc(s, (d) => {
-					const nextDoc = {
-						...d,
-						layers: d.layers.map((l) => (l.id === target.id ? { ...l, srcDataUrl: outUrl } : l))
-					}
-					return pushDocHistory(nextDoc, 'Gradient Fill', 'layer')
-				})
-			)
-		} else {
-			const id = makeId('layer')
-			set((s) => ({
-				...updateActiveDoc(s, (d) => {
-					const layer: Layer = {
-						id,
-						name: nextNumberedLayerName(d.layers, 'Gradient'),
-						kind: 'raster',
-						visible: true,
-						locked: false,
-						opacity: 1,
-						blendMode: 'normal',
-						x: 0,
-						y: 0,
-						width: d.width,
-						height: d.height,
-						scaleX: 1,
-						scaleY: 1,
-						rotation: 0,
-						zDepth: 0.5,
-						srcDataUrl: outUrl,
-						maskInverted: false,
-						maskFeather: 0,
-						adjustments: { ...DEFAULT_ADJUSTMENTS },
-						perception: {}
-					}
-					const nextDoc = {
-						...d,
-						layers: [...d.layers, layer],
-						selectedLayerId: id
-					}
-					return pushDocHistory(nextDoc, 'Gradient Fill', 'layer')
-				}),
-				selectedLayerIds: [id]
-			}))
-		}
-	},
-
-	updateLayerGradientSpec: (id, patch, recordHistory = false) =>
-		set((s) =>
-			updateActiveDoc(s, (doc) => {
-				const target = doc.layers.find((l) => l.id === id)
-				if (!target?.gradientSpec) return doc
-				const nextSpec = { ...target.gradientSpec, ...patch }
-				const nextUrl =
-					typeof document !== 'undefined'
-						? renderGradientToDataUrl(nextSpec, target.width, target.height)
-						: target.srcDataUrl
-				const nextDoc = {
+			if (nextScene === baseScene) return s
+			const nextDoc = pushDocHistory(
+				{
 					...doc,
 					layers: doc.layers.map((l) =>
-						l.id === id ? { ...l, gradientSpec: nextSpec, srcDataUrl: nextUrl } : l
+						l.id === layer.id ? { ...l, ...syncVectorSceneLayerFields(nextScene) } : l
 					),
 					modifiedAt: Date.now()
-				}
-				return recordHistory ? pushDocHistory(nextDoc, 'Edit Gradient', 'layer') : nextDoc
-			})
-		),
-
-	applyFloodFillAt: async (ax, ay) => {
-		const st = get()
-		const doc = getActiveDocument(st)
-		const selLayer = doc.layers.find((l) => l.id === doc.selectedLayerId)
-		if (selLayer?.locked) {
-			st.showToast('Selected layer is locked.', 'info')
-			return
-		}
-
-		const target =
-			selLayer && selLayer.kind === 'raster' && !selLayer.gradientSpec ? selLayer : null
-		const bw = target ? target.width : doc.width
-		const bh = target ? target.height : doc.height
-		const bx = target ? target.x : 0
-		const by = target ? target.y : 0
-		const scaleX = target ? Math.abs(target.scaleX) : 1
-		const scaleY = target ? Math.abs(target.scaleY) : 1
-
-		const seedX = Math.floor((ax - bx) / Math.max(0.01, scaleX))
-		const seedY = Math.floor((ay - by) / Math.max(0.01, scaleY))
-		if (seedX < 0 || seedY < 0 || seedX >= bw || seedY >= bh) {
-			st.showToast('Click inside the target layer to flood fill.', 'info')
-			return
-		}
-
-		const canvas = document.createElement('canvas')
-		canvas.width = bw
-		canvas.height = bh
-		const ctx = canvas.getContext('2d')!
-		if (target?.srcDataUrl) {
-			const img = new Image()
-			await new Promise<void>((resolve) => {
-				img.onload = () => resolve()
-				img.onerror = () => resolve()
-				img.src = target.srcDataUrl!
-			})
-			if (img.naturalWidth > 0) ctx.drawImage(img, 0, 0, bw, bh)
-		}
-		const srcData = ctx.getImageData(0, 0, bw, bh)
-
-		// Optional Custom Pattern tile rasterization
-		let patternTile: { rgba: Uint8ClampedArray; width: number; height: number } | undefined
-		if (st.fillBucketSource === 'pattern') {
-			const allPats = [...st.customPatterns, ...buildStarterProceduralSwatches()]
-			const picked = allPats.find((p) => p.id === st.fillBucketPatternId) ?? allPats[0]
-			if (picked) {
-				const pImg = new Image()
-				await new Promise<void>((resolve) => {
-					pImg.onload = () => resolve()
-					pImg.onerror = () => resolve()
-					pImg.src = picked.tileDataUrl
-				})
-				if (pImg.naturalWidth > 0) {
-					const pw = Math.min(256, Math.max(32, pImg.naturalWidth))
-					const ph = Math.min(256, Math.max(32, pImg.naturalHeight))
-					const pc = document.createElement('canvas')
-					pc.width = pw
-					pc.height = ph
-					pc.getContext('2d')!.drawImage(pImg, 0, 0, pw, ph)
-					patternTile = {
-						rgba: pc.getContext('2d')!.getImageData(0, 0, pw, ph).data,
-						width: pw,
-						height: ph
-					}
-				}
-			}
-		}
-
-		// Optional active selection mask mapped to layer pixels
-		let selectionAlpha: Uint8Array | null = null
-		if (st.activeSelection) {
-			const sel = await rasterizeSelectionToAlpha(st.activeSelection, doc.width, doc.height)
-			if (sel) {
-				selectionAlpha = new Uint8Array(bw * bh)
-				for (let py = 0; py < bh; py++) {
-					for (let px = 0; px < bw; px++) {
-						const artX = Math.floor(bx + px * scaleX)
-						const artY = Math.floor(by + py * scaleY)
-						if (artX < 0 || artY < 0 || artX >= doc.width || artY >= doc.height) continue
-						const mx = Math.min(
-							sel.bufW - 1,
-							Math.max(0, Math.floor((artX / doc.width) * sel.bufW))
-						)
-						const my = Math.min(
-							sel.bufH - 1,
-							Math.max(0, Math.floor((artY / doc.height) * sel.bufH))
-						)
-						selectionAlpha[py * bw + px] = sel.alpha[my * sel.bufW + mx] ?? 0
-					}
-				}
-			}
-		}
-
-		const filled = computeFloodFillRgba(srcData.data, bw, bh, seedX, seedY, {
-			tolerance: st.fillBucketTolerance,
-			contiguous: st.fillBucketContiguous,
-			opacity: st.fillBucketOpacity,
-			fillColorHex: st.brushColor,
-			patternTile,
-			selectionAlpha,
-			alphaLock: Boolean(target?.alphaLock)
-		})
-		ctx.putImageData(new ImageData(new Uint8ClampedArray(filled), bw, bh), 0, 0)
-		const outUrl = canvas.toDataURL('image/png')
-
-		if (target) {
-			set((s) =>
-				updateActiveDoc(s, (d) => {
-					const nextDoc = {
-						...d,
-						layers: d.layers.map((l) => (l.id === target.id ? { ...l, srcDataUrl: outUrl } : l))
-					}
-					return pushDocHistory(nextDoc, 'Paint Bucket Fill', 'layer')
-				})
+				},
+				`Recolor Vector ${target === 'stroke' ? 'Stroke' : 'Fill'}`,
+				'layer'
 			)
-		} else {
-			const id = makeId('layer')
-			set((s) => ({
-				...updateActiveDoc(s, (d) => {
-					const layer: Layer = {
-						id,
-						name: nextNumberedLayerName(d.layers, 'Fill'),
-						kind: 'raster',
-						visible: true,
-						locked: false,
-						opacity: 1,
-						blendMode: 'normal',
-						x: 0,
-						y: 0,
-						width: d.width,
-						height: d.height,
-						scaleX: 1,
-						scaleY: 1,
-						rotation: 0,
-						zDepth: 0.5,
-						srcDataUrl: outUrl,
-						maskInverted: false,
-						maskFeather: 0,
-						adjustments: { ...DEFAULT_ADJUSTMENTS },
-						perception: {}
+			return {
+				documents: s.documents.map((d) => (d.id === doc.id ? nextDoc : d))
+			}
+		}),
+	setSelectedVectorTargets: (rawTargets) =>
+		set((s) => {
+			const targets = dedupeVectorTargets(rawTargets)
+			if (targets.length === 0) return { selectedVectorTargets: [] }
+			const doc = getActiveDocument(s)
+			const layerIds = Array.from(new Set(targets.map((t) => t.layerId))).filter((id) =>
+				doc.layers.some((l) => l.id === id)
+			)
+			const primaryId = layerIds[layerIds.length - 1] ?? doc.selectedLayerId
+			return {
+				...updateActiveDoc(s, (d) => ({ ...d, selectedLayerId: primaryId })),
+				selectedLayerIds: layerIds,
+				selectedVectorTargets: targets
+			}
+		}),
+	toggleVectorTargetSelection: (target) =>
+		set((s) => {
+			const doc = getActiveDocument(s)
+			// Seed from currently selected layer(s) if transitioning from normal layer selection into Ctrl+Shift+Click cross-group selection
+			let base = s.selectedVectorTargets
+			if (base.length === 0) {
+				const selLayerIds = getSelectedLayerIds(s)
+				const seed: import('../lib/vector/vectorSelection').VectorTargetRef[] = []
+				for (const lid of selLayerIds) {
+					if (lid === target.layerId && target.kind === 'node') continue
+					const l = doc.layers.find((it) => it.id === lid)
+					if (l && isVectorCapableLayer(l, doc.brandKit)) {
+						seed.push({ kind: 'layer', layerId: lid })
 					}
-					const nextDoc = {
-						...d,
-						layers: [...d.layers, layer],
-						selectedLayerId: id
-					}
-					return pushDocHistory(nextDoc, 'Paint Bucket Fill', 'layer')
-				}),
-				selectedLayerIds: [id]
-			}))
-		}
-	},
-
-	updateLayerEffects: (id, patch, recordHistory = false) =>
-		set((s) =>
-			updateActiveDoc(s, (doc) => {
-				const nextDoc = {
-					...doc,
-					layers: doc.layers.map((l) => {
-						if (l.id !== id) return l
-						const nextEffects = patch ? { ...(l.effects ?? {}), ...patch } : undefined
-						return { ...l, effects: nextEffects }
-					}),
-					modifiedAt: Date.now()
 				}
-				return recordHistory ? pushDocHistory(nextDoc, 'Layer FX', 'layer') : nextDoc
+				base = seed
+			}
+			const exists = base.some((t) => sameVectorTarget(t, target))
+			const next = exists
+				? base.filter((t) => !sameVectorTarget(t, target))
+				: dedupeVectorTargets([...base, target])
+			const layerIds = Array.from(new Set(next.map((t) => t.layerId)))
+			const primaryId = layerIds[layerIds.length - 1] ?? doc.selectedLayerId
+			return {
+				...updateActiveDoc(s, (d) => ({ ...d, selectedLayerId: primaryId })),
+				selectedLayerIds: layerIds.length > 0 ? layerIds : s.selectedLayerIds,
+				selectedVectorTargets: next
+			}
+		}),
+	clearVectorTargets: () => set({ selectedVectorTargets: [] }),
+	translateSelectedVectorTargets: (dArtX, dArtY, commit = true) =>
+		set((s) => {
+			if (s.selectedVectorTargets.length === 0) return s
+			if (Math.abs(dArtX) < 1e-4 && Math.abs(dArtY) < 1e-4) return s
+			const doc = getActiveDocument(s)
+			const nodeTargetsByLayer = new Map<string, string[]>()
+			const wholeLayerIds = new Set<string>()
+			for (const t of s.selectedVectorTargets) {
+				if (t.kind === 'layer') wholeLayerIds.add(t.layerId)
+				else {
+					const list = nodeTargetsByLayer.get(t.layerId) ?? []
+					list.push(t.nodeId)
+					nodeTargetsByLayer.set(t.layerId, list)
+				}
+			}
+			let changed = false
+			const nextLayers = doc.layers.map((l) => {
+				if (l.locked) return l
+				if (wholeLayerIds.has(l.id)) {
+					changed = true
+					return { ...l, x: l.x + dArtX, y: l.y + dArtY }
+				}
+				const nids = nodeTargetsByLayer.get(l.id)
+				if (!nids || nids.length === 0) return l
+				const baseScene = l.vectorScene ?? resolveLayerVectorScene(l, doc.brandKit)
+				if (!baseScene) return l
+				let nextScene = baseScene
+				for (const nid of nids) {
+					nextScene = translateVectorNodeByArtDelta(l, nextScene, nid, dArtX, dArtY)
+				}
+				if (nextScene === baseScene) return l
+				changed = true
+				return reframeVectorSceneLayer(l, nextScene)
 			})
-		),
+			if (!changed) return s
+			const nextDoc: StudioDocument = { ...doc, layers: nextLayers, modifiedAt: Date.now() }
+			return {
+				documents: s.documents.map((d) =>
+					d.id === doc.id
+						? commit
+							? pushDocHistory(nextDoc, 'Move Vector Object', 'layer')
+							: nextDoc
+						: d
+				)
+			}
+		}),
+	recolorSelectedVectorTargets: (hex, target = 'fill', commit = true) =>
+		set((s) => {
+			if (s.selectedVectorTargets.length === 0) return s
+			const doc = getActiveDocument(s)
+			const nodeTargetsByLayer = new Map<string, string[]>()
+			const wholeLayerIds = new Set<string>()
+			for (const t of s.selectedVectorTargets) {
+				if (t.kind === 'layer') wholeLayerIds.add(t.layerId)
+				else {
+					const list = nodeTargetsByLayer.get(t.layerId) ?? []
+					list.push(t.nodeId)
+					nodeTargetsByLayer.set(t.layerId, list)
+				}
+			}
+			let changed = false
+			const nextLayers = doc.layers.map((l) => {
+				if (l.locked) return l
+				if (wholeLayerIds.has(l.id)) {
+					if (l.shapeSpec) {
+						changed = true
+						const nextSpec =
+							target === 'stroke'
+								? {
+										...l.shapeSpec,
+										strokeColor: hex,
+										strokeWidth: Math.max(1, l.shapeSpec.strokeWidth)
+									}
+								: {
+										...l.shapeSpec,
+										fillColor: hex,
+										fillOpacity: Math.max(0.01, l.shapeSpec.fillOpacity ?? 1),
+										useGradient: false
+									}
+						return { ...l, shapeSpec: nextSpec }
+					}
+					const sc = l.vectorScene ?? resolveLayerVectorScene(l, doc.brandKit)
+					if (!sc) return l
+					const recolored: import('../lib/vector/vectorTypes').VectorScene = {
+						...sc,
+						root: recolorVectorNode(
+							sc.root,
+							hex,
+							target
+						) as import('../lib/vector/vectorTypes').VectorGroupNode
+					}
+					changed = true
+					return { ...l, ...syncVectorSceneLayerFields(recolored) }
+				}
+				const nids = nodeTargetsByLayer.get(l.id)
+				if (!nids || nids.length === 0) return l
+				const baseScene = l.vectorScene ?? resolveLayerVectorScene(l, doc.brandKit)
+				if (!baseScene) return l
+				let nextScene = baseScene
+				for (const nid of nids) {
+					nextScene = updateVectorNodeInScene(nextScene, nid, (n) =>
+						recolorVectorNode(n, hex, target)
+					)
+				}
+				if (nextScene === baseScene) return l
+				changed = true
+				return { ...l, ...syncVectorSceneLayerFields(nextScene) }
+			})
+			if (!changed) return s
+			const nextDoc: StudioDocument = { ...doc, layers: nextLayers, modifiedAt: Date.now() }
+			return {
+				documents: s.documents.map((d) =>
+					d.id === doc.id
+						? commit
+							? pushDocHistory(
+									nextDoc,
+									`Recolor Vector ${target === 'stroke' ? 'Stroke' : 'Fill'}`,
+									'layer'
+								)
+							: nextDoc
+						: d
+				)
+			}
+		}),
+	deleteSelectedVectorTargets: () => {
+		let deletedAny = false
+		set((s) => {
+			const nodeTargets = s.selectedVectorTargets.filter(
+				(t): t is { kind: 'node'; layerId: string; nodeId: string } => t.kind === 'node'
+			)
+			if (nodeTargets.length === 0) return s
+			const doc = getActiveDocument(s)
+			const byLayer = new Map<string, Set<string>>()
+			for (const t of nodeTargets) {
+				const setIds = byLayer.get(t.layerId) ?? new Set<string>()
+				setIds.add(t.nodeId)
+				byLayer.set(t.layerId, setIds)
+			}
+			const nextLayers: Layer[] = []
+			for (const l of doc.layers) {
+				const removeSet = byLayer.get(l.id)
+				if (!removeSet || l.locked) {
+					nextLayers.push(l)
+					continue
+				}
+				const baseScene = l.vectorScene ?? resolveLayerVectorScene(l, doc.brandKit)
+				if (!baseScene) {
+					nextLayers.push(l)
+					continue
+				}
+				let nextScene = baseScene
+				for (const nid of removeSet) {
+					nextScene = updateVectorNodeInScene(nextScene, nid, () => null)
+				}
+				if (nextScene === baseScene) {
+					nextLayers.push(l)
+					continue
+				}
+				deletedAny = true
+				if (nextScene.root.children.length > 0) {
+					nextLayers.push(reframeVectorSceneLayer(l, nextScene))
+				}
+			}
+			if (!deletedAny) return s
+			const nextSel = nextLayers.some((l) => l.id === doc.selectedLayerId)
+				? doc.selectedLayerId
+				: (nextLayers[nextLayers.length - 1]?.id ?? null)
+			return {
+				...updateActiveDoc(s, (d) =>
+					pushDocHistory(
+						{ ...d, layers: nextLayers, selectedLayerId: nextSel, modifiedAt: Date.now() },
+						'Delete Vector Object',
+						'layer'
+					)
+				),
+				selectedLayerIds: nextSel ? [nextSel] : [],
+				selectedVectorTargets: []
+			}
+		})
+		return deletedAny
+	},
+	toggleVectorNodeVisibility: (layerId, nodeId) =>
+		set((s) => {
+			const doc = getActiveDocument(s)
+			const layer = doc.layers.find((l) => l.id === layerId)
+			const baseScene =
+				layer?.vectorScene ?? (layer ? resolveLayerVectorScene(layer, doc.brandKit) : null)
+			if (!layer || !baseScene) return s
+			const nextScene = updateVectorNodeInScene(baseScene, nodeId, (n) => ({
+				...n,
+				visible: !n.visible
+			}))
+			if (nextScene === baseScene) return s
+			return updateActiveDoc(s, (d) =>
+				pushDocHistory(
+					{
+						...d,
+						layers: d.layers.map((l) =>
+							l.id === layerId ? { ...l, ...syncVectorSceneLayerFields(nextScene) } : l
+						),
+						modifiedAt: Date.now()
+					},
+					'Toggle Vector Object Visibility',
+					'layer'
+				)
+			)
+		}),
+	toggleVectorNodeLock: (layerId, nodeId) =>
+		set((s) => {
+			const doc = getActiveDocument(s)
+			const layer = doc.layers.find((l) => l.id === layerId)
+			const baseScene =
+				layer?.vectorScene ?? (layer ? resolveLayerVectorScene(layer, doc.brandKit) : null)
+			if (!layer || !baseScene) return s
+			const nextScene = updateVectorNodeInScene(baseScene, nodeId, (n) => ({
+				...n,
+				locked: !n.locked
+			}))
+			if (nextScene === baseScene) return s
+			return updateActiveDoc(s, (d) =>
+				pushDocHistory(
+					{
+						...d,
+						layers: d.layers.map((l) =>
+							l.id === layerId ? { ...l, ...syncVectorSceneLayerFields(nextScene) } : l
+						),
+						modifiedAt: Date.now()
+					},
+					'Toggle Vector Object Lock',
+					'layer'
+				)
+			)
+		}),
+	renameVectorNode: (layerId, nodeId, name) =>
+		set((s) => {
+			const trimmed = name.trim()
+			if (!trimmed) return s
+			const doc = getActiveDocument(s)
+			const layer = doc.layers.find((l) => l.id === layerId)
+			const baseScene =
+				layer?.vectorScene ?? (layer ? resolveLayerVectorScene(layer, doc.brandKit) : null)
+			if (!layer || !baseScene) return s
+			const nextScene = updateVectorNodeInScene(baseScene, nodeId, (n) => ({
+				...n,
+				name: trimmed
+			}))
+			if (nextScene === baseScene) return s
+			return updateActiveDoc(s, (d) =>
+				pushDocHistory(
+					{
+						...d,
+						layers: d.layers.map((l) =>
+							l.id === layerId ? { ...l, ...syncVectorSceneLayerFields(nextScene) } : l
+						),
+						modifiedAt: Date.now()
+					},
+					'Rename Vector Object',
+					'layer'
+				)
+			)
+		}),
+	reorderVectorNode: (layerId, nodeId, direction) =>
+		set((s) => {
+			const doc = getActiveDocument(s)
+			const layer = doc.layers.find((l) => l.id === layerId)
+			const baseScene =
+				layer?.vectorScene ?? (layer ? resolveLayerVectorScene(layer, doc.brandKit) : null)
+			if (!layer || !baseScene || layer.locked) return s
+			const nextScene = reorderVectorNodeInScene(baseScene, nodeId, direction)
+			if (nextScene === baseScene) return s
+			return updateActiveDoc(s, (d) =>
+				pushDocHistory(
+					{
+						...d,
+						layers: d.layers.map((l) =>
+							l.id === layerId ? { ...l, ...syncVectorSceneLayerFields(nextScene) } : l
+						),
+						modifiedAt: Date.now()
+					},
+					'Reorder Vector Object',
+					'layer'
+				)
+			)
+		}),
+	extractVectorNodeToLayer: (layerId, nodeId) => {
+		let extractedId: string | null = null
+		set((s) => {
+			const doc = getActiveDocument(s)
+			const idx = doc.layers.findIndex((l) => l.id === layerId)
+			const groupLayer = idx >= 0 ? doc.layers[idx] : undefined
+			if (!groupLayer || groupLayer.locked) return s
+			const res = extractNodeFromVectorGroup(groupLayer, nodeId, doc.brandKit)
+			if (!res) return s
+			extractedId = res.extractedLayer.id
+			const nextLayers = [...doc.layers]
+			if (res.updatedGroup) {
+				nextLayers.splice(idx, 1, res.updatedGroup, res.extractedLayer)
+			} else {
+				nextLayers.splice(idx, 1, res.extractedLayer)
+			}
+			return {
+				...updateActiveDoc(s, (d) =>
+					pushDocHistory(
+						{
+							...d,
+							layers: nextLayers,
+							selectedLayerId: res.extractedLayer.id,
+							modifiedAt: Date.now()
+						},
+						`Promote "${res.extractedLayer.name}" to Layer`,
+						'layer'
+					)
+				),
+				selectedLayerIds: [res.extractedLayer.id],
+				selectedVectorTargets: [],
+				toast: {
+					id: Date.now(),
+					message: `Promoted "${res.extractedLayer.name}" to standalone layer`,
+					tone: 'info'
+				}
+			}
+		})
+		return extractedId
+	},
+	absorbLayersIntoVectorGroup: (targetGroupLayerId, incomingLayerIds) => {
+		let absorbedCount = 0
+		set((s) => {
+			const doc = getActiveDocument(s)
+			const targetGroup = doc.layers.find((l) => l.id === targetGroupLayerId)
+			if (!targetGroup || targetGroup.locked || !isVectorCapableLayer(targetGroup, doc.brandKit)) {
+				return s
+			}
+			const incomingSet = new Set(incomingLayerIds.filter((id) => id !== targetGroupLayerId))
+			const incomingOrdered = doc.layers.filter(
+				(l) => incomingSet.has(l.id) && !l.locked && isVectorCapableLayer(l, doc.brandKit)
+			)
+			if (incomingOrdered.length === 0) return s
+
+			let updatedGroup = targetGroup
+			const absorbedIds = new Set<string>()
+			let lastAddedNodeId: string | null = null
+			for (const inc of incomingOrdered) {
+				const res = absorbLayerIntoVectorGroup(updatedGroup, inc, doc.brandKit)
+				if (res) {
+					updatedGroup = res.layer
+					absorbedIds.add(inc.id)
+					lastAddedNodeId = res.addedNodeId
+					absorbedCount++
+				}
+			}
+			if (absorbedCount === 0) return s
+			const nextLayers = doc.layers
+				.filter((l) => !absorbedIds.has(l.id))
+				.map((l) => (l.id === targetGroupLayerId ? updatedGroup : l))
+			return {
+				...updateActiveDoc(s, (d) =>
+					pushDocHistory(
+						{
+							...d,
+							layers: nextLayers,
+							selectedLayerId: updatedGroup.id,
+							modifiedAt: Date.now()
+						},
+						`Absorb into "${updatedGroup.name}"`,
+						'layer'
+					)
+				),
+				selectedLayerIds: [updatedGroup.id],
+				selectedVectorTargets: lastAddedNodeId
+					? [{ kind: 'node', layerId: updatedGroup.id, nodeId: lastAddedNodeId }]
+					: [],
+				toast: {
+					id: Date.now(),
+					message: `Added ${absorbedCount} vector object${absorbedCount > 1 ? 's' : ''} into "${updatedGroup.name}"`,
+					tone: 'success'
+				}
+			}
+		})
+		return absorbedCount
+	},
+	ungroupSelectedTarget: () => {
+		let handled = false
+		set((s) => {
+			const doc = getActiveDocument(s)
+			// 1. Selected sub-group node inside a Vector Group
+			if (s.selectedVectorTargets.length === 1 && s.selectedVectorTargets[0]!.kind === 'node') {
+				const ref = s.selectedVectorTargets[0]!
+				const parentLayer = doc.layers.find((l) => l.id === ref.layerId)
+				const scene = parentLayer
+					? (parentLayer.vectorScene ?? resolveLayerVectorScene(parentLayer, doc.brandKit))
+					: null
+				if (parentLayer && scene && !parentLayer.locked) {
+					const found = findVectorNodeById(scene.root, ref.nodeId)
+					if (found && found.node.type === 'group') {
+						const res = ungroupNodeInScene(scene, ref.nodeId)
+						if (res) {
+							handled = true
+							const updatedLayer = reframeVectorSceneLayer(parentLayer, res.scene)
+							return {
+								...updateActiveDoc(s, (d) =>
+									pushDocHistory(
+										{
+											...d,
+											layers: d.layers.map((l) => (l.id === parentLayer.id ? updatedLayer : l)),
+											modifiedAt: Date.now()
+										},
+										'Ungroup Vector Subgroup',
+										'layer'
+									)
+								),
+								selectedVectorTargets: res.childIds.map((nid) => ({
+									kind: 'node' as const,
+									layerId: parentLayer.id,
+									nodeId: nid
+								}))
+							}
+						}
+					}
+				}
+			}
+
+			// 2. Selected top-level Vector Group layer (or multi-child SVG VectorScene) -> promote direct children to standalone layers
+			const selLayer = doc.layers.find((l) => l.id === doc.selectedLayerId)
+			if (selLayer && !selLayer.locked) {
+				const scene = resolveLayerVectorScene(selLayer, doc.brandKit)
+				const canPromoteVector =
+					isVectorGroupLayer(selLayer) ||
+					Boolean(scene && !selLayer.shapeSpec && scene.root.children.length > 1)
+				if (canPromoteVector) {
+					const promoted = ungroupVectorGroupLayer(selLayer, doc.brandKit)
+					if (promoted.length > 0) {
+						handled = true
+						const idx = doc.layers.findIndex((l) => l.id === selLayer.id)
+						const nextLayers = [...doc.layers]
+						nextLayers.splice(idx, 1, ...promoted)
+						const promotedIds = promoted.map((l) => l.id)
+						return {
+							...updateActiveDoc(s, (d) =>
+								pushDocHistory(
+									{
+										...d,
+										layers: nextLayers,
+										selectedLayerId: promotedIds[promotedIds.length - 1] ?? null,
+										modifiedAt: Date.now()
+									},
+									'Ungroup Vector Group',
+									'layer'
+								)
+							),
+							selectedLayerIds: promotedIds,
+							selectedVectorTargets: [],
+							vectorIsolation:
+								s.vectorIsolation?.layerId === selLayer.id ? null : s.vectorIsolation,
+							toast: {
+								id: Date.now(),
+								message: `Promoted ${promoted.length} vector layer${promoted.length > 1 ? 's' : ''}`,
+								tone: 'info'
+							}
+						}
+					}
+				}
+			}
+
+			// 3. Fallback: standard LayerGroup folder
+			const groupId = selLayer?.groupId
+			if (groupId) {
+				handled = true
+				return updateActiveDoc(s, (d) =>
+					pushDocHistory(
+						{
+							...d,
+							groups: (d.groups ?? []).filter((g) => g.id !== groupId),
+							layers: d.layers.map((l) =>
+								l.groupId === groupId ? { ...l, groupId: undefined } : l
+							)
+						},
+						'Ungroup Layers',
+						'layer'
+					)
+				)
+			}
+			return s
+		})
+		return handled
+	},
+	addVectorSceneLayer: ({ name, scene, x, y, width, height }) =>
+		set((s) => {
+			const doc = getActiveDocument(s)
+			const inlineSvg = serializeVectorSceneToSvg(scene)
+			const newLayer: Layer = {
+				id: makeId('vec'),
+				name,
+				kind: 'svg',
+				visible: true,
+				locked: false,
+				opacity: 1,
+				blendMode: 'normal',
+				x: Math.round(x),
+				y: Math.round(y),
+				width: Math.max(1, Math.round(width)),
+				height: Math.max(1, Math.round(height)),
+				scaleX: 1,
+				scaleY: 1,
+				rotation: 0,
+				zDepth: 0.25,
+				vectorScene: scene,
+				svgMarkup: inlineSvg,
+				srcDataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(inlineSvg)}`,
+				maskInverted: false,
+				maskFeather: 0,
+				adjustments: { ...DEFAULT_ADJUSTMENTS },
+				perception: {},
+				enabledModules: ['shape']
+			}
+			const nextDoc = pushDocHistory(
+				{
+					...doc,
+					layers: [...doc.layers, newLayer],
+					selectedLayerId: newLayer.id,
+					modifiedAt: Date.now()
+				},
+				`Add Vector "${name}"`,
+				'layer'
+			)
+			return {
+				documents: s.documents.map((d) => (d.id === doc.id ? nextDoc : d)),
+				selectedLayerIds: [newLayer.id]
+			}
+		}),
+
 	setAutosaveState: (autosaveState) => set({ autosaveState }),
 
 	hydrateWorkspace: (slice, savedAt) =>
@@ -814,7 +1066,11 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 					? await createMugRelightDemo()
 					: kind === 'sol'
 						? await createSolPosterDemo()
-						: createBlankDocument('Untitled Canvas', '1:1', '1K', '#f6f3ec')
+						: kind === 'neon'
+							? await createNocturneNeonDemo()
+							: kind === 'sticker'
+								? await createFieldGuideStickerDemo()
+								: createBlankDocument('Untitled Canvas', '1:1', '1K', '#f6f3ec')
 			const doc: StudioDocument = {
 				...rawDoc,
 				timeline: ensureDocumentTimeline(rawDoc),
@@ -822,7 +1078,12 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 			}
 
 			set((s) => {
-				const targetPanel = kind === 'mug' ? 'relight' : kind === 'sol' ? 'layer' : 'color'
+				const targetPanel =
+					kind === 'mug'
+						? 'relight'
+						: kind === 'sol' || kind === 'neon' || kind === 'sticker'
+							? 'layer'
+							: 'color'
 				const nextDock = activateDockPanel(s.dockLayout, targetPanel, { unhideColumn: false })
 				return {
 					documents: [doc],
@@ -861,7 +1122,11 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 					? await createMugRelightDemo()
 					: kind === 'sol'
 						? await createSolPosterDemo()
-						: createBlankDocument('Untitled Canvas', '1:1', '1K', '#f6f3ec')
+						: kind === 'neon'
+							? await createNocturneNeonDemo()
+							: kind === 'sticker'
+								? await createFieldGuideStickerDemo()
+								: createBlankDocument('Untitled Canvas', '1:1', '1K', '#f6f3ec')
 			const doc: StudioDocument = {
 				...rawDoc,
 				timeline: ensureDocumentTimeline(rawDoc),
@@ -873,7 +1138,12 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 				const nextDocs = existing
 					? s.documents.map((d) => (d.id === doc.id ? doc : d))
 					: [...s.documents.filter((d) => d.layers.length > 0 || d.id !== initialBlank.id), doc]
-				const targetPanel = kind === 'mug' ? 'relight' : kind === 'sol' ? 'layer' : 'color'
+				const targetPanel =
+					kind === 'mug'
+						? 'relight'
+						: kind === 'sol' || kind === 'neon' || kind === 'sticker'
+							? 'layer'
+							: 'color'
 				const nextDock = activateDockPanel(s.dockLayout, targetPanel, { unhideColumn: false })
 				return {
 					documents: nextDocs,
@@ -920,6 +1190,8 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 					doc.id
 				),
 				selectedLayerIds: doc.selectedLayerId ? [doc.selectedLayerId] : [],
+				selectedVectorTargets: [],
+				vectorIsolation: null,
 				selectedLightId: doc.relight.lights[0]?.id ?? null,
 				cropRect: null,
 				fitRequestSeq: s.fitRequestSeq + 1,
@@ -946,6 +1218,8 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 					docId
 				),
 				selectedLayerIds: target.selectedLayerId ? [target.selectedLayerId] : [],
+				selectedVectorTargets: [],
+				vectorIsolation: null,
 				selectedLightId: target.relight.lights[0]?.id ?? null,
 				cropRect: null,
 				compareSnapshotId: null,
@@ -964,6 +1238,8 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 					activeDocId: blank.id,
 					viewportLayout: syncLayoutWithDocuments(s.viewportLayout, [blank.id], blank.id),
 					selectedLayerIds: [],
+					selectedVectorTargets: [],
+					vectorIsolation: null,
 					selectedLightId: null,
 					cropRect: null,
 					fitRequestSeq: s.fitRequestSeq + 1
@@ -1002,6 +1278,8 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 					activeDocId: blank.id,
 					viewportLayout: syncLayoutWithDocuments(s.viewportLayout, [blank.id], blank.id),
 					selectedLayerIds: [],
+					selectedVectorTargets: [],
+					vectorIsolation: null,
 					selectedLightId: null,
 					cropRect: null,
 					fitRequestSeq: s.fitRequestSeq + 1
@@ -1118,10 +1396,31 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 						: tool === 'smart-select'
 							? s.smartSelectKind
 							: s.marqueeShape
+			const selLayer = doc.layers.find((l) => l.id === doc.selectedLayerId)
+			const selGraphKind = selLayer?.vectorScene?.root.graphSpec?.kind
+			const ensurePerspDocs =
+				tool === 'perspective-grid' && (!doc.perspectiveGrid || !doc.perspectiveGrid.visible)
+					? updateActiveDoc(s, (d) => ({
+							...d,
+							perspectiveGrid: d.perspectiveGrid
+								? { ...d.perspectiveGrid, visible: true }
+								: createDefaultPerspectiveGrid(d.width, d.height, '2-point')
+						}))
+					: {}
 			return {
+				...ensurePerspDocs,
 				activeTool: tool,
 				marqueeShape: syncedShape,
 				cropRect: nextCropRect,
+				shapeBuilderActive: tool === 'shape-builder',
+				widthToolActive: tool === 'width',
+				vectorMeshMode: tool === 'mesh',
+				livePaintActive: tool === 'live-paint',
+				...(tool === 'live-paint' ? { fillToolMode: 'bucket' as const } : {}),
+				...(tool === 'graph' && selGraphKind ? { activeGraphKind: selGraphKind } : {}),
+				...(tool !== 'blend' ? { blendPickFirstLayerId: null } : {}),
+				...(tool !== 'mesh' ? { selectedMeshVertexId: null } : {}),
+				...(tool !== 'touch-type' ? { selectedGlyphIndex: null } : {}),
 				...(tool !== 'direct-select' && tool !== 'pen' ? { selectedNodeIds: [] } : {})
 			}
 		}),
@@ -1372,7 +1671,18 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 				width,
 				height
 			})
-			return { viewportLayout: res.layout }
+			const nextTab = getPaneActiveTab(res.layout, res.layout.activePaneId)
+			const nextActiveDoc = nextTab ? s.documents.find((d) => d.id === nextTab.docId) : undefined
+			if (!nextActiveDoc || nextActiveDoc.id === s.activeDocId) {
+				return { viewportLayout: res.layout }
+			}
+			const nextLight = nextActiveDoc.relight.lights[0]?.id ?? null
+			return {
+				viewportLayout: res.layout,
+				activeDocId: nextActiveDoc.id,
+				selectedLayerIds: nextActiveDoc.selectedLayerId ? [nextActiveDoc.selectedLayerId] : [],
+				selectedLightId: nextLight
+			}
 		})
 	},
 	popOutPanelGroup: async (panels, activePanel, bounds) => {
@@ -1504,9 +1814,26 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 		set({ toast: { id: Date.now(), message, tone }, statusMessage: message }),
 	clearToast: () => set({ toast: null }),
 	setSelectedLightId: (id) => set({ selectedLightId: id }),
-	setPickingFocus: (v) => set({ pickingFocus: v, segPickAction: v ? null : get().segPickAction }),
+	setPickingFocus: (v) =>
+		set({
+			pickingFocus: v,
+			pickingFilterTarget: v ? null : get().pickingFilterTarget,
+			pickingWhiteBalance: v ? false : get().pickingWhiteBalance,
+			segPickAction: v ? null : get().segPickAction
+		}),
+	setPickingFilterTarget: (target) =>
+		set({
+			pickingFilterTarget: target,
+			pickingFocus: target ? false : get().pickingFocus,
+			pickingWhiteBalance: target ? false : get().pickingWhiteBalance,
+			segPickAction: target ? null : get().segPickAction
+		}),
 	setSegPickAction: (mode) =>
-		set({ segPickAction: mode, pickingFocus: mode ? false : get().pickingFocus }),
+		set({
+			segPickAction: mode,
+			pickingFocus: mode ? false : get().pickingFocus,
+			pickingFilterTarget: mode ? null : get().pickingFilterTarget
+		}),
 	setBrush: (patch) =>
 		set((s) => ({
 			brushSize:
@@ -1569,8 +1896,8 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 				}
 			}
 			return {
-				brushColor: '#c4681e',
-				brushSecondaryColor: '#f9f6f1'
+				brushColor: '#000000',
+				brushSecondaryColor: '#ffffff'
 			}
 		}),
 	resetMaskBrushColors: () =>
@@ -1588,6 +1915,175 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 	setEraserMode: (eraserMode) => set({ eraserMode }),
 	setPenMode: (penMode) => set({ penMode }),
 	setPenOutputMode: (penOutputMode) => set({ penOutputMode }),
+	setPencilFidelity: (fidelity) =>
+		set({ pencilFidelity: Math.max(0.5, Math.min(10, Math.round(fidelity * 10) / 10)) }),
+	setShapeBuilderActive: (shapeBuilderActive) =>
+		set((s) => ({
+			shapeBuilderActive,
+			activeTool: shapeBuilderActive
+				? ('shape-builder' as const)
+				: s.activeTool === 'shape-builder'
+					? ('select' as const)
+					: s.activeTool,
+			...(shapeBuilderActive
+				? {
+						widthToolActive: false,
+						vectorMeshMode: false,
+						livePaintActive: false,
+						blendPickFirstLayerId: null
+					}
+				: {})
+		})),
+	toggleShapeBuilder: () =>
+		set((s) => {
+			if (s.shapeBuilderActive || s.activeTool === 'shape-builder') {
+				return { shapeBuilderActive: false, activeTool: 'select' as const }
+			}
+			return {
+				activeTool: 'shape-builder' as const,
+				shapeBuilderActive: true,
+				widthToolActive: false,
+				vectorMeshMode: false,
+				livePaintActive: false,
+				blendPickFirstLayerId: null
+			}
+		}),
+	setWidthToolActive: (widthToolActive) =>
+		set((s) => ({
+			widthToolActive,
+			activeTool: widthToolActive
+				? ('width' as const)
+				: s.activeTool === 'width'
+					? ('direct-select' as const)
+					: s.activeTool,
+			...(widthToolActive
+				? {
+						shapeBuilderActive: false,
+						vectorMeshMode: false,
+						livePaintActive: false,
+						blendPickFirstLayerId: null
+					}
+				: {})
+		})),
+	setVectorMeshMode: (vectorMeshMode) =>
+		set((s) => ({
+			vectorMeshMode,
+			activeTool: vectorMeshMode
+				? ('mesh' as const)
+				: s.activeTool === 'mesh'
+					? ('fill' as const)
+					: s.activeTool,
+			...(vectorMeshMode
+				? {
+						widthToolActive: false,
+						shapeBuilderActive: false,
+						livePaintActive: false,
+						blendPickFirstLayerId: null
+					}
+				: { selectedMeshVertexId: null })
+		})),
+	toggleVectorMeshMode: () =>
+		set((s) => {
+			if (s.vectorMeshMode || s.activeTool === 'mesh') {
+				return {
+					vectorMeshMode: false,
+					selectedMeshVertexId: null,
+					activeTool: 'fill' as const
+				}
+			}
+			return {
+				activeTool: 'mesh' as const,
+				vectorMeshMode: true,
+				widthToolActive: false,
+				shapeBuilderActive: false,
+				livePaintActive: false,
+				blendPickFirstLayerId: null
+			}
+		}),
+	setSelectedMeshVertexId: (selectedMeshVertexId) => set({ selectedMeshVertexId }),
+	setSelectedFreeformStopId: (selectedFreeformStopId) => set({ selectedFreeformStopId }),
+	setSelectedGradientStopIndex: (selectedGradientStopIndex) => set({ selectedGradientStopIndex }),
+	setLivePaintActive: (livePaintActive) =>
+		set((s) => ({
+			livePaintActive,
+			activeTool: livePaintActive
+				? ('live-paint' as const)
+				: s.activeTool === 'live-paint'
+					? ('fill' as const)
+					: s.activeTool,
+			...(livePaintActive
+				? {
+						fillToolMode: 'bucket' as const,
+						vectorMeshMode: false,
+						widthToolActive: false,
+						shapeBuilderActive: false,
+						blendPickFirstLayerId: null
+					}
+				: {})
+		})),
+	toggleLivePaintActive: () =>
+		set((s) => {
+			if (s.livePaintActive || s.activeTool === 'live-paint') {
+				return { livePaintActive: false, activeTool: 'fill' as const }
+			}
+			return {
+				activeTool: 'live-paint' as const,
+				fillToolMode: 'bucket' as const,
+				livePaintActive: true,
+				vectorMeshMode: false,
+				widthToolActive: false,
+				shapeBuilderActive: false,
+				blendPickFirstLayerId: null
+			}
+		}),
+	setLivePaintGapPx: (px) => set({ livePaintGapPx: Math.max(0, Math.min(32, Math.round(px))) }),
+	setTransformEachDialogOpen: (open) => set({ transformEachDialogOpen: open }),
+	setImageTracePanelOpen: (open) => set({ imageTracePanelOpen: open }),
+	setRailCraftOverride: (railCraftOverride) => set({ railCraftOverride }),
+	setBlendPickFirstLayerId: (blendPickFirstLayerId) => set({ blendPickFirstLayerId }),
+	setScrubJoinRadius: (px) => set({ scrubJoinRadius: Math.max(6, Math.min(48, Math.round(px))) }),
+	setSelectedGlyphIndex: (selectedGlyphIndex) => set({ selectedGlyphIndex }),
+	bumpCustomFontRevision: () => set((s) => ({ customFontRevision: s.customFontRevision + 1 })),
+	setSymbolsPanelOpen: (symbolsPanelOpen) => set({ symbolsPanelOpen }),
+	setActiveSymbolId: (activeSymbolId) => set({ activeSymbolId }),
+	setSymbolSprayerOptions: (patch) =>
+		set((s) => ({
+			...(patch.mode !== undefined ? { symbolSprayerMode: patch.mode } : {}),
+			...(patch.radius !== undefined
+				? { symbolSprayerRadius: Math.max(20, Math.min(360, Math.round(patch.radius))) }
+				: {}),
+			...(patch.density !== undefined
+				? { symbolSprayerDensity: Math.max(0.3, Math.min(5, patch.density)) }
+				: {}),
+			...(patch.intensity !== undefined
+				? { symbolSprayerIntensity: Math.max(0.1, Math.min(1, patch.intensity)) }
+				: {}),
+			...(patch.scaleJitter !== undefined
+				? { symbolSprayerScaleJitter: Math.max(0, Math.min(0.8, patch.scaleJitter)) }
+				: {}),
+			...(patch.rotJitter !== undefined
+				? { symbolSprayerRotJitter: Math.max(0, Math.min(180, Math.round(patch.rotJitter))) }
+				: {}),
+			// Avoid stale no-op warning
+			activeSymbolId: s.activeSymbolId
+		})),
+	setMoveArtworkWithArtboard: (moveArtworkWithArtboard) => set({ moveArtworkWithArtboard }),
+	setGraphDataPanelOpen: (graphDataPanelOpen) => set({ graphDataPanelOpen }),
+	setActiveGraphKind: (activeGraphKind) => set({ activeGraphKind }),
+	toggleWidthTool: () =>
+		set((s) => {
+			if (s.widthToolActive || s.activeTool === 'width') {
+				return { widthToolActive: false, activeTool: 'direct-select' as const }
+			}
+			return {
+				activeTool: 'width' as const,
+				widthToolActive: true,
+				shapeBuilderActive: false,
+				vectorMeshMode: false,
+				livePaintActive: false,
+				blendPickFirstLayerId: null
+			}
+		}),
 	setMarqueeKind: (marqueeKind) =>
 		set((s) => ({
 			marqueeKind,
@@ -1613,7 +2109,12 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 			const doc = getActiveDocument(s)
 			const id = layerId ?? doc.selectedLayerId
 			const layer = id ? doc.layers.find((l) => l.id === id) : null
-			const resolvedTarget = target === 'mask' && layer?.maskDataUrl ? 'mask' : 'content'
+			const resolvedTarget =
+				target === 'vector-mask' && layer?.vectorMask
+					? 'vector-mask'
+					: target === 'mask' && layer?.maskDataUrl
+						? 'mask'
+						: 'content'
 			return {
 				...(layerId && layerId !== doc.selectedLayerId
 					? {
@@ -1622,7 +2123,8 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 						}
 					: {}),
 				layerEditTarget: resolvedTarget,
-				...(resolvedTarget === 'mask' ? { focusedLayerModule: 'mask' as const } : {})
+				...(resolvedTarget === 'mask' ? { focusedLayerModule: 'mask' as const } : {}),
+				...(resolvedTarget === 'vector-mask' ? { activeTool: 'direct-select' as const } : {})
 			}
 		}),
 	setMaskRubylithOverlay: (maskRubylithOverlay) => set({ maskRubylithOverlay }),
@@ -1642,562 +2144,6 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 				...(next && s.viewChannel === 'mask' ? { viewChannel: 'composite' as const } : {})
 			}
 		}),
-	setActiveSelection: (activeSelection) =>
-		set((s) => ({
-			activeSelection,
-			smartObjectPins: activeSelection ? s.smartObjectPins : []
-		})),
-	commitCanvasSelection: async (incoming, overrideOp) => {
-		const st = get()
-		const doc = getActiveDocument(st)
-		const op = overrideOp ?? st.selectionBooleanOp
-		const next = await combineCanvasSelections(
-			st.activeSelection,
-			incoming,
-			op,
-			doc.width,
-			doc.height
-		)
-		set({
-			activeSelection: next,
-			...(next === null ? { smartObjectPins: [] } : {})
-		})
-	},
-	setMarqueeShape: (marqueeShape) =>
-		set((s) => ({
-			marqueeShape,
-			...(marqueeShape === 'rect' || marqueeShape === 'ellipse'
-				? { marqueeKind: marqueeShape }
-				: {}),
-			...(marqueeShape === 'lasso' ||
-			marqueeShape === 'poly-lasso' ||
-			marqueeShape === 'magnetic-lasso'
-				? { lassoKind: marqueeShape }
-				: {}),
-			...(marqueeShape === 'smart-object' ||
-			marqueeShape === 'smart-brush' ||
-			marqueeShape === 'smart-wand' ||
-			marqueeShape === 'smart-range'
-				? { smartSelectKind: marqueeShape }
-				: {}),
-			smartObjectPins: marqueeShape === 'smart-object' ? s.smartObjectPins : [],
-			activeSelection:
-				s.activeSelection &&
-				(s.activeSelection.shape === 'rect' || s.activeSelection.shape === 'ellipse') &&
-				(marqueeShape === 'rect' || marqueeShape === 'ellipse')
-					? { ...s.activeSelection, shape: marqueeShape }
-					: s.activeSelection
-		})),
-	setSelectionBooleanOp: (selectionBooleanOp) => set({ selectionBooleanOp }),
-	setLassoSmoothing: (smoothing) =>
-		set({ lassoSmoothing: Math.max(0, Math.min(1, Number(smoothing) || 0)) }),
-	setSelectionFeather: (featherPx) =>
-		set((s) => {
-			const next = Math.max(0, Math.min(40, Math.round(Number(featherPx) || 0)))
-			return {
-				selectionFeather: next,
-				activeSelection: s.activeSelection
-					? { ...s.activeSelection, featherPx: next > 0 ? next : undefined }
-					: null
-			}
-		}),
-	setSelectionOverlayTint: (selectionOverlayTint) => set({ selectionOverlayTint }),
-	setSmartSelectOptions: (patch) =>
-		set((s) => ({
-			smartTolerance:
-				patch.tolerance !== undefined
-					? Math.max(1, Math.min(100, Math.round(patch.tolerance)))
-					: s.smartTolerance,
-			smartContiguous: patch.contiguous ?? s.smartContiguous,
-			smartSampleAllLayers: patch.sampleAllLayers ?? s.smartSampleAllLayers,
-			smartBrushSize:
-				patch.brushSize !== undefined
-					? Math.max(4, Math.min(1200, Math.round(patch.brushSize)))
-					: s.smartBrushSize,
-			smartRangeKind: patch.rangeKind ?? s.smartRangeKind,
-			smartRangeMin:
-				patch.rangeMin !== undefined ? Math.max(0, Math.min(1, patch.rangeMin)) : s.smartRangeMin,
-			smartRangeMax:
-				patch.rangeMax !== undefined ? Math.max(0, Math.min(1, patch.rangeMax)) : s.smartRangeMax,
-			smartRangeSoftness:
-				patch.rangeSoftness !== undefined
-					? Math.max(0.01, Math.min(0.4, patch.rangeSoftness))
-					: s.smartRangeSoftness
-		})),
-	setSmartObjectPins: (smartObjectPins) => set({ smartObjectPins }),
-	setSmartSelectBusy: (smartSelectBusy) => set({ smartSelectBusy }),
-	invertActiveSelection: async () => {
-		const st = get()
-		if (!st.activeSelection) return
-		const doc = getActiveDocument(st)
-		const inverted = await invertCanvasSelection(st.activeSelection, doc.width, doc.height)
-		set({
-			activeSelection: inverted,
-			smartObjectPins: [],
-			toast: { id: Date.now(), message: 'Inverted selection', tone: 'info' }
-		})
-	},
-	expandContractActiveSelection: async (deltaPx) => {
-		const st = get()
-		if (!st.activeSelection) return
-		const doc = getActiveDocument(st)
-		const next = await expandContractCanvasSelection(
-			st.activeSelection,
-			deltaPx,
-			doc.width,
-			doc.height
-		)
-		set({
-			activeSelection: next,
-			toast: {
-				id: Date.now(),
-				message:
-					deltaPx > 0
-						? `Expanded selection by +${Math.round(deltaPx)} px`
-						: `Contracted selection by ${Math.round(deltaPx)} px`,
-				tone: 'info'
-			}
-		})
-	},
-	refineActiveSelectionEdges: async (compositor, radius = 6, shiftPx = 0) => {
-		const st = get()
-		if (!st.activeSelection) return
-		const doc = getActiveDocument(st)
-		const target = doc.layers.find((l) => l.id === doc.selectedLayerId) ?? null
-		const refined = await runGuidedEdgeRefineSelection(doc, target, st.activeSelection, {
-			radius,
-			shiftPx,
-			sampleAllLayers: st.smartSampleAllLayers,
-			compositor
-		})
-		if (!refined) {
-			st.showToast('No image pixels found to refine selection edges', 'info')
-			return
-		}
-		set({
-			activeSelection: refined,
-			toast: { id: Date.now(), message: 'Refined selection edges (Guided Filter)', tone: 'success' }
-		})
-	},
-	selectSubjectLocal: async (compositor) => {
-		const st = get()
-		const doc = getActiveDocument(st)
-		const target = doc.layers.find((l) => l.id === doc.selectedLayerId) ?? null
-		if (!target && !st.smartSampleAllLayers) {
-			st.showToast('Select a layer first (or enable Sample All Layers)', 'info')
-			return
-		}
-		set({ smartSelectBusy: { label: 'Loading BiRefNet-Lite ($0 Local)…', progress: 0 } })
-		const unsub = subscribeNeuralProgress((ev) => {
-			if (ev.role === 'select-subject') {
-				set({
-					smartSelectBusy: {
-						label:
-							ev.stageLabel ??
-							(ev.progress > 0 && ev.progress < 100
-								? `Downloading BiRefNet-Lite (${Math.round(ev.progress)}%)…`
-								: 'Selecting subject…'),
-						progress: Math.round(ev.progress)
-					}
-				})
-			}
-		})
-		try {
-			const res = await runLocalSelectSubject(doc, target, {
-				sampleAllLayers: st.smartSampleAllLayers,
-				featherPx: st.selectionFeather,
-				compositor
-			})
-			if (!res.selection) {
-				st.showToast('No distinct foreground subject detected', 'info')
-				return
-			}
-			await get().commitCanvasSelection(res.selection)
-			set({
-				toast: {
-					id: Date.now(),
-					message: `Selected subject locally ($0 · ${res.backend.toUpperCase()} BiRefNet-Lite)`,
-					tone: 'success'
-				}
-			})
-		} catch (err) {
-			if (err instanceof NeuralCancelledError) {
-				st.showToast('Select Subject cancelled', 'info')
-				return
-			}
-			st.showToast(err instanceof Error ? err.message : 'Local Select Subject failed', 'error')
-		} finally {
-			unsub()
-			set({ smartSelectBusy: null })
-		}
-	},
-	selectBySemanticPrompt: async (prompt, compositor) => {
-		const st = get()
-		const q = prompt.trim()
-		if (!q) return
-		const doc = getActiveDocument(st)
-		const target = doc.layers.find((l) => l.id === doc.selectedLayerId) ?? null
-		if (!target && !st.smartSampleAllLayers) {
-			st.showToast('Select a layer first', 'info')
-			return
-		}
-		set({ smartSelectBusy: { label: `AI Select: "${q}"…` } })
-		try {
-			const res = await runSemanticPromptSelection(doc, target, q, st.settings, {
-				sampleAllLayers: st.smartSampleAllLayers,
-				featherPx: st.selectionFeather,
-				compositor
-			})
-			set((cur) => ({
-				sessionSpendUsd: cur.sessionSpendUsd + res.costUsd,
-				usageLedger: [
-					{
-						id: makeId('usage'),
-						timestamp: new Date().toISOString(),
-						provider: res.providerUsed,
-						model: res.modelUsed,
-						action: 'cutout' as const,
-						resolution: '1K' as const,
-						imageCount: 1,
-						promptTokens: res.promptTokens,
-						reasoningTokens: res.reasoningTokens,
-						imageTokens: res.imageTokens,
-						costUsd: res.costUsd,
-						durationMs: res.durationMs
-					},
-					...cur.usageLedger
-				].slice(0, 60)
-			}))
-			if (!res.selection) {
-				st.showToast(`Could not isolate "${q}" in this image`, 'info')
-				return
-			}
-			await get().commitCanvasSelection(res.selection)
-			set({
-				toast: {
-					id: Date.now(),
-					message: `AI Selected "${q}"`,
-					tone: 'success'
-				}
-			})
-		} catch (err) {
-			st.showToast(err instanceof Error ? err.message : 'Semantic AI selection failed', 'error')
-		} finally {
-			set({ smartSelectBusy: null })
-		}
-	},
-	applySmartRangeSelection: async (compositor, override) => {
-		const st = get()
-		const doc = getActiveDocument(st)
-		const target = doc.layers.find((l) => l.id === doc.selectedLayerId) ?? null
-		const kind = override?.kind ?? st.smartRangeKind
-		const minVal = override?.min ?? st.smartRangeMin
-		const maxVal = override?.max ?? st.smartRangeMax
-		const softness = override?.softness ?? st.smartRangeSoftness
-		const res = await runSmartRangeSelection(doc, target, kind, {
-			minVal,
-			maxVal,
-			softness,
-			fuzziness: st.smartTolerance,
-			seedArtX: override?.seedArtX,
-			seedArtY: override?.seedArtY,
-			sampleAllLayers: st.smartSampleAllLayers,
-			featherPx: st.selectionFeather,
-			compositor
-		})
-		if (res.notice) {
-			st.showToast(res.notice, 'info')
-			return
-		}
-		if (!res.selection) {
-			st.showToast('No pixels matched the selected range', 'info')
-			return
-		}
-		await get().commitCanvasSelection(res.selection, override?.booleanOp)
-	},
-	setCropRect: (cropRect) => set({ cropRect }),
-	setCropAspect: (cropAspect) =>
-		set((s) => {
-			if (s.activeTool !== 'crop') return { cropAspect }
-			const doc = getActiveDocument(s)
-			const ratio = parseCropAspect(cropAspect)
-			return {
-				cropAspect,
-				cropRect: ratio
-					? fitCropRectToAspect(doc.width, doc.height, ratio)
-					: { x: 0, y: 0, width: doc.width, height: doc.height }
-			}
-		}),
-	applyActiveCrop: () => {
-		const st = get()
-		if (!st.cropRect) return
-		st.cropDocumentCanvas(st.cropRect)
-		const updated = getActiveDocument(get())
-		set((cur) => ({
-			cropRect: null,
-			activeTool: 'select',
-			fitRequestSeq: cur.fitRequestSeq + 1,
-			toast: {
-				id: Date.now(),
-				message: `Cropped canvas to ${updated.width} × ${updated.height} px`,
-				tone: 'success'
-			},
-			statusMessage: `Cropped canvas to ${updated.width} × ${updated.height} px`
-		}))
-	},
-	cancelActiveCrop: () => set({ cropRect: null, activeTool: 'select' }),
-	trimCropToVisible: () => {
-		const st = get()
-		const doc = getActiveDocument(st)
-		const bounds = computeVisibleLayersBounds(doc.layers)
-		if (!bounds) {
-			st.showToast('No visible layers to trim to', 'info')
-			return
-		}
-		set({ cropRect: bounds, cropAspect: 'free' })
-	},
-	applySelectionToMask: async (mode = 'opacity') => {
-		const st = get()
-		const sel = st.activeSelection
-		if (!sel) return
-		const doc = getActiveDocument(st)
-		const target = doc.layers.find((l) => l.id === doc.selectedLayerId)
-		if (!target) {
-			st.showToast('Select a layer first', 'info')
-			return
-		}
-		const maskDataUrl = await buildSelectionMaskDataUrlAsync(sel, target)
-		if (!maskDataUrl) return
-		set((cur) => ({
-			...updateActiveDoc(cur, (d) =>
-				pushDocHistory(
-					{
-						...d,
-						layers: d.layers.map((l) =>
-							l.id === target.id
-								? {
-										...l,
-										maskDataUrl,
-										maskMode: mode,
-										maskInverted: false,
-										maskDisabled: false,
-										maskDensity: 1
-									}
-								: l
-						)
-					},
-					'Selection -> Mask',
-					'mask'
-				)
-			),
-			layerEditTarget: 'mask',
-			focusedLayerModule: 'mask',
-			maskBrushColor: '#000000',
-			maskBrushSecondaryColor: '#ffffff',
-			activeSelection: null,
-			smartObjectPins: [],
-			toast: { id: Date.now(), message: 'Selection converted to mask', tone: 'success' }
-		}))
-	},
-	clearSelectedRegion: async () => {
-		const st = get()
-		const sel = st.activeSelection
-		if (!sel) return
-		const doc = getActiveDocument(st)
-		const target = doc.layers.find((l) => l.id === doc.selectedLayerId)
-		if (!target || target.locked) {
-			st.showToast(target?.locked ? `"${target.name}" is locked` : 'Select a layer first', 'info')
-			return
-		}
-		if (st.layerEditTarget === 'mask' && target.maskDataUrl) {
-			const nextMaskUrl = await fillMaskSelectionDataUrl(target, sel, '#000000', 1)
-			if (!nextMaskUrl) return
-			set((cur) => ({
-				...updateActiveDoc(cur, (d) =>
-					pushDocHistory(
-						{
-							...d,
-							layers: d.layers.map((l) =>
-								l.id === target.id ? { ...l, maskDataUrl: nextMaskUrl } : l
-							)
-						},
-						'Hide Selection in Mask',
-						'mask'
-					)
-				),
-				toast: { id: Date.now(), message: 'Hidden selected region in layer mask', tone: 'info' }
-			}))
-			return
-		}
-		const wasNonRaster = target.kind !== 'raster'
-		let working = target
-		if (wasNonRaster) {
-			const rendered = await rasterizeLayerToDataUrl(target)
-			if (!rendered) return
-			working = buildRasterizedLayerRecord(
-				target,
-				rendered.dataUrl,
-				rendered.width,
-				rendered.height
-			)
-		}
-		if (!working.srcDataUrl) return
-		const nextUrl = await clearLayerSelectionPixels(working, sel)
-		if (!nextUrl) return
-		const finalLayer: Layer = { ...working, srcDataUrl: nextUrl }
-		set((cur) => ({
-			...updateActiveDoc(cur, (d) =>
-				pushDocHistory(
-					{
-						...d,
-						layers: d.layers.map((l) => (l.id === target.id ? finalLayer : l))
-					},
-					'Clear Selection',
-					'layer'
-				)
-			),
-			toast: {
-				id: Date.now(),
-				message: wasNonRaster
-					? `Rasterized "${target.name}" & cleared selection · Ctrl+Z to undo`
-					: 'Cleared selection',
-				tone: 'info'
-			}
-		}))
-	},
-	fillSelectedRegion: async (hex) => {
-		const st = get()
-		const sel = st.activeSelection
-		if (!sel) return
-		const doc = getActiveDocument(st)
-		const target = doc.layers.find((l) => l.id === doc.selectedLayerId)
-		if (!target || target.locked) {
-			st.showToast(target?.locked ? `"${target.name}" is locked` : 'Select a layer first', 'info')
-			return
-		}
-		if (st.layerEditTarget === 'mask' && target.maskDataUrl) {
-			const grayHex = colorHexToMaskGray(hex ?? st.maskBrushColor)
-			const nextMaskUrl = await fillMaskSelectionDataUrl(target, sel, grayHex, st.brushOpacity)
-			if (!nextMaskUrl) return
-			set((cur) => ({
-				...updateActiveDoc(cur, (d) =>
-					pushDocHistory(
-						{
-							...d,
-							layers: d.layers.map((l) =>
-								l.id === target.id ? { ...l, maskDataUrl: nextMaskUrl } : l
-							)
-						},
-						'Fill Mask Selection',
-						'mask'
-					)
-				),
-				toast: {
-					id: Date.now(),
-					message: `Filled mask selection (${grayHex === '#ffffff' ? 'Reveal' : grayHex === '#000000' ? 'Hide' : grayHex})`,
-					tone: 'success'
-				}
-			}))
-			return
-		}
-		const wasNonRaster = target.kind !== 'raster'
-		let working = target
-		if (wasNonRaster) {
-			const rendered = await rasterizeLayerToDataUrl(target)
-			if (!rendered) return
-			working = buildRasterizedLayerRecord(
-				target,
-				rendered.dataUrl,
-				rendered.width,
-				rendered.height
-			)
-		}
-		const fillHex = hex ?? st.brushColor
-		const nextUrl = await fillLayerSelectionPixels(working, sel, fillHex, st.brushOpacity)
-		if (!nextUrl) return
-		const finalLayer: Layer = { ...working, srcDataUrl: nextUrl }
-		set((cur) => ({
-			...updateActiveDoc(cur, (d) =>
-				pushDocHistory(
-					{
-						...d,
-						layers: d.layers.map((l) => (l.id === target.id ? finalLayer : l))
-					},
-					'Fill Selection',
-					'layer'
-				)
-			),
-			toast: {
-				id: Date.now(),
-				message: wasNonRaster
-					? `Rasterized "${target.name}" & filled (${fillHex}) · Ctrl+Z to undo`
-					: `Filled selection (${fillHex})`,
-				tone: 'success'
-			}
-		}))
-	},
-	duplicateSelectionToLayer: async () => {
-		const st = get()
-		const sel = st.activeSelection
-		if (!sel) return
-		const doc = getActiveDocument(st)
-		const target = doc.layers.find((l) => l.id === doc.selectedLayerId)
-		if (!target) {
-			st.showToast('Select a layer first', 'info')
-			return
-		}
-		let working = target
-		if (target.kind !== 'raster') {
-			const rendered = await rasterizeLayerToDataUrl(target)
-			if (!rendered) return
-			working = buildRasterizedLayerRecord(
-				target,
-				rendered.dataUrl,
-				rendered.width,
-				rendered.height
-			)
-		}
-		if (!working.srcDataUrl) return
-		const cutout = await extractLayerSelectionCutout(working, sel)
-		if (!cutout) {
-			st.showToast('Selection does not overlap layer pixels', 'info')
-			return
-		}
-		const newId = makeId('layer')
-		const newLayer: Layer = {
-			...structuredClone(target),
-			id: newId,
-			name: nextDerivedLayerName(target.name, 'Cutout', doc.layers),
-			srcDataUrl: cutout.dataUrl,
-			x: cutout.x,
-			y: cutout.y,
-			width: cutout.width,
-			height: cutout.height,
-			scaleX: 1,
-			scaleY: 1,
-			rotation: 0,
-			maskDataUrl: undefined,
-			maskMode: undefined,
-			maskInverted: false,
-			maskFeather: 0
-		}
-		set((cur) => ({
-			...updateActiveDoc(cur, (d) =>
-				pushDocHistory(
-					{
-						...d,
-						layers: [...d.layers, newLayer],
-						selectedLayerId: newId
-					},
-					'Layer via Copy',
-					'layer'
-				)
-			),
-			selectedLayerIds: [newId],
-			activeSelection: null,
-			toast: { id: Date.now(), message: 'Created layer from selection', tone: 'success' }
-		}))
-	},
 	setShapeOptions: (patch) =>
 		set((s) => ({
 			shapeKind: patch.kind ?? s.shapeKind,
@@ -2211,6 +2157,10 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 		})),
 	setPatternDialogOpen: (open) => set({ patternDialogOpen: open }),
 	setProceduralDialogOpen: (open) => set({ proceduralDialogOpen: open }),
+	setFilterGalleryOpen: (open) => set({ filterGalleryOpen: open }),
+	setRecolorDialogOpen: (open) => set({ recolorDialogOpen: open }),
+	setOffsetPathDialogOpen: (open) => set({ offsetPathDialogOpen: open }),
+	setFocusedFilterId: (focusedFilterId) => set({ focusedFilterId }),
 	openConvertLayerDialog: (layerId, initialTarget) =>
 		set({ convertDialogState: { layerId, initialTarget } }),
 	closeConvertLayerDialog: () => set({ convertDialogState: null }),
@@ -2222,474 +2172,6 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 					? 'Seamless Wrap Off'
 					: `Seamless Wrap: ${canvasWrapMode === 'brick-row' ? 'Half-Brick' : canvasWrapMode === 'brick-col' ? 'Half-Drop' : 'Grid'}`
 		}),
-	hydrateCustomPatterns: async () => {
-		const list = await loadCustomPatterns()
-		set({ customPatterns: list })
-	},
-	saveCustomPatternSwatch: async (swatch) => {
-		await saveCustomPattern(swatch)
-		set((cur) => ({
-			customPatterns: [swatch, ...cur.customPatterns.filter((p) => p.id !== swatch.id)]
-		}))
-	},
-	savePatternFromActiveLayer: async () => {
-		const st = get()
-		const doc = getActiveDocument(st)
-		const target = doc.layers.find((l) => l.id === doc.selectedLayerId)
-		if (!target) {
-			st.showToast('Select a layer first', 'info')
-			return null
-		}
-		try {
-			const swatch = await capturePatternFromLayer(target, doc.brandKit)
-			await get().saveCustomPatternSwatch(swatch)
-			st.showToast(`Saved "${swatch.name}" to Pattern Library`, 'success')
-			return swatch
-		} catch (err) {
-			st.showToast(err instanceof Error ? err.message : 'Could not capture pattern', 'error')
-			return null
-		}
-	},
-	savePatternFromSelection: async () => {
-		const st = get()
-		const doc = getActiveDocument(st)
-		const target = doc.layers.find((l) => l.id === doc.selectedLayerId)
-		if (!st.activeSelection || !target) {
-			st.showToast('Create a selection on a layer first', 'info')
-			return null
-		}
-		try {
-			const swatch = await capturePatternFromSelection(doc, target, st.activeSelection)
-			await get().saveCustomPatternSwatch(swatch)
-			st.showToast(`Saved "${swatch.name}" to Pattern Library`, 'success')
-			return swatch
-		} catch (err) {
-			st.showToast(
-				err instanceof Error ? err.message : 'Could not capture selection pattern',
-				'error'
-			)
-			return null
-		}
-	},
-	savePatternFromCanvas: async (compositor) => {
-		const st = get()
-		const doc = getActiveDocument(st)
-		try {
-			const swatch = await capturePatternFromCanvas(doc, compositor)
-			await get().saveCustomPatternSwatch(swatch)
-			st.showToast(`Saved "${swatch.name}" to Pattern Library`, 'success')
-			return swatch
-		} catch (err) {
-			st.showToast(err instanceof Error ? err.message : 'Could not capture canvas tile', 'error')
-			return null
-		}
-	},
-	removeCustomPattern: async (id) => {
-		await deleteCustomPattern(id)
-		set((cur) => ({
-			customPatterns: cur.customPatterns.filter((p) => p.id !== id)
-		}))
-	},
-	addProceduralLayer: (spec, opts) => {
-		const id = makeId('layer')
-		set((s) => {
-			const doc = getActiveDocument(s)
-			const gen = getProceduralGenerator(spec.generatorId)
-			const w = Math.max(
-				64,
-				Math.round(opts?.width ?? Math.min(doc.width, Math.round(doc.width * 0.65)))
-			)
-			const h = Math.max(
-				64,
-				Math.round(
-					opts?.height ??
-						Math.round(w * (gen.defaultSize.height / Math.max(1, gen.defaultSize.width)))
-				)
-			)
-			const clampedH = Math.min(doc.height, h)
-			const svgMarkup = renderProceduralSvgMarkup(spec, w, clampedH, doc.brandKit)
-			const layer: Layer = {
-				id,
-				name: opts?.name?.trim() || nextNumberedLayerName(doc.layers, gen.shortName),
-				kind: 'svg',
-				visible: true,
-				locked: false,
-				opacity: 1,
-				blendMode: 'normal',
-				x: Math.round(opts?.x ?? (doc.width - w) * 0.5),
-				y: Math.round(opts?.y ?? (doc.height - clampedH) * 0.5),
-				width: w,
-				height: clampedH,
-				scaleX: 1,
-				scaleY: 1,
-				rotation: 0,
-				zDepth: 0.35,
-				srcDataUrl: proceduralSvgToDataUrl(svgMarkup),
-				svgMarkup,
-				proceduralSpec: structuredClone(spec),
-				enabledModules: ['procedural'],
-				maskInverted: false,
-				maskFeather: 0,
-				adjustments: { ...DEFAULT_ADJUSTMENTS },
-				perception: {}
-			}
-			return {
-				...updateActiveDoc(s, (d) =>
-					pushDocHistory(
-						{ ...d, layers: [...d.layers, layer], selectedLayerId: id },
-						`Add Procedural ${gen.shortName}`,
-						'layer'
-					)
-				),
-				selectedLayerIds: [id],
-				activeTool: 'select',
-				inspectorTab: 'layer',
-				focusedLayerModule: 'procedural',
-				activeOpCard: 'procedural',
-				layerEditTarget: 'content'
-			}
-		})
-		return id
-	},
-	updateProceduralLayerSpec: (layerId, patch, commit = false) =>
-		set((s) => {
-			const doc = getActiveDocument(s)
-			const existing = doc.layers.find((l) => l.id === layerId)
-			if (!existing?.proceduralSpec) return s
-			const cur = existing.proceduralSpec
-			const nextSpec = {
-				...cur,
-				...patch,
-				params: patch.params ? { ...cur.params, ...patch.params } : cur.params,
-				polish: patch.polish ? { ...cur.polish, ...patch.polish } : cur.polish
-			}
-			const svgMarkup = renderProceduralSvgMarkup(
-				nextSpec,
-				existing.width,
-				existing.height,
-				doc.brandKit
-			)
-			return updateActiveDoc(s, (d) => {
-				const nextDoc = {
-					...d,
-					layers: d.layers.map((l) =>
-						l.id === layerId
-							? {
-									...l,
-									proceduralSpec: nextSpec,
-									svgMarkup,
-									srcDataUrl: proceduralSvgToDataUrl(svgMarkup)
-								}
-							: l
-					),
-					modifiedAt: Date.now()
-				}
-				return commit ? pushDocHistory(nextDoc, 'Edit Procedural Vector', 'layer') : nextDoc
-			})
-		}),
-	addProceduralSetLayers: (spec, count, cohesion) => {
-		set((s) => {
-			const doc = getActiveDocument(s)
-			const gen = getProceduralGenerator(spec.generatorId)
-			const cols = Math.ceil(Math.sqrt(count))
-			const rows = Math.ceil(count / cols)
-			const cellW = Math.max(96, Math.round((doc.width * 0.84) / cols))
-			const cellH = Math.max(96, Math.round((doc.height * 0.84) / rows))
-			const itemSize = Math.max(72, Math.min(cellW, cellH) - 16)
-			const items = generateProceduralCohesiveSet(
-				spec,
-				count,
-				cohesion,
-				itemSize,
-				itemSize,
-				doc.brandKit
-			)
-			const groupId = makeId('grp')
-			const newGroup = {
-				id: groupId,
-				name: nextNumberedLayerName(doc.groups ?? [], `${gen.shortName} Set`),
-				visible: true,
-				locked: false,
-				opacity: 1,
-				collapsed: false
-			}
-			const startX = (doc.width - cols * cellW) * 0.5
-			const startY = (doc.height - rows * cellH) * 0.5
-			const created: Layer[] = items.map((it, idx) => {
-				const c = idx % cols
-				const r = Math.floor(idx / cols)
-				return {
-					id: makeId('layer'),
-					name: it.label,
-					kind: 'svg',
-					visible: true,
-					locked: false,
-					opacity: 1,
-					blendMode: 'normal',
-					x: Math.round(startX + c * cellW + (cellW - itemSize) * 0.5),
-					y: Math.round(startY + r * cellH + (cellH - itemSize) * 0.5),
-					width: itemSize,
-					height: itemSize,
-					scaleX: 1,
-					scaleY: 1,
-					rotation: 0,
-					zDepth: 0.35,
-					groupId,
-					srcDataUrl: proceduralSvgToDataUrl(it.svgMarkup),
-					svgMarkup: it.svgMarkup,
-					proceduralSpec: it.spec,
-					enabledModules: ['procedural'],
-					maskInverted: false,
-					maskFeather: 0,
-					adjustments: { ...DEFAULT_ADJUSTMENTS },
-					perception: {}
-				}
-			})
-			const lastId = created[created.length - 1]?.id ?? doc.selectedLayerId
-			return {
-				...updateActiveDoc(s, (d) =>
-					pushDocHistory(
-						{
-							...d,
-							groups: [...(d.groups ?? []), newGroup],
-							layers: [...d.layers, ...created],
-							selectedLayerId: lastId
-						},
-						`Add Procedural Set (${created.length})`,
-						'layer'
-					)
-				),
-				selectedLayerIds: created.map((l) => l.id),
-				activeTool: 'select',
-				toast: {
-					id: Date.now(),
-					message: `Inserted ${created.length} cohesive ${gen.shortName} layers`,
-					tone: 'success'
-				}
-			}
-		})
-	},
-	applyProceduralMaskToLayer: async (layerId, spec) => {
-		const st = get()
-		const doc = getActiveDocument(st)
-		const target = doc.layers.find((l) => l.id === layerId)
-		if (!target) {
-			st.showToast('Select a layer to mask first', 'info')
-			return
-		}
-		try {
-			const maskDataUrl = await renderProceduralMaskDataUrl(spec, target.width, target.height)
-			set((cur) => ({
-				...updateActiveDoc(cur, (d) =>
-					pushDocHistory(
-						{
-							...d,
-							layers: d.layers.map((l) =>
-								l.id === layerId
-									? {
-											...l,
-											maskDataUrl,
-											maskMode: 'opacity' as const,
-											maskInverted: false,
-											maskDisabled: false
-										}
-									: l
-							)
-						},
-						'Apply Procedural Mask',
-						'mask'
-					)
-				),
-				layerEditTarget: 'mask',
-				toast: {
-					id: Date.now(),
-					message: 'Applied procedural shape as layer mask',
-					tone: 'success'
-				}
-			}))
-		} catch (err) {
-			st.showToast(
-				err instanceof Error ? err.message : 'Failed to rasterize procedural mask',
-				'error'
-			)
-		}
-	},
-	generateProceduralRelightMaps: async (layerId) => {
-		const st = get()
-		const doc = getActiveDocument(st)
-		const target = doc.layers.find((l) => l.id === layerId)
-		if (!target) {
-			st.showToast('Select a procedural or pattern layer first', 'info')
-			return
-		}
-		try {
-			let maps: { depthDataUrl: string; normalDataUrl: string }
-			if (target.patternSpec?.proceduralSpec) {
-				maps = await renderTiledProceduralHeightAndNormalMaps(
-					target.patternSpec,
-					target.width,
-					target.height,
-					{ brandKit: doc.brandKit }
-				)
-			} else if (target.proceduralSpec) {
-				maps = await renderProceduralHeightAndNormalMaps(
-					target.proceduralSpec,
-					target.width,
-					target.height,
-					{ brandKit: doc.brandKit }
-				)
-			} else {
-				st.showToast('Layer has no procedural height-map source', 'info')
-				return
-			}
-			set((cur) => ({
-				...updateActiveDoc(cur, (d) =>
-					pushDocHistory(
-						{
-							...d,
-							relight: { ...d.relight, enabled: true },
-							layers: d.layers.map((l) =>
-								l.id === layerId
-									? {
-											...l,
-											perception: {
-												...l.perception,
-												normalDataUrl: maps.normalDataUrl,
-												depthDataUrl: maps.depthDataUrl
-											}
-										}
-									: l
-							)
-						},
-						'Generate $0 Procedural 3D Maps',
-						'relight'
-					)
-				),
-				toast: {
-					id: Date.now(),
-					message:
-						'Generated $0 pixel-aligned 3D Normals & Depth maps — drag lights in Relight 3D!',
-					tone: 'success'
-				}
-			}))
-		} catch (err) {
-			st.showToast(
-				err instanceof Error ? err.message : 'Failed to build $0 procedural 3D maps',
-				'error'
-			)
-		}
-	},
-	addPatternLayer: (spec, name) => {
-		const id = makeId('layer')
-		set((s) => {
-			const doc = getActiveDocument(s)
-			const layer: Layer = {
-				id,
-				name: name?.trim() || nextNumberedLayerName(doc.layers, 'Pattern'),
-				kind: 'raster',
-				visible: true,
-				locked: false,
-				opacity: 1,
-				blendMode: 'normal',
-				x: 0,
-				y: 0,
-				width: doc.width,
-				height: doc.height,
-				scaleX: 1,
-				scaleY: 1,
-				rotation: 0,
-				zDepth: 0.7,
-				patternSpec: structuredClone(spec),
-				enabledModules: ['pattern'],
-				maskInverted: false,
-				maskFeather: 0,
-				adjustments: { ...DEFAULT_ADJUSTMENTS },
-				perception: {}
-			}
-			return {
-				...updateActiveDoc(s, (d) =>
-					pushDocHistory(
-						{ ...d, layers: [...d.layers, layer], selectedLayerId: id },
-						'Add Pattern Layer',
-						'layer'
-					)
-				),
-				selectedLayerIds: [id],
-				activeTool: 'select',
-				inspectorTab: 'layer',
-				focusedLayerModule: 'pattern',
-				activeOpCard: 'pattern',
-				layerEditTarget: 'content'
-			}
-		})
-		return id
-	},
-	updatePatternLayerSpec: (layerId, patch, commit = false) =>
-		set((s) => {
-			const doc = getActiveDocument(s)
-			const existing = doc.layers.find((l) => l.id === layerId)
-			if (!existing?.patternSpec) return s
-			const nextSpec = {
-				...existing.patternSpec,
-				...patch
-			}
-			return updateActiveDoc(s, (d) => {
-				const nextDoc = {
-					...d,
-					layers: d.layers.map((l) => (l.id === layerId ? { ...l, patternSpec: nextSpec } : l)),
-					modifiedAt: Date.now()
-				}
-				return commit ? pushDocHistory(nextDoc, 'Edit Pattern Layer', 'layer') : nextDoc
-			})
-		}),
-	offsetActiveLayer50: async () => {
-		const st = get()
-		const doc = getActiveDocument(st)
-		const target = doc.layers.find((l) => l.id === doc.selectedLayerId)
-		if (!target) {
-			st.showToast('Select a layer to offset first', 'info')
-			return
-		}
-		if (target.locked) {
-			st.showToast(`"${target.name}" is locked`, 'info')
-			return
-		}
-		try {
-			let srcUrl = target.srcDataUrl
-			if (!srcUrl) {
-				const rendered = await rasterizeLayerToDataUrl(target)
-				srcUrl = rendered?.dataUrl
-			}
-			if (!srcUrl) {
-				st.showToast('Selected layer has no pixels to offset', 'info')
-				return
-			}
-			const shifted = await offsetImageDataUrl50(srcUrl, false)
-			set((cur) => ({
-				...updateActiveDoc(cur, (d) =>
-					pushDocHistory(
-						{
-							...d,
-							layers: d.layers.map((l) =>
-								l.id === target.id
-									? buildRasterizedLayerRecord(l, shifted.dataUrl, shifted.width, shifted.height)
-									: l
-							)
-						},
-						'Offset 50% Wrap',
-						'layer'
-					)
-				),
-				toast: {
-					id: Date.now(),
-					message: 'Shifted layer +50% X/Y — touch up center seams then run again to restore',
-					tone: 'success'
-				}
-			}))
-		} catch (err) {
-			st.showToast(err instanceof Error ? err.message : 'Offset 50% failed', 'error')
-		}
-	},
 	setHasDoodleOverlay: (has) => set({ hasDoodleOverlay: has }),
 	clearDoodle: () =>
 		set((s) => ({ hasDoodleOverlay: false, doodleClearSeq: s.doodleClearSeq + 1 })),
@@ -2723,74 +2205,6 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 		}),
 
 	setOpenRouterBudget: (b) => set({ openRouterBudget: b }),
-
-	undo: () =>
-		set((s) =>
-			updateActiveDoc(s, (doc) => {
-				if (doc.historyIndex <= 0) return doc
-				const nextIdx = doc.historyIndex - 1
-				const snap = getHistoryStateAt(doc, nextIdx)
-				return {
-					...doc,
-					...snap,
-					historyIndex: nextIdx,
-					modifiedAt: Date.now()
-				}
-			})
-		),
-
-	redo: () =>
-		set((s) =>
-			updateActiveDoc(s, (doc) => {
-				if (doc.historyIndex >= doc.history.length - 1) return doc
-				const nextIdx = doc.historyIndex + 1
-				const snap = getHistoryStateAt(doc, nextIdx)
-				return {
-					...doc,
-					...snap,
-					historyIndex: nextIdx,
-					modifiedAt: Date.now()
-				}
-			})
-		),
-
-	jumpToHistory: (index) =>
-		set((s) =>
-			updateActiveDoc(s, (doc) => {
-				if (index < 0 || index >= doc.history.length) return doc
-				const snap = getHistoryStateAt(doc, index)
-				return {
-					...doc,
-					...snap,
-					historyIndex: index,
-					modifiedAt: Date.now()
-				}
-			})
-		),
-
-	openHistoryFeature: (index) =>
-		set((s) => {
-			const curDoc = getActiveDocument(s)
-			if (index < 0 || index >= curDoc.history.length) return {}
-			const op = curDoc.history[index]
-			const target = resolveHistoryOpFeature(op)
-			const snap = getHistoryStateAt(curDoc, index)
-			const nextDock = activateDockPanel(s.dockLayout, target.inspectorTab, { unhideColumn: true })
-			return {
-				...updateActiveDoc(s, (doc) => ({
-					...doc,
-					...snap,
-					historyIndex: index,
-					modifiedAt: Date.now()
-				})),
-				selectedLayerIds: snap.selectedLayerId ? [snap.selectedLayerId] : [],
-				...syncDockDerived(nextDock),
-				inspectorTab: target.inspectorTab,
-				focusedLayerModule: target.moduleId ?? null,
-				activeOpCard: target.opCard ?? null,
-				...(target.aiAction ? { aiAction: target.aiAction } : {})
-			}
-		}),
 
 	addReference: (slot) =>
 		set((s) =>
@@ -2831,16 +2245,49 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 			}))
 		),
 
-	addSwatch: (name, hex) =>
+	addSwatch: (name, hex, isGlobal = false) =>
 		set((s) =>
 			updateActiveDoc(s, (doc) => ({
 				...doc,
 				brandKit: {
 					...doc.brandKit,
-					swatches: [...doc.brandKit.swatches, { id: makeId('sw'), name, hex }]
+					swatches: [
+						...doc.brandKit.swatches,
+						{ id: makeId('sw'), name, hex, ...(isGlobal ? { isGlobal: true } : {}) }
+					]
 				},
 				modifiedAt: Date.now()
 			}))
+		),
+
+	updateSwatch: (id, patch, commit = true) =>
+		set((s) =>
+			updateActiveDoc(s, (doc) => {
+				const target = doc.brandKit.swatches.find((sw) => sw.id === id)
+				if (!target) return doc
+				const nextSwatches = doc.brandKit.swatches.map((sw) =>
+					sw.id === id ? { ...sw, ...patch } : sw
+				)
+				const nextHex = patch.hex ?? target.hex
+				const becameOrIsGlobal =
+					patch.isGlobal !== undefined ? patch.isGlobal : Boolean(target.isGlobal)
+				let nextLayers = doc.layers
+				let changedCount = 0
+				if (becameOrIsGlobal && patch.hex && patch.hex.toLowerCase() !== target.hex.toLowerCase()) {
+					const prop = propagateGlobalSwatchToLayers(doc.layers, id, nextHex)
+					nextLayers = prop.layers
+					changedCount = prop.changedCount
+				}
+				const nextDoc: StudioDocument = {
+					...doc,
+					brandKit: { ...doc.brandKit, swatches: nextSwatches },
+					layers: nextLayers,
+					modifiedAt: Date.now()
+				}
+				return commit && changedCount > 0
+					? pushDocHistory(nextDoc, `Global Swatch (${changedCount})`, 'layer')
+					: nextDoc
+			})
 		),
 
 	removeSwatch: (id) =>
@@ -3012,6 +2459,8 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 	setShootStageMode: (shootStageMode) => set({ shootStageMode }),
 	setShootCompareItemId: (shootCompareItemId) => set({ shootCompareItemId }),
 	setShowClippingZebras: (showClippingZebras) => set({ showClippingZebras }),
+	setRawCompareAsShot: (rawCompareAsShot) => set({ rawCompareAsShot }),
+	setBlendPreview: (blendPreview) => set({ blendPreview }),
 	setPickingWhiteBalance: (pickingWhiteBalance) => set({ pickingWhiteBalance }),
 
 	applyNeutralWhiteBalanceSample: (layerId, hex) =>
@@ -3029,6 +2478,31 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 				...updateActiveDoc(s, (doc) => {
 					const target = doc.layers.find((l) => l.id === layerId)
 					if (!target) return doc
+					if (target.rawSpec) {
+						const curDev = { ...DEFAULT_RAW_DEVELOP, ...target.rawSpec.develop }
+						const solved = solveRawWbFromNeutralSample(r, g, b, curDev.temperatureK, curDev.tint)
+						const nextDoc = {
+							...doc,
+							layers: doc.layers.map((l) =>
+								l.id === layerId && l.rawSpec
+									? {
+											...l,
+											rawSpec: {
+												...l.rawSpec,
+												develop: {
+													...curDev,
+													wbPreset: 'custom' as const,
+													temperatureK: solved.temperatureK,
+													tint: solved.tint
+												}
+											}
+										}
+									: l
+							),
+							modifiedAt: Date.now()
+						}
+						return pushDocHistory(nextDoc, 'RAW: White Balance Pick', 'layer')
+					}
 					const nextTemp = Math.max(
 						-1,
 						Math.min(1, Number((target.adjustments.temperature + dTemp).toFixed(3)))
@@ -3072,428 +2546,11 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 			...(patch.spongeSaturate !== undefined ? { spongeSaturate: patch.spongeSaturate } : {})
 		})),
 
-	// Dual History: Dockable History Panel Actions
-	captureSnapshot: (name, thumbDataUrl) =>
-		set((s) => {
-			const doc = getActiveDocument(s)
-			const baseSnap = snapshotFromDoc(doc)
-			const initialSnaps = ensureInitialSnapshot(
-				doc.snapshots,
-				doc.history.length > 0 ? getHistoryStateAt(doc, 0) : baseSnap
-			)
-			const nextNum = initialSnaps.filter((sn) => !sn.isInitial).length + 1
-			const label = name?.trim() || `Snapshot ${nextNum}`
-			const created = createDocumentSnapshot(baseSnap, label, thumbDataUrl, false)
-			return {
-				...updateActiveDoc(s, (d) => ({
-					...d,
-					snapshots: [...initialSnaps, created]
-				})),
-				toast: { id: Date.now(), message: `Saved "${label}"`, tone: 'success' }
-			}
-		}),
-
-	renameSnapshot: (snapshotId, name) =>
-		set((s) => {
-			const trimmed = name.trim()
-			if (!trimmed) return {}
-			return updateActiveDoc(s, (d) => ({
-				...d,
-				snapshots: (d.snapshots ?? []).map((sn) =>
-					sn.id === snapshotId ? { ...sn, name: trimmed } : sn
-				)
-			}))
-		}),
-
-	deleteSnapshot: (snapshotId) =>
-		set((s) => ({
-			...(s.compareSnapshotId === snapshotId
-				? { compareSnapshotId: null, wipeEnabled: false }
-				: {}),
-			...updateActiveDoc(s, (d) => ({
-				...d,
-				snapshots: (d.snapshots ?? []).filter((sn) => sn.id !== snapshotId || sn.isInitial)
-			}))
-		})),
-
-	restoreSnapshot: (snapshotId) =>
-		set((s) => {
-			const doc = getActiveDocument(s)
-			const snaps = ensureInitialSnapshot(
-				doc.snapshots,
-				doc.history.length > 0 ? getHistoryStateAt(doc, 0) : snapshotFromDoc(doc)
-			)
-			const target = snaps.find((sn) => sn.id === snapshotId)
-			if (!target) return {}
-			const snap = target.snapshot
-			return {
-				...updateActiveDoc(s, (d) => {
-					const restoredDoc: StudioDocument = {
-						...d,
-						...snap,
-						snapshots: snaps,
-						timeline:
-							snap.timeline ?? ensureDocumentTimeline({ ...d, ...snap, timeline: undefined })
-					}
-					return pushDocHistory(restoredDoc, `Restore: ${target.name}`, 'layer', undefined, {
-						skipTimelineCapture: true
-					})
-				}),
-				selectedLayerIds: snap.selectedLayerId ? [snap.selectedLayerId] : [],
-				toast: { id: Date.now(), message: `Restored "${target.name}"`, tone: 'info' }
-			}
-		}),
-
-	setCompareSnapshot: (snapshotId) =>
-		set((s) => {
-			if (!snapshotId || s.compareSnapshotId === snapshotId) {
-				return {
-					compareSnapshotId: null,
-					wipeEnabled: s.wipeMode === 'history' ? false : s.wipeEnabled
-				}
-			}
-			return {
-				compareSnapshotId: snapshotId,
-				wipeMode: 'history',
-				wipeEnabled: true
-			}
-		}),
-
-	branchHistoryStateToNewDoc: (target) =>
-		set((s) => {
-			const doc = getActiveDocument(s)
-			let snap: DocumentContentSnapshot | null = null
-			let suffix = 'Branch'
-			if (target.kind === 'history') {
-				if (target.index < 0 || target.index >= doc.history.length) return {}
-				snap = getHistoryStateAt(doc, target.index)
-				suffix = doc.history[target.index]?.label ?? `Step ${target.index + 1}`
-			} else {
-				const snaps = ensureInitialSnapshot(
-					doc.snapshots,
-					doc.history.length > 0 ? getHistoryStateAt(doc, 0) : snapshotFromDoc(doc)
-				)
-				const found = snaps.find((sn) => sn.id === target.snapshotId)
-				if (!found) return {}
-				snap = found.snapshot
-				suffix = found.name
-			}
-			if (!snap) return {}
-
-			const branchId = detId('doc', `${doc.name}-branch-${Date.now()}`)
-			const branchName = `${doc.name} · ${suffix}`.slice(0, 48)
-			const cleanSnap = structuredClone(snap)
-			const branchTimeline =
-				cleanSnap.timeline ?? ensureDocumentTimeline({ ...doc, ...cleanSnap, timeline: undefined })
-			const branchDoc: StudioDocument = {
-				...structuredClone(doc),
-				...cleanSnap,
-				id: branchId,
-				name: branchName,
-				sourceFileName: undefined,
-				lastSavedAt: undefined,
-				timeline: { ...branchTimeline, editingFeatureId: null, ephemeralRollback: false },
-				snapshots: [createDocumentSnapshot(cleanSnap, 'Initial State', undefined, true)],
-				history: [
-					{
-						id: makeId('op'),
-						label: `Branched (${suffix})`,
-						kind: 'create',
-						timestamp: new Date().toISOString(),
-						snapshot: { ...cleanSnap, timeline: branchTimeline }
-					}
-				],
-				historyIndex: 0,
-				modifiedAt: Date.now()
-			}
-
-			const idx = s.documents.findIndex((d) => d.id === doc.id)
-			const nextDocs =
-				idx >= 0
-					? [...s.documents.slice(0, idx + 1), branchDoc, ...s.documents.slice(idx + 1)]
-					: [...s.documents, branchDoc]
-			return {
-				documents: nextDocs,
-				activeDocId: branchId,
-				viewportLayout: syncLayoutWithDocuments(
-					s.viewportLayout,
-					nextDocs.map((d) => d.id),
-					branchId
-				),
-				selectedLayerIds: branchDoc.selectedLayerId ? [branchDoc.selectedLayerId] : [],
-				selectedLightId: branchDoc.relight.lights[0]?.id ?? null,
-				compareSnapshotId: null,
-				timelinePlaying: false,
-				fitRequestSeq: s.fitRequestSeq + 1,
-				toast: { id: Date.now(), message: `Branched into "${branchName}"`, tone: 'success' }
-			}
-		}),
-
-	clearUndoHistory: () =>
-		set((s) => ({
-			...updateActiveDoc(s, (doc) => {
-				const curSnap = snapshotFromDoc(doc)
-				const snaps = ensureInitialSnapshot(doc.snapshots, curSnap)
-				return {
-					...doc,
-					snapshots: snaps,
-					history: [
-						{
-							id: makeId('op'),
-							label: 'History Checkpoint',
-							kind: 'create',
-							timestamp: new Date().toISOString(),
-							snapshot: curSnap
-						}
-					],
-					historyIndex: 0
-				}
-			}),
-			toast: { id: Date.now(), message: 'Cleared undo history (timeline preserved)', tone: 'info' }
-		})),
-
-	// Dual History: Fusion 360 Procedural Feature Timeline Actions
-	setTimelineScopeFilter: (timelineScopeFilter) => set({ timelineScopeFilter }),
-	setTimelineSelectedFeatureIds: (timelineSelectedFeatureIds) =>
-		set({ timelineSelectedFeatureIds }),
-	setTimelinePlaying: (timelinePlaying) => set({ timelinePlaying }),
-	setHoveredTimelineFeatureId: (hoveredTimelineFeatureId) => set({ hoveredTimelineFeatureId }),
-
-	setTimelineRollbackIndex: (index) =>
-		set((s) =>
-			updateActiveDoc(s, (doc) => {
-				const tl = ensureDocumentTimeline(doc)
-				const clamped = Math.max(0, Math.min(tl.features.length, Math.round(index)))
-				if (clamped === tl.rollbackIndex && doc.timeline) return doc
-				const nextTl = {
-					...tl,
-					rollbackIndex: clamped,
-					editingFeatureId: null,
-					ephemeralRollback: true
-				}
-				const evaluated = evaluateProceduralTimeline(nextTl)
-				return {
-					...doc,
-					...evaluated,
-					timeline: nextTl
-				}
-			})
-		),
-
-	beginEditTimelineFeature: (featureId) =>
-		set((s) => {
-			const doc = getActiveDocument(s)
-			const tl = ensureDocumentTimeline(doc)
-			const idx = tl.features.findIndex((f) => f.id === featureId)
-			if (idx < 0) return {}
-			const feat = tl.features[idx]!
-			const target = resolveHistoryOpFeature({ kind: feat.iconKind, label: feat.label })
-			const nextDock = activateDockPanel(s.dockLayout, target.inspectorTab, {
-				unhideColumn: true
-			})
-			const nextTl = { ...tl, editingFeatureId: featureId }
-			const nextSelId =
-				feat.targetLayerId && doc.layers.some((l) => l.id === feat.targetLayerId)
-					? feat.targetLayerId
-					: doc.selectedLayerId
-			return {
-				...updateActiveDoc(s, (d) => ({
-					...d,
-					selectedLayerId: nextSelId,
-					timeline: nextTl
-				})),
-				selectedLayerIds: nextSelId ? [nextSelId] : s.selectedLayerIds,
-				...syncDockDerived(nextDock),
-				inspectorTab: target.inspectorTab,
-				focusedLayerModule: target.moduleId ?? null,
-				activeOpCard: target.opCard ?? null,
-				...(target.aiAction ? { aiAction: target.aiAction } : {}),
-				timelineSelectedFeatureIds: [featureId]
-			}
-		}),
-
-	endEditTimelineFeature: () =>
-		set((s) => ({
-			...updateActiveDoc(s, (doc) => {
-				if (!doc.timeline?.editingFeatureId) return doc
-				return {
-					...doc,
-					timeline: { ...doc.timeline, editingFeatureId: null }
-				}
-			}),
-			activeOpCard: null
-		})),
-
-	toggleTimelineFeatureSuppressed: (featureId) =>
-		set((s) =>
-			updateActiveDoc(s, (doc) => {
-				const tl = ensureDocumentTimeline(doc)
-				const feat = tl.features.find((f) => f.id === featureId)
-				if (!feat) return doc
-				const nextTl = toggleTimelineFeatureSuppressedPure(tl, featureId)
-				const evaluated = evaluateProceduralTimeline(nextTl)
-				return pushDocHistory(
-					{ ...doc, ...evaluated, timeline: nextTl },
-					`${feat.suppressed ? 'Unsuppress' : 'Suppress'}: ${feat.label}`,
-					'layer',
-					undefined,
-					{ skipTimelineCapture: true }
-				)
-			})
-		),
-
-	reorderTimelineFeature: (fromIdx, toIdx) =>
-		set((s) => {
-			const doc = getActiveDocument(s)
-			const tl = ensureDocumentTimeline(doc)
-			const res = reorderTimelineFeaturePure(tl, fromIdx, toIdx)
-			if (!res.ok) {
-				return {
-					toast: {
-						id: Date.now(),
-						message: res.reason ?? 'Cannot reorder across layer dependency',
-						tone: 'error'
-					}
-				}
-			}
-			const moved = res.timeline.features[toIdx]
-			const evaluated = evaluateProceduralTimeline(res.timeline)
-			return {
-				...updateActiveDoc(s, (d) =>
-					pushDocHistory(
-						{ ...d, ...evaluated, timeline: res.timeline },
-						`Reorder Feature: ${moved?.label ?? 'Feature'}`,
-						'layer',
-						undefined,
-						{ skipTimelineCapture: true }
-					)
-				)
-			}
-		}),
-
-	deleteTimelineFeature: (featureId) =>
-		set((s) => {
-			const doc = getActiveDocument(s)
-			const tl = ensureDocumentTimeline(doc)
-			const target = tl.features.find((f) => f.id === featureId)
-			if (!target) return {}
-			const { timeline: nextTl, removedCount } = deleteTimelineFeaturePure(tl, featureId)
-			const evaluated = evaluateProceduralTimeline(nextTl)
-			return {
-				...updateActiveDoc(s, (d) =>
-					pushDocHistory(
-						{ ...d, ...evaluated, timeline: nextTl },
-						`Delete Feature: ${target.label}`,
-						'layer',
-						undefined,
-						{ skipTimelineCapture: true }
-					)
-				),
-				selectedLayerIds: evaluated.selectedLayerId ? [evaluated.selectedLayerId] : [],
-				timelineSelectedFeatureIds: [],
-				toast: {
-					id: Date.now(),
-					message:
-						removedCount > 1
-							? `Deleted "${target.label}" and ${removedCount - 1} dependent feature${removedCount - 1 === 1 ? '' : 's'}`
-							: `Deleted feature "${target.label}"`,
-					tone: 'info'
-				}
-			}
-		}),
-
-	renameTimelineFeature: (featureId, label) =>
-		set((s) =>
-			updateActiveDoc(s, (doc) => {
-				const tl = ensureDocumentTimeline(doc)
-				const nextTl = renameTimelineFeaturePure(tl, featureId, label)
-				return { ...doc, timeline: nextTl }
-			})
-		),
-
-	groupTimelineFeatures: (featureIds, name) =>
-		set((s) =>
-			updateActiveDoc(s, (doc) => {
-				const tl = ensureDocumentTimeline(doc)
-				const nextTl = groupTimelineFeaturesPure(tl, featureIds, name)
-				return pushDocHistory(
-					{ ...doc, timeline: nextTl },
-					`Group ${featureIds.length} Features`,
-					'layer',
-					undefined,
-					{ skipTimelineCapture: true }
-				)
-			})
-		),
-
-	ungroupTimelineGroup: (groupId) =>
-		set((s) =>
-			updateActiveDoc(s, (doc) => {
-				const tl = ensureDocumentTimeline(doc)
-				const nextTl = ungroupTimelineGroupPure(tl, groupId)
-				return pushDocHistory(
-					{ ...doc, timeline: nextTl },
-					'Ungroup Features',
-					'layer',
-					undefined,
-					{ skipTimelineCapture: true }
-				)
-			})
-		),
-
-	toggleTimelineGroupCollapsed: (groupId) =>
-		set((s) =>
-			updateActiveDoc(s, (doc) => {
-				const tl = ensureDocumentTimeline(doc)
-				return { ...doc, timeline: toggleTimelineGroupCollapsedPure(tl, groupId) }
-			})
-		),
-
-	rerunStaleAiFeature: async (featureId) => {
-		const st = get()
-		const doc = getActiveDocument(st)
-		const tl = ensureDocumentTimeline(doc)
-		const feat = tl.features.find((f) => f.id === featureId)
-		if (!feat || feat.kind !== 'ai-checkpoint' || !feat.aiMeta) return
-
-		// Explicitly re-run via executeAiAction only when user triggers it
-		const meta = feat.aiMeta
-		const action = meta.action
-		if (
-			action === 'albedo' ||
-			action === 'roughness' ||
-			action === 'metallic' ||
-			action === 'ao' ||
-			action === 'emissive'
-		) {
-			const targetId = feat.dependsOnLayerIds?.[0] ?? feat.targetLayerId ?? doc.selectedLayerId
-			if (targetId) {
-				await st.generatePbrMap(targetId, action, meta.resolution ?? st.settings.defaultResolution)
-			}
-		} else {
-			await st.executeAiAction({
-				action: action === 'relight-polish' ? 'edit' : action,
-				prompt: meta.prompt,
-				resolution: meta.resolution ?? st.settings.defaultResolution,
-				aspectRatio: doc.aspectRatio,
-				transparent: true,
-				effort: st.settings.defaultEffort,
-				webSearch: false,
-				continueConversation: false,
-				bytePreserveMask: true
-			})
-		}
-
-		// Clear stale indicator on the original checkpoint if still present
-		set((cur) =>
-			updateActiveDoc(cur, (d) => {
-				if (!d.timeline) return d
-				return { ...d, timeline: clearFeatureStaleFlag(d.timeline, featureId) }
-			})
-		)
-	},
-
 	...createLayerSlice(set, get, store),
 	...createRelightSlice(set, get, store),
-	...createAiSlice(set, get, store)
+	...createAiSlice(set, get, store),
+	...createFilterAndFillSlice(set, get, store),
+	...createSelectionAndCropSlice(set, get, store),
+	...createProceduralAndPatternSlice(set, get, store),
+	...createHistorySlice(set, get, store)
 }))

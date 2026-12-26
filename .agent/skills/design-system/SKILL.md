@@ -23,7 +23,7 @@ Authoritative specification for ImageLab's visual language, W3C tokens, studio-d
 ## 1. Brand Identity & Core Invariants
 
 1. **Dual-Atelier Surface Philosophy (Warm Neutrals Only):**
-   - **Light Mode (Default — `Atelier Papier Écru`):** Warm archival paper surfaces (`#e5ded4` canvas well -> `#ede7de` app bar -> `#f4efe8` toolbars -> `#f9f6f1` panels -> `#ffffff` elevated inputs/pills) with deep espresso ink (`#221b16`).
+   - **Light Mode (Default — `Atelier Papier Écru`):** Soft, glare-free warm archival paper surfaces (`#e0d9ce` canvas well -> `#e9e2d7` app bar -> `#eee8de` toolbars -> `#f2ece3` panels -> `#f8f4ed` cards/inputs/pills, never stark `#ffffff`) with deep espresso ink (`#251e18`).
    - **Dark Mode (`Atelier Darkroom Espresso`):** Warm roasted umber/espresso surfaces (`#130f0c` canvas well -> `#17120f` app bar -> `#1b1511` toolbars -> `#201815` panels -> `#261d18` cards) with warm ivory ink (`#f0e7de`).
 2. **Single Unified Brand Accent (`#c4681e` — Burnished Copper):**
    - `--ds-accent` is **identical in both Light and Dark modes** (`#c4681e`).
@@ -47,18 +47,18 @@ Authoritative specification for ImageLab's visual language, W3C tokens, studio-d
 
 | Semantic Token        | Light (`Atelier Papier Écru`) | Dark (`Atelier Darkroom`) | Usage                                               |
 | :-------------------- | :---------------------------- | :------------------------ | :-------------------------------------------------- |
-| `--ds-canvas-well`    | `#e5ded4`                     | `#130f0c`                 | Artboard backdrop & recessed segmented trays        |
-| `--ds-app-bar`        | `#ede7de`                     | `#17120f`                 | Top `36px` `AppBar`                                 |
-| `--ds-toolbar`        | `#f4efe8`                     | `#1b1511`                 | `ActionBar`, `ToolRail`, `BottomBar`                |
-| `--ds-panel`          | `#f9f6f1`                     | `#201815`                 | `LayersPanel` & `InspectorPanel` floating shells    |
-| `--ds-surface`        | `#ffffff`                     | `#261d18`                 | Cards, inputs, active segmented pill, `<dialog>`    |
-| `--ds-elevated`       | `#eee8df`                     | `#2f241d`                 | Secondary surfaces & subtle badges                  |
-| `--ds-hover`          | `#e6dfd4`                     | `#382b22`                 | Hover state for chrome buttons & rows               |
-| `--ds-border-subtle`  | `#dad1c5`                     | `#342820`                 | Hairline dividers & card borders                    |
-| `--ds-border-strong`  | `#b0a394`                     | `#524034`                 | Interactive borders, scrollbar thumbs, dialogs      |
-| `--ds-text-primary`   | `#221b16`                     | `#f0e7de`                 | Primary labels & active headings                    |
-| `--ds-text-secondary` | `#5e5248`                     | `#a8988a`                 | Secondary labels & inactive tab text                |
-| `--ds-text-muted`     | `#887b6f`                     | `#7c6d61`                 | Micro hints, `px` coordinates, timestamps           |
+| `--ds-canvas-well`    | `#e0d9ce`                     | `#130f0c`                 | Artboard backdrop & recessed segmented trays        |
+| `--ds-app-bar`        | `#e9e2d7`                     | `#17120f`                 | Top `36px` `AppBar`                                 |
+| `--ds-toolbar`        | `#eee8de`                     | `#1b1511`                 | `ToolOptionsBar`, `ToolRail`, `BottomBar`           |
+| `--ds-panel`          | `#f2ece3`                     | `#201815`                 | `LayersPanel` & `InspectorPanel` floating shells    |
+| `--ds-surface`        | `#f8f4ed`                     | `#261d18`                 | Cards, inputs, active segmented pill, `<dialog>`    |
+| `--ds-elevated`       | `#e7e0d4`                     | `#2f241d`                 | Secondary surfaces & subtle badges                  |
+| `--ds-hover`          | `#ded6c8`                     | `#382b22`                 | Hover state for chrome buttons & rows               |
+| `--ds-border-subtle`  | `#d4cabd`                     | `#342820`                 | Hairline dividers & card borders                    |
+| `--ds-border-strong`  | `#b2a493`                     | `#524034`                 | Interactive borders, scrollbar thumbs, dialogs      |
+| `--ds-text-primary`   | `#251e18`                     | `#f0e7de`                 | Primary labels & active headings                    |
+| `--ds-text-secondary` | `#594d43`                     | `#a8988a`                 | Secondary labels & inactive tab text                |
+| `--ds-text-muted`     | `#75685c`                     | `#7c6d61`                 | Micro hints, `px` coordinates, timestamps           |
 | `--ds-accent`         | `#c4681e`                     | `#c4681e`                 | Primary CTA, active tool, sliders, selection gizmos |
 | `--ds-accent-ink`     | `#9a4c11`                     | `#e58e45`                 | High-contrast small copper text & locked indicators |
 | `--ds-danger`         | `#b42318`                     | `#e05a47`                 | Destructive actions & error banners only            |
@@ -93,7 +93,8 @@ Authoritative specification for ImageLab's visual language, W3C tokens, studio-d
 
 - **Buttons:** `.ds-btn` + `.ds-btn-primary` | `.ds-btn-secondary` | `.ds-btn-ghost` | `.ds-btn-danger` (hover/active derived via `color-mix(in srgb, ...)`).
 - **Icon Button & Chrome Toggle:** `.ds-icon-button` (`26×26px` bordered icon action) and `.ds-chrome-toggle` (`26×26px` subtle panel/chrome toggle whose `aria-pressed="true"` elevates to `--ds-surface` instead of loud accent fill).
-- **Segmented Controls:** `.ds-segmented` (`--ds-canvas-well` sunken tray) + `.ds-segmented-btn` (`aria-pressed="true"` / `aria-selected="true"` / `.is-active` -> `--ds-surface` + `--ds-shadow-xs`).
+- **Segmented Controls:** `.ds-segmented` (`--ds-canvas-well` sunken tray) + `.ds-segmented-btn` (`aria-pressed="true"` / `aria-selected="true"` / `.is-active` -> `--ds-glass-sheen`, `--ds-glass-border`, `--ds-glass-specular-strong`, `--ds-shadow-xs`).
+- **Tactile Atelier Glass Primitives (Restrained Specular Bevel, No Blur Spam):** `.ds-glass-cap` (key pills/controls), `.ds-glass-tab` & `.ds-glass-tab-muted` (grounded `rounded-t-[6px]` folder tabs with **no orange bar on top**), and `.ds-glass-active-row` (soft translucent copper wash for the active layer row). Keep secondary strips and outer rails matte so glass caps stand out naturally; reserve `backdrop-filter: blur()` strictly for floating overlays and `dialog::backdrop`.
 - **Range Sliders & Checkboxes:** Global studio-density `input[type='range']` (`4px` rounded track, `12px` circular `--ds-accent` thumb with `--ds-surface` rim) and `accent-color: var(--ds-accent)` checkboxes. Always pair sliders with `min-w-0 flex-1` and `.font-mono-num` readouts.
 - **Selects (`select`, `.ds-select`):** Progressive `@supports (appearance: base-select)` enhancement for `::picker(select)` dropdowns with clean native fallback.
 - **Badges, Tooltips & Parametric Timeline:**
@@ -114,7 +115,7 @@ Authoritative specification for ImageLab's visual language, W3C tokens, studio-d
 
 ## 6. Accessibility & Contrast Gates
 
-- `:focus-visible` outline (`2px solid var(--ds-accent)`, `2px` offset) on every interactive control.
+- **No Orange Active/Focus Chrome Borders:** Use tonal fills (`bg-accent-soft` + `border-transparent` + `text-accent-ink`) for active buttons, pills, tabs, chips, and toggles, and neutral `--ds-border-strong` for selected cards, thumbnails, inputs, and split panes. Keep keyboard `:focus-visible` as a subtle warm-neutral hairline (`1px solid color-mix(in srgb, var(--ds-text-secondary) 52%, transparent)`), and ring only the slider thumb (never a rectangle around `input[type='range']`). Reserve `--ds-accent` borders strictly for canvas geometry gizmos, crop/AF reticles, and transient drag-drop targets.
 - `@media (forced-colors: active)` and `@media (pointer: coarse)` (`40×40px` touch targets) preserved in `src/styles/global.css`.
 - Verify WCAG AA contrast (`>= 4.5:1` for text, `>= 3:1` for UI controls/borders) in both `Atelier Papier Écru` (Light) and `Atelier Darkroom Espresso` (Dark) whenever adjusting tokens.
 

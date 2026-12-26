@@ -17,6 +17,7 @@ export type RelightSlice = Pick<
 	| 'removeLight'
 	| 'duplicateLight'
 	| 'applyLightingPreset'
+	| 'applyCustomRelightSettings'
 	| 'updateDepthFx'
 >
 
@@ -129,12 +130,12 @@ export const createRelightSlice: StudioSliceCreator<RelightSlice> = (set) => ({
 					enabled: true,
 					kind: 'point',
 					x: 0.5,
-					y: 0.35,
-					z: 0.5,
-					color: '#ffffff',
-					intensity: 1.4,
-					radius: 1.2,
-					specular: 1.0
+					y: 0.32,
+					z: 0.72,
+					color: '#fff4e6',
+					intensity: 1.15,
+					radius: 1.75,
+					specular: 0
 				}
 				return pushDocHistory(
 					{
@@ -160,11 +161,11 @@ export const createRelightSlice: StudioSliceCreator<RelightSlice> = (set) => ({
 					kind: 'point',
 					x: Number(Math.min(1.25, Math.max(-0.25, nx)).toFixed(3)),
 					y: Number(Math.min(1.25, Math.max(-0.25, ny)).toFixed(3)),
-					z: 0.5,
-					color: '#ffffff',
-					intensity: 1.5,
-					radius: 1.25,
-					specular: 1.0
+					z: 0.72,
+					color: '#fff4e6',
+					intensity: 1.15,
+					radius: 1.75,
+					specular: 0
 				}
 				return pushDocHistory(
 					{
@@ -250,62 +251,62 @@ export const createRelightSlice: StudioSliceCreator<RelightSlice> = (set) => ({
 					nextRelight = defaultRelight(true)
 				} else if (preset === 'golden') {
 					nextRelight = {
-						enabled: true,
-						ambientIntensity: 0.32,
-						ambientColor: '#4c382c',
-						roughness: 0.32,
-						normalStrength: 1.1,
-						bumpFromDepth: false,
+						...defaultRelight(true),
+						ambientIntensity: 0.38,
+						ambientColor: '#665042',
+						roughness: 0.74,
+						normalStrength: 0.9,
+						toneMapper: 'pbr-neutral',
 						lights: [
 							{
 								id: 'light-sun',
 								name: 'Golden Sun',
 								enabled: true,
 								kind: 'point',
-								x: 0.16,
-								y: 0.28,
-								z: 0.55,
-								color: '#ffb454',
-								intensity: 2.1,
-								radius: 1.5,
-								specular: 1.2
+								x: 0.18,
+								y: 0.26,
+								z: 0.72,
+								color: '#ffc685',
+								intensity: 1.45,
+								radius: 1.85,
+								specular: 0
 							},
 							{
 								id: 'light-sky',
 								name: 'Sky Fill',
 								enabled: true,
-								kind: 'rim',
+								kind: 'directional',
 								x: 0.85,
-								y: 0.2,
-								z: 0.45,
-								color: '#80bfff',
-								intensity: 0.9,
-								radius: 1.4,
-								specular: 0.5
+								y: 0.22,
+								z: 0.82,
+								color: '#aacbf2',
+								intensity: 0.45,
+								radius: 1.6,
+								specular: 0
 							}
 						]
 					}
 				} else if (preset === 'cyber') {
 					nextRelight = {
-						enabled: true,
-						ambientIntensity: 0.18,
-						ambientColor: '#12202c',
-						roughness: 0.2,
-						normalStrength: 1.25,
-						bumpFromDepth: false,
+						...defaultRelight(true),
+						ambientIntensity: 0.22,
+						ambientColor: '#16242f',
+						roughness: 0.44,
+						normalStrength: 1.15,
+						toneMapper: 'agx',
 						lights: [
 							{
 								id: 'light-cyan',
-								name: 'Cyan Rim',
+								name: 'Teal Rim',
 								enabled: true,
 								kind: 'rim',
 								x: 0.14,
 								y: 0.32,
-								z: 0.35,
-								color: '#22d3ee',
-								intensity: 2.2,
-								radius: 1.35,
-								specular: 1.4
+								z: 0.42,
+								color: '#2dd4bf',
+								intensity: 1.75,
+								radius: 1.45,
+								specular: 0.2
 							},
 							{
 								id: 'light-amber',
@@ -314,22 +315,22 @@ export const createRelightSlice: StudioSliceCreator<RelightSlice> = (set) => ({
 								kind: 'point',
 								x: 0.84,
 								y: 0.42,
-								z: 0.42,
+								z: 0.5,
 								color: '#f59e0b',
-								intensity: 2.0,
-								radius: 1.35,
-								specular: 1.3
+								intensity: 1.6,
+								radius: 1.5,
+								specular: 0.15
 							}
 						]
 					}
 				} else if (preset === 'noir') {
 					nextRelight = {
-						enabled: true,
-						ambientIntensity: 0.12,
+						...defaultRelight(true),
+						ambientIntensity: 0.14,
 						ambientColor: '#1b1d22',
-						roughness: 0.25,
-						normalStrength: 1.35,
-						bumpFromDepth: false,
+						roughness: 0.62,
+						normalStrength: 1.2,
+						toneMapper: 'agx',
 						lights: [
 							{
 								id: 'light-noir',
@@ -337,12 +338,12 @@ export const createRelightSlice: StudioSliceCreator<RelightSlice> = (set) => ({
 								enabled: true,
 								kind: 'point',
 								x: 0.22,
-								y: 0.15,
-								z: 0.42,
-								color: '#f5f5f5',
-								intensity: 2.4,
-								radius: 1.0,
-								specular: 1.5
+								y: 0.16,
+								z: 0.52,
+								color: '#f5f2ed',
+								intensity: 1.9,
+								radius: 1.15,
+								specular: 0
 							}
 						]
 					}
@@ -351,6 +352,24 @@ export const createRelightSlice: StudioSliceCreator<RelightSlice> = (set) => ({
 				}
 				nextSelected = nextRelight.lights[0]?.id ?? null
 				return pushDocHistory({ ...doc, relight: nextRelight }, `Preset: ${preset}`, 'relight')
+			})
+			return { ...res, selectedLightId: nextSelected }
+		}),
+
+	applyCustomRelightSettings: (relight, label) =>
+		set((s) => {
+			let nextSelected: string | null = null
+			const res = updateActiveDoc(s, (doc) => {
+				const cloned: RelightSettings = {
+					...relight,
+					lights: relight.lights.map((l) => {
+						const copy = { ...l }
+						delete copy.affectedLayerIds
+						return copy
+					})
+				}
+				nextSelected = cloned.lights[0]?.id ?? null
+				return pushDocHistory({ ...doc, relight: cloned }, `Preset: ${label}`, 'relight')
 			})
 			return { ...res, selectedLightId: nextSelected }
 		}),

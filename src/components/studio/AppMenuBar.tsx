@@ -7,6 +7,14 @@ import { Check, ChevronRight } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { requestStudioConfirm } from '../../lib/confirmDialog'
 import { isDockPanelVisible, type DockWorkspacePresetId } from '../../lib/dockLayout'
+import {
+	FILTER_CATEGORIES,
+	getFilterCatalogEntry,
+	getFiltersByCategory,
+	type LayerFilterId
+} from '../../lib/filterCatalog'
+import { FX_CATALOG } from '../../lib/layerFx/fxSchema'
+import { readLayerClipboardFromStorage } from '../../lib/layerClipboard'
 import { ACTIVE_WORKFLOW_PERSONAS, WORKFLOW_CONFIGS } from '../../lib/toolRegistry'
 import { getPaneActiveTab } from '../../lib/viewportLayout'
 import { useT } from '../../lib/i18n'
@@ -21,7 +29,7 @@ import { getActiveDocument, useStudioStore } from '../../store/studioStore'
 import { MARQUEE_SHAPES } from './toolVariants'
 import { getActiveCompositor, matchViewportCameras, stepActiveViewportZoom } from './Viewport'
 
-type MenuId = 'file' | 'edit' | 'image' | 'layer' | 'select' | 'filter' | 'window' | 'help'
+type MenuId = 'file' | 'edit' | 'image' | 'layer' | 'select' | 'filter' | 'window'
 
 type MenuEntry =
 	| { kind: 'separator'; id: string }
@@ -62,8 +70,7 @@ const MENU_ORDER: readonly MenuId[] = [
 	'layer',
 	'select',
 	'filter',
-	'window',
-	'help'
+	'window'
 ]
 
 export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenuBarProps) {
@@ -107,7 +114,6 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 	const offsetActiveLayer50 = useStudioStore((s) => s.offsetActiveLayer50)
 	const setSettingsOpen = useStudioStore((s) => s.setSettingsOpen)
 	const setShortcutsOpen = useStudioStore((s) => s.setShortcutsOpen)
-	const setAboutOpen = useStudioStore((s) => s.setAboutOpen)
 	const initDemo = useStudioStore((s) => s.initDemo)
 	const replaceWithDemo = useStudioStore((s) => s.replaceWithDemo)
 	const duplicateDocument = useStudioStore((s) => s.duplicateDocument)
@@ -145,6 +151,51 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 	const selectSubjectLocal = useStudioStore((s) => s.selectSubjectLocal)
 	const selectionOverlayTint = useStudioStore((s) => s.selectionOverlayTint)
 	const setSelectionOverlayTint = useStudioStore((s) => s.setSelectionOverlayTint)
+	const rulersVisible = useStudioStore((s) => s.rulersVisible)
+	const extrasVisible = useStudioStore((s) => s.extrasVisible)
+	const guidesVisible = useStudioStore((s) => s.guidesVisible)
+	const pixelGridVisible = useStudioStore((s) => s.pixelGridVisible)
+	const outlineView = useStudioStore((s) => s.outlineView)
+	const pixelPreview = useStudioStore((s) => s.pixelPreview)
+	const makeCompoundPath = useStudioStore((s) => s.makeCompoundPath)
+	const releaseCompoundPath = useStudioStore((s) => s.releaseCompoundPath)
+	const makeVectorClippingMask = useStudioStore((s) => s.makeVectorClippingMask)
+	const releaseVectorClippingMask = useStudioStore((s) => s.releaseVectorClippingMask)
+	const expandCompoundShape = useStudioStore((s) => s.expandCompoundShape)
+	const addVectorMask = useStudioStore((s) => s.addVectorMask)
+	const removeLayerVectorMask = useStudioStore((s) => s.removeLayerVectorMask)
+	const cleanupDocumentVectorPaths = useStudioStore((s) => s.cleanupDocumentVectorPaths)
+	const toggleWidthTool = useStudioStore((s) => s.toggleWidthTool)
+	const setOffsetPathDialogOpen = useStudioStore((s) => s.setOffsetPathDialogOpen)
+	const setRecolorDialogOpen = useStudioStore((s) => s.setRecolorDialogOpen)
+	const outlineLayerStroke = useStudioStore((s) => s.outlineLayerStroke)
+	const expandLayerAppearance = useStudioStore((s) => s.expandLayerAppearance)
+	const toggleVectorMeshMode = useStudioStore((s) => s.toggleVectorMeshMode)
+	const toggleLivePaintActive = useStudioStore((s) => s.toggleLivePaintActive)
+	const makeVectorBlend = useStudioStore((s) => s.makeVectorBlend)
+	const expandVectorBlend = useStudioStore((s) => s.expandVectorBlend)
+	const makeVectorIntertwine = useStudioStore((s) => s.makeVectorIntertwine)
+	const releaseVectorIntertwine = useStudioStore((s) => s.releaseVectorIntertwine)
+	const setImageTracePanelOpen = useStudioStore((s) => s.setImageTracePanelOpen)
+	const setSymbolsPanelOpen = useStudioStore((s) => s.setSymbolsPanelOpen)
+	const createTextLayerOutlines = useStudioStore((s) => s.createTextLayerOutlines)
+	const attachSelectedShapeAsTextPath = useStudioStore((s) => s.attachSelectedShapeAsTextPath)
+	const saveLayerAsSymbol = useStudioStore((s) => s.saveLayerAsSymbol)
+	const addArtboard = useStudioStore((s) => s.addArtboard)
+	const togglePerspectiveGrid = useStudioStore((s) => s.togglePerspectiveGrid)
+	const projectSelectedToPerspectivePlane = useStudioStore(
+		(s) => s.projectSelectedToPerspectivePlane
+	)
+	const setGraphDataPanelOpen = useStudioStore((s) => s.setGraphDataPanelOpen)
+	const setTransformEachDialogOpen = useStudioStore((s) => s.setTransformEachDialogOpen)
+	const snapEnabled = useStudioStore((s) => s.snapEnabled)
+	const toggleRulers = useStudioStore((s) => s.toggleRulers)
+	const toggleExtras = useStudioStore((s) => s.toggleExtras)
+	const toggleGuides = useStudioStore((s) => s.toggleGuides)
+	const togglePixelGrid = useStudioStore((s) => s.togglePixelGrid)
+	const toggleOutlineView = useStudioStore((s) => s.toggleOutlineView)
+	const togglePixelPreview = useStudioStore((s) => s.togglePixelPreview)
+	const setSnapEnabled = useStudioStore((s) => s.setSnapEnabled)
 	const flipLayers = useStudioStore((s) => s.flipLayers)
 	const centerLayers = useStudioStore((s) => s.centerLayers)
 	const fitLayerToCanvas = useStudioStore((s) => s.fitLayerToCanvas)
@@ -156,9 +207,15 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 	const addAiGuideLayer = useStudioStore((s) => s.addAiGuideLayer)
 	const addTextLayer = useStudioStore((s) => s.addTextLayer)
 	const duplicateLayers = useStudioStore((s) => s.duplicateLayers)
+	const copiedLayers = useStudioStore((s) => s.copiedLayers)
+	const copySelectedLayers = useStudioStore((s) => s.copySelectedLayers)
+	const cutSelectedLayers = useStudioStore((s) => s.cutSelectedLayers)
+	const pasteCopiedLayers = useStudioStore((s) => s.pasteCopiedLayers)
 	const deleteLayers = useStudioStore((s) => s.deleteLayers)
 	const groupSelectedLayers = useStudioStore((s) => s.groupSelectedLayers)
 	const ungroupLayers = useStudioStore((s) => s.ungroupLayers)
+	const ungroupSelectedTarget = useStudioStore((s) => s.ungroupSelectedTarget)
+	const selectedVectorTargets = useStudioStore((s) => s.selectedVectorTargets)
 	const rasterizeLayer = useStudioStore((s) => s.rasterizeLayer)
 	const mergeLayerDown = useStudioStore((s) => s.mergeLayerDown)
 	const mergeSelectedLayers = useStudioStore((s) => s.mergeSelectedLayers)
@@ -196,11 +253,22 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 	const hasLayer = Boolean(selectedLayer)
 	const hasGuides = (activeDoc.guides?.length ?? 0) > 0
 
+	const [systemIsDark, setSystemIsDark] = useState(() =>
+		typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+			? window.matchMedia('(prefers-color-scheme: dark)').matches
+			: false
+	)
+	useEffect(() => {
+		if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+		const mq = window.matchMedia('(prefers-color-scheme: dark)')
+		const onChange = (e: MediaQueryListEvent) => setSystemIsDark(e.matches)
+		setSystemIsDark(mq.matches)
+		mq.addEventListener('change', onChange)
+		return () => mq.removeEventListener('change', onChange)
+	}, [])
+
 	const isEffectiveDark =
-		settings.colorScheme === 'dark' ||
-		(settings.colorScheme === 'system' &&
-			typeof window !== 'undefined' &&
-			window.matchMedia('(prefers-color-scheme: dark)').matches)
+		settings.colorScheme === 'dark' || (settings.colorScheme === 'system' && systemIsDark)
 
 	const closeAll = useCallback(() => {
 		setOpenSubmenu(null)
@@ -296,6 +364,15 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 		setRightPanelOpen(true)
 	}
 
+	const applyGpuFilterFromMenu = (filterId: LayerFilterId) => {
+		const st = useStudioStore.getState()
+		const target = selectedLayer ?? activeDoc.layers[activeDoc.layers.length - 1]
+		if (!target) return
+		st.addLayerFilter(target.id, filterId)
+		st.activateDockPanel('layer')
+		st.setActiveOpCard('filters')
+	}
+
 	const triggerShootFolder = () => {
 		if (isDirectoryPickerSupported()) {
 			void openFolderWithPicker()
@@ -371,6 +448,18 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 							id: 'demo-sol',
 							label: t('loadSolDemo'),
 							onSelect: () => void initDemo('sol')
+						},
+						{
+							kind: 'item',
+							id: 'demo-neon',
+							label: t('loadNeonDemo'),
+							onSelect: () => void initDemo('neon')
+						},
+						{
+							kind: 'item',
+							id: 'demo-sticker',
+							label: t('loadStickerDemo'),
+							onSelect: () => void initDemo('sticker')
 						}
 					]
 				},
@@ -400,11 +489,35 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 					kind: 'item',
 					id: 'redo',
 					label: t('redo'),
-					shortcut: 'Ctrl+Y',
+					shortcut: 'Ctrl+Shift+Z',
 					disabled: !canRedo,
 					onSelect: redo
 				},
 				{ kind: 'separator', id: 'e-sep-1' },
+				{
+					kind: 'item',
+					id: 'copy-layer',
+					label: t('copyLayer'),
+					shortcut: 'Ctrl+C',
+					disabled: selectedIds.length === 0,
+					onSelect: () => copySelectedLayers(selectedIds)
+				},
+				{
+					kind: 'item',
+					id: 'cut-layer',
+					label: t('cutLayer'),
+					shortcut: 'Ctrl+X',
+					disabled: selectedIds.length === 0,
+					onSelect: () => cutSelectedLayers(selectedIds)
+				},
+				{
+					kind: 'item',
+					id: 'paste-layer',
+					label: t('pasteLayer'),
+					shortcut: 'Ctrl+V',
+					disabled: !copiedLayers && !(openMenu === 'edit' && readLayerClipboardFromStorage()),
+					onSelect: () => pasteCopiedLayers()
+				},
 				{
 					kind: 'item',
 					id: 'copy-merged',
@@ -500,6 +613,7 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 					kind: 'item',
 					id: 'settings',
 					label: `${t('settings')}…`,
+					shortcut: 'Ctrl+K',
 					onSelect: () => setSettingsOpen(true)
 				}
 			]
@@ -519,6 +633,7 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 					kind: 'item',
 					id: 'crop-resize',
 					label: `${t('cropResizeTitle')}…`,
+					shortcut: 'Ctrl+Alt+C',
 					onSelect: () => setCropDialogOpen(true)
 				},
 				{
@@ -593,6 +708,7 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 					kind: 'item',
 					id: 'new-paint',
 					label: t('newPaintLayer'),
+					shortcut: 'Ctrl+Shift+N',
 					onSelect: () => addBlankPaintLayer()
 				},
 				{
@@ -653,9 +769,14 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 					id: 'ungroup',
 					label: t('ungroup'),
 					shortcut: 'Ctrl+Shift+G',
-					disabled: !selectedLayer?.groupId,
+					disabled:
+						!selectedLayer?.groupId &&
+						!(selectedLayer?.vectorScene && !selectedLayer.shapeSpec) &&
+						selectedVectorTargets.length === 0,
 					onSelect: () => {
-						if (selectedLayer?.groupId) ungroupLayers(selectedLayer.groupId)
+						if (!ungroupSelectedTarget() && selectedLayer?.groupId) {
+							ungroupLayers(selectedLayer.groupId)
+						}
 					}
 				},
 				{
@@ -683,6 +804,7 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 					kind: 'item',
 					id: 'clip-below',
 					label: selectedLayer?.clippedToBelow ? t('unclipLayer') : t('clipToBelow'),
+					shortcut: 'Ctrl+Alt+G',
 					disabled: !selectedLayer || selectedIdx <= 0,
 					checked: Boolean(selectedLayer?.clippedToBelow),
 					onSelect: () => {
@@ -754,7 +876,7 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 					kind: 'item',
 					id: 'rubylith-mask',
 					label: t('rubylithOverlay'),
-					shortcut: '\\',
+					shortcut: 'Q',
 					disabled: !selectedLayer?.maskDataUrl,
 					checked: maskRubylithOverlay && Boolean(selectedLayer?.maskDataUrl),
 					onSelect: toggleMaskRubylithOverlay
@@ -768,6 +890,245 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 					onSelect: () => {
 						if (selectedLayer) invertLayerMask(selectedLayer.id)
 					}
+				},
+				{ kind: 'separator', id: 'l-sep-vector-phase2' },
+				{
+					kind: 'item',
+					id: 'make-compound-path',
+					label: 'Compound Path',
+					shortcut: 'Ctrl+8',
+					disabled: selectedIds.length < 2,
+					onSelect: () => makeCompoundPath(selectedIds)
+				},
+				{
+					kind: 'item',
+					id: 'release-compound-path',
+					label: 'Release Compound Path',
+					shortcut: 'Alt+Shift+Ctrl+8',
+					disabled: !(
+						selectedLayer?.shapeSpec?.path && selectedLayer.shapeSpec.path.subPaths.length >= 2
+					),
+					onSelect: () => {
+						if (selectedLayer) releaseCompoundPath(selectedLayer.id)
+					}
+				},
+				{
+					kind: 'item',
+					id: 'make-vector-clip',
+					label: 'Vector Clipping Mask',
+					shortcut: 'Ctrl+7',
+					disabled: selectedIds.length < 2,
+					onSelect: () => makeVectorClippingMask(selectedIds)
+				},
+				{
+					kind: 'item',
+					id: 'release-vector-clip',
+					label: 'Release Clipping Mask',
+					shortcut: 'Alt+Ctrl+7',
+					disabled: !selectedLayer?.vectorScene?.root.isClippingGroup,
+					onSelect: () => {
+						if (selectedLayer) releaseVectorClippingMask(selectedLayer.id)
+					}
+				},
+				{
+					kind: 'item',
+					id: 'expand-compound-shape',
+					label: 'Expand Compound Shape',
+					disabled: !selectedLayer?.vectorScene?.root.compoundOp,
+					onSelect: () => {
+						if (selectedLayer) expandCompoundShape(selectedLayer.id)
+					}
+				},
+				{
+					kind: 'item',
+					id: 'add-vector-mask',
+					label: selectedLayer?.vectorMask ? 'Remove Vector Mask' : 'Add Vector Mask (Circle)',
+					disabled: !hasLayer,
+					onSelect: () => {
+						if (!selectedLayer) return
+						if (selectedLayer.vectorMask) removeLayerVectorMask(selectedLayer.id)
+						else addVectorMask(selectedLayer.id, 'circle')
+					}
+				},
+				{
+					kind: 'item',
+					id: 'width-tool',
+					label: 'Variable-Width Stroke Tool',
+					shortcut: 'Shift+W',
+					disabled: !selectedLayer?.shapeSpec,
+					onSelect: () => toggleWidthTool()
+				},
+				{
+					kind: 'item',
+					id: 'offset-path',
+					label: 'Offset Path…',
+					disabled: !selectedLayer?.shapeSpec,
+					onSelect: () => setOffsetPathDialogOpen(true)
+				},
+				{
+					kind: 'item',
+					id: 'outline-stroke',
+					label: 'Outline Stroke',
+					disabled: !selectedLayer?.shapeSpec,
+					onSelect: () => {
+						if (selectedLayer) outlineLayerStroke(selectedLayer.id)
+					}
+				},
+				{
+					kind: 'item',
+					id: 'expand-appearance',
+					label: 'Expand Appearance',
+					disabled: !selectedLayer?.shapeSpec,
+					onSelect: () => {
+						if (selectedLayer) expandLayerAppearance(selectedLayer.id)
+					}
+				},
+				{
+					kind: 'item',
+					id: 'recolor-artwork',
+					label: 'Recolor Artwork…',
+					onSelect: () => setRecolorDialogOpen(true)
+				},
+				{
+					kind: 'item',
+					id: 'gradient-mesh',
+					label: 'Gradient Mesh Tool',
+					disabled: !selectedLayer?.shapeSpec,
+					onSelect: () => toggleVectorMeshMode()
+				},
+				{
+					kind: 'item',
+					id: 'make-blend',
+					label: selectedLayer?.vectorScene?.root.blendSpec ? 'Expand Blend' : 'Make Blend',
+					disabled: !hasLayer,
+					onSelect: () => {
+						if (selectedLayer?.vectorScene?.root.blendSpec) {
+							expandVectorBlend(selectedLayer.id)
+						} else {
+							makeVectorBlend()
+						}
+					}
+				},
+				{
+					kind: 'item',
+					id: 'live-paint',
+					label: 'Live Paint Bucket',
+					shortcut: 'Shift+K',
+					onSelect: () => toggleLivePaintActive()
+				},
+				{
+					kind: 'item',
+					id: 'intertwine-weave',
+					label: selectedLayer?.vectorScene?.root.intertwine?.enabled
+						? 'Release Intertwine'
+						: 'Intertwine (Auto-Weave)',
+					disabled: !hasLayer,
+					onSelect: () => {
+						if (selectedLayer?.vectorScene?.root.intertwine?.enabled) {
+							releaseVectorIntertwine(selectedLayer.id)
+						} else {
+							makeVectorIntertwine()
+						}
+					}
+				},
+				{
+					kind: 'item',
+					id: 'image-trace-panel',
+					label: 'Image Trace (Vectorize)…',
+					onSelect: () => setImageTracePanelOpen(true)
+				},
+				{
+					kind: 'item',
+					id: 'create-text-outlines',
+					label: 'Create Outlines (Text → Curves)',
+					shortcut: 'Ctrl+Shift+O',
+					disabled: selectedLayer?.kind !== 'text',
+					onSelect: () => void createTextLayerOutlines()
+				},
+				{
+					kind: 'item',
+					id: 'type-on-path',
+					label: 'Type on a Path',
+					disabled: !hasLayer,
+					onSelect: () => {
+						attachSelectedShapeAsTextPath()
+					}
+				},
+				{
+					kind: 'item',
+					id: 'save-as-symbol',
+					label: 'Save Selection as Symbol',
+					disabled: !hasLayer,
+					onSelect: () => {
+						saveLayerAsSymbol()
+						setSymbolsPanelOpen(true)
+					}
+				},
+				{
+					kind: 'item',
+					id: 'symbols-library',
+					label: 'Symbols Library…',
+					shortcut: 'Shift+S',
+					onSelect: () => setSymbolsPanelOpen(true)
+				},
+				{
+					kind: 'item',
+					id: 'add-artboard',
+					label: 'New Artboard',
+					shortcut: 'Shift+O',
+					onSelect: () => {
+						addArtboard()
+						setActiveTool('artboard')
+					}
+				},
+				{
+					kind: 'item',
+					id: 'perspective-grid-toggle',
+					label: activeDoc.perspectiveGrid?.visible
+						? 'Hide Perspective Grid'
+						: 'Perspective Grid…',
+					shortcut: 'Shift+P',
+					checked: Boolean(activeDoc.perspectiveGrid?.visible),
+					onSelect: () => {
+						if (activeDoc.perspectiveGrid?.visible) {
+							togglePerspectiveGrid(false)
+						} else {
+							setActiveTool('perspective-grid')
+						}
+					}
+				},
+				{
+					kind: 'item',
+					id: 'project-to-perspective',
+					label: 'Project Selection to Perspective Plane',
+					disabled: !hasLayer,
+					onSelect: () => {
+						projectSelectedToPerspectivePlane()
+					}
+				},
+				{
+					kind: 'item',
+					id: 'insert-vector-graph',
+					label: 'Live Vector Graph…',
+					shortcut: 'J',
+					onSelect: () => {
+						setActiveTool('graph')
+						setGraphDataPanelOpen(true)
+					}
+				},
+				{
+					kind: 'item',
+					id: 'transform-each',
+					label: 'Transform Each…',
+					shortcut: 'Alt+Shift+Ctrl+D',
+					disabled: !hasLayer,
+					onSelect: () => setTransformEachDialogOpen(true)
+				},
+				{
+					kind: 'item',
+					id: 'cleanup-vector-paths',
+					label: 'Clean Up Vector Paths',
+					onSelect: () => cleanupDocumentVectorPaths()
 				},
 				{
 					kind: 'item',
@@ -899,163 +1260,211 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 			items: [
 				{
 					kind: 'item',
-					id: 'flt-darkroom',
-					label: t('darkroomTitle'),
+					id: 'flt-gallery',
+					label: t('menuFilterGallery'),
 					disabled: !hasLayer,
-					onSelect: () => openLayerFilterModule('darkroom')
+					onSelect: () => useStudioStore.getState().setFilterGalleryOpen(true)
 				},
 				{
 					kind: 'item',
-					id: 'flt-tone',
-					label: t('colorAdjustments'),
-					disabled: !hasLayer,
-					onSelect: () => openLayerFilterModule('tone')
+					id: 'flt-repeat-last',
+					label: (() => {
+						const last = useStudioStore.getState().lastUsedFilterType
+						return last ? `Repeat ${getFilterCatalogEntry(last).shortName}` : 'Repeat Last Filter'
+					})(),
+					shortcut: formatShortcut('Ctrl+Alt+F'),
+					disabled: !hasLayer || !useStudioStore.getState().lastUsedFilterType,
+					onSelect: () => useStudioStore.getState().repeatLastFilter()
 				},
-				{
-					kind: 'item',
-					id: 'flt-print',
-					label: t('printFxTitle'),
-					onSelect: () => openLayerFilterModule('print-fx')
-				},
-				{ kind: 'separator', id: 'flt-sep-1' },
-				{
-					kind: 'item',
-					id: 'flt-relight',
-					label: t('modeRelight'),
-					shortcut: 'K',
-					onSelect: () => {
-						setActiveTool('light')
-						setInspectorTab('relight')
-						setRightPanelOpen(true)
-					}
-				},
-				{
-					kind: 'item',
-					id: 'flt-dof',
-					label: t('depthFxTitle'),
-					onSelect: () => {
-						setInspectorTab('relight')
-						setRightPanelOpen(true)
-					}
-				},
-				{ kind: 'separator', id: 'flt-sep-2' },
-				{
-					kind: 'item',
-					id: 'flt-explode',
-					label: t('aiActionExplode'),
-					onSelect: () => {
-						setAiAction('explode')
-						setInspectorTab('ai')
-						setRightPanelOpen(true)
-					}
-				},
-				{
-					kind: 'item',
-					id: 'flt-cutout',
-					label: t('aiActionCutout'),
-					onSelect: () => {
-						setAiAction('cutout')
-						setInspectorTab('ai')
-						setRightPanelOpen(true)
-					}
-				},
-				{
-					kind: 'item',
-					id: 'flt-delight',
-					label: t('delightAiBtn'),
-					onSelect: () => {
-						setInspectorTab('relight')
-						setRightPanelOpen(true)
-					}
-				},
+				{ kind: 'separator', id: 'flt-sep-cat' },
+				...FILTER_CATEGORIES.map((cat): MenuEntry => ({
+					kind: 'submenu',
+					id: `flt-sub-${cat.id}`,
+					label: cat.label,
+					items: getFiltersByCategory(cat.id).map((entry) => ({
+						kind: 'item',
+						id: `flt-gpu-${entry.id}`,
+						label: entry.name,
+						disabled: !hasLayer,
+						onSelect: () => applyGpuFilterFromMenu(entry.id)
+					}))
+				})),
 				{ kind: 'separator', id: 'flt-sep-fx' },
 				{
-					kind: 'item',
-					id: 'flt-fx-blur',
-					label: t('menuFxBlur'),
-					disabled: !hasLayer,
-					onSelect: () => {
-						if (selectedLayer && !(selectedLayer.effects?.blurRadius ?? 0)) {
-							updateLayerEffects(selectedLayer.id, { blurRadius: 8 }, true)
+					kind: 'submenu',
+					id: 'flt-sub-layer-fx',
+					label: t('menuLayerStylesFx'),
+					items: [
+						{
+							kind: 'item',
+							id: 'flt-fx-studio',
+							label: 'Layer Style Studio…',
+							disabled: !hasLayer,
+							onSelect: () => {
+								if (selectedLayer) {
+									useStudioStore.getState().openLayerStyleDialog(selectedLayer.id)
+								}
+							}
+						},
+						{ kind: 'separator', id: 'flt-fx-sep-1' },
+						...FX_CATALOG.filter((entry) => !entry.modern).map((entry) => ({
+							kind: 'item' as const,
+							id: `flt-fx-${entry.kind}`,
+							label: entry.label,
+							disabled: !hasLayer,
+							onSelect: () => {
+								if (!selectedLayer) return
+								const st = useStudioStore.getState()
+								const fxId = st.addLayerFxItem(selectedLayer.id, entry.kind)
+								st.openLayerStyleDialog(selectedLayer.id, fxId ?? undefined)
+							}
+						})),
+						{ kind: 'separator', id: 'flt-fx-sep-modern' },
+						...FX_CATALOG.filter((entry) => entry.modern).map((entry) => ({
+							kind: 'item' as const,
+							id: `flt-fx-${entry.kind}`,
+							label: entry.label,
+							disabled: !hasLayer,
+							onSelect: () => {
+								if (!selectedLayer) return
+								const st = useStudioStore.getState()
+								const fxId = st.addLayerFxItem(selectedLayer.id, entry.kind)
+								st.openLayerStyleDialog(selectedLayer.id, fxId ?? undefined)
+							}
+						})),
+						{ kind: 'separator', id: 'flt-fx-sep-2' },
+						{
+							kind: 'item',
+							id: 'flt-fx-blur',
+							label: t('menuFxBlur'),
+							disabled: !hasLayer,
+							onSelect: () => {
+								if (selectedLayer && !(selectedLayer.effects?.blurRadius ?? 0)) {
+									updateLayerEffects(selectedLayer.id, { blurRadius: 8 }, true)
+								}
+								openLayerFilterModule('effects')
+							}
+						},
+						{ kind: 'separator', id: 'flt-fx-sep-3' },
+						{
+							kind: 'item',
+							id: 'flt-fx-copy',
+							label: 'Copy Layer Style',
+							disabled: !hasLayer,
+							onSelect: () => {
+								if (selectedLayer) useStudioStore.getState().copyLayerStyle(selectedLayer.id)
+							}
+						},
+						{
+							kind: 'item',
+							id: 'flt-fx-paste',
+							label: 'Paste Layer Style',
+							disabled: !hasLayer || !useStudioStore.getState().copiedLayerStyle,
+							onSelect: () => {
+								const st = useStudioStore.getState()
+								if (st.selectedLayerIds.length > 0) st.pasteLayerStyle(st.selectedLayerIds)
+								else if (selectedLayer) st.pasteLayerStyle([selectedLayer.id])
+							}
+						},
+						{
+							kind: 'item',
+							id: 'flt-fx-clear',
+							label: 'Clear Layer Style',
+							disabled: !hasLayer,
+							onSelect: () => {
+								if (selectedLayer) useStudioStore.getState().clearLayerStyle(selectedLayer.id)
+							}
 						}
-						openLayerFilterModule('effects')
-					}
+					]
 				},
 				{
-					kind: 'item',
-					id: 'flt-fx-shadow',
-					label: t('menuFxShadow'),
-					disabled: !hasLayer,
-					onSelect: () => {
-						if (selectedLayer && !selectedLayer.effects?.dropShadow?.enabled) {
-							updateLayerEffects(
-								selectedLayer.id,
-								{
-									dropShadow: {
-										enabled: true,
-										color: '#130f0c',
-										opacity: 0.45,
-										offsetX: 8,
-										offsetY: 12,
-										blur: 18,
-										spread: 0
-									}
-								},
-								true
-							)
+					kind: 'submenu',
+					id: 'flt-sub-studio',
+					label: t('menuDarkroom3d'),
+					items: [
+						{
+							kind: 'item',
+							id: 'flt-darkroom',
+							label: t('darkroomTitle'),
+							disabled: !hasLayer,
+							onSelect: () => openLayerFilterModule('darkroom')
+						},
+						{
+							kind: 'item',
+							id: 'flt-tone',
+							label: t('colorAdjustments'),
+							disabled: !hasLayer,
+							onSelect: () => openLayerFilterModule('tone')
+						},
+						{
+							kind: 'item',
+							id: 'flt-print',
+							label: t('printFxTitle'),
+							onSelect: () => openLayerFilterModule('print-fx')
+						},
+						{ kind: 'separator', id: 'flt-sep-studio-1' },
+						{
+							kind: 'item',
+							id: 'flt-relight',
+							label: t('modeRelight'),
+							shortcut: 'K',
+							onSelect: () => {
+								setActiveTool('light')
+								setInspectorTab('relight')
+								setRightPanelOpen(true)
+							}
+						},
+						{
+							kind: 'item',
+							id: 'flt-dof',
+							label: t('depthFxTitle'),
+							onSelect: () => {
+								setInspectorTab('relight')
+								setRightPanelOpen(true)
+							}
+						},
+						{ kind: 'separator', id: 'flt-sep-studio-2' },
+						{
+							kind: 'item',
+							id: 'flt-explode',
+							label: t('aiActionExplode'),
+							onSelect: () => {
+								setAiAction('explode')
+								setInspectorTab('ai')
+								setRightPanelOpen(true)
+							}
+						},
+						{
+							kind: 'item',
+							id: 'flt-cutout',
+							label: t('aiActionCutout'),
+							onSelect: () => {
+								setAiAction('cutout')
+								setInspectorTab('ai')
+								setRightPanelOpen(true)
+							}
+						},
+						{
+							kind: 'item',
+							id: 'flt-delight',
+							label: t('delightAiBtn'),
+							onSelect: () => {
+								setInspectorTab('relight')
+								setRightPanelOpen(true)
+							}
 						}
-						openLayerFilterModule('effects')
-					}
-				},
-				{
-					kind: 'item',
-					id: 'flt-fx-glow',
-					label: t('menuFxGlow'),
-					disabled: !hasLayer,
-					onSelect: () => {
-						if (selectedLayer && !selectedLayer.effects?.outerGlow?.enabled) {
-							updateLayerEffects(
-								selectedLayer.id,
-								{
-									outerGlow: {
-										enabled: true,
-										color: '#e58e45',
-										opacity: 0.6,
-										blur: 20,
-										spread: 0.1
-									}
-								},
-								true
-							)
-						}
-						openLayerFilterModule('effects')
-					}
-				},
-				{
-					kind: 'item',
-					id: 'flt-fx-stroke',
-					label: t('menuFxStroke'),
-					disabled: !hasLayer,
-					onSelect: () => {
-						if (selectedLayer && !selectedLayer.effects?.stroke?.enabled) {
-							updateLayerEffects(
-								selectedLayer.id,
-								{
-									stroke: {
-										enabled: true,
-										color: '#c4681e',
-										opacity: 1,
-										width: 4,
-										position: 'outside'
-									}
-								},
-								true
-							)
-						}
-						openLayerFilterModule('effects')
-					}
+					]
 				},
 				{ kind: 'separator', id: 'flt-sep-3' },
+				{
+					kind: 'item',
+					id: 'flt-clear-layer-filters',
+					label: t('menuClearLayerFilters'),
+					disabled: !selectedLayer?.filters?.length,
+					onSelect: () => {
+						if (selectedLayer) useStudioStore.getState().clearLayerFilters(selectedLayer.id)
+					}
+				},
 				{
 					kind: 'item',
 					id: 'flt-reset-fx',
@@ -1119,7 +1528,7 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 						{
 							kind: 'item',
 							id: 'arr-new-win',
-							label: `New Window for ${activeDoc.name}`,
+							label: `${t('menuNewWindowFor')} ${activeDoc.name}`,
 							onSelect: () => openDuplicateDocView(activeDoc.id, 'split-right')
 						},
 						{
@@ -1153,7 +1562,7 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 						{
 							kind: 'item',
 							id: 'arr-bring-home',
-							label: `Bring All OS Windows Home (${viewportLayout.detached.length})`,
+							label: `${t('menuBringAllWindowsHome')} (${viewportLayout.detached.length})`,
 							disabled: viewportLayout.detached.length === 0,
 							onSelect: () => void bringAllDetachedWindowsHome()
 						}
@@ -1166,13 +1575,13 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 					items: [
 						...(
 							[
-								['essentials', 'Essentials (Compose)'],
-								['generate-lab', 'Generate Lab (Models & Pixel)'],
-								['shoot-darkroom', 'Shoot Darkroom (Session & Curves)'],
-								['painting', 'Painting'],
-								['classic', 'Dual Dock (Classic)'],
-								['relight', 'Relight & 3D'],
-								['focus', 'Focus / Icon Rail']
+								['essentials', t('menuPresetEssentials')],
+								['generate-lab', t('menuPresetGenerateLab')],
+								['shoot-darkroom', t('menuPresetShootDarkroom')],
+								['painting', t('menuPresetPainting')],
+								['classic', t('menuPresetClassic')],
+								['relight', t('menuPresetRelight')],
+								['focus', t('menuPresetFocus')]
 							] as ReadonlyArray<[DockWorkspacePresetId, string]>
 						).map(([presetId, label]) => ({
 							kind: 'item' as const,
@@ -1204,6 +1613,63 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 							checked: dockLayout.zenMode,
 							onSelect: toggleZenMode
 						},
+						{
+							kind: 'item',
+							id: 'view-rulers',
+							label: 'Rulers',
+							shortcut: 'Ctrl+R',
+							checked: rulersVisible,
+							onSelect: toggleRulers
+						},
+						{
+							kind: 'item',
+							id: 'view-extras',
+							label: 'Extras (Guides & Handles)',
+							shortcut: 'Ctrl+H',
+							checked: extrasVisible,
+							onSelect: toggleExtras
+						},
+						{
+							kind: 'item',
+							id: 'view-guides',
+							label: 'Guides',
+							shortcut: 'Ctrl+;',
+							checked: guidesVisible,
+							onSelect: toggleGuides
+						},
+						{
+							kind: 'item',
+							id: 'view-snap',
+							label: 'Snap',
+							shortcut: 'Ctrl+Shift+;',
+							checked: snapEnabled,
+							onSelect: () => setSnapEnabled(!snapEnabled)
+						},
+						{
+							kind: 'item',
+							id: 'view-grid',
+							label: 'Grid',
+							shortcut: "Ctrl+'",
+							checked: pixelGridVisible,
+							onSelect: togglePixelGrid
+						},
+						{ kind: 'separator', id: 'ws-sep-vec-view' },
+						{
+							kind: 'item',
+							id: 'view-outline',
+							label: 'Outline View',
+							shortcut: 'Ctrl+Y',
+							checked: outlineView,
+							onSelect: toggleOutlineView
+						},
+						{
+							kind: 'item',
+							id: 'view-pixel-preview',
+							label: 'Pixel Preview (1×)',
+							shortcut: 'Alt+Ctrl+Y',
+							checked: pixelPreview,
+							onSelect: togglePixelPreview
+						},
 						{ kind: 'separator', id: 'ws-sep-modes' },
 						...ACTIVE_WORKFLOW_PERSONAS.map((modeId) => {
 							const cfg = WORKFLOW_CONFIGS[modeId]
@@ -1216,6 +1682,23 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 							}
 						})
 					]
+				},
+				{ kind: 'separator', id: 'w-sep-vec-view' },
+				{
+					kind: 'item',
+					id: 'win-outline-view',
+					label: 'Outline View',
+					shortcut: 'Ctrl+Y',
+					checked: outlineView,
+					onSelect: toggleOutlineView
+				},
+				{
+					kind: 'item',
+					id: 'win-pixel-preview',
+					label: 'Pixel Preview (1×)',
+					shortcut: 'Alt+Ctrl+Y',
+					checked: pixelPreview,
+					onSelect: togglePixelPreview
 				},
 				{ kind: 'separator', id: 'w-sep-panels' },
 				{ kind: 'heading', id: 'w-panels-hdr', label: t('menuPanelsHeading') },
@@ -1288,6 +1771,13 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 					label: t('menuPanelShootSession'),
 					checked: isDockPanelVisible(dockLayout, 'shoot-session'),
 					onSelect: () => toggleDockPanel('shoot-session')
+				},
+				{
+					kind: 'item',
+					id: 'win-brushes',
+					label: t('menuPanelBrushes'),
+					checked: isDockPanelVisible(dockLayout, 'brushes'),
+					onSelect: () => toggleDockPanel('brushes')
 				},
 				{
 					kind: 'item',
@@ -1386,45 +1876,6 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 					label: `${t('shortcutsTitle')}…`,
 					shortcut: '?',
 					onSelect: () => setShortcutsOpen(true)
-				}
-			]
-		},
-		{
-			id: 'help',
-			label: t('helpMenu'),
-			items: [
-				{
-					kind: 'item',
-					id: 'help-shortcuts',
-					label: `${t('shortcutsTitle')}…`,
-					shortcut: '?',
-					onSelect: () => setShortcutsOpen(true)
-				},
-				{
-					kind: 'submenu',
-					id: 'help-sub-samples',
-					label: t('sampleProjects'),
-					items: [
-						{
-							kind: 'item',
-							id: 'help-demo-mug',
-							label: t('loadMugDemo'),
-							onSelect: () => void initDemo('mug')
-						},
-						{
-							kind: 'item',
-							id: 'help-demo-sol',
-							label: t('loadSolDemo'),
-							onSelect: () => void initDemo('sol')
-						}
-					]
-				},
-				{ kind: 'separator', id: 'h-sep-1' },
-				{
-					kind: 'item',
-					id: 'help-about',
-					label: `${t('aboutImageLab')}…`,
-					onSelect: () => setAboutOpen(true)
 				}
 			]
 		}

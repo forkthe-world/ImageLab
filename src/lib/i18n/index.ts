@@ -2,6 +2,7 @@
 // -----------------------
 // Description: Reactive translation hook reading studioStore locale.
 
+import { useCallback } from 'react'
 import { useStudioStore } from '../../store/studioStore'
 import { en, type I18nKey } from './en'
 import { fr } from './fr'
@@ -14,5 +15,5 @@ export function translate(locale: 'en' | 'fr', key: I18nKey): string {
 
 export function useT(): (key: I18nKey) => string {
 	const locale = useStudioStore((s) => s.settings.locale)
-	return (key: I18nKey) => translate(locale, key)
+	return useCallback((key: I18nKey) => translate(locale, key), [locale])
 }

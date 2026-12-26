@@ -140,3 +140,23 @@ export function getRelativeLuminance(hex: string): number {
 	const { r, g, b } = hexToRgb(hex)
 	return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
 }
+
+export type ColorHarmonyMode = 'complementary' | 'analogous' | 'triadic' | 'split-complementary'
+
+const HARMONY_OFFSETS: Record<ColorHarmonyMode, readonly number[]> = {
+	complementary: [0, 180],
+	analogous: [-30, 0, 30],
+	triadic: [0, 120, 240],
+	'split-complementary': [0, 150, 210]
+}
+
+export function computeColorHarmony(hex: string, mode: ColorHarmonyMode): string[] {
+	const base = hexToHsb(hex)
+	return HARMONY_OFFSETS[mode].map((deg) =>
+		hsbToHex({
+			h: (base.h + deg + 360) % 360,
+			s: base.s,
+			b: base.b
+		})
+	)
+}

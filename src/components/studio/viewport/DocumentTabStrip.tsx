@@ -4,9 +4,21 @@
 // mirror-view badges (#2), live zoom readout, per-pane channel switcher, pop-out to OS window,
 // and full Photoshop-style tab context menu with unsaved-changes confirmation.
 
-import { AppWindow, Columns2, CopyPlus, Plus, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import {
+	AppWindow,
+	Check,
+	ChevronDown,
+	ChevronLeft,
+	ChevronRight,
+	Columns2,
+	CopyPlus,
+	Plus,
+	X
+} from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { requestStudioConfirm } from '../../../lib/confirmDialog'
+import { defaultProjectFileName } from '../../../lib/container'
 import { saveProjectContainerAsync } from '../../../lib/containerClient'
 import {
 	computeDocumentIdsToClose,
@@ -65,7 +77,14 @@ export function DocumentTabStrip({
 	const popOutDocView = useStudioStore((s) => s.popOutDocView)
 	const showToast = useStudioStore((s) => s.showToast)
 
-	const { draggingViewId, startDocTabDrag } = useDocTabDrag()
+	const {
+		draggingViewId,
+		dragMode,
+		dragSourceContainerId,
+		dragTranslateX,
+		startDocTabDrag,
+		consumeSuppressTabClick
+	} = useDocTabDrag()
 
 	const [editingViewId, setEditingViewId] = useState<string | null>(null)
 	const [editingName, setEditingName] = useState('')
@@ -75,7 +94,86 @@ export function DocumentTabStrip({
 		x: number
 		y: number
 	} | null>(null)
+	const [overflowMenuPos, setOverflowMenuPos] = useState<{ top: number; left: number } | null>(null)
+	const [scrollState, setScrollState] = useState({
+		canLeft: false,
+		canRight: false,
+		hiddenCount: 0
+	})
 	const tabMenuRef = useRef<HTMLDivElement>(null)
+	const scrollerRef = useRef<HTMLDivElement>(null)
+	const overflowBtnRef = useRef<HTMLButtonElement>(null)
+	const overflowMenuRef = useRef<HTMLDivElement>(null)
+
+	const measureScrollOverflow = useCallback(() => {
+		const el = scrollerRef.current
+		if (!el) return
+		const canLeft = el.scrollLeft > 4
+		const canRight = el.scrollLeft + el.clientWidth < el.scrollWidth - 4
+		let hiddenCount = 0
+		if (canLeft || canRight) {
+			const elRect = el.getBoundingClientRect()
+			const children = el.querySelectorAll<HTMLElement>('[data-doc-view-id]')
+			for (const child of children) {
+				const r = child.getBoundingClientRect()
+				if (r.right < elRect.left + 16 || r.left > elRect.right - 16) {
+					hiddenCount += 1
+				}
+			}
+			if (hiddenCount === 0) hiddenCount = 1
+		}
+		setScrollState((prev) =>
+			prev.canLeft === canLeft && prev.canRight === canRight && prev.hiddenCount === hiddenCount
+				? prev
+				: { canLeft, canRight, hiddenCount }
+		)
+	}, [])
+
+	useEffect(() => {
+		const el = scrollerRef.current
+		if (!el) return
+		measureScrollOverflow()
+		const ro =
+			typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measureScrollOverflow) : null
+		ro?.observe(el)
+		el.addEventListener('scroll', measureScrollOverflow, { passive: true })
+		return () => {
+			ro?.disconnect()
+			el.removeEventListener('scroll', measureScrollOverflow)
+		}
+	}, [measureScrollOverflow, tabs.length, activeViewId])
+
+	useEffect(() => {
+		if (draggingViewId) return
+		const el = scrollerRef.current
+		if (!el) return
+		const activeEl = el.querySelector<HTMLElement>(
+			`[data-doc-view-id="${CSS.escape(activeViewId)}"]`
+		)
+		activeEl?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+		const raf = requestAnimationFrame(measureScrollOverflow)
+		return () => cancelAnimationFrame(raf)
+	}, [activeViewId, tabs.length, draggingViewId, measureScrollOverflow])
+
+	useEffect(() => {
+		if (!overflowMenuPos) return
+		const onPointerDown = (e: PointerEvent) => {
+			const target = e.target as Node | null
+			if (overflowMenuRef.current?.contains(target) || overflowBtnRef.current?.contains(target)) {
+				return
+			}
+			setOverflowMenuPos(null)
+		}
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key === 'Escape') setOverflowMenuPos(null)
+		}
+		window.addEventListener('pointerdown', onPointerDown)
+		window.addEventListener('keydown', onKeyDown)
+		return () => {
+			window.removeEventListener('pointerdown', onPointerDown)
+			window.removeEventListener('keydown', onKeyDown)
+		}
+	}, [overflowMenuPos])
 
 	useEffect(() => {
 		if (!tabMenu) return
@@ -99,9 +197,7 @@ export function DocumentTabStrip({
 		if (!targetDoc) return false
 		try {
 			const bytes = await saveProjectContainerAsync(targetDoc)
-			const safeName =
-				targetDoc.sourceFileName ||
-				`${targetDoc.name.replace(/[^a-zA-Z0-9_-]+/g, '_').toLowerCase() || 'project'}.imagelab`
+			const safeName = targetDoc.sourceFileName || defaultProjectFileName(targetDoc.name)
 			const res = await saveBytesToDocHandle(targetDoc.id, safeName, bytes, false)
 			if (res.saved) {
 				markDocumentSaved(targetDoc.id, res.fileName ?? safeName)
@@ -160,137 +256,237 @@ export function DocumentTabStrip({
 	const activeTab = tabs.find((tb) => tb.viewId === activeViewId) ?? tabs[0] ?? null
 	const dataAttr =
 		variant === 'floating' ? { 'data-doc-floating-tabs': paneId } : { 'data-doc-pane-tabs': paneId }
+	const isOverflowing = scrollState.canLeft || scrollState.canRight
+	const fadeFromCls =
+		variant === 'appbar' ? 'from-appbar via-appbar/90' : 'from-toolbar via-toolbar/90'
+
+	const nudgeScroll = (dx: number) => {
+		scrollerRef.current?.scrollBy({ left: dx, behavior: 'smooth' })
+	}
+
+	const toggleOverflowMenu = () => {
+		if (overflowMenuPos) {
+			setOverflowMenuPos(null)
+			return
+		}
+		const rect = overflowBtnRef.current?.getBoundingClientRect()
+		if (rect) {
+			const menuW = 240
+			const left = Math.max(8, Math.min(window.innerWidth - menuW - 8, rect.right - menuW))
+			const top = Math.min(window.innerHeight - 160, rect.bottom + 4)
+			setOverflowMenuPos({ top, left })
+		}
+	}
 
 	return (
 		<>
 			<div
-				{...dataAttr}
-				className={`ds-rail-scroller flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden ${
-					variant === 'appbar' ? 'h-full' : 'h-[26px] px-1'
+				className={`flex min-w-0 flex-1 items-end gap-0.5 overflow-hidden ${
+					variant === 'appbar' ? 'h-full pt-[5px]' : 'relative z-10 -mb-px h-full px-1 pt-[3px]'
 				}`}
 			>
-				{tabs.map((tab) => {
-					const doc = documents.find((d) => d.id === tab.docId)
-					if (!doc) return null
-					const isActiveTab = tab.viewId === activeViewId
-					const isDirty = isDocumentDirty(doc)
-					const viewCount = getDocViewCount(viewportLayout, doc.id)
-					const ordinal = viewCount > 1 ? getDocViewOrdinal(viewportLayout, tab.viewId) : 0
-					const isDragging = draggingViewId === tab.viewId
-
-					return (
-						<div
-							key={tab.viewId}
-							data-doc-view-id={tab.viewId}
-							onPointerDown={(e) => {
-								if ((e.target as HTMLElement).closest('button[data-close-tab], input')) return
-								startDocTabDrag(tab.viewId, doc.id, doc.name, e)
-							}}
-							onContextMenu={(e) => {
-								e.preventDefault()
-								setTabMenu({
-									viewId: tab.viewId,
-									docId: doc.id,
-									x: Math.min(window.innerWidth - 220, e.clientX),
-									y: Math.max(36, e.clientY)
-								})
-							}}
-							onAuxClick={(e) => {
-								if (e.button === 1) {
-									e.preventDefault()
-									void handleCloseViewOrDocs(tab.viewId, doc.id, 'single')
-								}
-							}}
-							className={`relative flex max-w-[220px] shrink-0 cursor-grab items-center gap-1 rounded px-2 py-0.5 text-xs active:cursor-grabbing ${
-								isActiveTab
-									? isActivePane
-										? 'bg-surface border-border-strong text-ink border font-medium'
-										: 'bg-panel border-border-subtle text-ink-muted border font-medium'
-									: 'text-ink-muted hover:bg-hover'
-							} ${isDragging ? 'opacity-40' : ''}`}
+				<div className="relative flex h-full min-w-0 flex-1 items-end overflow-hidden">
+					{scrollState.canLeft && (
+						<button
+							type="button"
+							aria-label="Scroll open files left"
+							title="Scroll left"
+							onClick={() => nudgeScroll(-180)}
+							className={`${fadeFromCls} text-ink-muted hover:text-ink absolute top-0 bottom-0 left-0 z-10 flex w-6 items-center justify-start bg-gradient-to-r to-transparent pl-0.5`}
 						>
-							{variant !== 'appbar' && isActiveTab && isActivePane && (
-								<span
-									className="bg-accent pointer-events-none absolute top-0 right-1 left-1 h-[2px] rounded-full"
-									aria-hidden="true"
-								/>
-							)}
-							{editingViewId === tab.viewId ? (
-								<input
-									id={`doc-tab-rename-${tab.viewId}`}
-									name="documentTabName"
-									type="text"
-									value={editingName}
-									autoFocus
-									onChange={(e) => setEditingName(e.target.value)}
-									onBlur={() => {
-										renameDocument(doc.id, editingName)
-										setEditingViewId(null)
+							<ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+						</button>
+					)}
+					<div
+						ref={scrollerRef}
+						{...dataAttr}
+						onWheel={(e) => {
+							const el = scrollerRef.current
+							if (!el || el.scrollWidth <= el.clientWidth) return
+							if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+								el.scrollLeft += e.deltaY
+							}
+						}}
+						className="ds-rail-scroller flex h-full min-w-0 flex-1 items-end gap-1 overflow-x-auto overflow-y-hidden"
+					>
+						{tabs.map((tab) => {
+							const doc = documents.find((d) => d.id === tab.docId)
+							if (!doc) return null
+							const isActiveTab = tab.viewId === activeViewId
+							const isDirty = isDocumentDirty(doc)
+							const viewCount = getDocViewCount(viewportLayout, doc.id)
+							const ordinal = viewCount > 1 ? getDocViewOrdinal(viewportLayout, tab.viewId) : 0
+							const isSliding =
+								draggingViewId === tab.viewId &&
+								dragMode === 'slide' &&
+								dragSourceContainerId === paneId
+							const isDetaching = draggingViewId === tab.viewId && dragMode === 'dock'
+
+							return (
+								<div
+									key={tab.viewId}
+									data-doc-view-id={tab.viewId}
+									style={
+										isSliding
+											? { transform: `translateX(${dragTranslateX}px)`, zIndex: 20 }
+											: undefined
+									}
+									onPointerDown={(e) => {
+										if ((e.target as HTMLElement).closest('button[data-close-tab], input')) return
+										startDocTabDrag(tab.viewId, doc.id, doc.name, e)
 									}}
-									onKeyDown={(e) => {
-										if (e.key === 'Enter') {
-											renameDocument(doc.id, editingName)
-											setEditingViewId(null)
-										} else if (e.key === 'Escape') {
-											setEditingViewId(null)
+									onDragStart={(e) => e.preventDefault()}
+									onContextMenu={(e) => {
+										e.preventDefault()
+										setTabMenu({
+											viewId: tab.viewId,
+											docId: doc.id,
+											x: Math.min(window.innerWidth - 220, e.clientX),
+											y: Math.max(36, e.clientY)
+										})
+									}}
+									onAuxClick={(e) => {
+										if (e.button === 1) {
+											e.preventDefault()
+											void handleCloseViewOrDocs(tab.viewId, doc.id, 'single')
 										}
 									}}
-									className="bg-well w-28 rounded px-1 text-xs"
-								/>
-							) : (
-								<button
-									type="button"
-									onClick={() => onActivateView(tab.viewId)}
-									onDoubleClick={() => {
-										setEditingViewId(tab.viewId)
-										setEditingName(doc.name)
-									}}
-									title={`${doc.name} — drag tab to split, float, or pop out`}
-									className="flex min-w-0 items-center gap-1 truncate text-left"
+									className={`relative flex max-w-[220px] shrink-0 items-center gap-1.5 rounded-t-[6px] px-2.5 text-xs transition-colors select-none ${
+										isSliding
+											? `ds-glass-tab z-20 cursor-grabbing font-semibold shadow-md ${variant === 'appbar' ? 'h-[30px]' : 'h-[25px]'}`
+											: isActiveTab
+												? isActivePane
+													? `ds-glass-tab z-10 cursor-grab font-semibold active:cursor-grabbing ${variant === 'appbar' ? 'h-[30px]' : 'h-[25px]'}`
+													: `ds-glass-tab-muted z-10 cursor-grab font-medium active:cursor-grabbing ${variant === 'appbar' ? 'h-[30px]' : 'h-[25px]'}`
+												: `text-ink-muted hover:bg-surface/45 hover:text-ink cursor-grab rounded-[5px] border border-transparent active:cursor-grabbing ${variant === 'appbar' ? 'mb-[3px] h-[24px]' : 'mb-[3px] h-[21px]'}`
+									} ${isDetaching ? 'opacity-40' : ''}`}
 								>
-									{isDirty && (
-										<span
-											className="bg-accent inline-block h-1.5 w-1.5 shrink-0 rounded-full"
-											title="Unsaved changes"
-											aria-label="Unsaved changes"
+									{editingViewId === tab.viewId ? (
+										<input
+											id={`doc-tab-rename-${tab.viewId}`}
+											name="documentTabName"
+											type="text"
+											value={editingName}
+											autoFocus
+											onChange={(e) => setEditingName(e.target.value)}
+											onBlur={() => {
+												renameDocument(doc.id, editingName)
+												setEditingViewId(null)
+											}}
+											onKeyDown={(e) => {
+												if (e.key === 'Enter') {
+													renameDocument(doc.id, editingName)
+													setEditingViewId(null)
+												} else if (e.key === 'Escape') {
+													setEditingViewId(null)
+												}
+											}}
+											className="bg-well w-28 rounded px-1 text-xs"
 										/>
+									) : (
+										<button
+											type="button"
+											onClick={() => {
+												if (consumeSuppressTabClick()) return
+												onActivateView(tab.viewId)
+											}}
+											onDoubleClick={() => {
+												setEditingViewId(tab.viewId)
+												setEditingName(doc.name)
+											}}
+											title={`${doc.name} — drag tab to split, float, or pop out`}
+											className="flex min-w-0 items-center gap-1 truncate text-left"
+										>
+											{isDirty && (
+												<span
+													className="bg-accent inline-block h-1.5 w-1.5 shrink-0 rounded-full"
+													title="Unsaved changes"
+													aria-label="Unsaved changes"
+												/>
+											)}
+											<span className="truncate">{doc.name}</span>
+											{ordinal > 0 && (
+												<span className="bg-accent-soft text-accent font-mono-num shrink-0 rounded px-1 text-[9.5px] font-semibold">
+													:{ordinal}
+												</span>
+											)}
+											{variant !== 'appbar' && isActiveTab && paneZoom !== undefined && (
+												<span className="text-ink-faint font-mono-num shrink-0 text-[10px]">
+													{Math.round(paneZoom * 100)}%
+												</span>
+											)}
+										</button>
 									)}
-									<span className="truncate">{doc.name}</span>
-									{ordinal > 0 && (
-										<span className="bg-accent-soft text-accent font-mono-num shrink-0 rounded px-1 text-[9.5px] font-semibold">
-											:{ordinal}
-										</span>
-									)}
-									{variant !== 'appbar' && isActiveTab && paneZoom !== undefined && (
-										<span className="text-ink-faint font-mono-num shrink-0 text-[10px]">
-											{Math.round(paneZoom * 100)}%
-										</span>
-									)}
-								</button>
-							)}
+									<button
+										type="button"
+										data-close-tab="true"
+										aria-label={`Close ${doc.name}`}
+										onClick={() => void handleCloseViewOrDocs(tab.viewId, doc.id, 'single')}
+										className="hover:text-ink text-ink-faint shrink-0 rounded p-0.5"
+									>
+										<X className="h-3 w-3" aria-hidden="true" />
+									</button>
+								</div>
+							)
+						})}
+
+						{showNewButton && !isOverflowing && (
 							<button
 								type="button"
-								data-close-tab="true"
-								aria-label={`Close ${doc.name}`}
-								onClick={() => void handleCloseViewOrDocs(tab.viewId, doc.id, 'single')}
-								className="hover:text-ink text-ink-faint shrink-0 rounded p-0.5"
+								aria-label={t('newProject')}
+								title={t('newProject')}
+								onClick={() => setNewDocOpen(true)}
+								className="hover:bg-hover text-ink-muted mb-[3px] shrink-0 rounded p-1"
 							>
-								<X className="h-3 w-3" aria-hidden="true" />
+								<Plus className="h-3.5 w-3.5" aria-hidden="true" />
 							</button>
-						</div>
-					)
-				})}
+						)}
+					</div>
+					{scrollState.canRight && (
+						<button
+							type="button"
+							aria-label="Scroll open files right"
+							title="Scroll right"
+							onClick={() => nudgeScroll(180)}
+							className={`${fadeFromCls} text-ink-muted hover:text-ink absolute top-0 right-0 bottom-0 z-10 flex w-6 items-center justify-end bg-gradient-to-l to-transparent pr-0.5`}
+						>
+							<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+						</button>
+					)}
+				</div>
 
-				{showNewButton && (
-					<button
-						type="button"
-						aria-label={t('newProject')}
-						title={t('newProject')}
-						onClick={() => setNewDocOpen(true)}
-						className="hover:bg-hover text-ink-muted shrink-0 rounded p-1"
-					>
-						<Plus className="h-3.5 w-3.5" aria-hidden="true" />
-					</button>
+				{/* Pinned Overflow Indicator (+N hidden files) & New Project Button */}
+				{isOverflowing && (
+					<div className="border-border-subtle mb-[3px] ml-0.5 flex shrink-0 items-center gap-0.5 border-l pl-1">
+						<button
+							ref={overflowBtnRef}
+							type="button"
+							aria-haspopup="menu"
+							aria-expanded={Boolean(overflowMenuPos)}
+							aria-label={`${tabs.length} open files (${scrollState.hiddenCount} more)`}
+							title={`${tabs.length} open files (${scrollState.hiddenCount} off-screen) — click to switch`}
+							onClick={toggleOverflowMenu}
+							className={`font-mono-num flex h-6 items-center gap-0.5 rounded border px-1.5 text-[10.5px] font-semibold transition-colors ${
+								overflowMenuPos
+									? 'bg-accent text-on-accent border-transparent'
+									: 'bg-accent-soft text-accent-ink hover:border-border-strong border-transparent'
+							}`}
+						>
+							<span>+{scrollState.hiddenCount}</span>
+							<ChevronDown className="h-3 w-3" aria-hidden="true" />
+						</button>
+						{showNewButton && (
+							<button
+								type="button"
+								aria-label={t('newProject')}
+								title={t('newProject')}
+								onClick={() => setNewDocOpen(true)}
+								className="hover:bg-hover text-ink-muted hover:text-ink flex h-6 w-6 shrink-0 items-center justify-center rounded"
+							>
+								<Plus className="h-3.5 w-3.5" aria-hidden="true" />
+							</button>
+						)}
+					</div>
 				)}
 			</div>
 
@@ -486,6 +682,86 @@ export function DocumentTabStrip({
 						</div>
 					)
 				})()}
+
+			{/* Portaled Open-Files Overflow Popover */}
+			{overflowMenuPos &&
+				typeof document !== 'undefined' &&
+				createPortal(
+					<div
+						ref={overflowMenuRef}
+						role="menu"
+						aria-label="All open files"
+						style={{ top: overflowMenuPos.top, left: overflowMenuPos.left }}
+						className="floating-panel fixed z-[85] max-h-72 w-60 overflow-y-auto p-1 text-xs"
+					>
+						<div className="border-border-subtle text-ink-faint mb-1 flex items-center justify-between border-b px-2 py-1 text-[10px] font-semibold tracking-wide uppercase">
+							<span>Open Files</span>
+							<span className="font-mono-num">{tabs.length}</span>
+						</div>
+						{tabs.map((tab) => {
+							const doc = documents.find((d) => d.id === tab.docId)
+							if (!doc) return null
+							const isActiveTab = tab.viewId === activeViewId
+							const isDirty = isDocumentDirty(doc)
+							const viewCount = getDocViewCount(viewportLayout, doc.id)
+							const ordinal = viewCount > 1 ? getDocViewOrdinal(viewportLayout, tab.viewId) : 0
+							return (
+								<div
+									key={tab.viewId}
+									className={`group flex items-center gap-1 rounded px-1.5 py-1 ${
+										isActiveTab ? 'bg-accent-soft text-accent-ink font-medium' : 'hover:bg-hover'
+									}`}
+								>
+									<button
+										type="button"
+										role="menuitem"
+										onClick={() => {
+											setOverflowMenuPos(null)
+											onActivateView(tab.viewId)
+										}}
+										className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+									>
+										<span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+											{isActiveTab ? (
+												<Check className="text-accent h-3 w-3" aria-hidden="true" />
+											) : isDirty ? (
+												<span
+													className="bg-accent inline-block h-1.5 w-1.5 rounded-full"
+													title="Unsaved changes"
+												/>
+											) : null}
+										</span>
+										<span className="truncate">{doc.name}</span>
+										{isActiveTab && isDirty && (
+											<span
+												className="bg-accent inline-block h-1.5 w-1.5 shrink-0 rounded-full"
+												title="Unsaved changes"
+											/>
+										)}
+										{ordinal > 0 && (
+											<span className="bg-accent-soft text-accent font-mono-num shrink-0 rounded px-1 text-[9.5px] font-semibold">
+												:{ordinal}
+											</span>
+										)}
+									</button>
+									<button
+										type="button"
+										aria-label={`Close ${doc.name}`}
+										title={`Close ${doc.name}`}
+										onClick={(e) => {
+											e.stopPropagation()
+											void handleCloseViewOrDocs(tab.viewId, doc.id, 'single')
+										}}
+										className="text-ink-faint hover:text-ink hover:bg-elevated shrink-0 rounded p-0.5 opacity-60 group-hover:opacity-100"
+									>
+										<X className="h-3 w-3" aria-hidden="true" />
+									</button>
+								</div>
+							)
+						})}
+					</div>,
+					document.body
+				)}
 		</>
 	)
 }

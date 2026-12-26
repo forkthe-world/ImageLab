@@ -153,7 +153,7 @@ export function HistoryPanel() {
 									key={snap.id}
 									className={`group flex items-center gap-1.5 rounded px-1.5 py-1 transition-colors ${
 										isComparing
-											? 'bg-accent-soft/80 border-accent/40 border'
+											? 'bg-accent-soft/80 border-transparent border'
 											: 'hover:bg-hover border border-transparent'
 									}`}
 								>
@@ -191,7 +191,7 @@ export function HistoryPanel() {
 													if (e.key === 'Enter') commitRename()
 													else if (e.key === 'Escape') setRenamingSnapId(null)
 												}}
-												className="bg-surface border-accent w-full rounded border px-1 py-0.5 text-[11px] outline-none"
+												className="bg-surface border-border-strong w-full rounded border px-1 py-0.5 text-[11px] outline-none"
 											/>
 										) : (
 											<button
@@ -280,9 +280,9 @@ export function HistoryPanel() {
 							}}
 							className={`group flex items-center gap-1.5 rounded-r border-l-2 pr-1 pl-1.5 transition-colors ${
 								isCurrent
-									? 'border-accent bg-accent-soft/85 text-ink font-semibold'
+									? 'border-transparent bg-accent-soft/85 text-ink font-semibold'
 									: isCrossHovered
-										? 'border-accent/70 bg-accent-soft/45 text-ink'
+										? 'border-transparent bg-accent-soft/45 text-ink'
 										: isFuture
 											? 'hover:bg-hover/60 border-transparent opacity-45 hover:opacity-75'
 											: 'hover:bg-hover text-ink border-transparent'

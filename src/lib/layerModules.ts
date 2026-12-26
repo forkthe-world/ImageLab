@@ -3,6 +3,8 @@
 // Description: Pure helpers that infer active per-layer modules for progressive disclosure
 // and map bottom parametric history tiles to their inspector tab, module, and floating op card.
 
+import { hasActiveLayerFilters } from './filterCatalog'
+import { countActiveLayerFx, hasActiveBlendOptions } from './layerFx/fxSchema'
 import type {
 	ActiveOpCardKind,
 	AiActionKind,
@@ -20,6 +22,7 @@ export interface LayerModuleMeta {
 }
 
 export const LAYER_MODULE_CATALOG: LayerModuleMeta[] = [
+	{ id: 'filters', label: 'Live GPU Filters', removable: true },
 	{ id: 'effects', label: 'Layer FX (Shadow / Glow / Blur / Stroke)', removable: true },
 	{ id: 'tone', label: 'Tone & Exposure', removable: true },
 	{ id: 'darkroom', label: 'Darkroom HDR', removable: true },
@@ -29,11 +32,13 @@ export const LAYER_MODULE_CATALOG: LayerModuleMeta[] = [
 ]
 
 const MODULE_ORDER: LayerModuleId[] = [
+	'raw',
 	'shape',
 	'procedural',
 	'pattern',
 	'gradient',
 	'text',
+	'filters',
 	'effects',
 	'tone',
 	'darkroom',
@@ -103,12 +108,14 @@ export function hasAnyPerceptionMap(layer: Layer): boolean {
 }
 
 export function hasActiveLayerEffects(effects?: Layer['effects']): boolean {
-	if (!effects) return false
-	return Boolean(
-		(effects.blurRadius ?? 0) > 0.05 ||
-		effects.dropShadow?.enabled ||
-		effects.outerGlow?.enabled ||
-		effects.stroke?.enabled
+	return countActiveLayerFx(effects) > 0
+}
+
+export function layerNeedsFxPipeline(layer: Layer): boolean {
+	return (
+		hasActiveLayerEffects(layer.effects) ||
+		(layer.fillOpacity !== undefined && layer.fillOpacity < 0.999) ||
+		hasActiveBlendOptions(layer.blendOptions)
 	)
 }
 
@@ -122,11 +129,15 @@ export function inferActiveLayerModules(
 		set.add('darkroom')
 		set.add('wheels')
 	}
+	if (layer.rawSpec) set.add('raw')
 	if (layer.shapeSpec) set.add('shape')
 	if (layer.proceduralSpec) set.add('procedural')
 	if (layer.patternSpec) set.add('pattern')
 	if (layer.gradientSpec) set.add('gradient')
 	if (layer.kind === 'text' && layer.textStyle) set.add('text')
+	if (hasActiveLayerFilters(layer.filters) || (layer.filters && layer.filters.length > 0)) {
+		set.add('filters')
+	}
 	if (hasActiveLayerEffects(layer.effects)) set.add('effects')
 	if (hasNonZeroTone(layer.adjustments)) set.add('tone')
 	if (hasNonZeroDarkroom(layer.adjustments)) set.add('darkroom')
@@ -149,6 +160,20 @@ export function resolveHistoryOpFeature(
 	op: Pick<HistoryOp, 'kind' | 'label'>
 ): HistoryOpFeatureTarget {
 	const lbl = op.label.toLowerCase()
+	if (lbl.startsWith('raw:') || lbl.includes('raw develop') || lbl.includes('white balance')) {
+		return { inspectorTab: 'layer', moduleId: 'raw', opCard: 'raw' }
+	}
+	if (
+		lbl.startsWith('filter:') ||
+		lbl.includes('filter opacity') ||
+		lbl.includes('bake filter') ||
+		lbl.includes('reorder filter') ||
+		lbl.includes('duplicate filter') ||
+		lbl.includes('remove filter') ||
+		lbl.includes('clear filter')
+	) {
+		return { inspectorTab: 'layer', moduleId: 'filters', opCard: 'filters' }
+	}
 	if (lbl.includes('procedural') || lbl.includes('blob')) {
 		return { inspectorTab: 'layer', moduleId: 'procedural', opCard: 'procedural' }
 	}
@@ -160,8 +185,25 @@ export function resolveHistoryOpFeature(
 	}
 	if (
 		lbl.includes('layer fx') ||
+		lbl.includes('layer style') ||
 		lbl.includes('drop shadow') ||
+		lbl.includes('inner shadow') ||
 		lbl.includes('outer glow') ||
+		lbl.includes('inner glow') ||
+		lbl.includes('bevel') ||
+		lbl.includes('satin') ||
+		lbl.includes('color overlay') ||
+		lbl.includes('gradient overlay') ||
+		lbl.includes('pattern overlay') ||
+		lbl.includes('liquid glass') ||
+		lbl.includes('long shadow') ||
+		lbl.includes('neon tube') ||
+		lbl.includes('foil') ||
+		lbl.includes('sticker') ||
+		lbl.includes('ground shadow') ||
+		lbl.includes('blend if') ||
+		lbl.includes('global light') ||
+		lbl.includes('fill opacity') ||
 		lbl.includes('gaussian blur')
 	) {
 		return { inspectorTab: 'layer', moduleId: 'effects', opCard: 'effects' }

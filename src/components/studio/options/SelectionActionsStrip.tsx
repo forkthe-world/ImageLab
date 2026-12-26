@@ -56,7 +56,7 @@ export function SelectionActionsStrip() {
 				title="Toggle translucent copper edge preview on canvas"
 				className={`h-6 rounded border px-1.5 text-[10.5px] whitespace-nowrap ${
 					selectionOverlayTint
-						? 'bg-accent-soft border-accent text-accent font-medium'
+						? 'bg-accent-soft border-transparent text-accent font-medium'
 						: 'border-border-subtle hover:bg-hover'
 				}`}
 			>
@@ -141,7 +141,7 @@ export function SelectionActionsStrip() {
 				disabled={Boolean(busyJob)}
 				onClick={() => void runMagicObjectRemoval(getActiveCompositor())}
 				title={`AI Magic Remove selected object with NB3 (~${formatUsd(magicRemoveCost)} · byte-preserves surroundings)`}
-				className="bg-accent-soft border-accent text-accent hover:bg-accent/20 flex h-6 items-center gap-1 rounded border px-2 text-[11px] font-medium whitespace-nowrap disabled:opacity-45"
+				className="bg-accent-soft border-transparent text-accent hover:bg-accent/20 flex h-6 items-center gap-1 rounded border px-2 text-[11px] font-medium whitespace-nowrap disabled:opacity-45"
 			>
 				<Sparkles className="h-3 w-3" aria-hidden="true" />
 				<span>Magic Remove</span>

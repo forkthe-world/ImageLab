@@ -16,6 +16,7 @@ export type DockPanelId =
 	| 'models'
 	| 'shoot-session'
 	| 'grading'
+	| 'brushes'
 
 export type DockSide = 'left' | 'right'
 
@@ -92,7 +93,8 @@ export const ALL_DOCK_PANELS: readonly DockPanelId[] = [
 	'history',
 	'models',
 	'shoot-session',
-	'grading'
+	'grading',
+	'brushes'
 ]
 
 export const DOCK_WORKSPACE_PRESETS: readonly DockWorkspacePresetId[] = [
@@ -161,11 +163,17 @@ export const DOCK_PANEL_META: Record<DockPanelId, DockPanelMeta> = {
 		defaultSide: 'right',
 		defaultFloatingWidth: 308,
 		defaultFloatingHeight: 540
+	},
+	brushes: {
+		id: 'brushes',
+		defaultSide: 'left',
+		defaultFloatingWidth: 288,
+		defaultFloatingHeight: 520
 	}
 }
 
-export const DOCK_LAYOUT_STORAGE_KEY = 'imagelab.dockLayout.v1'
-export const DOCK_WORKFLOW_MAP_STORAGE_KEY = 'imagelab.dockLayoutsByWorkflow.v4'
+export const DOCK_LAYOUT_STORAGE_KEY = 'imagelab.dockLayout.v2'
+export const DOCK_WORKFLOW_MAP_STORAGE_KEY = 'imagelab.dockLayoutsByWorkflow.v5'
 export const DOCK_MIN_WIDTH = 220
 export const DOCK_MAX_WIDTH = 420
 export const DOCK_ICON_RAIL_WIDTH = 34
@@ -236,9 +244,9 @@ export function createDockPreset(preset: DockWorkspacePresetId): DockLayoutState
 					groups: [
 						{
 							id: 'grp-paint-top',
-							tabs: ['color', 'history'],
+							tabs: ['color', 'brushes', 'history'],
 							activeTab: 'color',
-							heightWeight: 0.38
+							heightWeight: 0.44
 						},
 						{
 							id: 'grp-paint-bot',
@@ -272,7 +280,7 @@ export function createDockPreset(preset: DockWorkspacePresetId): DockLayoutState
 					groups: [
 						{
 							id: 'grp-classic-right',
-							tabs: ['ai', 'layer', 'relight', 'color', 'refs', 'history'],
+							tabs: ['ai', 'layer', 'relight', 'color', 'history'],
 							activeTab: 'ai',
 							heightWeight: 1
 						}
@@ -331,7 +339,7 @@ export function createDockPreset(preset: DockWorkspacePresetId): DockLayoutState
 					groups: [
 						{
 							id: 'grp-focus-top',
-							tabs: ['color', 'layer', 'ai', 'relight', 'refs', 'history'],
+							tabs: ['color', 'layer', 'ai', 'relight', 'history'],
 							activeTab: 'color',
 							heightWeight: 0.38
 						},
@@ -438,7 +446,7 @@ export function createDockPreset(preset: DockWorkspacePresetId): DockLayoutState
 					groups: [
 						{
 							id: 'grp-ess-top',
-							tabs: ['color', 'layer', 'ai', 'relight', 'refs', 'history'],
+							tabs: ['color', 'layer', 'ai', 'relight', 'history'],
 							activeTab: 'color',
 							heightWeight: 0.38
 						},

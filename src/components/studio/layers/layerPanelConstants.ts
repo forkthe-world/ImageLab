@@ -1,3 +1,4 @@
+import { ALL_BLEND_MODES } from '../../../lib/blendModes'
 import type { BlendMode, LayerColorTag } from '../../../lib/types'
 
 export const TAG_SWATCH_HEX: Record<LayerColorTag, string> = {
@@ -9,20 +10,7 @@ export const TAG_SWATCH_HEX: Record<LayerColorTag, string> = {
 	crimson: '#b42318'
 }
 
-export const BLEND_MODES: BlendMode[] = [
-	'normal',
-	'multiply',
-	'screen',
-	'overlay',
-	'darken',
-	'lighten',
-	'color-dodge',
-	'color-burn',
-	'hard-light',
-	'soft-light',
-	'difference',
-	'exclusion'
-]
+export const BLEND_MODES: readonly BlendMode[] = ALL_BLEND_MODES
 
 export const LAYER_PANEL_MIN_WIDTH = 220
 export const LAYER_PANEL_MAX_WIDTH = 360

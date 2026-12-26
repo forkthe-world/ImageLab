@@ -6,7 +6,11 @@
 // upstream stale detection, and enforces layer-dependency safety during reorder/delete.
 
 import { computeHistoryCoalesceKey } from './historyCoalesce'
-import { summarizeHistoryTransition } from './historyDelta'
+import {
+	computeHistoryDelta,
+	isMeaningfulHistoryDelta,
+	summarizeHistoryTransition
+} from './historyDelta'
 import { makeId } from './id'
 import type {
 	AiActionKind,
@@ -312,6 +316,336 @@ export function ensureDocumentTimeline(
 	})
 }
 
+function stripToggleBooleansFromEffects(fx: Layer['effects']): unknown {
+	if (!fx) return undefined
+	return {
+		...fx,
+		enabled: true,
+		...(fx.dropShadow ? { dropShadow: { ...fx.dropShadow, enabled: true } } : {}),
+		...(fx.outerGlow ? { outerGlow: { ...fx.outerGlow, enabled: true } } : {}),
+		...(fx.stroke ? { stroke: { ...fx.stroke, enabled: true } } : {}),
+		...(fx.items ? { items: fx.items.map((it) => ({ ...it, enabled: true })) } : {})
+	}
+}
+
+function stripToggleBooleansFromFilters(filters: Layer['filters']): unknown {
+	if (!filters) return undefined
+	return filters.map((f) => ({ ...f, enabled: true }))
+}
+
+function stripToggleBooleansFromAppearance(app: Record<string, unknown> | undefined): unknown {
+	if (!app) return undefined
+	const fills = Array.isArray(app.fills)
+		? app.fills.map((f) => ({ ...(f as Record<string, unknown>), visible: true }))
+		: undefined
+	const strokes = Array.isArray(app.strokes)
+		? app.strokes.map((s) => ({ ...(s as Record<string, unknown>), visible: true }))
+		: undefined
+	const effects = Array.isArray(app.effects)
+		? app.effects.map((e) => ({ ...(e as Record<string, unknown>), enabled: true }))
+		: undefined
+	return { ...app, fills, strokes, effects }
+}
+
+function stripToggleBooleansFromVectorNode(node: Record<string, unknown>): unknown {
+	const copy: Record<string, unknown> = { ...node, visible: true }
+	if (copy.appearance && typeof copy.appearance === 'object') {
+		copy.appearance = stripToggleBooleansFromAppearance(copy.appearance as Record<string, unknown>)
+	}
+	if (Array.isArray(copy.children)) {
+		copy.children = copy.children.map((ch) =>
+			ch && typeof ch === 'object'
+				? stripToggleBooleansFromVectorNode(ch as Record<string, unknown>)
+				: ch
+		)
+	}
+	return copy
+}
+
+function isLayerOnlyVisibilityOrTogglePatch(
+	prev: Layer,
+	next: Layer,
+	patchKeys: string[]
+): boolean {
+	if (patchKeys.length === 0) return false
+	const simpleToggleKeys = new Set([
+		'visible',
+		'locked',
+		'alphaLock',
+		'maskDisabled',
+		'vectorMaskDisabled'
+	])
+	let hasAppearanceToggle = false
+	for (const k of patchKeys) {
+		if (simpleToggleKeys.has(k)) continue
+		if (k === 'effects') {
+			if (
+				!deepEq(
+					stripToggleBooleansFromEffects(prev.effects),
+					stripToggleBooleansFromEffects(next.effects)
+				)
+			) {
+				return false
+			}
+			continue
+		}
+		if (k === 'filters') {
+			if (
+				!deepEq(
+					stripToggleBooleansFromFilters(prev.filters),
+					stripToggleBooleansFromFilters(next.filters)
+				)
+			) {
+				return false
+			}
+			continue
+		}
+		if (k === 'shapeSpec') {
+			if (!prev.shapeSpec || !next.shapeSpec) return false
+			const prevApp = prev.shapeSpec.appearance as unknown as Record<string, unknown> | undefined
+			const nextApp = next.shapeSpec.appearance as unknown as Record<string, unknown> | undefined
+			if (!prevApp || !nextApp) return false
+			if (
+				!deepEq(
+					stripToggleBooleansFromAppearance(prevApp),
+					stripToggleBooleansFromAppearance(nextApp)
+				)
+			) {
+				return false
+			}
+			const {
+				appearance: _pa,
+				fillColor: _pfc,
+				fillOpacity: _pfo,
+				strokeColor: _psc,
+				strokeWidth: _psw,
+				...prevRest
+			} = prev.shapeSpec
+			const {
+				appearance: _na,
+				fillColor: _nfc,
+				fillOpacity: _nfo,
+				strokeColor: _nsc,
+				strokeWidth: _nsw,
+				...nextRest
+			} = next.shapeSpec
+			if (!deepEq(prevRest, nextRest)) return false
+			hasAppearanceToggle = true
+			continue
+		}
+		if (k === 'vectorScene') {
+			if (!prev.vectorScene || !next.vectorScene) return false
+			const prevNorm = {
+				...prev.vectorScene,
+				root: stripToggleBooleansFromVectorNode(
+					prev.vectorScene.root as unknown as Record<string, unknown>
+				)
+			}
+			const nextNorm = {
+				...next.vectorScene,
+				root: stripToggleBooleansFromVectorNode(
+					next.vectorScene.root as unknown as Record<string, unknown>
+				)
+			}
+			if (!deepEq(prevNorm, nextNorm)) return false
+			hasAppearanceToggle = true
+			continue
+		}
+		if (k === 'srcDataUrl' || k === 'svgMarkup') {
+			continue
+		}
+		return false
+	}
+	if (
+		(patchKeys.includes('srcDataUrl') || patchKeys.includes('svgMarkup')) &&
+		!hasAppearanceToggle
+	) {
+		return false
+	}
+	return true
+}
+
+/**
+ * Returns true when a document transition consists strictly of non-structural visibility,
+ * lock, or eye-toggle actions (layer visible/locked, Layer FX eye, GPU Filter eye,
+ * Mask disable, Vector Appearance fill/stroke/effect eye, or individual 3D light eye).
+ */
+export function isPureVisibilityOrToggleTransition(
+	from: DocumentContentSnapshot,
+	to: DocumentContentSnapshot
+): boolean {
+	if (
+		from.width !== to.width ||
+		from.height !== to.height ||
+		from.backgroundColor !== to.backgroundColor ||
+		from.domainProfile !== to.domainProfile ||
+		from.pixelArtMode !== to.pixelArtMode ||
+		!deepEq(from.groups, to.groups) ||
+		!deepEq(from.postFx, to.postFx) ||
+		!deepEq(from.styleBible, to.styleBible) ||
+		!deepEq(from.depthFx, to.depthFx)
+	) {
+		return false
+	}
+	if (
+		from.layers.length !== to.layers.length ||
+		from.layers.some((l, idx) => to.layers[idx]?.id !== l.id)
+	) {
+		return false
+	}
+
+	let anyToggleChange = false
+	if (!deepEq(from.relight, to.relight)) {
+		const normRelight = (r: DocumentContentSnapshot['relight']) => ({
+			...r,
+			lights: r.lights.map((lt) => ({ ...lt, enabled: true }))
+		})
+		if (!deepEq(normRelight(from.relight), normRelight(to.relight))) return false
+		anyToggleChange = true
+	}
+
+	for (let i = 0; i < from.layers.length; i++) {
+		const prevL = from.layers[i]!
+		const nextL = to.layers[i]!
+		const { patch, unset } = diffSingleLayer(prevL, nextL)
+		if (unset.length > 0) return false
+		const keys = Object.keys(patch)
+		if (keys.length === 0) continue
+		if (!isLayerOnlyVisibilityOrTogglePatch(prevL, nextL, keys)) return false
+		anyToggleChange = true
+	}
+
+	return anyToggleChange
+}
+
+/**
+ * Synchronizes a pure visibility / eye-toggle change in-place into the existing timeline
+ * features or `baseSnapshot` without creating any new timeline tile, ensuring later
+ * timeline scrubs or replays never resurrect hidden layers, FX styles, or filters.
+ */
+export function syncVisibilityToggleIntoTimeline(
+	timeline: ProceduralTimelineState,
+	from: DocumentContentSnapshot,
+	to: DocumentContentSnapshot
+): ProceduralTimelineState {
+	const rb = Math.max(0, Math.min(timeline.features.length, timeline.rollbackIndex))
+	const features = timeline.features.slice()
+	let baseSnapshot = timeline.baseSnapshot
+	let baseMutated = false
+
+	const cloneFeatureAt = (idx: number): ProceduralFeature => {
+		if (features[idx] === timeline.features[idx]) {
+			const orig = features[idx]!
+			features[idx] = { ...orig, payload: { ...orig.payload } }
+		}
+		return features[idx]!
+	}
+
+	const ensureBaseMutable = () => {
+		if (!baseMutated) {
+			baseSnapshot = stripTimelineFromSnapshot(baseSnapshot)
+			baseMutated = true
+		}
+		return baseSnapshot
+	}
+
+	for (let i = 0; i < to.layers.length; i++) {
+		const prevL = from.layers[i]
+		const nextL = to.layers[i]!
+		if (!prevL || prevL.id !== nextL.id) continue
+		const { patch } = diffSingleLayer(prevL, nextL)
+		const keys = Object.keys(patch) as Array<keyof Layer>
+		if (keys.length === 0) continue
+
+		const remaining = new Set<keyof Layer>(keys)
+		for (let fi = rb - 1; fi >= 0 && remaining.size > 0; fi--) {
+			const origFeat = features[fi]!
+			if (origFeat.suppressed) continue
+			const p = origFeat.payload
+
+			if (p.layerPatch && origFeat.targetLayerId === nextL.id) {
+				let touched = false
+				const nextLayerPatch = { ...p.layerPatch }
+				for (const key of Array.from(remaining)) {
+					if (key in nextLayerPatch) {
+						;(nextLayerPatch as Record<string, unknown>)[key] = cloneSmall(nextL[key])
+						remaining.delete(key)
+						touched = true
+					}
+				}
+				if (touched) {
+					cloneFeatureAt(fi).payload.layerPatch = nextLayerPatch
+				}
+			}
+
+			if (remaining.size > 0 && p.multiLayerPatches?.[nextL.id]) {
+				let touched = false
+				const nextEntry = { ...p.multiLayerPatches[nextL.id]! }
+				for (const key of Array.from(remaining)) {
+					if (key in nextEntry) {
+						;(nextEntry as Record<string, unknown>)[key] = cloneSmall(nextL[key])
+						remaining.delete(key)
+						touched = true
+					}
+				}
+				if (touched) {
+					const cf = cloneFeatureAt(fi)
+					cf.payload.multiLayerPatches = {
+						...p.multiLayerPatches,
+						[nextL.id]: nextEntry
+					}
+				}
+			}
+
+			if (remaining.size > 0 && p.addedLayers?.some((al) => al.id === nextL.id)) {
+				const cf = cloneFeatureAt(fi)
+				cf.payload.addedLayers = p.addedLayers.map((al) => {
+					if (al.id !== nextL.id) return al
+					const updated: Record<string, unknown> = { ...al }
+					for (const key of remaining) {
+						updated[key] = cloneSmall(nextL[key])
+					}
+					return updated as unknown as Layer
+				})
+				remaining.clear()
+			}
+		}
+
+		if (remaining.size > 0) {
+			const base = ensureBaseMutable()
+			base.layers = base.layers.map((bl) => {
+				if (bl.id !== nextL.id) return bl
+				const updated: Record<string, unknown> = { ...bl }
+				for (const key of remaining) {
+					updated[key] = cloneSmall(nextL[key])
+				}
+				return updated as unknown as Layer
+			})
+		}
+	}
+
+	if (!deepEq(from.relight, to.relight)) {
+		let syncedRelight = false
+		for (let fi = rb - 1; fi >= 0; fi--) {
+			const origFeat = features[fi]!
+			if (origFeat.suppressed || !origFeat.payload.relight) continue
+			cloneFeatureAt(fi).payload.relight = cloneSmall(to.relight)
+			syncedRelight = true
+			break
+		}
+		if (!syncedRelight) {
+			ensureBaseMutable().relight = cloneSmall(to.relight)
+		}
+	}
+
+	return {
+		...timeline,
+		baseSnapshot,
+		features,
+		ephemeralRollback: false
+	}
+}
+
 export interface TransitionMeta {
 	label: string
 	kind: HistoryOpKind
@@ -392,27 +726,8 @@ export function deriveProceduralFeatureFromTransition(
 
 	if (!hasAnyChange) return null
 
-	// Pure visibility / lock toggles are inspection actions, never parametric timeline features
-	const isOnlyVisibilityOrLockChange =
-		addedLayers.length === 0 &&
-		removedLayerIds.length === 0 &&
-		unsetIds.length === 0 &&
-		!orderChanged &&
-		!sizeChanged &&
-		!bgChanged &&
-		!relightChanged &&
-		!depthChanged &&
-		!postFxChanged &&
-		!groupsChanged &&
-		!domainChanged &&
-		!bibleChanged &&
-		!pixelModeChanged &&
-		patchedIds.length > 0 &&
-		patchedIds.every((id) => {
-			const keys = Object.keys(patchedLayers[id] ?? {})
-			return keys.length > 0 && keys.every((k) => k === 'visible' || k === 'locked')
-		})
-	if (isOnlyVisibilityOrLockChange) return null
+	// Pure visibility / lock / eye toggles are inspection actions, never parametric timeline features
+	if (isPureVisibilityOrToggleTransition(from, to)) return null
 
 	const coalesceKey = computeHistoryCoalesceKey(
 		meta.kind,
@@ -743,18 +1058,25 @@ export function deriveProceduralFeatureFromTransition(
 			featureKind = 'raster-stroke'
 		}
 
+		const effectiveCoalesceKey =
+			featureKind === 'raster-stroke' && !meta.costUsd
+				? (coalesceKey ?? `raster-stroke:${targetId}`)
+				: coalesceKey
+		const effectiveLabel =
+			featureKind === 'raster-stroke' && !meta.costUsd ? `Paint · ${nextL.name}` : meta.label
+
 		const summary = summarizeHistoryTransition(from, to)
 		return {
 			id: makeId('feat'),
 			kind: featureKind,
-			label: meta.label,
+			label: effectiveLabel,
 			timestamp,
 			iconKind: mapFeatureKindToIcon(featureKind, meta.kind),
 			targetLayerId: targetId,
 			targetName: nextL.name,
 			...(summary.detail ? { detail: summary.detail } : {}),
 			dependsOnLayerIds: [targetId],
-			coalesceKey,
+			coalesceKey: effectiveCoalesceKey,
 			payload: {
 				...(Object.keys(patch).length > 0 ? { layerPatch: patch } : {}),
 				...(unset.length > 0 ? { layerUnset: unset } : {}),
@@ -1121,6 +1443,21 @@ export function recordFeatureAtRollback(
 			detail: feature.detail ?? prev.detail,
 			payload: mergedPayload
 		}
+		// Net-zero cancellation: if the coalesced feature yields no net change vs. the state
+		// right before `prev` (e.g. slider returned to start, +50/-50 nudge, toggle off/on),
+		// remove `prev` completely so zero zombie tiles remain on the timeline.
+		const beforePrevSnap = evaluateProceduralTimeline(timeline, rb - 1)
+		const afterMergedSnap = applyFeatureToSnapshot(beforePrevSnap, merged)
+		if (!isMeaningfulHistoryDelta(computeHistoryDelta(beforePrevSnap, afterMergedSnap))) {
+			const pruned = [...timeline.features.slice(0, rb - 1), ...timeline.features.slice(rb)]
+			return {
+				...timeline,
+				features: pruned,
+				rollbackIndex: rb - 1,
+				ephemeralRollback: false
+			}
+		}
+
 		const features = timeline.features.slice()
 		features[rb - 1] = merged
 		const { touched, isGlobal } = getFeatureTouchedContext(merged)
