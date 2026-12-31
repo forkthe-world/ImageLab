@@ -1,35 +1,208 @@
-name: Release Desktop & Web
+name: Release Desktop
 
 on:
   push:
     tags:
       - 'v*'
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Release tag to build (e.g. v0.1.0-alpha.1)'
+        required: true
+        type: string
+      draft:
+        description: 'Keep release in draft status after all artifacts upload'
+        required: false
+        default: false
+        type: boolean
+      prerelease:
+        description: 'Mark release as pre-release'
+        required: false
+        default: false
+        type: boolean
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing git tag to build/rebuild (defaults to current ref)'
+        required: false
+        default: ''
+        type: string
+      draft:
+        description: 'Keep release in draft status after upload'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
+  validate-and-prepare:
+    name: Verify Gates, Build Web Bundle & Prepare Draft Release
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      draft: ${{ steps.meta.outputs.draft }}
+      release_id: ${{ steps.release.outputs.release_id }}
+      has_updater_key: ${{ steps.meta.outputs.has_updater_key }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Resolve release metadata
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+          INPUT_PRE: ${{ inputs.prerelease }}
+          EVENT_NAME: ${{ github.event_name }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]]; then
+            echo "ERROR: Release tag '$TAG' must match vX.Y.Z or vX.Y.Z-(alpha|beta|rc).N"
+            exit 1
+          fi
+          VERSION="${TAG#v}"
+          if [ "$EVENT_NAME" = "workflow_call" ]; then
+            PRE="$INPUT_PRE"
+          elif [[ "$VERSION" == *-* ]]; then
+            PRE="true"
+          else
+            PRE="false"
+          fi
+          DRAFT="${INPUT_DRAFT:-false}"
+          if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            HAS_KEY="true"
+          else
+            HAS_KEY="false"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRE" >> "$GITHUB_OUTPUT"
+          echo "draft=$DRAFT" >> "$GITHUB_OUTPUT"
+          echo "has_updater_key=$HAS_KEY" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify strict tag-to-manifest version parity
+        run: node scripts/release-bump.mjs --check --expect-tag "${{ steps.meta.outputs.tag }}"
+
+      - name: Run full verification gates & build dist
+        run: |
+          npm run format:check
+          npm run check
+          node scripts/audit-i18n.mjs --strict
+          npm run test:unit
+          npm run recette:validate
+          node .agent/skills/recette-qa/scripts/build-recette-html.mjs --check
+          npm run build
+
+      - name: Upload verified frontend dist for all 3 OS builds
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist-release-${{ steps.meta.outputs.tag }}
+          path: dist
+          retention-days: 1
+
+      - name: Create or reuse Draft GitHub Release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          PRE: ${{ steps.meta.outputs.prerelease }}
+          REPO: ${{ github.repository }}
+        run: |
+          EXISTING_ID=$(gh api "repos/$REPO/releases" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n 1 || true)
+          if [ -n "$EXISTING_ID" ]; then
+            echo "Reusing existing release id=$EXISTING_ID for $TAG"
+            echo "release_id=$EXISTING_ID" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          PRE_FLAG=""
+          if [ "$PRE" = "true" ]; then
+            PRE_FLAG="--prerelease"
+          fi
+
+          cat <<'EOF' > /tmp/release-footer.md
+          ### Desktop Installers & Integrity Verification
+
+          - **Windows:** `.msi` or `-setup.exe`
+          - **macOS (Apple Silicon & Intel Universal):** `.dmg`
+          - **Linux:** `.AppImage`, `.deb`, or `.rpm`
+          - **Checksums:** verify downloads against `SHA256SUMS.txt` (`sha256sum -c SHA256SUMS.txt`)
+
+          *ImageLab is MIT-0, local-first, zero accounts, zero paywalls — [forkthe.world](https://forkthe.world).*
+          EOF
+
+          gh release create "$TAG" \
+            -R "$REPO" \
+            --draft \
+            $PRE_FLAG \
+            --title "ImageLab $TAG" \
+            --generate-notes \
+            --notes-file /tmp/release-footer.md
+
+          REL_ID=$(gh api "repos/$REPO/releases" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n 1)
+          if [ -z "$REL_ID" ]; then
+            echo "ERROR: Could not resolve created release ID for $TAG"
+            exit 1
+          fi
+          echo "release_id=$REL_ID" >> "$GITHUB_OUTPUT"
+
   build-desktop:
-    name: Build Tauri (${{ matrix.platform }})
+    name: Build Desktop (${{ matrix.label }})
+    needs: validate-and-prepare
     strategy:
       fail-fast: false
       matrix:
         include:
-          - platform: windows-latest
+          - label: Windows x64
+            platform: windows-latest
             args: ''
-          - platform: macos-latest
+          - label: macOS Universal
+            platform: macos-latest
             args: '--target universal-apple-darwin'
-          - platform: ubuntu-22.04
+          - label: Linux x64
+            platform: ubuntu-22.04
             args: ''
     runs-on: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate-and-prepare.outputs.tag }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
+
+      - name: Install Linux desktop & packaging libraries
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            rpm \
+            squashfs-tools
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -39,43 +212,104 @@ jobs:
         with:
           workspaces: src-tauri
 
-      - name: Install Linux desktop dependencies
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-
-      - name: Install frontend dependencies
+      - name: Install Node CLI tools
         run: npm ci
 
-      - name: Verify typecheck and unit tests before bundling
-        run: |
-          npm run check
-          npm run test:unit
+      - name: Download verified dist bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: dist-release-${{ needs.validate-and-prepare.outputs.tag }}
+          path: dist
 
       - name: Run Rust unit tests on target OS
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
-      - name: Build Tauri installers
-        uses: tauri-apps/tauri-action@v0
+      - name: Write dynamic CI Tauri config override (fork-safe updater artifacts)
+        shell: bash
+        env:
+          HAS_UPDATER_KEY: ${{ needs.validate-and-prepare.outputs.has_updater_key }}
+        run: |
+          if [ "$HAS_UPDATER_KEY" = "true" ]; then
+            echo '{"build":{"beforeBuildCommand":""},"bundle":{"createUpdaterArtifacts":true}}' > src-tauri/ci-tauri-override.json
+          else
+            echo '{"build":{"beforeBuildCommand":""},"bundle":{"createUpdaterArtifacts":false}}' > src-tauri/ci-tauri-override.json
+          fi
+
+      - name: Build & upload Tauri desktop installers
+        uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Prevent linuxdeploy strip failures with modern distro shared libraries in AppImage builds
           NO_STRIP: ${{ matrix.platform == 'ubuntu-22.04' && 'true' || '' }}
-          # Optional macOS code-signing & notarization (gracefully builds unsigned open-source Alpha when unset)
+          # Optional macOS code-signing & notarization (gracefully builds unsigned open-source release when unset)
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          # Optional Tauri updater / Windows signing hooks (no-op when unset)
+          # Free Minisign Tauri updater signing key (optional on forks)
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: v__VERSION__
-          releaseName: 'ImageLab v__VERSION__'
-          releaseBody: 'ImageLab Alpha release — MIT-0, local-first AI-native & 3D-relight layered studio for Windows, macOS (Universal), and Linux (.deb / .rpm / .AppImage). Zero accounts, zero paywalls.'
-          releaseDraft: true
-          prerelease: true
-          args: ${{ matrix.args }}
+          releaseId: ${{ needs.validate-and-prepare.outputs.release_id }}
+          uploadUpdaterJson: ${{ needs.validate-and-prepare.outputs.has_updater_key == 'true' }}
+          uploadUpdaterSignatures: ${{ needs.validate-and-prepare.outputs.has_updater_key == 'true' }}
+          updaterJsonPreferNsis: true
+          retryAttempts: 1
+          args: --config src-tauri/ci-tauri-override.json ${{ matrix.args }}
+
+  finalize-release:
+    name: Generate SHA256SUMS & Publish Release
+    needs: [validate-and-prepare, build-desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release assets, compute SHA256SUMS.txt & publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.validate-and-prepare.outputs.tag }}
+          DRAFT: ${{ needs.validate-and-prepare.outputs.draft }}
+          PRE: ${{ needs.validate-and-prepare.outputs.prerelease }}
+          HAS_UPDATER_KEY: ${{ needs.validate-and-prepare.outputs.has_updater_key }}
+        run: |
+          mkdir -p release-assets
+          gh release download "$TAG" -R "$REPO" --dir release-assets --clobber
+          rm -f release-assets/SHA256SUMS.txt
+
+          ASSET_COUNT=$(find release-assets -maxdepth 1 -type f | wc -l)
+          if [ "$ASSET_COUNT" -eq 0 ]; then
+            echo "ERROR: No release assets found for $TAG"
+            exit 1
+          fi
+
+          if [ "$HAS_UPDATER_KEY" = "true" ] && [ ! -f release-assets/latest.json ]; then
+            echo "WARNING: latest.json was not generated despite TAURI_SIGNING_PRIVATE_KEY being set."
+          fi
+
+          (cd release-assets && find . -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort | xargs sha256sum) > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" -R "$REPO" SHA256SUMS.txt --clobber
+
+          if [ "$DRAFT" != "true" ]; then
+            if [ "$PRE" = "true" ]; then
+              gh release edit "$TAG" -R "$REPO" --draft=false --prerelease
+            else
+              gh release edit "$TAG" -R "$REPO" --draft=false --prerelease=false
+            fi
+            echo "Published GitHub Release $TAG (prerelease=$PRE)"
+          else
+            echo "Left GitHub Release $TAG in Draft mode as requested."
+          fi
+
+          PUB_STATE="draft"
+          if [ "$DRAFT" != "true" ]; then PUB_STATE="yes"; fi
+          UPD_STATE="not signed"
+          if [ -f release-assets/latest.json ]; then UPD_STATE="present"; fi
+          {
+            printf '### Release %s Finalized\n' "$TAG"
+            printf -- '- **Published:** `%s`\n' "$PUB_STATE"
+            printf -- '- **Pre-release:** `%s`\n' "$PRE"
+            printf -- '- **Assets checksummed:** `%s`\n' "$ASSET_COUNT"
+            printf -- '- **Updater manifest (`latest.json`):** `%s`\n' "$UPD_STATE"
+          } >> "$GITHUB_STEP_SUMMARY"

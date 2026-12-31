@@ -6,7 +6,7 @@ import { CheckCircle2, Cpu, KeyRound, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { checkOpenRouterKey } from '../../lib/aiClient'
 import { LOCALE_LIST, useT, type LocaleId, useTr } from '../../lib/i18n'
-import { getRuntimePlatform, type KeyStorageMode } from '../../lib/platform'
+import { getRuntimePlatform, isTauriRuntime, type KeyStorageMode } from '../../lib/platform'
 import { formatUsd } from '../../lib/pricing'
 import {
 	clearNeuralModelCache,
@@ -426,6 +426,26 @@ export function SettingsDialog() {
 						})}
 					</div>
 				</div>
+
+				{/* Desktop Auto-Updater (Tauri only — strictly opt-in, off by default) */}
+				{isTauriRuntime() && (
+					<label
+						htmlFor="settings-check-updates-startup"
+						className="bg-panel border-border-subtle flex cursor-pointer items-center justify-between gap-3 rounded border px-3 py-2"
+						title={tr('Queries static GitHub Releases latest.json only when enabled')}
+					>
+						<span className="text-ink font-medium">
+							{tr('Check for desktop updates on startup')}
+						</span>
+						<input
+							id="settings-check-updates-startup"
+							name="checkUpdatesOnStartup"
+							type="checkbox"
+							checked={Boolean(settings.checkUpdatesOnStartup)}
+							onChange={(e) => updateSettings({ checkUpdatesOnStartup: e.target.checked })}
+						/>
+					</label>
+				)}
 			</form>
 
 			<div className="border-border-subtle flex shrink-0 justify-end gap-2 border-t px-4 py-3">

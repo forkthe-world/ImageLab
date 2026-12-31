@@ -801,6 +801,22 @@ export function AppBar() {
 								<span className="whitespace-nowrap">{t('loadStickerDemo')}</span>
 							</button>
 							<div role="separator" className="border-border-subtle my-1 border-t" />
+							{isDesktop && (
+								<button
+									type="button"
+									role="menuitem"
+									onClick={() => {
+										setHelpMenuPos(null)
+										setAboutOpen(true)
+										window.setTimeout(() => {
+											window.dispatchEvent(new CustomEvent('imagelab://check-updates'))
+										}, 60)
+									}}
+									className="hover:bg-hover text-ink flex w-full items-center rounded px-2.5 py-1.5 text-left"
+								>
+									<span className="whitespace-nowrap">{tr('Check for Updates…')}</span>
+								</button>
+							)}
 							<button
 								type="button"
 								role="menuitem"

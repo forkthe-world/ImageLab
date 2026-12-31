@@ -2865,7 +2865,21 @@ export const EN_PHRASES = [
 	'Structure',
 	'Synthesizing…',
 	'Thr',
-	'Visualize Spots'
+	'Visualize Spots',
+	'Check again',
+	'Check for desktop updates on startup',
+	'Check for Updates',
+	'Check for Updates…',
+	'Checking for updates…',
+	'Desktop update available',
+	'Download & Install',
+	'Downloading…',
+	'Queries static GitHub Releases latest.json only when enabled',
+	'Restart to Apply',
+	'Retry',
+	'Up to date',
+	'Update check failed',
+	'Update ready'
 ] as const
 
 export type EnPhrase = (typeof EN_PHRASES)[number]

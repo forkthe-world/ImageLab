@@ -1,0 +1,36 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+      - duplicate
+      - invalid
+    authors:
+      - dependabot
+      - github-actions
+  categories:
+    - title: Features & Creative Craft
+      labels:
+        - enhancement
+        - feature
+        - craft
+    - title: Fixes & Stability
+      labels:
+        - bug
+        - fix
+        - stability
+    - title: Performance & GPU
+      labels:
+        - performance
+        - webgl
+        - gpu
+    - title: Localization & Accessibility
+      labels:
+        - i18n
+        - a11y
+    - title: Documentation & Tooling
+      labels:
+        - documentation
+        - ci
+    - title: Other Changes
+      labels:
+        - '*'

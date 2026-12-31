@@ -3177,5 +3177,20 @@ export const phrases_es: Record<string, string> = {
 	Structure: 'Estructura',
 	'Synthesizing…': 'Sintetizando…',
 	Thr: 'Umb.',
-	'Visualize Spots': 'Visualizar tintas planas'
+	'Visualize Spots': 'Visualizar tintas planas',
+	'Check again': 'Comprobar de nuevo',
+	'Check for desktop updates on startup': 'Buscar actualizaciones al iniciar',
+	'Check for Updates': 'Buscar actualizaciones',
+	'Check for Updates…': 'Buscar actualizaciones…',
+	'Checking for updates…': 'Buscando actualizaciones…',
+	'Desktop update available': 'Actualización disponible',
+	'Download & Install': 'Descargar e instalar',
+	'Downloading…': 'Descargando…',
+	'Queries static GitHub Releases latest.json only when enabled':
+		'Consulta el archivo estático latest.json de GitHub Releases solo si está activado',
+	'Restart to Apply': 'Reiniciar para aplicar',
+	Retry: 'Reintentar',
+	'Up to date': 'Actualizado',
+	'Update check failed': 'Error al comprobar actualizaciones',
+	'Update ready': 'Actualización lista'
 }

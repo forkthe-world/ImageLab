@@ -530,7 +530,7 @@ export const dict_zh_CN: Record<I18nKey, string> = {
 	openFileBtn: '打开文件…',
 	aboutLicenseHeading: '许可证与本地优先隐私',
 	aboutThirdPartyHeading: '第三方开源许可证',
-	aboutVersionLabel: 'Alpha 0.1.0 · MIT-0（不保留任何权利）',
+	aboutVersionLabel: '{version} · MIT-0（不保留任何权利）',
 	aboutPrivacySummary: '100% 本地优先：零账号、零遥测。可选的 BYOK API 密钥严格保留在您的设备上。',
 	menuMagicRemove: '智能移除所选对象 (NB3)…',
 	menuSelectionEdgeTint: '选区边缘预览着色',

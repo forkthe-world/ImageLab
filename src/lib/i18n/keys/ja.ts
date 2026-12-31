@@ -538,7 +538,7 @@ export const dict_ja: Record<I18nKey, string> = {
 	openFileBtn: 'ファイルを開く…',
 	aboutLicenseHeading: 'ライセンス＆ローカルファースト・プライバシー',
 	aboutThirdPartyHeading: 'サードパーティ オープンソースライセンス',
-	aboutVersionLabel: 'Alpha 0.1.0 · MIT-0 (権利留保なし)',
+	aboutVersionLabel: '{version} · MIT-0 (権利留保なし)',
 	aboutPrivacySummary:
 		'100%ローカルファースト：アカウント不要・テレメトリなし。任意のBYOK APIキーは端末内のみに留まります。',
 	menuMagicRemove: '選択オブジェクトをマジック除去 (NB3)…',

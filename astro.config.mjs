@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'astro/config'
 import react from '@astrojs/react'
 import tailwindcss from '@tailwindcss/vite'
+
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'))
 
 /**
  * Prevents Rollup/Rolldown from copying onnxruntime-web's 26 MB dead proxy-worker `.wasm`
@@ -28,6 +31,9 @@ export default defineConfig({
 	},
 	vite: {
 		clearScreen: false,
+		define: {
+			__IMAGELAB_VERSION__: JSON.stringify(pkg.version)
+		},
 		server: {
 			port: 4329,
 			strictPort: true

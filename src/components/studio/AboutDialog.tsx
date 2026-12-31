@@ -1,11 +1,22 @@
 // Native About & Open-Source Licenses <dialog>
 // --------------------------------------------
-// Description: Displays ImageLab Alpha 0.1.0 version, MIT-0 Open Labs terms, local-first privacy
-// stance, and complete third-party open-source attributions (including fonts and ONNX models).
+// Description: Displays dynamic ImageLab version, MIT-0 Open Labs terms, privacy-first desktop
+// update check (Tauri v2 only), and complete third-party open-source attributions.
 
-import { X } from 'lucide-react'
-import { useRef } from 'react'
-import { useT } from '../../lib/i18n'
+import type { Update } from '@tauri-apps/plugin-updater'
+import { Download, RefreshCw, RotateCw, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useT, useTr } from '../../lib/i18n'
+import { isTauriRuntime } from '../../lib/platform'
+import {
+	checkDesktopUpdate,
+	downloadAndInstallDesktopUpdate,
+	formatUpdaterError,
+	relaunchDesktopApp,
+	type DesktopUpdateProgress,
+	type DesktopUpdateStatus
+} from '../../lib/updater'
+import { APP_VERSION, formatVersionDisplay } from '../../lib/version'
 import { useStudioStore } from '../../store/studioStore'
 import { useNativeDialog } from './useNativeDialog'
 
@@ -26,11 +37,79 @@ const THIRD_PARTY_LICENSES = [
 
 export function AboutDialog() {
 	const t = useT()
+	const tr = useTr()
 	const open = useStudioStore((s) => s.aboutOpen)
 	const setAboutOpen = useStudioStore((s) => s.setAboutOpen)
+	const [isDesktop] = useState(() => isTauriRuntime())
+	const [updateStatus, setUpdateStatus] = useState<DesktopUpdateStatus>('idle')
+	const [availableVersion, setAvailableVersion] = useState<string | null>(null)
+	const [updateError, setUpdateError] = useState<string | null>(null)
+	const [progress, setProgress] = useState<DesktopUpdateProgress | null>(null)
+	const updateHandleRef = useRef<Update | null>(null)
 
 	const dialogRef = useRef<HTMLDialogElement>(null)
 	useNativeDialog(dialogRef, open, () => setAboutOpen(false))
+
+	const handleCheckUpdates = useCallback(async () => {
+		if (!isDesktop) return
+		setUpdateStatus('checking')
+		setUpdateError(null)
+		setProgress(null)
+		const res = await checkDesktopUpdate()
+		if (res.status === 'available' && res.handle) {
+			updateHandleRef.current = res.handle
+			setAvailableVersion(res.availableVersion ?? null)
+			setUpdateStatus('available')
+		} else if (res.status === 'up-to-date') {
+			updateHandleRef.current = null
+			setAvailableVersion(null)
+			setUpdateStatus('up-to-date')
+		} else if (res.status === 'error') {
+			updateHandleRef.current = null
+			setUpdateError(res.error ?? tr('Update check failed'))
+			setUpdateStatus('error')
+		} else {
+			setUpdateStatus('unsupported')
+		}
+	}, [isDesktop, tr])
+
+	const handleDownloadInstall = useCallback(async () => {
+		const handle = updateHandleRef.current
+		if (!handle) return
+		setUpdateStatus('downloading')
+		setUpdateError(null)
+		setProgress({ downloadedBytes: 0, totalBytes: null, percent: 0 })
+		try {
+			await downloadAndInstallDesktopUpdate(handle, (p) => setProgress(p))
+			setUpdateStatus('ready')
+		} catch (err) {
+			setUpdateError(formatUpdaterError(err))
+			setUpdateStatus('error')
+		}
+	}, [])
+
+	const handleRelaunch = useCallback(async () => {
+		try {
+			await relaunchDesktopApp()
+		} catch (err) {
+			setUpdateError(formatUpdaterError(err))
+			setUpdateStatus('error')
+		}
+	}, [])
+
+	useEffect(() => {
+		if (!isDesktop) return
+		const onExternalCheck = () => {
+			void handleCheckUpdates()
+		}
+		window.addEventListener('imagelab://check-updates', onExternalCheck)
+		return () => window.removeEventListener('imagelab://check-updates', onExternalCheck)
+	}, [handleCheckUpdates, isDesktop])
+
+	const versionLabel = t('aboutVersionLabel').replace(
+		'{version}',
+		formatVersionDisplay(APP_VERSION)
+	)
 
 	return (
 		<dialog
@@ -62,12 +141,84 @@ export function AboutDialog() {
 			</div>
 
 			<div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-xs">
-				<div className="bg-panel border-border-subtle space-y-1.5 rounded border p-3">
+				<div className="bg-panel border-border-subtle space-y-2 rounded border p-3">
 					<div className="text-ink-muted text-[10px] font-semibold tracking-wider uppercase">
 						{t('aboutLicenseHeading')}
 					</div>
-					<div className="text-ink font-mono text-[11px] font-medium">{t('aboutVersionLabel')}</div>
+					<div className="text-ink font-mono text-[11px] font-medium">{versionLabel}</div>
 					<p className="text-ink-muted leading-relaxed">{t('aboutPrivacySummary')}</p>
+
+					{isDesktop && (
+						<div className="border-border-subtle flex flex-wrap items-center justify-between gap-2 border-t pt-2.5">
+							<div className="min-w-0 text-[11px]">
+								{updateStatus === 'checking' && (
+									<span className="text-ink-muted">{tr('Checking for updates…')}</span>
+								)}
+								{updateStatus === 'up-to-date' && (
+									<span className="text-emerald font-medium">{tr('Up to date')}</span>
+								)}
+								{updateStatus === 'available' && availableVersion && (
+									<span className="text-accent-ink font-mono font-medium">
+										{`v${availableVersion} · ${tr('Desktop update available')}`}
+									</span>
+								)}
+								{updateStatus === 'downloading' && (
+									<span className="text-ink-muted font-mono-num">
+										{progress?.percent !== null && progress?.percent !== undefined
+											? `${tr('Downloading…')} ${progress.percent}%`
+											: tr('Downloading…')}
+									</span>
+								)}
+								{updateStatus === 'ready' && (
+									<span className="text-emerald font-medium">{tr('Update ready')}</span>
+								)}
+								{updateStatus === 'error' && updateError && (
+									<span className="text-danger">{updateError}</span>
+								)}
+							</div>
+
+							<div className="flex shrink-0 items-center gap-1.5">
+								{(updateStatus === 'idle' ||
+									updateStatus === 'up-to-date' ||
+									updateStatus === 'error') && (
+									<button
+										type="button"
+										onClick={() => void handleCheckUpdates()}
+										className="border-border-strong bg-surface hover:bg-hover text-ink flex items-center gap-1.5 rounded border px-2.5 py-1 text-[11px] font-medium"
+									>
+										<RefreshCw className="h-3 w-3" aria-hidden="true" />
+										<span>
+											{updateStatus === 'up-to-date'
+												? tr('Check again')
+												: updateStatus === 'error'
+													? tr('Retry')
+													: tr('Check for Updates')}
+										</span>
+									</button>
+								)}
+								{updateStatus === 'available' && (
+									<button
+										type="button"
+										onClick={() => void handleDownloadInstall()}
+										className="bg-accent text-on-accent flex items-center gap-1.5 rounded px-2.5 py-1 text-[11px] font-medium"
+									>
+										<Download className="h-3 w-3" aria-hidden="true" />
+										<span>{tr('Download & Install')}</span>
+									</button>
+								)}
+								{updateStatus === 'ready' && (
+									<button
+										type="button"
+										onClick={() => void handleRelaunch()}
+										className="bg-accent text-on-accent flex items-center gap-1.5 rounded px-2.5 py-1 text-[11px] font-medium"
+									>
+										<RotateCw className="h-3 w-3" aria-hidden="true" />
+										<span>{tr('Restart to Apply')}</span>
+									</button>
+								)}
+							</div>
+						</div>
+					)}
 				</div>
 
 				<div className="space-y-1.5">

@@ -1419,6 +1419,8 @@ export interface ApiSettings {
 	colorScheme: 'system' | 'light' | 'dark'
 	locale: LocaleId
 	keymapMode?: KeymapMode
+	/** Opt-in Tauri desktop update check on launch (strictly false by default — zero unsolicited network requests). */
+	checkUpdatesOnStartup?: boolean
 }
 
 export interface UsageLedgerEntry {

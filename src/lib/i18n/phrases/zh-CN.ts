@@ -3028,5 +3028,20 @@ export const phrases_zh_CN: Record<string, string> = {
 	Structure: '结构优先',
 	'Synthesizing…': '合成中…',
 	Thr: '阈值',
-	'Visualize Spots': '可视化污点'
+	'Visualize Spots': '可视化污点',
+	'Check again': '重新检查',
+	'Check for desktop updates on startup': '启动时检查桌面更新',
+	'Check for Updates': '检查更新',
+	'Check for Updates…': '检查更新…',
+	'Checking for updates…': '正在检查更新…',
+	'Desktop update available': '有可用的桌面更新',
+	'Download & Install': '下载并安装',
+	'Downloading…': '正在下载…',
+	'Queries static GitHub Releases latest.json only when enabled':
+		'仅在启用时查询 GitHub Releases 静态 latest.json',
+	'Restart to Apply': '重启以应用',
+	Retry: '重试',
+	'Up to date': '已是最新',
+	'Update check failed': '检查更新失败',
+	'Update ready': '更新已就绪'
 }

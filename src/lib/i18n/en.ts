@@ -537,7 +537,7 @@ export const en = {
 	openFileBtn: 'Open File…',
 	aboutLicenseHeading: 'License & Local-First Privacy',
 	aboutThirdPartyHeading: 'Third-Party Open-Source Licenses',
-	aboutVersionLabel: 'Alpha 0.1.0 · MIT-0 (No Rights Reserved)',
+	aboutVersionLabel: '{version} · MIT-0 (No Rights Reserved)',
 	aboutPrivacySummary:
 		'100% local-first: zero accounts, zero telemetry. Optional BYOK API keys remain strictly on your device.',
 	menuMagicRemove: 'Magic Remove Selected Object (NB3)…',

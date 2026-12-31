@@ -46,7 +46,8 @@ export const DEFAULT_SETTINGS: ApiSettings = {
 	spendConfirmThresholdUsd: 0.25,
 	colorScheme: 'light',
 	locale: 'en',
-	keymapMode: 'auto'
+	keymapMode: 'auto',
+	checkUpdatesOnStartup: false
 }
 
 export function loadInitialSettings(): ApiSettings {

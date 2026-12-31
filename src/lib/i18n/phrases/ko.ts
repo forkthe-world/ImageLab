@@ -3102,5 +3102,20 @@ export const phrases_ko: Record<string, string> = {
 	Structure: '구조 우선',
 	'Synthesizing…': '합성 중…',
 	Thr: '임계값',
-	'Visualize Spots': '얼룩 시각화'
+	'Visualize Spots': '얼룩 시각화',
+	'Check again': '다시 확인',
+	'Check for desktop updates on startup': '시작 시 데스크톱 업데이트 확인',
+	'Check for Updates': '업데이트 확인',
+	'Check for Updates…': '업데이트 확인…',
+	'Checking for updates…': '업데이트 확인 중…',
+	'Desktop update available': '업데이트 사용 가능',
+	'Download & Install': '다운로드 및 설치',
+	'Downloading…': '다운로드 중…',
+	'Queries static GitHub Releases latest.json only when enabled':
+		'활성화된 경우에만 GitHub Releases의 정적 latest.json을 조회합니다',
+	'Restart to Apply': '다시 시작하여 적용',
+	Retry: '다시 시도',
+	'Up to date': '최신 버전입니다',
+	'Update check failed': '업데이트 확인 실패',
+	'Update ready': '업데이트 준비 완료'
 }

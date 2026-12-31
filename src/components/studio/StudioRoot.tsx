@@ -788,6 +788,32 @@ function StudioShell() {
 	const tRef = useRef(t)
 	tRef.current = t
 
+	// Opt-in desktop startup update check (strictly off by default — zero unsolicited network calls)
+	useEffect(() => {
+		if (!isTauriRuntime() || !settings.checkUpdatesOnStartup) return
+		let cancelled = false
+		const timer = window.setTimeout(() => {
+			void import('../../lib/updater')
+				.then(({ checkDesktopUpdate }) => checkDesktopUpdate())
+				.then((res) => {
+					if (cancelled) return
+					if (res.status === 'available' && res.availableVersion) {
+						useStudioStore
+							.getState()
+							.showToast(
+								`ImageLab v${res.availableVersion} · ${tr('Desktop update available')}`,
+								'info'
+							)
+					}
+				})
+				.catch(() => {})
+		}, 4000)
+		return () => {
+			cancelled = true
+			window.clearTimeout(timer)
+		}
+	}, [settings.checkUpdatesOnStartup, tr])
+
 	// Native Tauri desktop events: single-instance opens, OS drag-and-drop, and unsaved close guard
 	useEffect(() => {
 		if (!isTauriRuntime()) return

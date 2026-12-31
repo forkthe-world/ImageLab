@@ -538,7 +538,7 @@ export const dict_de: Record<I18nKey, string> = {
 	openFileBtn: 'Datei öffnen…',
 	aboutLicenseHeading: 'Lizenz & Local-First-Datenschutz',
 	aboutThirdPartyHeading: 'Open-Source-Lizenzen von Drittanbietern',
-	aboutVersionLabel: 'Alpha 0.1.0 · MIT-0 (Keine Rechte vorbehalten)',
+	aboutVersionLabel: '{version} · MIT-0 (Keine Rechte vorbehalten)',
 	aboutPrivacySummary:
 		'100% Local-First: keine Konten, keine Telemetrie. Optionale BYOK-API-Keys bleiben ausschließlich auf deinem Gerät.',
 	menuMagicRemove: 'Ausgewähltes Objekt magisch entfernen (NB3)…',

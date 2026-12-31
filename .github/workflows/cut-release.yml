@@ -1,0 +1,138 @@
+name: Cut Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Version bump mode (or select custom and fill custom_version)'
+        required: true
+        default: 'alpha'
+        type: choice
+        options:
+          - alpha
+          - patch
+          - minor
+          - major
+          - beta
+          - rc
+          - custom
+      custom_version:
+        description: 'Explicit SemVer when bump=custom (e.g. 0.1.0-alpha.1 or 0.1.0)'
+        required: false
+        default: ''
+        type: string
+      draft:
+        description: 'Keep GitHub Release as Draft instead of auto-publishing'
+        required: false
+        default: false
+        type: boolean
+      dry_run:
+        description: 'Preview version & changelog only (no git commit, tag, or desktop build)'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: cut-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  prepare-version:
+    name: Bump Versions, Changelog & Tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.bump.outputs.tag }}
+      version: ${{ steps.bump.outputs.version }}
+      prerelease: ${{ steps.bump.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Compute and apply version bump
+        id: bump
+        env:
+          BUMP_MODE: ${{ inputs.bump }}
+          CUSTOM_VERSION: ${{ inputs.custom_version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$BUMP_MODE" = "custom" ]; then
+            if [ -z "$CUSTOM_VERSION" ]; then
+              echo "ERROR: custom_version is required when bump=custom"
+              exit 1
+            fi
+            TARGET="$CUSTOM_VERSION"
+          else
+            TARGET="$BUMP_MODE"
+          fi
+
+          if [ "$DRY_RUN" = "true" ]; then
+            OUT=$(node scripts/release-bump.mjs "$TARGET" --dry-run)
+            echo "$OUT"
+            {
+              echo "### Cut Release Dry Run"
+              echo '```'
+              echo "$OUT"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          JSON_OUT=$(node scripts/release-bump.mjs "$TARGET")
+          echo "$JSON_OUT"
+          TAG=$(node -e "const d = JSON.parse(process.argv[1]); console.log(d.tag)" "$JSON_OUT")
+          VERSION=$(node -e "const d = JSON.parse(process.argv[1]); console.log(d.nextVersion)" "$JSON_OUT")
+          PRE=$(node -e "const d = JSON.parse(process.argv[1]); console.log(d.prerelease)" "$JSON_OUT")
+
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "ERROR: Tag $TAG already exists."
+            exit 1
+          fi
+
+          npx prettier --write package.json package-lock.json src-tauri/tauri.conf.json CHANGELOG.md
+          npm run version:check
+          npm run format:check
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml CHANGELOG.md
+          if [ -f src-tauri/Cargo.lock ]; then
+            git add src-tauri/Cargo.lock
+          fi
+          git commit -m "chore(release): $TAG"
+          git tag -a "$TAG" -m "ImageLab $TAG"
+          git push origin HEAD:main --follow-tags
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRE" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Release Tag Created: \`$TAG\`"
+            echo "- **Version:** \`$VERSION\`"
+            echo "- **Pre-release:** \`$PRE\`"
+            echo "- **Draft:** \`${{ inputs.draft }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Build & Publish Desktop Release
+    needs: prepare-version
+    if: ${{ !inputs.dry_run && needs.prepare-version.outputs.tag != '' }}
+    uses: ./.github/workflows/release-desktop.yml
+    with:
+      tag: ${{ needs.prepare-version.outputs.tag }}
+      draft: ${{ inputs.draft }}
+      prerelease: ${{ needs.prepare-version.outputs.prerelease == 'true' }}
+    secrets: inherit

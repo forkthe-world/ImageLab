@@ -6,17 +6,60 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
-  web-and-unit:
-    name: Web Check, Unit Tests & Bundle Guard
+  changes:
+    name: Detect Changed Areas
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.filter.outputs.app }}
+      rust: ${{ steps.filter.outputs.rust }}
+      docker: ${{ steps.filter.outputs.docker }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            app:
+              - 'src/**'
+              - 'public/**'
+              - 'scripts/**'
+              - 'package.json'
+              - 'package-lock.json'
+              - 'astro.config.mjs'
+              - 'tsconfig.json'
+              - '.agent/skills/recette-qa/**'
+              - '.github/workflows/ci.yml'
+            rust:
+              - 'src-tauri/**'
+              - '.github/workflows/ci.yml'
+            docker:
+              - 'Dockerfile'
+              - 'Caddyfile'
+              - 'docker-compose.yml'
+              - 'package.json'
+              - 'package-lock.json'
+              - 'astro.config.mjs'
+              - 'src/**'
+              - 'public/**'
+              - '.github/workflows/ci.yml'
+
+  hygiene:
+    name: Format, Version Sync & Security Scan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -27,8 +70,41 @@ jobs:
       - name: Formatting check
         run: npm run format:check
 
+      - name: Verify cross-manifest version parity
+        run: npm run version:check
+
+      - name: Secret & Zero-Purple invariant scan
+        run: |
+          if grep -rnE 'sk-or-v1-[a-zA-Z0-9]{10,}|AIza[0-9A-Za-z_-]{20,}' src public docs .github; then
+            echo "ERROR: Potential hardcoded API key detected"
+            exit 1
+          fi
+          if grep -rnE 'purple-|violet-|indigo-|fuchsia-' src/components/studio src/styles; then
+            echo "ERROR: Purple/violet token found in studio chrome"
+            exit 1
+          fi
+
+  web-and-unit:
+    name: Web Check, i18n, Unit Tests & Bundle Guard
+    needs: changes
+    if: ${{ needs.changes.outputs.app == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
       - name: TypeScript & Astro check
         run: npm run check
+
+      - name: 9-locale AST & key/phrase parity audit
+        run: node scripts/audit-i18n.mjs --strict
 
       - name: Run unit tests
         run: npm run test:unit
@@ -50,37 +126,35 @@ jobs:
           fi
           du -sh dist
 
-      - name: Secret & Zero-Purple invariant scan
-        run: |
-          if grep -rnE 'sk-or-v1-[a-zA-Z0-9]{10,}|AIza[0-9A-Za-z_-]{20,}' src public docs .github; then
-            echo "ERROR: Potential hardcoded API key detected"
-            exit 1
-          fi
-          if grep -rnE 'purple-|violet-|indigo-|fuchsia-' src/components/studio src/styles; then
-            echo "ERROR: Purple/violet token found in studio chrome"
-            exit 1
-          fi
-
       - name: Recette QA schema, codebase coverage & build drift audit
         run: |
           node .agent/skills/recette-qa/scripts/validate-recette.mjs
           node .agent/skills/recette-qa/scripts/build-recette-html.mjs --check
 
+      - name: Upload built dist for downstream jobs
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist-ci
+          path: dist
+          retention-days: 1
+
   tauri-rust:
     name: Tauri Rust Tests (${{ matrix.os }})
+    needs: changes
+    if: ${{ needs.changes.outputs.rust == 'true' }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Linux Tauri system libraries
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -93,12 +167,13 @@ jobs:
 
   playwright-cross-engine:
     name: Cross-Engine Smoke (Chromium · WebKit · Firefox)
-    needs: web-and-unit
+    needs: [changes, web-and-unit]
+    if: ${{ needs.changes.outputs.app == 'true' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -106,13 +181,79 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build static production bundle
-        run: npm run build
+      - name: Download verified dist bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: dist-ci
+          path: dist
 
-      - name: Install Playwright browsers (Chromium, WebKit, Firefox)
+      - name: Install Playwright CLI (no-save)
+        id: pw
         run: |
           npm install --no-save playwright
-          npx playwright install --with-deps chromium webkit firefox
+          PW_VER=$(node -p "require('./node_modules/playwright/package.json').version")
+          echo "version=$PW_VER" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browser binaries
+        id: pw-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+
+      - name: Install Playwright browsers & OS deps
+        run: |
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps chromium webkit firefox
+          else
+            npx playwright install --with-deps chromium webkit firefox
+          fi
 
       - name: Run cross-engine compatibility smoke suite
         run: node scripts/cross-engine-smoke.mjs --engines=chromium,webkit,firefox
+
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-smoke-failures
+          path: |
+            *.png
+            test-results/**
+          if-no-files-found: ignore
+          retention-days: 7
+
+  docker-check:
+    name: Docker Build & Caddy Healthcheck
+    needs: changes
+    if: ${{ needs.changes.outputs.docker == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build static Caddy container image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          push: false
+          tags: imagelab:ci-test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Verify Caddy /healthz endpoint
+        run: |
+          CID=$(docker run -d --rm -p 18080:8080 imagelab:ci-test)
+          trap 'docker stop "$CID" >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 15); do
+            if docker exec "$CID" wget -qO- http://127.0.0.1:8080/healthz | grep -qx "ok"; then
+              echo "Caddy healthcheck passed."
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs "$CID"
+          echo "ERROR: Caddy /healthz failed to respond with ok"
+          exit 1

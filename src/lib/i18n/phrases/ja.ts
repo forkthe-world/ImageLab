@@ -3121,5 +3121,20 @@ export const phrases_ja: Record<string, string> = {
 	Structure: '構造優先',
 	'Synthesizing…': '合成中…',
 	Thr: 'しきい',
-	'Visualize Spots': 'スポットを可視化'
+	'Visualize Spots': 'スポットを可視化',
+	'Check again': '再確認',
+	'Check for desktop updates on startup': '起動時にデスクトップ更新を確認',
+	'Check for Updates': 'アップデートを確認',
+	'Check for Updates…': 'アップデートを確認…',
+	'Checking for updates…': 'アップデートを確認中…',
+	'Desktop update available': 'アップデートがあります',
+	'Download & Install': 'ダウンロードしてインストール',
+	'Downloading…': 'ダウンロード中…',
+	'Queries static GitHub Releases latest.json only when enabled':
+		'有効時のみ GitHub Releases の静的 latest.json を確認します',
+	'Restart to Apply': '再起動して適用',
+	Retry: '再試行',
+	'Up to date': '最新です',
+	'Update check failed': 'アップデートの確認に失敗しました',
+	'Update ready': 'アップデートの準備完了'
 }

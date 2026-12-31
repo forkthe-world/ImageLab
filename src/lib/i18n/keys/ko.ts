@@ -537,7 +537,7 @@ export const dict_ko: Record<I18nKey, string> = {
 	openFileBtn: '파일 열기…',
 	aboutLicenseHeading: '라이선스 및 로컬 우선 개인정보 보호',
 	aboutThirdPartyHeading: '서드파티 오픈소스 라이선스',
-	aboutVersionLabel: 'Alpha 0.1.0 · MIT-0 (모든 권리 포기)',
+	aboutVersionLabel: '{version} · MIT-0 (모든 권리 포기)',
 	aboutPrivacySummary:
 		'100% 로컬 우선: 계정 없음, 원격 측정 없음. 선택적 BYOK API 키는 오직 사용자 기기에만 보관됩니다.',
 	menuMagicRemove: '선택 개체 매직 제거 (NB3)…',

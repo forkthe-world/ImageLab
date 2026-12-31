@@ -8,6 +8,7 @@ dist/
 *.imagelab
 src-tauri/target/
 src-tauri/gen/
+src-tauri/ci-tauri-override.json
 .DS_Store
 Thumbs.db
 

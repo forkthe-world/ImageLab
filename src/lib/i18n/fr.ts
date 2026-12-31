@@ -541,7 +541,7 @@ export const fr: Record<I18nKey, string> = {
 	openFileBtn: 'Ouvrir…',
 	aboutLicenseHeading: 'Licence libre et confidentialité',
 	aboutThirdPartyHeading: 'Licences tierces open-source',
-	aboutVersionLabel: 'Alpha 0.1.0 · MIT-0 (Domaine public)',
+	aboutVersionLabel: '{version} · MIT-0 (Domaine public)',
 	aboutPrivacySummary:
 		'100 % local : aucun compte, aucune télémétrie. Les clés API optionnelles restent uniquement sur votre appareil.',
 	menuMagicRemove: 'Suppression magique de l’objet (NB3)…',

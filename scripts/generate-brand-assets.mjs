@@ -89,6 +89,12 @@ const FONT_CSS = `
 `
 
 const LOGO_DATA_URL = pngDataUrl('icons/logo-app.png')
+const APP_VERSION = JSON.parse(readFileSync(resolve(ROOT_DIR, 'package.json'), 'utf8')).version
+const VERSION_BADGE = APP_VERSION.includes('-alpha')
+	? `Alpha v${APP_VERSION}`
+	: APP_VERSION.includes('-beta')
+		? `Beta v${APP_VERSION}`
+		: `v${APP_VERSION}`
 
 function forkGlobeSvg(ink, accent, bg) {
 	return `<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 32 32" fill="none">
@@ -274,7 +280,7 @@ h1 {
 					<img class="app-mark" src="${LOGO_DATA_URL}" alt="" />
 					<div>
 						<div class="eyebrow">Open Labs · forkthe.world</div>
-						<div class="eyebrow-sub">Alpha v0.1.0 · Local-First Creative Studio</div>
+						<div class="eyebrow-sub">${VERSION_BADGE} · Local-First Creative Studio</div>
 					</div>
 				</div>
 				<h1>ImageLab</h1>
