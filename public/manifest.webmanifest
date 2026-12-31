@@ -1,7 +1,7 @@
 {
-	"name": "ImageLab — Nano Banana 3 Studio",
+	"name": "ImageLab — Open Creative Studio",
 	"short_name": "ImageLab",
-	"description": "Local-first AI-native and WebGL2 PBR layered image studio powered by Nano Banana 3.",
+	"description": "Local-first creative studio for raster compositing, pro photo retouching, real-time WebGL2 3D relighting, GPU painting, vector design, and print publishing.",
 	"start_url": "/",
 	"display": "standalone",
 	"background_color": "#f4efe8",
