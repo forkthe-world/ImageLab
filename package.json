@@ -24,7 +24,7 @@
 	},
 	"dependencies": {
 		"@astrojs/react": "^7.1.9",
-		"@fontsource/dm-serif-display": "^5.2.8",
+		"@fontsource/dm-serif-display": "^6.0.0",
 		"@fontsource/libre-baskerville": "^5.2.8",
 		"@fontsource/raleway": "^5.2.8",
 		"@fontsource/source-code-pro": "^5.2.8",
