@@ -27,7 +27,7 @@ import {
 	X
 } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { useT } from '../../../lib/i18n'
+import { useT, useTr } from '../../../lib/i18n'
 import { formatUsd } from '../../../lib/pricing'
 import { canReorderFeature, ensureDocumentTimeline } from '../../../lib/proceduralTimeline'
 import type { LayerColorTag, ProceduralFeature } from '../../../lib/types'
@@ -52,6 +52,7 @@ interface ContextMenuState {
 }
 
 export function ProceduralTimelineBar() {
+	const tr = useTr()
 	const t = useT()
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const scopeFilter = useStudioStore((s) => s.timelineScopeFilter)
@@ -220,6 +221,11 @@ export function ProceduralTimelineBar() {
 			setSelectedFeatureIds(next)
 			return
 		}
+		setPlaying(false)
+		setRollbackIndex(idx + 1)
+	}
+
+	const handleFeatureDoubleClick = (feat: ProceduralFeature) => {
 		if (editingFeatureId === feat.id) {
 			endEditFeature()
 		} else {
@@ -287,8 +293,8 @@ export function ProceduralTimelineBar() {
 			<button
 				key={`rb-${slot}`}
 				type="button"
-				aria-label="Rollback Marker (drag to scrub, double-click for end)"
-				title="Rollback Marker · Drag to rewind & insert features here · Double-click for End"
+				aria-label={tr('Rollback Marker (drag to scrub, double-click for end)')}
+				title={tr('Rollback Marker · Drag to rewind & insert features here · Double-click for End')}
 				onPointerDown={(e) => {
 					e.preventDefault()
 					e.stopPropagation()
@@ -518,6 +524,7 @@ export function ProceduralTimelineBar() {
 								aria-label={`${feat.label}${feat.targetName ? ` (${feat.targetName})` : ''}${feat.suppressed ? ' (suppressed)' : ''}${feat.stale ? ' (stale AI)' : ''}`}
 								aria-current={isEditing ? 'step' : undefined}
 								onClick={(e) => handleFeatureClick(feat, idx, e)}
+								onDoubleClick={() => handleFeatureDoubleClick(feat)}
 								onContextMenu={(e) => openContextMenu(e, 'feature', feat.id, idx)}
 								onMouseEnter={(e) => {
 									showTooltip(feat, idx, e.currentTarget)

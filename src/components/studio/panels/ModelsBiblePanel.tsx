@@ -14,8 +14,10 @@ import {
 } from '../../../lib/openRouterModels'
 import { formatUsd } from '../../../lib/pricing'
 import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
+import { useTr } from '../../../lib/i18n'
 
 export function ModelsBiblePanel() {
+	const tr = useTr()
 	const settings = useStudioStore((s) => s.settings)
 	const activeProfileId = useStudioStore((s) => getActiveDocument(s).domainProfile ?? 'freeform')
 	const pinnedShootoutModels = useStudioStore((s) => s.pinnedShootoutModels)
@@ -73,12 +75,12 @@ export function ModelsBiblePanel() {
 			{/* Creative Profile Selector */}
 			<section className="shrink-0 space-y-1">
 				<span className="text-ink-muted block text-[10px] font-semibold tracking-wide uppercase">
-					Creative Profile
+					{tr('Creative Profile')}
 				</span>
 				<select
 					id="models-domain-profile"
 					name="domainProfile"
-					aria-label="Creative profile"
+					aria-label={tr('Creative profile')}
 					value={activeProfileId}
 					onChange={(e) =>
 						setDocumentDomainProfile(e.target.value as (typeof DOMAIN_PROFILE_LIST)[number]['id'])
@@ -97,19 +99,20 @@ export function ModelsBiblePanel() {
 			<section className="flex min-h-0 flex-1 flex-col gap-1.5">
 				<div className="flex items-center justify-between">
 					<span className="text-ink-muted text-[10px] font-semibold tracking-wide uppercase">
-						Image Models ({filteredModels.length})
+						{tr('Image Models (')}
+						{filteredModels.length})
 					</span>
 					<div className="flex items-center gap-1">
 						<span
 							className="text-ink-faint font-mono-num text-[9.5px]"
-							title="Pinned models for Multi-Model Batch Shootout"
+							title={tr('Pinned models for Multi-Model Batch Shootout')}
 						>
-							{pinnedShootoutModels.length} pinned
+							{pinnedShootoutModels.length} {tr('pinned')}
 						</span>
 						<button
 							type="button"
-							aria-label="Refresh OpenRouter model catalog"
-							title="Refresh live OpenRouter /models catalog"
+							aria-label={tr('Refresh OpenRouter model catalog')}
+							title={tr('Refresh live OpenRouter /models catalog')}
 							disabled={loadingModels}
 							onClick={() => void handleRefreshModels()}
 							className="hover:bg-hover text-ink-muted hover:text-ink rounded p-1 disabled:opacity-40"
@@ -133,7 +136,7 @@ export function ModelsBiblePanel() {
 						type="search"
 						value={query}
 						onChange={(e) => setQuery(e.target.value)}
-						placeholder="Filter models (nb3, flux, gpt…)"
+						placeholder={tr('Filter models (nb3, flux, gpt…)')}
 						className="bg-surface border-border-subtle h-7 w-full rounded border pr-2 pl-7 text-[11px]"
 					/>
 				</div>
@@ -180,8 +183,8 @@ export function ModelsBiblePanel() {
 										aria-label={`Pin ${formatShortModelLabel(m.id)} for shootout`}
 										title={
 											isPinned
-												? 'Pinned for Batch Model Shootout'
-												: 'Pin model for Batch Model Shootout (up to 4)'
+												? tr('Pinned for Batch Model Shootout')
+												: tr('Pin model for Batch Model Shootout (up to 4)')
 										}
 										onClick={() => togglePinnedShootoutModel(m.id)}
 										className={`rounded p-0.5 transition-colors ${
@@ -201,12 +204,14 @@ export function ModelsBiblePanel() {
 			<button
 				type="button"
 				onClick={() => setGenerateStageMode('pixel')}
-				title="Open dedicated Sprite Forge workspace (Style Bible, Pack Anchors & Pixel Inspector)"
+				title={tr(
+					'Open dedicated Sprite Forge workspace (Style Bible, Pack Anchors & Pixel Inspector)'
+				)}
 				className="border-border-subtle bg-surface hover:bg-hover flex shrink-0 items-center justify-between rounded-md border px-2.5 py-2 text-left transition-colors"
 			>
 				<span className="flex items-center gap-1.5 text-[11px] font-medium">
 					<Sparkles className="text-accent h-3.5 w-3.5" aria-hidden="true" />
-					<span>Sprite Forge</span>
+					<span>{tr('Sprite Forge')}</span>
 				</span>
 				<ArrowRight className="text-ink-muted h-3.5 w-3.5" aria-hidden="true" />
 			</button>

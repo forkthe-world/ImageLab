@@ -37,6 +37,7 @@ import { getCachedRawBuffer } from '../../../lib/raw/rawTextureCache'
 import type { Layer } from '../../../lib/types'
 import { useStudioStore } from '../../../store/studioStore'
 import { StudioSlider } from '../StudioSlider'
+import { useTr } from '../../../lib/i18n'
 
 type RawSectionId = 'presence' | 'hsl' | 'optics' | 'detail' | 'calibration'
 type CalibChannel = 'red' | 'green' | 'blue'
@@ -63,6 +64,7 @@ function RawAccordion({
 	trailing?: ReactNode
 	children: ReactNode
 }) {
+	const tr = useTr()
 	return (
 		<div className="border-border-subtle border-t pt-1.5">
 			<div className="flex items-center justify-between gap-1">
@@ -79,7 +81,10 @@ function RawAccordion({
 					)}
 					<span className="truncate">{title}</span>
 					{dirty && (
-						<span className="bg-accent h-1.5 w-1.5 shrink-0 rounded-full" aria-label="Modified" />
+						<span
+							className="bg-accent h-1.5 w-1.5 shrink-0 rounded-full"
+							aria-label={tr('Modified')}
+						/>
 					)}
 				</button>
 				{trailing}
@@ -90,6 +95,7 @@ function RawAccordion({
 }
 
 export function RawDevelopControls({ layer }: { layer: Layer }) {
+	const tr = useTr()
 	const updateLayerRawDevelop = useStudioStore((s) => s.updateLayerRawDevelop)
 	const resetLayerRawDevelop = useStudioStore((s) => s.resetLayerRawDevelop)
 	const commitHistory = useStudioStore((s) => s.commitHistory)
@@ -250,14 +256,14 @@ export function RawDevelopControls({ layer }: { layer: Layer }) {
 			{/* WB Preset + Quick Studio Action Bar */}
 			<div className="flex min-w-0 items-center gap-1">
 				<select
-					aria-label="White Balance Preset"
+					aria-label={tr('White Balance Preset')}
 					value={dev.wbPreset}
 					onChange={(e) => applyPreset(e.target.value as RawWbPreset)}
 					className="ds-select h-6 min-w-0 flex-1 text-[10.5px]"
 				>
 					{RAW_WB_PRESETS.map((p) => (
 						<option key={p.id} value={p.id}>
-							WB · {p.label}
+							{tr('WB ·')} {p.label}
 						</option>
 					))}
 				</select>
@@ -265,7 +271,7 @@ export function RawDevelopControls({ layer }: { layer: Layer }) {
 					type="button"
 					onClick={() => setPickingWhiteBalance(!pickingWhiteBalance)}
 					aria-pressed={pickingWhiteBalance}
-					title="Pick neutral gray point for linear RAW white balance"
+					title={tr('Pick neutral gray point for linear RAW white balance')}
 					className={`ds-btn h-6 shrink-0 px-1.5 text-[10px] ${pickingWhiteBalance ? 'ds-btn-primary' : 'ds-btn-ghost'}`}
 				>
 					<Pipette className="h-3 w-3" aria-hidden="true" />
@@ -273,7 +279,7 @@ export function RawDevelopControls({ layer }: { layer: Layer }) {
 				<button
 					type="button"
 					onClick={handleAutoTone}
-					title="Auto Tone from linear 16-bit histogram"
+					title={tr('Auto Tone from linear 16-bit histogram')}
 					className="ds-btn ds-btn-ghost h-6 shrink-0 px-1.5 text-[10px]"
 				>
 					<Wand2 className="h-3 w-3" aria-hidden="true" />
@@ -282,7 +288,7 @@ export function RawDevelopControls({ layer }: { layer: Layer }) {
 					type="button"
 					onClick={() => setShowClippingZebras(!showClippingZebras)}
 					aria-pressed={showClippingZebras}
-					title="Toggle highlight / shadow clipping zebras"
+					title={tr('Toggle highlight / shadow clipping zebras')}
 					className={`ds-btn h-6 shrink-0 px-1.5 text-[10px] ${showClippingZebras ? 'ds-btn-primary' : 'ds-btn-ghost'}`}
 				>
 					<Contrast className="h-3 w-3" aria-hidden="true" />
@@ -295,7 +301,7 @@ export function RawDevelopControls({ layer }: { layer: Layer }) {
 					onPointerCancel={() => setRawCompareAsShot(false)}
 					onBlur={() => setRawCompareAsShot(false)}
 					aria-pressed={rawCompareAsShot}
-					title="Hold to compare As-Shot linear RAW"
+					title={tr('Hold to compare As-Shot linear RAW')}
 					className={`ds-btn h-6 shrink-0 px-1.5 text-[10px] ${rawCompareAsShot ? 'ds-btn-primary' : 'ds-btn-ghost'}`}
 				>
 					<Eye className="h-3 w-3" aria-hidden="true" />
@@ -303,7 +309,7 @@ export function RawDevelopControls({ layer }: { layer: Layer }) {
 				<button
 					type="button"
 					onClick={() => resetLayerRawDevelop(layer.id)}
-					title="Reset all RAW Develop controls"
+					title={tr('Reset all RAW Develop controls')}
 					className="ds-btn ds-btn-ghost h-6 shrink-0 px-1.5 text-[10px]"
 				>
 					<RotateCcw className="h-3 w-3" aria-hidden="true" />
@@ -415,15 +421,15 @@ export function RawDevelopControls({ layer }: { layer: Layer }) {
 
 			{/* 2. Profile & Presence */}
 			<RawAccordion
-				title="Profile & Presence"
+				title={tr('Profile & Presence')}
 				open={openSections.presence}
 				dirty={presenceDirty}
 				onToggle={() => toggleSection('presence')}
 			>
 				<label className="flex min-w-0 items-center justify-between gap-2">
-					<span className="text-ink-muted shrink-0 text-[10.5px]">Profile</span>
+					<span className="text-ink-muted shrink-0 text-[10.5px]">{tr('Profile')}</span>
 					<select
-						aria-label="RAW Camera Profile"
+						aria-label={tr('RAW Camera Profile')}
 						value={dev.profile}
 						onChange={(e) =>
 							updateLayerRawDevelop(layer.id, { profile: e.target.value as RawProfileId }, true)
@@ -530,7 +536,7 @@ export function RawDevelopControls({ layer }: { layer: Layer }) {
 
 			{/* 3. 8-Band Targeted HSL Color Mixer */}
 			<RawAccordion
-				title="HSL Color Mixer"
+				title={tr('HSL Color Mixer')}
 				open={openSections.hsl}
 				dirty={hslDirty}
 				onToggle={() => toggleSection('hsl')}
@@ -538,11 +544,11 @@ export function RawDevelopControls({ layer }: { layer: Layer }) {
 					openSections.hsl && hslDirty ? (
 						<button
 							type="button"
-							title="Reset all HSL bands"
+							title={tr('Reset all HSL bands')}
 							onClick={() => updateLayerRawDevelop(layer.id, { hsl: undefined }, true)}
 							className="text-ink-muted hover:text-ink text-[9.5px]"
 						>
-							Reset
+							{tr('Reset')}
 						</button>
 					) : null
 				}
@@ -561,7 +567,7 @@ export function RawDevelopControls({ layer }: { layer: Layer }) {
 								onClick={() => setActiveHslBand(band.id)}
 								className={`relative flex h-5 w-5 items-center justify-center rounded-full border transition-transform ${
 									selected
-										? 'border-border-strong scale-110 ring-1 ring-border-strong'
+										? 'border-border-strong ring-border-strong scale-110 ring-1'
 										: 'border-border-subtle hover:scale-105'
 								}`}
 								style={{ backgroundColor: band.swatch }}
@@ -581,7 +587,7 @@ export function RawDevelopControls({ layer }: { layer: Layer }) {
 							onClick={() => updateHslBand({ h: 0, s: 0, l: 0 }, true)}
 							className="text-ink-muted hover:text-ink text-[9.5px]"
 						>
-							Reset {activeBandDef.label}
+							{tr('Reset')} {activeBandDef.label}
 						</button>
 					)}
 				</div>
@@ -626,7 +632,7 @@ export function RawDevelopControls({ layer }: { layer: Layer }) {
 
 			{/* 4. Optics & Lens Corrections */}
 			<RawAccordion
-				title="Optics & Lens"
+				title={tr('Optics & Lens')}
 				open={openSections.optics}
 				dirty={opticsDirty}
 				onToggle={() => toggleSection('optics')}
@@ -683,7 +689,7 @@ export function RawDevelopControls({ layer }: { layer: Layer }) {
 
 			{/* 5. ISO-Aware Detail & Noise */}
 			<RawAccordion
-				title="Detail & Noise"
+				title={tr('Detail & Noise')}
 				open={openSections.detail}
 				dirty={detailDirty}
 				onToggle={() => toggleSection('detail')}
@@ -692,11 +698,11 @@ export function RawDevelopControls({ layer }: { layer: Layer }) {
 						<button
 							type="button"
 							onClick={handleAutoNr}
-							title="Tune noise reduction and edge masking from EXIF ISO"
+							title={tr('Tune noise reduction and edge masking from EXIF ISO')}
 							className="border-border-subtle bg-panel hover:bg-hover text-ink-muted hover:text-ink flex h-5 items-center gap-1 rounded border px-1.5 text-[9.5px]"
 						>
 							<Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
-							<span>{spec.exif.iso ? `Auto ISO ${Math.round(spec.exif.iso)}` : 'Auto NR'}</span>
+							<span>{spec.exif.iso ? `Auto ISO ${Math.round(spec.exif.iso)}` : tr('Auto NR')}</span>
 						</button>
 					) : null
 				}
@@ -753,7 +759,7 @@ export function RawDevelopControls({ layer }: { layer: Layer }) {
 
 			{/* 6. Camera Calibration (RGB Primary Matrix) */}
 			<RawAccordion
-				title="Camera Calibration"
+				title={tr('Camera Calibration')}
 				open={openSections.calibration}
 				dirty={calibDirty}
 				onToggle={() => toggleSection('calibration')}
@@ -761,11 +767,11 @@ export function RawDevelopControls({ layer }: { layer: Layer }) {
 					openSections.calibration && calibDirty ? (
 						<button
 							type="button"
-							title="Reset camera primary calibration"
+							title={tr('Reset camera primary calibration')}
 							onClick={() => updateLayerRawDevelop(layer.id, { calibration: undefined }, true)}
 							className="text-ink-muted hover:text-ink text-[9.5px]"
 						>
-							Reset
+							{tr('Reset')}
 						</button>
 					) : null
 				}

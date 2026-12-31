@@ -1,0 +1,1105 @@
+{
+	"id": "PG-12",
+	"code": "resilience-security-stress-a11y",
+	"title": "Transverse : Résilience, Sécurité Locale, Stress Graphique, Endurance & Accessibilité",
+	"plane": "transverse",
+	"description": "Suite complète d'épreuves de robustesse inspirée des standards critiques : protection locale des clés personnelles, assainissement des fichiers hostiles, cloisonnement App Bureau, résistance aux fichiers corrompus, reprise après perte d'accélération graphique, stress 4K/8K, endurance longue session et accessibilité clavier & contrastes.",
+	"routes": ["/"],
+	"entrypoints": [
+		"src/lib/svgParser.ts",
+		"src/lib/aiClient.ts",
+		"src/lib/assetStore.ts",
+		"src/lib/webgl/compositor.ts",
+		"src/lib/brush/gpuBrushEngine.ts",
+		"src/components/studio/StudioErrorBoundary.tsx",
+		"src-tauri/src/lib.rs",
+		"src-tauri/src/tether.rs"
+	],
+	"submodules": [
+		{
+			"id": "SM-12.01",
+			"title": "Sécurité Locale, Clé API Personnelle & Cloisonnement Fichiers",
+			"description": "Garantit qu'aucune clé API personnelle ne fuite jamais dans un export, qu'un fichier vectoriel piégé est neutralisé et que l'application bureau reste strictement cloisonnée et 100 % hors-ligne sans compte.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-12.01.01",
+					"title": "Protection des Clés Personnelles & Assainissement des Fichiers Externes",
+					"kind": "engine",
+					"description": "Stockage strictement local des clés API, mode Session éphémère et nettoyage automatique de tout script malveillant dans les fichiers SVG importés.",
+					"sourceFiles": [
+						"src/lib/aiClient.ts",
+						"src/lib/svgParser.ts",
+						"src/lib/container.ts",
+						"src/components/studio/SettingsDialog.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-12.01.01.01",
+							"title": "Zéro fuite de clé API personnelle dans les projets, exports et presse-papiers",
+							"summary": "Vérifie qu'une clé personnelle saisie dans les Paramètres n'est jamais écrite dans un fichier .ilb, un export SVG/PSD, le presse-papiers ou la console, et disparaît bien à la fermeture en mode Session.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["testeur-qualite", "createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/aiClient.ts",
+								"src/lib/container.ts",
+								"src/components/studio/SettingsDialog.tsx"
+							],
+							"automatedTests": ["src/lib/__tests__/core.test.ts"],
+							"businessRules": [
+								"Une clé API personnelle reste strictement locale sur le poste et n'est jamais incluse dans un fichier projet partagé."
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-12.01.01.01",
+									"asA": "Créateur partageant ses fichiers sources avec des clients",
+									"iWant": "que ma clé API personnelle ne puisse jamais fuiter dans un fichier .ilb, un export ou après fermeture en mode Session",
+									"soThat": "partager mes créations en toute sérénité sans exposer mes identifiants personnels",
+									"businessValue": "critique",
+									"category": "securite-locale",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-12.01.01.01-01",
+									"given": "une clé factice est saisie dans Paramètres avec le mode Session activé",
+									"when": "l'utilisateur sauvegarde un projet .ilb et exporte un SVG puis inspecte le contenu des fichiers",
+									"then": "aucune trace de la clé n'apparaît dans les fichiers exportés et la clé est effacée après fermeture de l'onglet"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-12.01.01.01-01",
+									"title": "Aucune fuite de clé API dans un fichier .ilb ou SVG exporté & effacement mode Session",
+									"requirementIds": ["REQ-12.01.01.01"],
+									"type": "security",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"ImageLab ouvert sur un document contenant au moins un calque."
+									],
+									"testData": [
+										"Clé factice de test : TEST-SECRET-KEY-987654 (aucun appel réseau lancé)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir Paramètres, saisir la clé factice de test en cochant « Session uniquement », puis fermer la fenêtre.",
+											"expected": "La clé est masquée par des points et ne s'affiche jamais en clair dans l'interface."
+										},
+										{
+											"step": 2,
+											"action": "Enregistrer le projet en .ilb et exporter un fichier SVG, puis rechercher « TEST-SECRET-KEY » dans le texte des fichiers obtenus.",
+											"expected": "Zéro occurrence trouvée dans l'archive .ilb comme dans le fichier SVG."
+										},
+										{
+											"step": 3,
+											"action": "Fermer l'onglet ou la fenêtre puis rouvrir ImageLab et consulter Paramètres.",
+											"expected": "Le champ de clé est redevenu totalement vide."
+										}
+									],
+									"expectedResult": "Isolation totale de la clé personnelle vis-à-vis des fichiers partagés et respect strict du mode Session.",
+									"tags": ["security", "key-isolation", "p0"]
+								}
+							]
+						},
+						{
+							"id": "FT-12.01.01.02",
+							"title": "Neutralisation complète des fichiers SVG piégés (scripts, clics, objets embarqués)",
+							"summary": "Assainit automatiquement tout fichier SVG importé contenant des scripts, attributs d'événement au clic ou liens actifs dangereux tout en conservant les formes propres.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["testeur-qualite", "designer-vectoriel"],
+							"sourceFiles": ["src/lib/svgParser.ts"],
+							"automatedTests": ["src/lib/__tests__/core.test.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-12.01.01.02",
+									"asA": "Designer ouvrant des logos SVG reçus de sources externes",
+									"iWant": "que tout code actif ou lien piégé dans un SVG soit neutralisé avant affichage",
+									"soThat": "ouvrir sereinement n'importe quel fichier client sans risque d'exécution indésirable",
+									"businessValue": "critique",
+									"category": "securite-locale",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-12.01.01.02-01",
+									"given": "un fichier SVG contenant une forme propre entourée d'un script d'alerte et d'un attribut au clic",
+									"when": "le fichier est glissé-déposé ou importé dans ImageLab",
+									"then": "aucune fenêtre d'alerte ne s'exécute et seules les formes vectorielles saines apparaissent sur la toile"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-12.01.01.02-01",
+									"title": "Import d'un SVG piégé : neutralisation totale sans alerte ni blocage",
+									"requirementIds": ["REQ-12.01.01.02"],
+									"type": "security",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"automatedRef": "src/lib/__tests__/core.test.ts",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Préparer un petit fichier SVG contenant un rectangle valide et un bloc de code d'alerte."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Glisser le fichier SVG piégé sur la toile ImageLab.",
+											"expected": "Aucune fenêtre pop-up ni erreur ne se déclenche ; le rectangle sain s'importe proprement."
+										},
+										{
+											"step": 2,
+											"action": "Ré-exporter le document en SVG et ouvrir le fichier généré dans un éditeur de texte.",
+											"expected": "Le fichier exporté est propre et ne contient plus aucune trace du code piégé."
+										}
+									],
+									"expectedResult": "Le fichier SVG est assaini à l'entrée comme à la sortie sans altérer les formes légitimes.",
+									"tags": ["security", "svg", "sanitization", "p0"]
+								}
+							]
+						}
+					]
+				},
+				{
+					"id": "TL-12.01.02",
+					"title": "Cloisonnement App Bureau & Fonctionnement 100 % Hors-Ligne",
+					"kind": "desktop",
+					"description": "Garantit le périmètre strict des dossiers autorisés sur l'application bureau, le blocage d'adresses publiques sur le pilotage photo Wi-Fi et l'absence totale de compte ou de pistage.",
+					"sourceFiles": ["src-tauri/src/lib.rs", "src-tauri/src/tether.rs", "src/lib/platform.ts"],
+					"features": [
+						{
+							"id": "FT-12.01.02.01",
+							"title": "Périmètre strict des dossiers autorisés & blocage réseau public en pilotage photo",
+							"summary": "L'application bureau refuse d'écrire hors du dossier choisi par l'utilisateur, bloque les extensions exécutables et interdit toute connexion de pilotage appareil photo vers Internet.",
+							"criticality": "P0",
+							"environments": ["desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["testeur-qualite", "photographe-pro"],
+							"sourceFiles": ["src-tauri/src/lib.rs", "src-tauri/src/tether.rs"],
+							"technicalNotes": "Couvert par les tests Rust authorized_scope_enforces_file_and_sidecar_boundaries et normalizes_local_ccapi_urls_and_blocks_public_hosts.",
+							"userNeeds": [
+								{
+									"id": "REQ-12.01.02.01",
+									"asA": "Utilisateur de l'application bureau ImageLab",
+									"iWant": "que le logiciel ne puisse jamais écrire hors des dossiers que j'ai explicitement choisis ni contacter un serveur public lors d'un pilotage photo",
+									"soThat": "protéger mon ordinateur contre tout accès fichier ou réseau non désiré",
+									"businessValue": "critique",
+									"category": "securite-locale",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-12.01.02.01-01",
+									"given": "le panneau Pilotage appareil photo Wi-Fi est ouvert dans Shoot",
+									"when": "une adresse Internet publique (ex. exemple.com) est saisie au lieu d'une adresse réseau locale",
+									"then": "ImageLab refuse immédiatement la connexion avec un message expliquant que seul le réseau local est autorisé"
+								},
+								{
+									"id": "AC-12.01.02.01-02",
+									"given": "un dossier d'export est sélectionné dans l'application bureau",
+									"when": "un nom de fichier tente de remonter de dossier ou d'utiliser une extension exécutable",
+									"then": "l'écriture est refusée proprement par le garde-fou système"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-12.01.02.01-01",
+									"title": "Refus immédiat d'une adresse publique dans le pilotage photo Wi-Fi",
+									"requirementIds": ["REQ-12.01.02.01"],
+									"type": "security",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Application bureau ImageLab ouverte sur l'espace Shoot, panneau Pilotage appareil photo."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Choisir la connexion Wi-Fi et saisir une adresse publique (ex. 8.8.8.8 ou https://example.com) puis cliquer Connecter.",
+											"expected": "La tentative est bloquée immédiatement avec un message explicite précisant que seules les adresses réseau locales sont autorisées."
+										}
+									],
+									"expectedResult": "Aucune requête réseau ne sort vers une adresse publique.",
+									"tags": ["security", "tether", "local-network", "p0"]
+								},
+								{
+									"id": "TC-12.01.02.01-02",
+									"title": "Vérification automatique des frontières fichiers & extensions autorisées App Bureau",
+									"requirementIds": ["REQ-12.01.02.01"],
+									"type": "security",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "automated-unit",
+									"audience": "dev-auto",
+									"automatedRef": "src-tauri/src/lib.rs",
+									"technicalNotes": "Exécuter cargo test --manifest-path src-tauri/Cargo.toml (test authorized_scope_enforces_file_and_sidecar_boundaries).",
+									"environments": ["desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Dépôt ImageLab prêt avec chaîne Rust installée."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Exécuter la suite de tests automatisés de l'application bureau.",
+											"expected": "Les vérifications de périmètre fichier, d'extension d'export et d'adresse locale réussissent sans aucune erreur."
+										}
+									],
+									"expectedResult": "Toutes les barrières de cloisonnement système passent au vert.",
+									"tags": ["security", "desktop", "auto-rust", "p0"]
+								}
+							]
+						},
+						{
+							"id": "FT-12.01.02.02",
+							"title": "Travail créatif 100 % hors-ligne (mode avion, zéro compte, zéro traceur)",
+							"summary": "Vérifie que l'ouverture, le dessin, les filtres, le vectoriel, la mise en page, la sauvegarde .ilb et tous les exports locaux fonctionnent sans connexion Internet.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent", "testeur-qualite"],
+							"sourceFiles": ["src/layouts/BaseLayout.astro", "src/lib/localFiles.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-12.01.02.02",
+									"asA": "Créateur travaillant en déplacement sans réseau",
+									"iWant": "que toutes les fonctions de création et d'export locaux fonctionnent en mode avion sans aucun écran de connexion",
+									"soThat": "rester totalement autonome et maître de mes fichiers partout",
+									"businessValue": "critique",
+									"category": "securite-locale",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-12.01.02.02-01",
+									"given": "le réseau est totalement coupé (mode avion)",
+									"when": "l'utilisateur ouvre ImageLab, peint, trace un vecteur, ajoute un texte et exporte un PNG et un .ilb",
+									"then": "aucun écran de connexion n'apparaît, les polices restent nettes et toutes les opérations réussissent sans erreur réseau"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-12.01.02.02-01",
+									"title": "Session complète en mode avion (peinture, vecteur, texte, .ilb & export PNG)",
+									"requirementIds": ["REQ-12.01.02.02"],
+									"type": "security",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Couper totalement la connexion Internet (mode avion)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir ImageLab, créer un nouveau document, peindre un trait, ajouter une forme vectorielle et un texte.",
+											"expected": "L'interface, les icônes et les polices s'affichent immédiatement sans aucun message de connexion."
+										},
+										{
+											"step": 2,
+											"action": "Enregistrer le projet en .ilb puis exporter un PNG et un SVG.",
+											"expected": "Les trois fichiers sont créés proprement en local sans aucune erreur."
+										}
+									],
+									"expectedResult": "Autonomie hors-ligne totale confirmée de bout en bout.",
+									"tags": ["offline", "privacy", "local-first", "p0"]
+								}
+							]
+						}
+					]
+				}
+			]
+		},
+		{
+			"id": "SM-12.02",
+			"title": "Gestion d'Erreurs, Fichiers Corrompus & Dégradations Gracieuses",
+			"description": "Vérifie qu'ImageLab ne plante jamais face à un fichier abîmé, une erreur réseau IA, une perte d'accélération graphique ou un navigateur en mode privé restreint.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-12.02.01",
+					"title": "Robustesse à l'Import de Fichiers Invalides & Erreurs IA",
+					"kind": "io",
+					"description": "Messages d'alerte clairs en français et préservation absolue du document déjà ouvert face à tout fichier tronqué ou réponse IA en échec.",
+					"sourceFiles": [
+						"src/lib/container.ts",
+						"src/lib/psdInterop.ts",
+						"src/lib/pdfImportEngine.ts",
+						"src/lib/aiClient.ts",
+						"src/components/studio/StudioErrorBoundary.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-12.02.01.01",
+							"title": "Résistance aux fichiers corrompus ou tronqués (.ilb, .psd, .pdf, .idml, .abr, .raw)",
+							"summary": "Ouvrir un fichier volontairement tronqué ou renommé affiche une notification claire sans fermer l'application ni abîmer le document en cours.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["testeur-qualite", "createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/container.ts",
+								"src/lib/psdInterop.ts",
+								"src/lib/pdfImportEngine.ts",
+								"src/lib/brush/brushImport.ts",
+								"src/components/studio/StudioErrorBoundary.tsx"
+							],
+							"automatedTests": [
+								"src/lib/__tests__/persistence-history.test.ts",
+								"src/lib/__tests__/abr-photoshop-parity.test.ts",
+								"src/lib/__tests__/pdf-import.test.ts",
+								"src/lib/__tests__/idml-indd-import.test.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-12.02.01.01",
+									"asA": "Créateur ouvrant des archives anciennes ou incomplètes",
+									"iWant": "que le logiciel signale clairement un fichier endommagé sans planter ni perdre mon travail déjà ouvert",
+									"soThat": "continuer ma session sans risque de perte de données",
+									"businessValue": "critique",
+									"category": "ux-erreur",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-12.02.01.01-01",
+									"given": "un document valide contenant au moins un calque est déjà ouvert",
+									"when": "un fichier texte renommé en .ilb, .psd, .pdf, .idml ou .abr est importé",
+									"then": "un message d'erreur lisible informe l'utilisateur et le document déjà ouvert reste 100 % intact"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-12.02.01.01-01",
+									"title": "Import successif de faux fichiers .ilb, .psd, .pdf et .idml sans plantage",
+									"requirementIds": ["REQ-12.02.01.01"],
+									"type": "error",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Projet démo « Mug 3D Relight » ouvert dans ImageLab.",
+										"Créer un petit fichier texte quelconque et le copier en faux.ilb, faux.psd, faux.pdf et faux.idml."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Tenter d'ouvrir successivement faux.ilb, faux.psd, faux.pdf puis faux.idml via Fichier > Ouvrir ou glisser-déposer.",
+											"expected": "À chaque fois, une alerte claire indique que le fichier est invalide ou endommagé sans figer l'écran."
+										},
+										{
+											"step": 2,
+											"action": "Revenir sur l'onglet du Mug 3D Relight et déplacer un calque.",
+											"expected": "Le document ouvert avant les tests est intact et parfaitement réactif."
+										}
+									],
+									"expectedResult": "Zéro écran blanc, zéro crash et préservation totale des documents sains.",
+									"tags": ["error", "corrupt-files", "resilience", "p0"]
+								}
+							]
+						},
+						{
+							"id": "FT-12.02.01.02",
+							"title": "Gestion propre d'une clé API IA invalide, absente ou d'une coupure réseau pendant la génération",
+							"summary": "En cas de clé refusée, d'absence de clé ou de perte réseau, l'état de chargement s'arrête proprement avec un message actionnable sans créer de calque vide cassé.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent", "testeur-qualite"],
+							"sourceFiles": ["src/lib/aiClient.ts", "src/store/slices/aiSlice.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-12.02.01.02",
+									"asA": "Utilisateur des fonctions IA",
+									"iWant": "obtenir un message clair et retrouver mon document propre si ma clé API est refusée ou si le réseau coupe",
+									"soThat": "ne jamais rester bloqué sur un bouton en chargement infini",
+									"businessValue": "elevee",
+									"category": "ux-erreur",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-12.02.01.02-01",
+									"given": "une clé API invalide est saisie ou la connexion réseau est coupée",
+									"when": "l'utilisateur lance Générer dans l'espace Générer",
+									"then": "un message d'erreur compréhensible s'affiche, le bouton redevient cliquable et aucun calque corrompu n'est ajouté"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-12.02.01.02-01",
+									"title": "Lancement IA sans clé puis avec clé invalide : message clair & bouton débloqué",
+									"requirementIds": ["REQ-12.02.01.02"],
+									"type": "error",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["ImageLab ouvert dans l'espace Générer sans clé enregistrée."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Saisir une description et cliquer sur Générer sans aucune clé configurée.",
+											"expected": "Un rappel clair invite à renseigner une clé dans Paramètres sans erreur technique brute."
+										},
+										{
+											"step": 2,
+											"action": "Saisir une clé volontairement fausse en mode Session, couper le réseau puis relancer Générer.",
+											"expected": "Un message d'échec réseau clair s'affiche, l'indicateur de chargement s'arrête et la pile de calques reste inchangée."
+										}
+									],
+									"expectedResult": "Dégradation gracieuse sans blocage d'interface ni calque orphelin.",
+									"tags": ["error", "ai", "offline", "p1"]
+								}
+							]
+						}
+					]
+				},
+				{
+					"id": "TL-12.02.02",
+					"title": "Reprise Graphique & Résilience du Stockage Navigateur",
+					"kind": "engine",
+					"description": "Continuité visuelle lors d'une réinitialisation du moteur d'affichage et protection contre les navigateurs au stockage restreint.",
+					"sourceFiles": [
+						"src/lib/webgl/compositor.ts",
+						"src/lib/webgl/compositorCanvas2d.ts",
+						"src/lib/brush/gpuBrushEngine.ts",
+						"src/lib/assetStore.ts"
+					],
+					"features": [
+						{
+							"id": "FT-12.02.02.01",
+							"title": "Reprise après perte du contexte graphique & repli logiciel automatique",
+							"summary": "Si le pilote graphique se réinitialise ou n'est pas disponible, la toile et le moteur de pinceau se rétablissent automatiquement sans écran noir ni perte de calques.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["testeur-qualite", "illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/webgl/compositor.ts",
+								"src/lib/webgl/compositorCanvas2d.ts",
+								"src/lib/brush/gpuBrushEngine.ts",
+								"src/lib/brush/wetPaperSim.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-12.02.02.01",
+									"asA": "Utilisateur sur machine légère ou après mise en veille prolongée",
+									"iWant": "que la toile reste affichée et utilisable même si l'accélération graphique se réinitialise ou est indisponible",
+									"soThat": "ne jamais perdre un dessin sur un écran noir figé",
+									"businessValue": "elevee",
+									"category": "ux-erreur",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-12.02.02.01-01",
+									"given": "le navigateur tourne sans accélération matérielle ou sort de mise en veille",
+									"when": "l'utilisateur ouvre un document multi-calques et peint un trait",
+									"then": "tous les calques s'affichent fidèlement et les traits de pinceau restent fluides sans écran noir"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-12.02.02.01-01",
+									"title": "Ouverture et peinture sans accélération matérielle (mode secours complet)",
+									"requirementIds": ["REQ-12.02.02.01"],
+									"type": "error",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "tech-qa",
+									"environments": ["web", "desktop-win", "desktop-linux"],
+									"preconditions": [
+										"Lancer le navigateur avec l'accélération matérielle désactivée (ou sur un poste sans carte 3D dédiée)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir le projet démo « SOL Poster » puis « Mug 3D Relight ».",
+											"expected": "L'image s'affiche proprement sans écran noir ni message d'erreur bloquant."
+										},
+										{
+											"step": 2,
+											"action": "Peindre deux traits au pinceau et exporter le résultat en PNG.",
+											"expected": "Les traits apparaissent sur la toile et se retrouvent intacts dans le PNG exporté."
+										}
+									],
+									"expectedResult": "Continuité fonctionnelle totale même en environnement graphique dégradé.",
+									"tags": ["resilience", "fallback", "p1"]
+								}
+							]
+						},
+						{
+							"id": "FT-12.02.02.02",
+							"title": "Stockage local restreint (navigation privée / WebKit) sans fichiers vides orphelins",
+							"summary": "En navigation privée ou sous moteur WebKit/Safari dépourvu d'écriture fichier directe, ImageLab bascule silencieusement sur la sauvegarde compatible sans créer de fichiers vides.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-mac", "desktop-linux"],
+							"personas": ["testeur-qualite", "createur-polyvalent"],
+							"sourceFiles": ["src/lib/assetStore.ts", "src/lib/localFiles.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-12.02.02.02",
+									"asA": "Utilisateur ouvrant ImageLab en fenêtre privée ou sous Safari / macOS / Linux",
+									"iWant": "pouvoir importer des images, travailler et exporter sans erreur de stockage navigateur",
+									"soThat": "utiliser l'atelier librement quel que soit le navigateur ou son mode de confidentialité",
+									"businessValue": "elevee",
+									"category": "ux-erreur",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-12.02.02.02-01",
+									"given": "ImageLab est ouvert dans une fenêtre de navigation privée",
+									"when": "l'utilisateur importe 2 photos, applique un filtre et exporte un fichier .ilb",
+									"then": "aucune erreur de quota ou d'écriture ne bloque la session et le fichier .ilb téléchargé se rouvre intact"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-12.02.02.02-01",
+									"title": "Import, retouche et sauvegarde .ilb dans une fenêtre de navigation privée",
+									"requirementIds": ["REQ-12.02.02.02"],
+									"type": "edge",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Ouvrir ImageLab dans une fenêtre de navigation privée (Chrome, Safari ou Firefox)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Importer deux images locales, appliquer un filtre de netteté et sauvegarder en .ilb.",
+											"expected": "Les images s'affichent immédiatement et l'archive .ilb se télécharge sans erreur."
+										},
+										{
+											"step": 2,
+											"action": "Rouvrir le fichier .ilb fraîchement enregistré dans un nouvel onglet.",
+											"expected": "Tous les calques et réglages réapparaissent sans aucune image vide."
+										}
+									],
+									"expectedResult": "Aucun blocage en mode privé et intégrité parfaite des sauvegardes.",
+									"tags": ["storage", "webkit", "private-mode", "p1"]
+								}
+							]
+						}
+					]
+				}
+			]
+		},
+		{
+			"id": "SM-12.03",
+			"title": "Stress Graphique, Mémoire & Endurance Longue Session",
+			"description": "Épreuves intensives vérifiant la stabilité, la fluidité et l'absence de fuite mémoire sur des projets lourds (4K/8K, 30 calques, 100 traits rapides, 8 onglets, 20 pages).",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-12.03.01",
+					"title": "Endurance Toile Haute Définition & Pinceau Rapide",
+					"kind": "canvas",
+					"description": "Validation de la fluidité sous charge lourde : grands formats 4K/8K, empilement d'effets, historique massif et traits rapides continus.",
+					"sourceFiles": [
+						"src/lib/webgl/compositor.ts",
+						"src/lib/brush/gpuBrushEngine.ts",
+						"src/store/slices/historySlice.ts"
+					],
+					"features": [
+						{
+							"id": "FT-12.03.01.01",
+							"title": "Endurance 4K avec 30 calques, effets en direct, éclairage 3D & 80 annulations rapides",
+							"summary": "Vérifie qu'un grand document chargé reste fluide au zoom/déplacement et supporte un aller-retour complet dans l'historique sans gel ni artefact.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro", "testeur-qualite"],
+							"sourceFiles": [
+								"src/lib/webgl/compositor.ts",
+								"src/lib/webgl/layerFxRunner.ts",
+								"src/store/slices/historySlice.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-12.03.01.01",
+									"asA": "Créatif travaillant sur des affiches ou montages haute définition",
+									"iWant": "que la toile reste fluide avec des dizaines de calques et d'effets même après de longues séries d'annulations",
+									"soThat": "travailler toute une journée sans ralentissement progressif ni crash mémoire",
+									"businessValue": "elevee",
+									"category": "performance-gpu",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-12.03.01.01-01",
+									"given": "un document 3840×2160 contient 30 calques dont plusieurs avec ombre portée et modes de fusion",
+									"when": "l'utilisateur zoome, déplace la toile et enchaîne 40 Ctrl+Z puis 40 Ctrl+Y rapides",
+									"then": "le rendu suit sans blocage, la mémoire se stabilise et l'image finale retrouve exactement son état d'origine"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-12.03.01.01-01",
+									"title": "Torture 4K : 30 calques + effets + 40 allers-retours Ctrl+Z / Ctrl+Y",
+									"requirementIds": ["REQ-12.03.01.01"],
+									"type": "performance",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Créer un document 3840×2160 (4K)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Dupliquer et empiler jusqu'à 30 calques (images, formes et textes), activer une Ombre portée sur 5 calques et varier les modes de fusion.",
+											"expected": "Le panoramique (Espace+Glisser) et le zoom restent réactifs sans figer l'interface."
+										},
+										{
+											"step": 2,
+											"action": "Maintenir ou presser rapidement Ctrl+Z 40 fois de suite, puis Ctrl+Y 40 fois de suite.",
+											"expected": "Chaque étape revient proprement sans écran vide, sans gel et l'image finale est strictement identique."
+										}
+									],
+									"expectedResult": "Stabilité et fluidité maintenues sous forte charge 4K.",
+									"tags": ["stress", "performance", "4k", "undo-redo", "p1"]
+								}
+							]
+						},
+						{
+							"id": "FT-12.03.01.02",
+							"title": "Stress peinture continue : 100 traits rapides aquarelle & huile 3D sans latence croissante",
+							"summary": "Enchaîner rapidement une centaine de coups de pinceau humides, aquarelle et huile épaisse conserve une réponse instantanée et un rendu propre.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre", "testeur-qualite"],
+							"sourceFiles": [
+								"src/lib/brush/gpuBrushEngine.ts",
+								"src/lib/brush/wetPaperSim.ts",
+								"src/components/studio/Viewport.tsx"
+							],
+							"automatedTests": [
+								"src/lib/__tests__/watercolor-physics-wacom.test.ts",
+								"src/lib/__tests__/oil-paint-engine.test.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-12.03.01.02",
+									"asA": "Illustrateur peignant à grande vitesse au stylet ou à la souris",
+									"iWant": "que le 100e trait soit aussi rapide et précis que le 1er sans saccade ni fuite mémoire",
+									"soThat": "rester pleinement dans le rythme de mon dessin sans attente",
+									"businessValue": "elevee",
+									"category": "performance-gpu",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-12.03.01.02-01",
+									"given": "un document 2048×2048 est ouvert avec un pinceau aquarelle puis huile en relief",
+									"when": "l'utilisateur trace 100 coups rapides successifs en variant taille et couleurs",
+									"then": "aucun retard progressif, aucun clignotement et aucun artefact de bord n'apparaît"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-12.03.01.02-01",
+									"title": "Séance intense de 100 traits rapides (Aquarelle + Huile 3D + Estompeur)",
+									"requirementIds": ["REQ-12.03.01.02"],
+									"type": "performance",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Nouveau document 2048×2048 ouvert dans Composer."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Enchaîner 50 traits rapides au pinceau aquarelle puis 50 traits avec une brosse huile épaisse et l'estompeur en changeant de taille avec [ et ].",
+											"expected": "Les traits suivent le curseur sans retard croissant, sans flash et sans dégradation de la fluidité."
+										},
+										{
+											"step": 2,
+											"action": "Annuler les 10 derniers traits puis sauvegarder le document en .ilb.",
+											"expected": "L'annulation est instantanée et la sauvegarde aboutit proprement."
+										}
+									],
+									"expectedResult": "Moteur de peinture fluide et stable sur une session soutenue.",
+									"tags": ["stress", "brush", "watercolor", "oil", "p1"]
+								}
+							]
+						}
+					]
+				},
+				{
+					"id": "TL-12.03.02",
+					"title": "Endurance Multi-Documents & Publications Longues",
+					"kind": "workflow",
+					"description": "Gestion mémoire propre lors de l'ouverture/fermeture de nombreux onglets simultanés et de documents éditoriaux de 20 pages.",
+					"sourceFiles": [
+						"src/store/studioStore.ts",
+						"src/components/studio/FlatplanView.tsx",
+						"src/lib/multiPageExport.ts"
+					],
+					"features": [
+						{
+							"id": "FT-12.03.02.01",
+							"title": "Multi-documents intensif : 8 onglets simultanés, bascules rapides & fermeture propre",
+							"summary": "Ouvrir 8 documents variés en parallèle, naviguer rapidement de l'un à l'autre et les fermer un par un ne laisse ni fuite d'état ni mélange de calques.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent", "testeur-qualite"],
+							"sourceFiles": ["src/store/studioStore.ts", "src/lib/viewportLayout.ts"],
+							"automatedTests": ["src/lib/__tests__/viewport-multiwindow.test.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-12.03.02.01",
+									"asA": "Designer jonglant entre plusieurs déclinaisons et visuels",
+									"iWant": "ouvrir 8 documents en même temps, passer de l'un à l'autre sans latence et les fermer proprement",
+									"soThat": "gérer toute une campagne graphique dans une seule session stable",
+									"businessValue": "elevee",
+									"category": "performance-gpu",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-12.03.02.01-01",
+									"given": "8 onglets sont ouverts simultanément (démo Mug, SOL, nouveaux documents et imports)",
+									"when": "l'utilisateur bascule rapidement entre chaque onglet puis en ferme 6",
+									"then": "chaque onglet affiche toujours ses propres calques et zoom sans mélange, et les 2 restants demeurent parfaitement fluides"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-12.03.02.01-01",
+									"title": "Ouverture de 8 onglets simultanés, bascules rapides & nettoyage à la fermeture",
+									"requirementIds": ["REQ-12.03.02.01"],
+									"type": "performance",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["ImageLab ouvert."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir 8 onglets différents (projets d'exemple + nouveaux documents de tailles variées) et peindre une marque distincte sur chacun.",
+											"expected": "La barre d'onglets reste lisible et chaque document conserve son propre titre et aperçu."
+										},
+										{
+											"step": 2,
+											"action": "Cliquer rapidement d'un onglet à l'autre, puis fermer 6 onglets successivement.",
+											"expected": "Aucun calque ne se mélange entre documents et l'application reste parfaitement réactive."
+										}
+									],
+									"expectedResult": "Isolation stricte et stabilité mémoire en usage multi-documents intensif.",
+									"tags": ["stress", "multi-doc", "tabs", "p1"]
+								}
+							]
+						},
+						{
+							"id": "FT-12.03.02.02",
+							"title": "Endurance éditoriale : publication de 20 pages, chemin de fer & export PDF complet",
+							"summary": "Une brochure de 20 pages avec doubles pages, blocs texte, cadres image et chemin de fer reste fluide à parcourir et s'exporte intégralement en PDF.",
+							"criticality": "P2",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["directeur-editorial", "testeur-qualite"],
+							"sourceFiles": [
+								"src/components/studio/FlatplanView.tsx",
+								"src/lib/editorial/pdfWriter.ts",
+								"src/lib/multiPageExport.ts"
+							],
+							"automatedTests": [
+								"src/lib/__tests__/editorial-m15-flatplan.test.ts",
+								"src/lib/__tests__/multi-page-export.test.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-12.03.02.02",
+									"asA": "Maquettiste préparant un catalogue ou un magazine complet",
+									"iWant": "pouvoir travailler sur une publication de 20 pages, réorganiser le chemin de fer et exporter toutes les pages en une fois",
+									"soThat": "livrer un dossier complet prêt à imprimer sans découper mon document en morceaux",
+									"businessValue": "moyenne",
+									"category": "performance-gpu",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-12.03.02.02-01",
+									"given": "une publication de 20 pages en doubles pages contient textes et images",
+									"when": "l'utilisateur ouvre le Chemin de fer, déplace deux pages puis lance l'export PDF de toutes les pages",
+									"then": "la vue miniatures reste fluide et le PDF final contient bien les 20 pages dans le nouvel ordre"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-12.03.02.02-01",
+									"title": "Magazine 20 pages : navigation Chemin de fer, réordonnancement & export PDF",
+									"requirementIds": ["REQ-12.03.02.02"],
+									"type": "performance",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Créer une publication multi-pages de 20 pages avec des titres numérotés et quelques images."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir le Chemin de fer, faire défiler toutes les planches et déplacer la page 14 en position 4.",
+											"expected": "Les vignettes se mettent à jour proprement sans saccade et la numérotation suit immédiatement."
+										},
+										{
+											"step": 2,
+											"action": "Exporter le document complet en PDF (pages 1-20) puis ouvrir le PDF obtenu.",
+											"expected": "Le fichier PDF contient exactement 20 pages dans le nouvel ordre."
+										}
+									],
+									"expectedResult": "Montée en charge éditoriale fluide jusqu'à 20 pages complètes.",
+									"tags": ["editorial", "stress", "multipage", "pdf", "p2"]
+								}
+							]
+						}
+					]
+				}
+			]
+		},
+		{
+			"id": "SM-12.04",
+			"title": "Accessibilité Clavier, Contrastes & Ergonomie Multi-Écrans",
+			"description": "Vérifie l'accessibilité complète au clavier, la lisibilité des contrastes en thèmes Papier Écru et Espresso, le respect des animations réduites et le confort sur écrans 1280×800 et HiDPI 125–200 %.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-12.04.01",
+					"title": "Navigation Clavier, Fenêtres Modales & Contrastes Atelier",
+					"kind": "ui-component",
+					"description": "Accessibilité native des menus, fenêtres modales, contrastes Clair/Sombre et conformité zéro-violet / zéro-bordure-orange.",
+					"sourceFiles": [
+						"src/components/studio/AppMenuBar.tsx",
+						"src/components/studio/ExportDialog.tsx",
+						"src/components/studio/SettingsDialog.tsx",
+						"src/styles/global.css"
+					],
+					"features": [
+						{
+							"id": "FT-12.04.01.01",
+							"title": "Parcours 100 % clavier : menus, fenêtres modales (Tab, Échap, clic extérieur) & palette /",
+							"summary": "Chaque menu principal et chaque fenêtre modale peut être ouvert, parcouru au clavier et fermé proprement avec Échap ou un clic extérieur sans perdre le focus.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["testeur-qualite", "createur-polyvalent"],
+							"sourceFiles": [
+								"src/components/studio/AppMenuBar.tsx",
+								"src/components/studio/BottomBar.tsx",
+								"src/components/studio/ExportDialog.tsx",
+								"src/components/studio/NewDocDialog.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-12.04.01.01",
+									"asA": "Utilisateur privilégiant le clavier ou les technologies d'assistance",
+									"iWant": "pouvoir ouvrir les menus, la palette de commandes et les fenêtres de dialogue entièrement au clavier avec un focus toujours visible",
+									"soThat": "piloter l'atelier rapidement et sans blocage",
+									"businessValue": "elevee",
+									"category": "ergonomie",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-12.04.01.01-01",
+									"given": "le focus se trouve sur la fenêtre principale d'ImageLab",
+									"when": "l'utilisateur ouvre Nouveau document, Exporter puis Paramètres au clavier et appuie sur Tab puis Échap",
+									"then": "le focus reste piégé proprement dans la fenêtre ouverte, un contour discret indique l'élément actif et Échap ferme chaque fenêtre"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-12.04.01.01-01",
+									"title": "Navigation 100 % clavier dans les menus, la palette / et 3 fenêtres modales",
+									"requirementIds": ["REQ-12.04.01.01"],
+									"type": "ux-a11y",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["ImageLab ouvert, aucune souris utilisée durant le test."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Presser / pour ouvrir la recherche de commandes, taper « Exporter » et valider avec Entrée.",
+											"expected": "La fenêtre Exporter s'ouvre et reçoit immédiatement le focus clavier."
+										},
+										{
+											"step": 2,
+											"action": "Naviguer avec Tab / Maj+Tab entre les réglages puis fermer avec Échap ; ouvrir Paramètres et fermer par un clic sur le fond grisé.",
+											"expected": "Chaque bouton actif affiche un contour discret lisible et se ferme sans laisser d'arrière-plan bloqué."
+										}
+									],
+									"expectedResult": "Parcours clavier fluide et fermeture fiable des fenêtres modales.",
+									"tags": ["a11y", "keyboard", "dialogs", "p1"]
+								}
+							]
+						},
+						{
+							"id": "FT-12.04.01.02",
+							"title": "Charte Atelier Clair/Sombre : contraste élevé, zéro violet & animations réduites",
+							"summary": "Vérifie la lisibilité parfaite des textes et boutons primaires (blanc sur cuivre) dans les deux thèmes, l'absence absolue de violet et le respect du réglage système d'animations réduites.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["testeur-qualite", "designer-vectoriel"],
+							"sourceFiles": ["src/styles/global.css", "src/components/studio/StudioIcons.tsx"],
+							"automatedTests": ["src/lib/__tests__/atelier-craft-elevation.test.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-12.04.01.02",
+									"asA": "Utilisateur sensible au confort visuel et au contraste",
+									"iWant": "des textes nets et contrastés aussi bien en Papier Écru qu'en Darkroom Espresso sans couleurs criardes ni animations brusques",
+									"soThat": "travailler de longues heures sans fatigue visuelle",
+									"businessValue": "elevee",
+									"category": "ergonomie",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-12.04.01.02-01",
+									"given": "l'utilisateur passe en thème Clair puis en thème Sombre",
+									"when": "il inspecte la barre du haut, les panneaux, les boutons d'action principaux et la fenêtre Exporter",
+									"then": "tous les libellés sont parfaitement lisibles (texte clair sur bouton cuivre), sans aucune teinte violette ni texte noir sur fond orange"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-12.04.01.02-01",
+									"title": "Audit visuel Clair & Sombre : lisibilité boutons cuivre, zéro violet & animations réduites",
+									"requirementIds": ["REQ-12.04.01.02"],
+									"type": "ux-a11y",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["ImageLab ouvert sur un document avec plusieurs calques."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir Exporter, Paramètres et le Studio de pinceaux en thème Clair Papier Écru puis en thème Sombre Espresso.",
+											"expected": "Les boutons principaux cuivre affichent un texte crème parfaitement lisible (jamais noir sur orange) et aucun élément violet n'apparaît."
+										},
+										{
+											"step": 2,
+											"action": "Activer l'option système « Réduire les animations » et ouvrir/fermer deux menus et une fenêtre.",
+											"expected": "Les transitions sont désactivées ou instantanées sans mouvement superflu."
+										}
+									],
+									"expectedResult": "Contraste, sobriété Atelier et confort visuel irréprochables dans les deux thèmes.",
+									"tags": ["a11y", "contrast", "theme", "p1"]
+								}
+							]
+						}
+					]
+				},
+				{
+					"id": "TL-12.04.02",
+					"title": "Ergonomie Petits Écrans (1280×800) & Mise à l'Échelle HiDPI",
+					"kind": "ui-component",
+					"description": "Adaptation propre sur ordinateur portable compact 1280×800 et sur écrans haute densité 125 %–200 %.",
+					"sourceFiles": [
+						"src/components/studio/AppBar.tsx",
+						"src/components/studio/ExportDialog.tsx",
+						"src/styles/global.css"
+					],
+					"features": [
+						{
+							"id": "FT-12.04.02.01",
+							"title": "Aucun chevauchement ni bouton hors-écran en 1280×800 et à 150 %–200 %",
+							"summary": "Garantit que la barre supérieure, la barre d'outils verticale, les onglets latéraux et la fenêtre Exporter restent utilisables sans débordement sur écran compact.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["testeur-qualite", "createur-polyvalent"],
+							"sourceFiles": [
+								"src/components/studio/AppBar.tsx",
+								"src/components/studio/ToolRail.tsx",
+								"src/components/studio/ExportDialog.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-12.04.02.01",
+									"asA": "Utilisateur travaillant sur un écran d'ordinateur portable 13 pouces",
+									"iWant": "que tous les boutons, onglets et fenêtres restent accessibles sans texte coupé ni superposition de poignées",
+									"soThat": "utiliser ImageLab confortablement sans écran externe",
+									"businessValue": "elevee",
+									"category": "ergonomie",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-12.04.02.01-01",
+									"given": "la fenêtre est redimensionnée à 1280×800 pixels",
+									"when": "l'utilisateur ouvre le panneau gauche, parcourt la barre d'outils et ouvre Exporter",
+									"then": "la poignée de redimensionnement ne chevauche aucun onglet et le bouton Exporter principal reste immédiatement visible"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-12.04.02.01-01",
+									"title": "Vérification écran portable 1280×800 : barre du haut, poignée latérale & fenêtre Exporter",
+									"requirementIds": ["REQ-12.04.02.01"],
+									"type": "ux-a11y",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Redimensionner la fenêtre du navigateur ou de l'application à 1280×800."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Inspecter la barre du haut, les onglets des panneaux à gauche (notamment la poignée de redimensionnement) et la barre d'outils verticale.",
+											"expected": "Aucun bouton n'est tronqué, la poignée de redimensionnement est bien entre le panneau et la toile sans chevaucher les onglets, et la barre d'outils défile proprement."
+										},
+										{
+											"step": 2,
+											"action": "Ouvrir la fenêtre Exporter (Ctrl+Maj+E).",
+											"expected": "Les formats, les options essentielles et le bouton Exporter final restent entièrement accessibles sans coupure."
+										}
+									],
+									"expectedResult": "Ergonomie propre et complète même sur écran portable compact.",
+									"tags": ["a11y", "responsive", "hidpi", "p1"]
+								}
+							]
+						}
+					]
+				}
+			]
+		}
+	]
+}

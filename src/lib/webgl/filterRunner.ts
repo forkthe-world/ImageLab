@@ -177,12 +177,16 @@ export function runSingleGpuFilter(
 			return true
 		}
 		case 'tilt-shift': {
+			const blurPx = readFilterNum(filter, 'blur', 16) * fboScale
+			if (blurPx > 2.0) {
+				ctx.runBlur(src, aux, Math.max(1.5, blurPx * 0.2))
+			}
 			const prog = ensureProg(ctx, 'optics')
 			if (!prog) return false
-			const loc = bindCommon(prog, 2, src.tex)
+			const loc = bindCommon(prog, 2, blurPx > 2.0 ? aux.tex : src.tex)
 			gl.uniform4f(
 				loc('uP0'),
-				readFilterNum(filter, 'blur', 16) * fboScale,
+				blurPx,
 				readFilterNum(filter, 'focusY', 0.5),
 				readFilterNum(filter, 'band', 0.22),
 				readFilterNum(filter, 'angle', 0) * deg2rad
@@ -245,7 +249,7 @@ export function runSingleGpuFilter(
 		case 'starburst': {
 			// Scaled highlight pre-blur keeps long diffraction spikes continuous without dotted beading
 			const lenPx = readFilterNum(filter, 'length', 64) * fboScale
-			ctx.runBlur(src, aux, Math.max(2.5, lenPx * 0.045))
+			ctx.runBlur(src, aux, Math.max(3.2, lenPx * 0.065))
 			const prog = ensureProg(ctx, 'optics')
 			if (!prog) return false
 			const loc = bindCommon(prog, 10, aux.tex)
@@ -301,7 +305,7 @@ export function runSingleGpuFilter(
 		case 'polygon-bokeh': {
 			const radius = readFilterNum(filter, 'radius', 16) * fboScale
 			if (radius > 0.35) {
-				ctx.runBlur(src, aux, Math.max(1.5, radius * 0.14))
+				ctx.runBlur(src, aux, Math.max(2.0, radius * 0.24))
 			}
 			const prog = ensureProg(ctx, 'optics')
 			if (!prog) return false

@@ -4,6 +4,7 @@
 // user ruler guides, sibling layer edges/centers, and Figma-style equal-spacing
 // distribution gaps during both layer Move and 8-handle Resize.
 
+import { getLayerContentArtboardAabb } from './contentBounds'
 import type { CanvasGuide, Layer } from './types'
 
 export interface SnapBox {
@@ -50,7 +51,15 @@ interface AxisTarget {
 	kind: 'artboard' | 'guide' | 'layer'
 }
 
+export function getLayerContentSnapBox(layer: Layer): SnapBox | null {
+	const aabb = getLayerContentArtboardAabb(layer)
+	if (!aabb) return null
+	return { x: aabb.x, y: aabb.y, width: aabb.width, height: aabb.height }
+}
+
 export function getLayerSnapBox(layer: Layer): SnapBox {
+	const tight = getLayerContentSnapBox(layer)
+	if (tight) return tight
 	const w = Math.abs(layer.width * layer.scaleX)
 	const h = Math.abs(layer.height * layer.scaleY)
 	return { x: layer.x, y: layer.y, width: w, height: h }

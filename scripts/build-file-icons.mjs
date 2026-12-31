@@ -20,16 +20,36 @@ const iconsDir = join(rootDir, 'src-tauri', 'icons')
 const ICO_SIZES = [256, 128, 64, 48, 32, 24, 16]
 
 function findBrowserExecutable() {
-	const candidates = [
-		'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-		'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-		'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-		'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe'
-	]
+	if (process.env.CHROME_PATH && existsSync(process.env.CHROME_PATH)) {
+		return process.env.CHROME_PATH
+	}
+	const candidates =
+		process.platform === 'win32'
+			? [
+					'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+					'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+					'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+					'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe'
+				]
+			: process.platform === 'darwin'
+				? [
+						'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+						'/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+						'/Applications/Chromium.app/Contents/MacOS/Chromium'
+					]
+				: [
+						'/usr/bin/google-chrome',
+						'/usr/bin/google-chrome-stable',
+						'/usr/bin/chromium',
+						'/usr/bin/chromium-browser',
+						'/snap/bin/chromium'
+					]
 	for (const p of candidates) {
 		if (existsSync(p)) return p
 	}
-	throw new Error('No Chromium/Edge executable found to rasterize vector file icons.')
+	throw new Error(
+		`No Chromium/Chrome/Edge executable found on ${process.platform}. Set CHROME_PATH to rasterize file icons.`
+	)
 }
 
 function packIcoFromPngBuffers(frames) {
@@ -275,9 +295,7 @@ function renderScreenshot(browser, htmlContent, htmlPath, pngPath, profileDir) {
 		`--screenshot=${pngPath}`,
 		url
 	]
-	const psArgs = argList.map((a) => `'${a.replace(/'/g, "''")}'`).join(',')
-	const psCmd = `Start-Process -Wait -NoNewWindow -FilePath '${browser.replace(/'/g, "''")}' -ArgumentList ${psArgs}`
-	const res = spawnSync('powershell.exe', ['-NoProfile', '-Command', psCmd], {
+	const res = spawnSync(browser, argList, {
 		stdio: 'pipe',
 		encoding: 'utf8',
 		timeout: 30000

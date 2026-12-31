@@ -97,4 +97,3 @@ export async function pickImageDataUrls(opts: {
 		input.click()
 	})
 }
-

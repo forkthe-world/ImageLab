@@ -23,6 +23,7 @@ import { getTemplateAssetUrl, getWorldSourceRgba } from '../../../lib/spriteWorl
 import { encodeRgbaToDataUrl } from '../../../lib/pixelPipeline'
 import { worldImageKey } from '../../../lib/spriteWorldPersistence'
 import { useSpriteWorldStore } from '../../../store/spriteWorldStore'
+import { useTr } from '../../../lib/i18n'
 
 function useTemplatePreviewUrl(item: CatalogItem): string {
 	const [url, setUrl] = useState<string>(() =>
@@ -47,6 +48,7 @@ function useTemplatePreviewUrl(item: CatalogItem): string {
 }
 
 function HeroAnchorCard({ item, index }: { item: CatalogItem; index: number }) {
+	const tr = useTr()
 	const slotState = useSpriteWorldStore((s) => s.assetStates[item.id])
 	const processedUrl = useSpriteWorldStore((s) => s.images[worldImageKey('processed', item.id)])
 	const busyKeys = useSpriteWorldStore((s) => s.busyKeys)
@@ -75,7 +77,7 @@ function HeroAnchorCard({ item, index }: { item: CatalogItem; index: number }) {
 				isSelected
 					? 'border-border-strong ring-border-strong ring-1'
 					: approved
-						? 'border-emerald-500/40'
+						? 'border-success/45'
 						: 'border-border-subtle hover:border-border-strong'
 			}`}
 		>
@@ -100,10 +102,10 @@ function HeroAnchorCard({ item, index }: { item: CatalogItem; index: number }) {
 							title={qa.notes.join('\n') || `QA: ${qa.status}`}
 							className={`font-mono-num rounded px-1.5 py-0.5 text-[9.5px] font-semibold uppercase ${
 								qa.status === 'ok'
-									? 'bg-emerald-500/15 text-emerald-400'
+									? 'bg-success/12 text-success'
 									: qa.status === 'warn'
-										? 'bg-amber-500/15 text-amber-400'
-										: 'bg-red-500/15 text-red-400'
+										? 'bg-warning/15 text-warning'
+										: 'bg-danger/15 text-danger'
 							}`}
 						>
 							{qa.status}
@@ -115,29 +117,29 @@ function HeroAnchorCard({ item, index }: { item: CatalogItem; index: number }) {
 						onClick={() => patchAsset(item.id, { approved: !approved })}
 						title={
 							approved
-								? 'Approved Hero Anchor — feeds downstream style refs'
-								: 'Approve as Hero Style Anchor'
+								? tr('Approved Hero Anchor — feeds downstream style refs')
+								: tr('Approve as Hero Style Anchor')
 						}
 						className={`flex h-6 items-center gap-1 rounded border px-2 text-[10.5px] font-medium transition-colors disabled:opacity-40 ${
 							approved
-								? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-400'
+								? 'border-success/45 bg-success/12 text-success'
 								: 'bg-elevated border-border-subtle text-ink-muted hover:text-ink'
 						}`}
 					>
 						<Check className="h-3 w-3" aria-hidden="true" />
-						<span>{approved ? 'Approved' : 'Approve'}</span>
+						<span>{approved ? tr('Approved') : tr('Approve')}</span>
 					</button>
 				</div>
 			</div>
 
 			{/* Side-by-side Template vs Forged Preview */}
 			<div
-				onClick={() => selectAsset(item.id, item.subSpecs[0]?.subId ?? null)}
+				onClick={() => selectAsset(item.id, null)}
 				className="grid cursor-pointer grid-cols-2 gap-2"
 			>
 				<div className="bg-well border-border-subtle relative flex h-36 flex-col items-center justify-center overflow-hidden rounded border p-2">
 					<span className="bg-panel/85 text-ink-muted absolute top-1.5 left-1.5 rounded px-1.5 py-0.5 text-[9px] font-medium uppercase">
-						Template
+						{tr('Template')}
 					</span>
 					{tplUrl && (
 						<img
@@ -151,12 +153,12 @@ function HeroAnchorCard({ item, index }: { item: CatalogItem; index: number }) {
 
 				<div className="bg-well border-border-subtle relative flex h-36 flex-col items-center justify-center overflow-hidden rounded border p-2">
 					<span className="bg-panel/85 text-accent-ink absolute top-1.5 left-1.5 rounded px-1.5 py-0.5 text-[9px] font-medium uppercase">
-						Forged
+						{tr('Forged')}
 					</span>
 					{isBusy ? (
 						<div className="text-accent flex flex-col items-center gap-1.5">
 							<Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
-							<span className="text-[10.5px] font-medium">Forging…</span>
+							<span className="text-[10.5px] font-medium">{tr('Forging…')}</span>
 						</div>
 					) : processedUrl ? (
 						<img
@@ -166,7 +168,7 @@ function HeroAnchorCard({ item, index }: { item: CatalogItem; index: number }) {
 							style={{ imageRendering: 'pixelated' }}
 						/>
 					) : (
-						<span className="text-ink-muted text-[11px]">Not forged yet</span>
+						<span className="text-ink-muted text-[11px]">{tr('Not forged yet')}</span>
 					)}
 				</div>
 			</div>
@@ -178,31 +180,41 @@ function HeroAnchorCard({ item, index }: { item: CatalogItem; index: number }) {
 						{subsDone}/{item.subSpecs.length}
 					</span>
 					{item.subSpecs.map((sub) => {
-						const subReady = Boolean(slotState?.subStates[sub.subId]?.hasProcessed)
+						const subSlot = slotState?.subStates[sub.subId]
+						const subReady = Boolean(subSlot?.hasProcessed)
+						const subQa = subSlot?.qa?.status
 						const subBusy = busyKeys.includes(`${item.id}:${sub.subId}`)
 						const subActive = isSelected && selectedSubId === sub.subId
+						const subW = sub.cellW > 0 ? sub.cols * sub.cellW : sub.width
+						const subH = sub.cellH > 0 ? sub.rows * sub.cellH : sub.height
+						const subTitle = sub.label.includes('×')
+							? `Inspect or forge ${sub.label}`
+							: `Inspect or forge ${sub.label} (${subW}×${subH})`
+						const dotClass = !subReady
+							? 'bg-ink-muted/40'
+							: subQa === 'fail'
+								? 'bg-danger'
+								: subQa === 'warn'
+									? 'bg-warning'
+									: 'bg-success'
 						return (
 							<button
 								key={sub.subId}
 								type="button"
 								onClick={() => selectAsset(item.id, sub.subId)}
-								title={`Inspect or forge ${sub.label} (${sub.cols * sub.cellW}×${sub.rows * sub.cellH})`}
+								title={subTitle}
 								className={`flex h-5.5 items-center gap-1 rounded border px-1.5 text-[10px] transition-colors ${
 									subActive
-										? 'border-transparent bg-accent-soft text-accent-ink font-medium'
+										? 'bg-accent-soft text-accent-ink border-transparent font-medium'
 										: subReady
-											? 'bg-elevated text-ink hover:border-border-strong border-emerald-500/35'
+											? 'bg-elevated text-ink hover:border-border-strong border-success/40'
 											: 'bg-well border-border-subtle text-ink-muted hover:text-ink'
 								}`}
 							>
 								{subBusy ? (
 									<Loader2 className="h-2.5 w-2.5 animate-spin" aria-hidden="true" />
 								) : (
-									<span
-										className={`h-1.5 w-1.5 rounded-full ${
-											subReady ? 'bg-emerald-400' : 'bg-ink-muted/40'
-										}`}
-									/>
+									<span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
 								)}
 								<span>{sub.label.replace(/ \(.*\)$/, '')}</span>
 							</button>
@@ -226,19 +238,19 @@ function HeroAnchorCard({ item, index }: { item: CatalogItem; index: number }) {
 					)}
 					<span>
 						{processedUrl
-							? 'Regenerate'
+							? tr('Regenerate')
 							: item.subSpecs.length > 0
-								? 'Forge All Parts'
-								: 'Forge Anchor'}
+								? tr('Forge All Parts')
+								: tr('Forge Anchor')}
 					</span>
 				</button>
 				<button
 					type="button"
-					onClick={() => selectAsset(item.id, item.subSpecs[0]?.subId ?? null)}
+					onClick={() => selectAsset(item.id, null)}
 					className="ds-btn ds-btn-secondary h-7 gap-1 px-2.5 text-[11px]"
 				>
 					<SlidersHorizontal className="h-3 w-3" aria-hidden="true" />
-					<span>Inspect</span>
+					<span>{tr('Inspect')}</span>
 				</button>
 			</div>
 		</div>
@@ -246,6 +258,7 @@ function HeroAnchorCard({ item, index }: { item: CatalogItem; index: number }) {
 }
 
 export function HeroAnchorsStage() {
+	const tr = useTr()
 	const assetStates = useSpriteWorldStore((s) => s.assetStates)
 	const batchRunning = useSpriteWorldStore((s) => s.batchRunning)
 	const runBatch = useSpriteWorldStore((s) => s.runBatch)
@@ -262,16 +275,16 @@ export function HeroAnchorsStage() {
 			{/* Top Action Strip */}
 			<div className="border-border-subtle bg-panel/60 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
 				<div className="flex items-center gap-2">
-					<span className="text-ink text-[12px] font-semibold">Hero Anchors</span>
+					<span className="text-ink text-[12px] font-semibold">{tr('Hero Anchors')}</span>
 					<span
 						className={`font-mono-num inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10.5px] font-medium ${
 							approvedCount === WORLD_HERO_ITEMS.length
-								? 'bg-emerald-500/15 text-emerald-400'
+								? 'bg-success/12 text-success'
 								: 'bg-elevated text-ink-muted'
 						}`}
 					>
 						<CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-						{approvedCount}/{WORLD_HERO_ITEMS.length} approved
+						{approvedCount}/{WORLD_HERO_ITEMS.length} {tr('approved')}
 					</span>
 				</div>
 
@@ -283,7 +296,7 @@ export function HeroAnchorsStage() {
 							className="ds-btn ds-btn-danger h-7 gap-1.5 px-3 text-[11px]"
 						>
 							<Square className="h-3 w-3 fill-current" aria-hidden="true" />
-							<span>Stop</span>
+							<span>{tr('Stop')}</span>
 						</button>
 					) : (
 						<button
@@ -299,7 +312,7 @@ export function HeroAnchorsStage() {
 							<span>
 								{pendingHeroes.length > 0
 									? `Forge Remaining (${pendingHeroes.length})`
-									: 'Regenerate All 4 Heroes'}
+									: tr('Regenerate All 4 Heroes')}
 							</span>
 						</button>
 					)}
@@ -309,7 +322,7 @@ export function HeroAnchorsStage() {
 						onClick={() => setActiveTab('catalog')}
 						className="ds-btn ds-btn-secondary h-7 gap-1 px-2.5 text-[11px]"
 					>
-						<span>Asset Catalog</span>
+						<span>{tr('Asset Catalog')}</span>
 						<ArrowRight className="h-3 w-3" aria-hidden="true" />
 					</button>
 				</div>

@@ -18,6 +18,7 @@ import {
 	type LayerBlendOptions,
 	type LayerEffectsV2,
 	type LayerFxItem,
+	type LiquidGlassFxItem,
 	type OuterGlowFxItem,
 	type SatinFxItem,
 	type StrokeFxItem
@@ -72,6 +73,10 @@ function makeSatin(id: string, patch: Partial<SatinFxItem>): SatinFxItem {
 
 function makeColorOverlay(id: string, patch: Partial<ColorOverlayFxItem>): ColorOverlayFxItem {
 	return { ...(createDefaultFxItem('color-overlay', id) as ColorOverlayFxItem), ...patch }
+}
+
+function makeLiquidGlass(id: string, patch: Partial<LiquidGlassFxItem>): LiquidGlassFxItem {
+	return { ...(createDefaultFxItem('liquid-glass', id) as LiquidGlassFxItem), ...patch }
 }
 
 export const ATELIER_STYLE_PRESETS: readonly LayerStylePreset[] = [
@@ -307,6 +312,226 @@ export const ATELIER_STYLE_PRESETS: readonly LayerStylePreset[] = [
 					size: 36,
 					opacity: 0.24,
 					color: '#120d0a',
+					useGlobalLight: true
+				})
+			]
+		}
+	},
+	// === Atelier Dark Glass (3 GPU Liquid Glass Variants) ===
+	{
+		id: 'preset-dark-glass-espresso',
+		name: 'Dark Glass · Espresso',
+		category: 'atelier',
+		swatch: '#241c18',
+		fillOpacity: 0.22,
+		effects: {
+			enabled: true,
+			items: [
+				makeLiquidGlass('pdge-lg-1', {
+					frostBlur: 18,
+					refraction: 14,
+					bevelWidth: 26,
+					dispersion: 0.14,
+					tintColor: '#241c18',
+					tintOpacity: 0.62,
+					specular: 0.68
+				}),
+				makeStroke('pdge-st-1', {
+					color: '#f0e7de',
+					size: 1.5,
+					position: 'inside',
+					opacity: 0.34
+				}),
+				makeDropShadow('pdge-ds-1', {
+					distance: 14,
+					size: 28,
+					opacity: 0.42,
+					color: '#0e0a07',
+					useGlobalLight: true
+				})
+			]
+		}
+	},
+	{
+		id: 'preset-dark-glass-copper',
+		name: 'Dark Glass · Copper Bevel',
+		category: 'atelier',
+		swatch: '#c4681e',
+		fillOpacity: 0.24,
+		effects: {
+			enabled: true,
+			items: [
+				makeLiquidGlass('pdgc-lg-1', {
+					frostBlur: 16,
+					refraction: 18,
+					bevelWidth: 32,
+					dispersion: 0.22,
+					tintColor: '#211611',
+					tintOpacity: 0.66,
+					specular: 0.85
+				}),
+				makeInnerGlow('pdgc-ig-1', {
+					color: '#e58e45',
+					opacity: 0.42,
+					size: 16,
+					source: 'edge',
+					blendMode: 'screen'
+				}),
+				makeStroke('pdgc-st-1', {
+					color: '#c4681e',
+					size: 2,
+					position: 'inside',
+					opacity: 0.88
+				}),
+				makeDropShadow('pdgc-ds-1', {
+					distance: 14,
+					size: 30,
+					opacity: 0.45,
+					color: '#0e0a07',
+					useGlobalLight: true
+				})
+			]
+		}
+	},
+	{
+		id: 'preset-dark-glass-obsidian',
+		name: 'Dark Glass · Obsidian',
+		category: 'atelier',
+		swatch: '#15110e',
+		fillOpacity: 0.16,
+		effects: {
+			enabled: true,
+			items: [
+				makeLiquidGlass('pdgo-lg-1', {
+					frostBlur: 24,
+					refraction: 12,
+					bevelWidth: 22,
+					dispersion: 0.08,
+					tintColor: '#14100d',
+					tintOpacity: 0.56,
+					specular: 0.76
+				}),
+				makeStroke('pdgo-st-1', {
+					color: '#f5efe6',
+					size: 1.5,
+					position: 'inside',
+					opacity: 0.48
+				}),
+				makeDropShadow('pdgo-ds-1', {
+					distance: 16,
+					size: 32,
+					opacity: 0.48,
+					color: '#0b0806',
+					useGlobalLight: true
+				})
+			]
+		}
+	},
+	// === Atelier Écru Glass (3 GPU Liquid Glass Variants) ===
+	{
+		id: 'preset-ecru-glass-satin',
+		name: 'Écru Glass · Papier Satin',
+		category: 'atelier',
+		swatch: '#f5efe6',
+		fillOpacity: 0.2,
+		effects: {
+			enabled: true,
+			items: [
+				makeLiquidGlass('pegs-lg-1', {
+					frostBlur: 18,
+					refraction: 14,
+					bevelWidth: 24,
+					dispersion: 0.12,
+					tintColor: '#f8f4ed',
+					tintOpacity: 0.58,
+					specular: 0.72
+				}),
+				makeStroke('pegs-st-1', {
+					color: '#fffdf9',
+					size: 1.5,
+					position: 'inside',
+					opacity: 0.85
+				}),
+				makeDropShadow('pegs-ds-1', {
+					distance: 10,
+					size: 24,
+					opacity: 0.18,
+					color: '#2b221c',
+					useGlobalLight: true
+				})
+			]
+		}
+	},
+	{
+		id: 'preset-ecru-glass-copper',
+		name: 'Écru Glass · Copper Glaze',
+		category: 'atelier',
+		swatch: '#e58e45',
+		fillOpacity: 0.22,
+		effects: {
+			enabled: true,
+			items: [
+				makeLiquidGlass('pegc-lg-1', {
+					frostBlur: 16,
+					refraction: 16,
+					bevelWidth: 28,
+					dispersion: 0.18,
+					tintColor: '#f4e8d8',
+					tintOpacity: 0.56,
+					specular: 0.78
+				}),
+				makeInnerGlow('pegc-ig-1', {
+					color: '#e58e45',
+					opacity: 0.3,
+					size: 14,
+					source: 'edge',
+					blendMode: 'normal'
+				}),
+				makeStroke('pegc-st-1', {
+					color: '#c4681e',
+					size: 1.8,
+					position: 'inside',
+					opacity: 0.82
+				}),
+				makeDropShadow('pegc-ds-1', {
+					distance: 10,
+					size: 24,
+					opacity: 0.2,
+					color: '#2b221c',
+					useGlobalLight: true
+				})
+			]
+		}
+	},
+	{
+		id: 'preset-ecru-glass-linen',
+		name: 'Écru Glass · Clear Linen',
+		category: 'atelier',
+		swatch: '#fdfbf7',
+		fillOpacity: 0.12,
+		effects: {
+			enabled: true,
+			items: [
+				makeLiquidGlass('pegl-lg-1', {
+					frostBlur: 12,
+					refraction: 20,
+					bevelWidth: 30,
+					dispersion: 0.2,
+					tintColor: '#fdfbf7',
+					tintOpacity: 0.34,
+					specular: 0.88
+				}),
+				makeStroke('pegl-st-1', {
+					color: '#ffffff',
+					size: 2,
+					position: 'inside',
+					opacity: 0.9
+				}),
+				makeDropShadow('pegl-ds-1', {
+					distance: 10,
+					size: 22,
+					opacity: 0.16,
+					color: '#251e18',
 					useGlobalLight: true
 				})
 			]

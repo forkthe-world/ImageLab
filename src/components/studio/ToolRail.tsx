@@ -14,7 +14,7 @@ import {
 	RotateCcw
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useT } from '../../lib/i18n'
+import { useT, useTr } from '../../lib/i18n'
 import { normalizeSelectedIds } from '../../lib/layerSelection'
 import {
 	getToolGroupsForWorkflow,
@@ -23,7 +23,6 @@ import {
 	resolveRailSlotTool,
 	TOOL_DEFINITIONS
 } from '../../lib/toolRegistry'
-import { createDefaultVectorRepeat } from '../../lib/vector'
 import type { RailCraftMode, ToolId } from '../../lib/types'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
 import { MarqueeShapeIcon, ToolIcon, ToolSubIcon } from './StudioIcons'
@@ -55,6 +54,7 @@ function readStoredRailCols(): 1 | 2 | null {
 }
 
 export function ToolRail() {
+	const tr = useTr()
 	const t = useT()
 	const asideRef = useRef<HTMLElement>(null)
 	const railRef = useRef<HTMLDivElement>(null)
@@ -113,7 +113,6 @@ export function ToolRail() {
 	const createTextLayerOutlines = useStudioStore((s) => s.createTextLayerOutlines)
 	const attachSelectedShapeAsTextPath = useStudioStore((s) => s.attachSelectedShapeAsTextPath)
 	const makeVectorIntertwine = useStudioStore((s) => s.makeVectorIntertwine)
-	const setLayerVectorRepeat = useStudioStore((s) => s.setLayerVectorRepeat)
 	const setInspectorTab = useStudioStore((s) => s.setInspectorTab)
 	const activateDockPanel = useStudioStore((s) => s.activateDockPanel)
 	const setMarqueeKind = useStudioStore((s) => s.setMarqueeKind)
@@ -134,6 +133,7 @@ export function ToolRail() {
 	const setPixelPencilOptions = useStudioStore((s) => s.setPixelPencilOptions)
 	const setRetouchOptions = useStudioStore((s) => s.setRetouchOptions)
 	const setShapeOptions = useStudioStore((s) => s.setShapeOptions)
+	const recolorSelectedVectorTargets = useStudioStore((s) => s.recolorSelectedVectorTargets)
 	const convertLayerShapeToPath = useStudioStore((s) => s.convertLayerShapeToPath)
 	const applyVectorBoolean = useStudioStore((s) => s.applyVectorBoolean)
 	const setProceduralDialogOpen = useStudioStore((s) => s.setProceduralDialogOpen)
@@ -407,14 +407,6 @@ export function ToolRail() {
 					const made = makeVectorIntertwine()
 					if (!made) selectTool('intertwine')
 				},
-				applyRepeatKind: (kind) => {
-					if (selectedLayer && (selectedLayer.shapeSpec || selectedLayer.vectorScene)) {
-						setLayerVectorRepeat(selectedLayer.id, createDefaultVectorRepeat(kind), true)
-						selectTool('select')
-					} else {
-						showToast('Select a vector shape first for Live Repeat', 'info')
-					}
-				},
 				invertSelectedMask: () => {
 					if (selectedLayer) invertLayerMask(selectedLayer.id)
 				},
@@ -443,7 +435,13 @@ export function ToolRail() {
 						showToast(`Brush color set to ${eyedropperHex}`, 'info')
 					} else if (target === 'shape') {
 						setShapeOptions({ fill: eyedropperHex })
-						showToast(`Shape fill set to ${eyedropperHex}`, 'info')
+						const applied = recolorSelectedVectorTargets(eyedropperHex, 'fill', true)
+						showToast(
+							applied
+								? `Applied ${eyedropperHex} → Vector Fill`
+								: `Shape fill set to ${eyedropperHex}`,
+							'info'
+						)
 					} else if (typeof navigator !== 'undefined' && navigator.clipboard) {
 						void navigator.clipboard.writeText(eyedropperHex)
 						showToast(`Copied ${eyedropperHex}`, 'success')
@@ -461,7 +459,7 @@ export function ToolRail() {
 		<>
 			<aside
 				ref={asideRef}
-				aria-label="Tools rail"
+				aria-label={tr('Tools rail')}
 				className={`bg-toolbar border-border-subtle relative flex shrink-0 flex-col border-r select-none ${
 					twoCols ? 'w-[76px]' : 'w-[42px]'
 				}`}
@@ -472,8 +470,10 @@ export function ToolRail() {
 						type="button"
 						onClick={toggleRailCols}
 						aria-pressed={twoCols}
-						aria-label={twoCols ? 'Switch tools to single column' : 'Switch tools to two columns'}
-						title={twoCols ? 'Single column' : 'Two columns'}
+						aria-label={
+							twoCols ? tr('Switch tools to single column') : tr('Switch tools to two columns')
+						}
+						title={twoCols ? tr('Single column') : tr('Two columns')}
 						className="text-ink-muted hover:text-ink hover:bg-hover flex h-4 w-4 shrink-0 items-center justify-center rounded-sm transition-colors"
 					>
 						{twoCols ? (
@@ -497,11 +497,11 @@ export function ToolRail() {
 							{twoCols
 								? railCraftOverride === 'auto'
 									? effectiveCraft === 'vector'
-										? 'A·VEC'
-										: 'A·IMG'
+										? tr('A·VEC')
+										: tr('A·IMG')
 									: railCraftOverride === 'vector'
-										? 'VEC'
-										: 'IMG'
+										? tr('VEC')
+										: tr('IMG')
 								: railCraftOverride === 'auto'
 									? effectiveCraft === 'vector'
 										? 'V'
@@ -518,8 +518,8 @@ export function ToolRail() {
 					<button
 						type="button"
 						onClick={() => nudgeRailScroll(-110)}
-						aria-label="Scroll tools up"
-						title="Scroll tools up"
+						aria-label={tr('Scroll tools up')}
+						title={tr('Scroll tools up')}
 						className="bg-toolbar/95 border-border-subtle text-ink hover:bg-hover flex h-4 shrink-0 items-center justify-center border-b"
 					>
 						<ChevronUp className="h-3 w-3" aria-hidden="true" />
@@ -530,7 +530,7 @@ export function ToolRail() {
 					ref={railRef}
 					role="toolbar"
 					aria-orientation="vertical"
-					aria-label="Studio tools"
+					aria-label={tr('Studio tools')}
 					{...({ focusgroup: 'toolbar wrap block' } as Record<string, string>)}
 					onScroll={syncRailScrollAndAutoCols}
 					className={`ds-rail-scroller relative flex min-h-0 flex-1 flex-col items-center gap-1 overflow-x-hidden overflow-y-auto py-1.5 ${
@@ -560,14 +560,25 @@ export function ToolRail() {
 									const pair =
 										workspaceMode === 'compose' ? PAIRED_TOOL_SLOTS[baseDef.id] : undefined
 									const isVectorPairedFace = Boolean(pair && displayId === pair.vector)
+									const shiftHotkeyMap: Partial<Record<ToolId, string>> = {
+										width: 'Shift+W',
+										'symbol-sprayer': 'Shift+S',
+										artboard: 'Shift+O',
+										mesh: 'Shift+U',
+										'touch-type': 'Shift+T',
+										'shape-builder': 'Shift+M',
+										blend: 'Shift+B',
+										'live-paint': 'Shift+K'
+									}
+									const displayHotkey = shiftHotkeyMap[def.id] ?? def.hotkey
 									return (
 										<button
 											key={baseDef.id}
 											type="button"
-											aria-label={def.hotkey ? `${label} (${def.hotkey})` : label}
+											aria-label={displayHotkey ? `${label} (${displayHotkey})` : label}
 											aria-haspopup="menu"
 											aria-expanded={flyout?.tool === def.id}
-											title={`${label}${def.hotkey ? ` (${def.hotkey})` : ''}${def.supportsShiftCycle ? ` · Shift+${def.hotkey} cycle` : ''}${pair ? ' · Context-paired slot' : ''} · Right-click for options`}
+											title={`${label}${displayHotkey ? ` (${displayHotkey})` : ''}${def.supportsShiftCycle ? ` · Shift+${def.hotkey} cycle` : ''}${pair ? ' · Context-paired slot' : ''} · Right-click for options`}
 											aria-pressed={activeTool === def.id}
 											onContextMenu={(e) => {
 												e.preventDefault()
@@ -658,8 +669,8 @@ export function ToolRail() {
 					<button
 						type="button"
 						onClick={() => nudgeRailScroll(110)}
-						aria-label="Scroll tools down"
-						title="Scroll tools down"
+						aria-label={tr('Scroll tools down')}
+						title={tr('Scroll tools down')}
 						className="bg-toolbar/95 border-border-subtle text-ink hover:bg-hover flex h-4 shrink-0 items-center justify-center border-t"
 					>
 						<ChevronDown className="h-3 w-3" aria-hidden="true" />
@@ -673,7 +684,7 @@ export function ToolRail() {
 							{/* Background Swatch */}
 							<button
 								type="button"
-								aria-label="Background color (click to open Color panel)"
+								aria-label={tr('Background color (click to open Color panel)')}
 								title={`Background ${bgSwatchHex.toUpperCase()} · Click for Color panel · X swap · D reset`}
 								onClick={() =>
 									activateDockPanel('color', { expandIfIcons: true, unhideColumn: true })
@@ -684,7 +695,7 @@ export function ToolRail() {
 							{/* Foreground Swatch */}
 							<button
 								type="button"
-								aria-label="Foreground color (click to open Color panel)"
+								aria-label={tr('Foreground color (click to open Color panel)')}
 								title={`Foreground ${fgSwatchHex.toUpperCase()} · Click for Color panel · X swap · D reset`}
 								onClick={() =>
 									activateDockPanel('color', { expandIfIcons: true, unhideColumn: true })
@@ -696,8 +707,8 @@ export function ToolRail() {
 						<div className="flex items-center gap-1">
 							<button
 								type="button"
-								aria-label="Reset default colors (D)"
-								title="Reset default colors (D)"
+								aria-label={tr('Reset default colors (D)')}
+								title={tr('Reset default colors (D)')}
 								onClick={handleSwatchReset}
 								className="text-ink-muted hover:text-ink hover:bg-hover flex h-4 w-4 items-center justify-center rounded-xs"
 							>
@@ -705,8 +716,8 @@ export function ToolRail() {
 							</button>
 							<button
 								type="button"
-								aria-label="Swap foreground and background colors (X)"
-								title="Swap foreground / background (X)"
+								aria-label={tr('Swap foreground and background colors (X)')}
+								title={tr('Swap foreground / background (X)')}
 								onClick={handleSwatchSwap}
 								className="text-ink-muted hover:text-ink hover:bg-hover flex h-4 w-4 items-center justify-center rounded-xs"
 							>
@@ -723,7 +734,7 @@ export function ToolRail() {
 						title={
 							selectedLayer?.maskDataUrl
 								? `${t('rubylithOverlay')} (Q)`
-								: 'Add Layer Mask & toggle Rubylith (Q)'
+								: tr('Add Layer Mask & toggle Rubylith (Q)')
 						}
 						onClick={() => {
 							if (!selectedLayer) return
@@ -751,7 +762,7 @@ export function ToolRail() {
 					role="menu"
 					aria-label={`${flyout.tool} alternatives`}
 					style={{ top: clampedTop, left: flyout.left }}
-					className="floating-panel bg-surface fixed z-50 w-max max-w-72 min-w-56 p-1 text-xs shadow-lg"
+					className="floating-panel fixed z-50 w-max max-w-72 min-w-56 p-1 text-xs shadow-lg"
 				>
 					{flyoutOptions.map((opt) => (
 						<div key={opt.id}>
@@ -777,9 +788,9 @@ export function ToolRail() {
 									<ToolSubIcon
 										icon={opt.icon}
 										swatchColor={opt.swatchColor}
-										className={`h-4 w-4 shrink-0 ${opt.active ? 'text-accent' : 'text-ink-muted'}`}
+										className="h-[18px] w-[18px] shrink-0"
 									/>
-									<span className="truncate">{opt.label}</span>
+									<span className="truncate">{tr(opt.label)}</span>
 								</span>
 								{opt.hint && (
 									<span className="text-ink-faint shrink-0 font-mono text-[10px]">{opt.hint}</span>

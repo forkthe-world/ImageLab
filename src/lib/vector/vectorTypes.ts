@@ -337,9 +337,12 @@ export interface VectorIntertwineSpec {
 	zones: VectorIntertwineZone[]
 }
 
+export type VectorSymbolCategory = 'botanical' | 'geometric' | 'space' | 'custom'
+
 export interface VectorSymbolDef {
 	id: string
 	name: string
+	category?: VectorSymbolCategory
 	scene: VectorScene
 	createdAt?: number
 }

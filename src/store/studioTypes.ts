@@ -32,6 +32,7 @@ import type {
 	BrushTargetMode,
 	CanvasSelection,
 	CanvasWrapMode,
+	CloneSourceTransform,
 	ColorAdjustments,
 	CustomPatternSwatch,
 	DepthColormap,
@@ -60,6 +61,7 @@ import type {
 	Light3D,
 	MarqueeKind,
 	OpenRouterBudget,
+	PatchToolMode,
 	PatternLayerSpec,
 	PenToolMode,
 	PerceptionUvTransform,
@@ -69,7 +71,12 @@ import type {
 	ReasoningEffort,
 	ReferenceSlot,
 	RelightSettings,
+	RemoveBrushMode,
+	RemoveEngineMode,
 	ResolutionTier,
+	RetouchBlendMode,
+	RetouchPinSpec,
+	RetouchSampleMode,
 	SelectionBooleanOp,
 	SelectionShape,
 	ShapePatternFill,
@@ -90,6 +97,8 @@ import type {
 	VectorShapeKind,
 	VectorShapeSpec,
 	ViewChannel,
+	ViewportDisplayQuality,
+	VisualizeSpotsSettings,
 	WipeMode,
 	WorkspaceMode
 } from '../lib/types'
@@ -116,6 +125,19 @@ export interface ToastNotice {
 	id: number
 	message: string
 	tone: 'info' | 'success' | 'error'
+}
+
+export interface PdfImportRequest {
+	name: string
+	bytes: Uint8Array
+	defaultDestination: import('../lib/pdfImportMath').PdfImportDestination
+	sourceKind?: 'pdf' | 'ai'
+}
+
+export interface IndesignImportRequest {
+	name: string
+	bytes: Uint8Array
+	kind: 'idml' | 'indd'
 }
 
 export interface StudioState {
@@ -145,9 +167,13 @@ export interface StudioState {
 	recentColors: string[]
 	settingsOpen: boolean
 	exportOpen: boolean
+	exportInitialScope: import('../lib/exportPresets').ExportScopeKind | null
 	cropDialogOpen: boolean
 	scopesOpen: boolean
 	newDocOpen: boolean
+	pdfImportRequest: PdfImportRequest | null
+	indesignImportRequest: IndesignImportRequest | null
+	projectLibraryOpen: boolean
 	shortcutsOpen: boolean
 	aboutOpen: boolean
 	toast: ToastNotice | null
@@ -267,6 +293,9 @@ export interface StudioState {
 	rulersVisible: boolean
 	extrasVisible: boolean
 	guidesVisible: boolean
+	floatingSelectionPillVisible: boolean
+	viewportDisplayQuality: ViewportDisplayQuality
+	pdfRerendering: boolean
 	outlineView: boolean
 	pixelPreview: boolean
 	vectorIsolation: import('../lib/vector/vectorTypes').VectorIsolationState | null
@@ -312,12 +341,27 @@ export interface StudioState {
 	blendPreview: { layerId: string; mode: BlendMode } | null
 	pickingWhiteBalance: boolean
 	healMode: HealToolMode
+	retouchSampleMode: RetouchSampleMode
+	retouchBlendMode: RetouchBlendMode
+	healDiffusion: number
 	cloneSourcePt: { x: number; y: number } | null
 	cloneAligned: boolean
+	cloneLockedOffset: { dx: number; dy: number } | null
+	cloneTransform: CloneSourceTransform
+	removeMode: RemoveBrushMode
+	removeEngine: RemoveEngineMode
+	patchMode: PatchToolMode
+	visualizeSpots: VisualizeSpotsSettings
+	retouchPinsMode: boolean
+	selectedRetouchPinId: string | null
 	toneBrushMode: ToneBrushMode
 	toneBrushRange: ToneRange
 	toneBrushStrength: number
+	toneProtectTones: boolean
 	spongeSaturate: boolean
+	cropFillEdges: boolean
+	frequencySeparationDialogOpen: boolean
+	contentAwareFillDialogOpen: boolean
 
 	// Dual History (Dockable Snapshots + Fusion 360 Procedural Timeline) State
 	compareSnapshotId: string | null
@@ -332,6 +376,13 @@ export interface StudioState {
 	toggleRulers: () => void
 	toggleExtras: () => void
 	toggleGuides: () => void
+	setFloatingSelectionPillVisible: (visible: boolean) => void
+	toggleFloatingSelectionPill: () => void
+	setViewportDisplayQuality: (quality: ViewportDisplayQuality) => void
+	rerenderPdfPageLayers: (
+		scope: 'selected' | 'all-pages' | { pageId: string },
+		nextDpi: number
+	) => Promise<void>
 	togglePixelGrid: () => void
 	toggleOutlineView: () => void
 	togglePixelPreview: () => void
@@ -347,7 +398,11 @@ export interface StudioState {
 	) => void
 	clearVectorTargets: () => void
 	translateSelectedVectorTargets: (dArtX: number, dArtY: number, commit?: boolean) => void
-	recolorSelectedVectorTargets: (hex: string, target?: 'fill' | 'stroke', commit?: boolean) => void
+	recolorSelectedVectorTargets: (
+		hex: string,
+		target?: 'fill' | 'stroke',
+		commit?: boolean
+	) => boolean
 	deleteSelectedVectorTargets: () => boolean
 	toggleVectorNodeVisibility: (layerId: string, nodeId: string) => void
 	toggleVectorNodeLock: (layerId: string, nodeId: string) => void
@@ -456,8 +511,8 @@ export interface StudioState {
 	repeatLastFilter: () => void
 	setAutosaveState: (next: AutosaveState) => void
 	hydrateWorkspace: (slice: PersistedWorkspaceSlice, savedAt: number | null) => void
-	replaceWithDemo: (kind: 'mug' | 'sol' | 'neon' | 'sticker' | 'blank') => Promise<void>
-	initDemo: (kind: 'mug' | 'sol' | 'neon' | 'sticker' | 'blank') => Promise<void>
+	replaceWithDemo: (kind: 'mug' | 'sol' | 'neon' | 'sticker' | 'zine' | 'blank') => Promise<void>
+	initDemo: (kind: 'mug' | 'sol' | 'neon' | 'sticker' | 'zine' | 'blank') => Promise<void>
 	addDocument: (doc: StudioDocument) => void
 	replaceDocument: (doc: StudioDocument) => void
 	switchDocument: (docId: string) => void
@@ -573,10 +628,29 @@ export interface StudioState {
 	bringAllDetachedWindowsHome: () => Promise<void>
 	recordRecentColor: (hex: string) => void
 	setSettingsOpen: (open: boolean) => void
-	setExportOpen: (open: boolean) => void
+	setExportOpen: (
+		open: boolean,
+		initialScope?: import('../lib/exportPresets').ExportScopeKind | null
+	) => void
+	setActiveDocExportRecipe: (
+		recipe: import('../lib/exportPresets').ExportPresetConfig | null
+	) => void
 	setCropDialogOpen: (open: boolean) => void
 	setScopesOpen: (open: boolean) => void
 	setNewDocOpen: (open: boolean) => void
+	openPdfImport: (req: PdfImportRequest) => void
+	closePdfImport: () => void
+	openIndesignImport: (req: IndesignImportRequest) => void
+	closeIndesignImport: () => void
+	placeImportedPdfPagesInActiveDoc: (
+		sourceFileName: string,
+		pages: readonly import('../lib/pdfImportMath').PdfRenderedPagePayload[]
+	) => void
+	placeImportedPdfImagesInActiveDoc: (
+		sourceFileName: string,
+		images: readonly import('../lib/pdfImportMath').PdfEmbeddedImageAsset[]
+	) => void
+	setProjectLibraryOpen: (open: boolean) => void
 	setShortcutsOpen: (open: boolean) => void
 	setAboutOpen: (open: boolean) => void
 	showToast: (message: string, tone?: 'info' | 'success' | 'error') => void
@@ -605,6 +679,9 @@ export interface StudioState {
 	swapBrushColors: () => void
 	resetBrushColors: () => void
 	resetMaskBrushColors: () => void
+	setDocumentPaperSubstrate: (
+		patch: Partial<import('../lib/brush/brushTypes').DocumentPaperSubstrate>
+	) => void
 	setBrushTargetMode: (mode: BrushTargetMode) => void
 	setEraserMode: (mode: EraserMode) => void
 	setPenMode: (mode: PenToolMode) => void
@@ -700,9 +777,11 @@ export interface StudioState {
 	createTextLayerOutlines: (layerId?: string) => Promise<string | null>
 	// Phase 5 (M2) Symbols & 6-Mode Symbol Sprayer
 	saveLayerAsSymbol: (layerId?: string, name?: string) => string | null
+	createRemixBlobSymbol: (category?: 'botanical' | 'geometric' | 'space') => string | null
 	deleteVectorSymbol: (symbolId: string) => void
 	renameVectorSymbol: (symbolId: string, name: string) => void
 	recolorVectorSymbolMaster: (symbolId: string, hex: string) => void
+	syncVectorSymbolToBrandKit: (symbolId: string) => void
 	placeSymbolInstance: (symbolId: string, x?: number, y?: number) => string | null
 	applySymbolSprayerAtStroke: (
 		strokePts: ReadonlyArray<{ x: number; y: number }>,
@@ -717,13 +796,7 @@ export interface StudioState {
 		name?: string
 		preset?: string
 	}) => string
-	createArtboardRect: (
-		x: number,
-		y: number,
-		width: number,
-		height: number,
-		name?: string
-	) => string
+	createArtboardRect: (x: number, y: number, width: number, height: number, name?: string) => string
 	updateArtboard: (
 		artboardId: string,
 		patch: Partial<import('../lib/types').ArtboardSpec>,
@@ -804,6 +877,19 @@ export interface StudioState {
 	clearSelectedRegion: () => Promise<void>
 	fillSelectedRegion: (hex?: string) => Promise<void>
 	duplicateSelectionToLayer: () => Promise<void>
+	cutSelectionToLayer: () => Promise<void>
+	copySelectionToClipboard: (opts?: {
+		merged?: boolean
+		skipSystemClipboard?: boolean
+		compositorDataUrl?: string | null
+	}) => Promise<{
+		payload: import('../lib/layerClipboard').LayerClipboardPayload
+		tightDataUrl: string
+	} | null>
+	cutSelectionToClipboard: (opts?: { skipSystemClipboard?: boolean }) => Promise<{
+		payload: import('../lib/layerClipboard').LayerClipboardPayload
+		tightDataUrl: string
+	} | null>
 	setShapeOptions: (
 		patch: Partial<{
 			kind: VectorShapeKind
@@ -854,7 +940,7 @@ export interface StudioState {
 		commit?: boolean
 	) => void
 	offsetActiveLayer50: () => Promise<void>
-	addBlankPaintLayer: () => string
+	addBlankPaintLayer: (opts?: { insertAboveLayerId?: string; name?: string }) => string
 	addAdjustmentLayer: (opts?: {
 		name?: string
 		adjustments?: Partial<ColorAdjustments>
@@ -880,7 +966,7 @@ export interface StudioState {
 	updateVectorPathSpec: (
 		layerId: string,
 		path: VectorPathSpec,
-		opts?: { reframe?: boolean; commit?: boolean; label?: string }
+		opts?: { reframe?: boolean; commit?: boolean; label?: string; sceneNodeId?: string }
 	) => void
 	convertLayerShapeToPath: (layerId: string) => boolean
 	applyVectorBoolean: (
@@ -904,7 +990,8 @@ export interface StudioState {
 	updateLayerLiveCorners: (
 		layerId: string,
 		cornerRadii: import('../lib/vector/vectorTypes').VectorCornerRadius[],
-		commit?: boolean
+		commit?: boolean,
+		sceneNodeId?: string
 	) => void
 	splitVectorLayerIntoGrid: (
 		layerId: string,
@@ -930,7 +1017,8 @@ export interface StudioState {
 		layerId: string,
 		appearance: import('../lib/vector/vectorTypes').VectorAppearance,
 		commit?: boolean,
-		label?: string
+		label?: string,
+		sceneNodeId?: string
 	) => void
 	applyOffsetPathToLayer: (
 		layerId: string,
@@ -939,7 +1027,7 @@ export interface StudioState {
 		miterLimit?: number,
 		mode?: 'new-layer' | 'replace'
 	) => string | null
-	outlineLayerStroke: (layerId: string) => boolean
+	outlineLayerStroke: (layerId: string, sceneNodeId?: string) => boolean
 	expandLayerAppearance: (layerId: string) => boolean
 	saveGraphicStyleFromLayer: (layerId: string, name?: string) => string | null
 	applyGraphicStyleToLayer: (layerId: string, styleId: string) => boolean
@@ -958,13 +1046,15 @@ export interface StudioState {
 		layerId: string,
 		paint: import('../lib/vector/vectorTypes').VectorPaint,
 		commit?: boolean,
-		label?: string
+		label?: string,
+		sceneNodeId?: string
 	) => void
 	updateLayerGradientMesh: (
 		layerId: string,
 		mesh: import('../lib/vector/vectorTypes').VectorGradientMeshSpec | undefined,
 		commit?: boolean,
-		label?: string
+		label?: string,
+		sceneNodeId?: string
 	) => void
 	makeVectorBlend: (
 		layerIds?: string[],
@@ -1143,7 +1233,8 @@ export interface StudioState {
 	updateGroup: (
 		groupId: string,
 		patch: Partial<NonNullable<StudioDocument['groups']>[number]>,
-		recordHistory?: boolean
+		recordHistory?: boolean,
+		label?: string
 	) => void
 	toggleGroupCollapsed: (groupId: string) => void
 	commitHistory: (label: string, kind: HistoryOpKind) => void
@@ -1307,14 +1398,39 @@ export interface StudioState {
 	setRetouchOptions: (
 		patch: Partial<{
 			healMode: HealToolMode
+			retouchSampleMode: RetouchSampleMode
+			retouchBlendMode: RetouchBlendMode
+			healDiffusion: number
 			cloneSourcePt: { x: number; y: number } | null
 			cloneAligned: boolean
+			cloneLockedOffset: { dx: number; dy: number } | null
+			cloneTransform: Partial<CloneSourceTransform>
+			removeMode: RemoveBrushMode
+			removeEngine: RemoveEngineMode
+			patchMode: PatchToolMode
+			visualizeSpots: Partial<VisualizeSpotsSettings>
+			retouchPinsMode: boolean
+			selectedRetouchPinId: string | null
 			toneBrushMode: ToneBrushMode
 			toneBrushRange: ToneRange
 			toneBrushStrength: number
+			toneProtectTones: boolean
 			spongeSaturate: boolean
 		}>
 	) => void
+	resetCloneTransform: () => void
+	setCropFillEdges: (enabled: boolean) => void
+	setFrequencySeparationDialogOpen: (open: boolean) => void
+	setContentAwareFillDialogOpen: (open: boolean) => void
+	addRetouchPin: (layerId: string, pin: RetouchPinSpec) => void
+	updateRetouchPin: (
+		layerId: string,
+		pinId: string,
+		patch: Partial<RetouchPinSpec>,
+		recordHistory?: boolean
+	) => void
+	removeRetouchPin: (layerId: string, pinId: string) => void
+	bakeLayerRetouchPins: (layerId: string, bakedDataUrl: string) => void
 
 	// Dual History: Dockable History Panel (Snapshots, Compare, Branch)
 	captureSnapshot: (name?: string, thumbDataUrl?: string) => void
@@ -1343,6 +1459,207 @@ export interface StudioState {
 	ungroupTimelineGroup: (groupId: string) => void
 	toggleTimelineGroupCollapsed: (groupId: string) => void
 	rerunStaleAiFeature: (featureId: string) => Promise<void>
+
+	// Editorial & Print Publishing (M1: Pages, Facing Spreads, Master Pages, Bleed/Grids, Rulers & Print Preview)
+	editingMasterPageId: string | null
+	printPreviewMode: boolean
+	updatePrintSettings: (
+		patch: Partial<import('../lib/editorial/editorialTypes').PrintDocSettings>,
+		commit?: boolean
+	) => void
+	setRulerUnit: (unit: import('../lib/editorial/editorialTypes').RulerUnit) => void
+	togglePrintPreviewMode: (next?: boolean) => void
+	setFacingPages: (enabled: boolean) => void
+	insertEditorialPage: (opts?: {
+		count?: number
+		afterPageId?: string | null
+		masterPageId?: string | null
+		width?: number
+		height?: number
+	}) => void
+	deleteEditorialPage: (pageId: string) => void
+	reorderEditorialPage: (pageId: string, targetIndex: number) => void
+	updatePageEditorialProps: (
+		pageId: string,
+		patch: Partial<import('../lib/types').ArtboardSpec>,
+		commit?: boolean
+	) => void
+	createMasterPage: (opts?: {
+		prefix?: string
+		name?: string
+		facing?: boolean
+		includeStarterFolio?: boolean
+	}) => string | null
+	deleteMasterPage: (masterId: string) => void
+	assignMasterPage: (pageId: string, masterId: string | null) => void
+	enterMasterPageEdit: (masterId: string) => void
+	exitMasterPageEdit: () => void
+	addMasterPageLayer: (
+		masterId: string,
+		layer: import('../lib/editorial/editorialTypes').MasterLayer
+	) => void
+	updateMasterPageLayer: (
+		masterId: string,
+		layerId: string,
+		patch: Partial<import('../lib/editorial/editorialTypes').MasterLayer>,
+		commit?: boolean
+	) => void
+	deleteMasterPageLayer: (masterId: string, layerId: string) => void
+	toggleMasterLayerPlacement: (masterId: string, layerId: string) => void
+	overrideMasterLayerOnPage: (pageId: string, masterLayerId: string) => string | null
+	resetPageMasterOverrides: (pageId: string) => void
+
+	// M1.5 Chemin de Fer (Flatplan) Studio & Live Blueprint Overlay
+	flatplanViewOpen: boolean
+	focusSpreadSeq: number
+	toggleFlatplanView: (next?: boolean) => void
+	setFlatplanViewOpen: (open: boolean) => void
+	toggleFlatplanOverlay: (next?: boolean) => void
+	setFlatplanOverlayOpacity: (opacity: number) => void
+	updatePageFlatplan: (
+		pageId: string,
+		patch: Partial<import('../lib/editorial/editorialTypes').PageFlatplanSpec>,
+		commit?: boolean
+	) => void
+	applyFlatplanArchetype: (
+		pageId: string,
+		archetypeId: import('../lib/editorial/flatplanEngine').FlatplanArchetypeId,
+		partnerRightPageId?: string | null
+	) => void
+	addFlatplanBlock: (
+		pageId: string,
+		block: Omit<import('../lib/editorial/editorialTypes').FlatplanBlock, 'id'>
+	) => string | null
+	updateFlatplanBlock: (
+		pageId: string,
+		blockId: string,
+		patch: Partial<import('../lib/editorial/editorialTypes').FlatplanBlock>,
+		commit?: boolean
+	) => void
+	deleteFlatplanBlock: (pageId: string, blockId: string) => void
+	reorderFlatplanSpread: (fromSpreadIndex: number, toSpreadIndex: number) => void
+	padDocumentToSignature: () => void
+	jumpToSpreadOnCanvas: (pageId: string) => void
+
+	// M2 Rich Story, Multi-Frame Threading, Style Sheets, Text Wrap & Picture Frames
+	editingStoryState: {
+		storyId: string
+		frameLayerId: string
+		caretOffset: number
+		anchorOffset: number
+	} | null
+	threadingStoryState: { sourceLayerId: string; storyId: string } | null
+	editingPictureFrameLayerId: string | null
+	setEditingStoryState: (
+		state: {
+			storyId: string
+			frameLayerId: string
+			caretOffset: number
+			anchorOffset: number
+		} | null
+	) => void
+	setThreadingStoryState: (state: { sourceLayerId: string; storyId: string } | null) => void
+	setEditingPictureFrameLayerId: (layerId: string | null) => void
+	createStoryFrame: (opts?: {
+		x?: number
+		y?: number
+		width?: number
+		height?: number
+		columns?: number
+		text?: string
+		paragraphStyleId?: string
+		name?: string
+		threadFromLayerId?: string | null
+	}) => string
+	threadStoryFrames: (sourceLayerId: string, targetLayerId: string) => boolean
+	unthreadStoryFrame: (layerId: string) => void
+	updateStoryPlainText: (storyId: string, nextText: string, commit?: boolean) => void
+	applyParagraphStyleToStory: (
+		storyId: string,
+		styleId: string,
+		paragraphIndex?: number | null
+	) => void
+	applyCharacterStyleToStory: (
+		storyId: string,
+		charStyleId: string | undefined,
+		range?: { start: number; end: number } | null
+	) => void
+	upsertParagraphStyle: (
+		style: import('../lib/editorial/editorialTypes').ParagraphStyleDef,
+		commit?: boolean
+	) => void
+	deleteParagraphStyle: (styleId: string) => void
+	upsertCharacterStyle: (
+		style: import('../lib/editorial/editorialTypes').CharacterStyleDef,
+		commit?: boolean
+	) => void
+	deleteCharacterStyle: (styleId: string) => void
+	updateStoryFrameSpec: (
+		layerId: string,
+		patch: Partial<import('../lib/editorial/editorialTypes').StoryFrameSpec>,
+		commit?: boolean
+	) => void
+	updateLayerTextWrap: (
+		layerId: string,
+		patch: Partial<import('../lib/editorial/editorialTypes').TextWrapSpec>,
+		commit?: boolean
+	) => void
+	createPictureFrame: (opts?: {
+		x?: number
+		y?: number
+		width?: number
+		height?: number
+		shape?: import('../lib/editorial/editorialTypes').PictureFrameShape
+		name?: string
+		srcDataUrl?: string
+	}) => string
+	toggleLayerPictureFrame: (
+		layerId: string,
+		shape?: import('../lib/editorial/editorialTypes').PictureFrameShape
+	) => void
+	updatePictureFrameSpec: (
+		layerId: string,
+		patch: Partial<import('../lib/editorial/editorialTypes').PictureFrameSpec>,
+		commit?: boolean
+	) => void
+	fitPictureFrameContent: (
+		layerId: string,
+		mode: 'fill-proportional' | 'fit-content' | 'center' | 'fit-frame-to-content' | 'reset',
+		contentSize?: { width: number; height: number }
+	) => void
+	materializeFlatplanToLiveFrames: (pageIds: string[]) => number
+
+	// M3 Native Editorial Tables, Live Preflight & CMYK Soft-Proofing
+	tableEditorPanelOpen: boolean
+	setTableEditorPanelOpen: (open: boolean) => void
+	createEditorialTableLayer: (opts?: {
+		x?: number
+		y?: number
+		spec?: Partial<import('../lib/editorial/editorialTypes').VectorTableSpec>
+		name?: string
+	}) => string
+	updateEditorialTableSpec: (
+		layerId: string,
+		nextSpec: import('../lib/editorial/editorialTypes').VectorTableSpec,
+		commit?: boolean
+	) => void
+	updateCmykSoftProof: (
+		patch: Partial<import('../lib/editorial/editorialTypes').CmykSoftProofSettings>
+	) => void
+	applyPreflightQuickFix: (issue: import('../lib/editorial/preflight').PreflightIssue) => void
+
+	// M4 CSV/JSON Data Merge
+	dataMergePanelOpen: boolean
+	setDataMergePanelOpen: (open: boolean) => void
+	setDocumentDataMerge: (
+		spec: import('../lib/editorial/editorialTypes').DataMergeSpec | undefined
+	) => void
+	stepDataMergePreviewIndex: (index: number) => void
+	toggleDataMergePreview: (enabled: boolean) => void
+	generateMergedDocumentFromRecords: (
+		layout: import('../lib/editorial/dataMerge').DataMergeLayoutMode,
+		imageAssets?: Record<string, string>
+	) => void
 }
 
 export type StudioSliceCreator<T> = StateCreator<StudioState, [], [], T>

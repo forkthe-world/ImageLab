@@ -5,7 +5,7 @@
 
 import { AlertTriangle, Eye, RefreshCw, Sparkles, X } from 'lucide-react'
 import { useState, type RefObject } from 'react'
-import { useT } from '../../../lib/i18n'
+import { useT, useTr } from '../../../lib/i18n'
 import {
 	computeAspectFitTransform,
 	DEFAULT_PERCEPTION_TRANSFORM,
@@ -34,6 +34,7 @@ export function InspectChannelBanner({
 	inspectSample,
 	hasBusyJob
 }: InspectChannelBannerProps) {
+	const tr = useTr()
 	const t = useT()
 	const [showAlignBar, setShowAlignBar] = useState(false)
 	const [aligning, setAligning] = useState(false)
@@ -209,7 +210,8 @@ export function InspectChannelBanner({
 				if (viewChannel === 'depth' && inspectSample.depth !== undefined) {
 					return (
 						<span className="font-mono-num text-ink-muted">
-							Depth {inspectSample.depth.toFixed(2)} · α {Math.round(inspectSample.alpha * 100)}%
+							{tr('Depth')} {inspectSample.depth.toFixed(2)} · α{' '}
+							{Math.round(inspectSample.alpha * 100)}%
 						</span>
 					)
 				}
@@ -229,14 +231,14 @@ export function InspectChannelBanner({
 				if (viewChannel === 'mask' && inspectSample.maskPct !== undefined) {
 					return (
 						<span className="font-mono-num text-ink-muted">
-							Mask {inspectSample.maskPct}% (
-							{inspectSample.maskMode === 'opacity' ? 'Opacity' : 'AI Edit'})
+							{tr('Mask')} {inspectSample.maskPct}% (
+							{inspectSample.maskMode === 'opacity' ? tr('Opacity') : tr('AI Edit')})
 						</span>
 					)
 				}
 				return (
 					<span className="font-mono-num text-ink-muted">
-						Alpha {Math.round(inspectSample.alpha * 100)}%
+						{tr('Alpha')} {Math.round(inspectSample.alpha * 100)}%
 					</span>
 				)
 			})()}
@@ -304,7 +306,7 @@ export function InspectChannelBanner({
 						className="bg-surface hover:bg-hover border-border-subtle text-ink-muted hover:text-ink flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] disabled:opacity-40"
 					>
 						<RefreshCw className="h-2.5 w-2.5" aria-hidden="true" />
-						<span>Rerun</span>
+						<span>{tr('Rerun')}</span>
 					</button>
 				)}
 
@@ -357,7 +359,7 @@ export function InspectChannelBanner({
 									: 'bg-surface hover:bg-hover text-ink-muted'
 							}`}
 						>
-							Flip X
+							{tr('Flip X')}
 						</button>
 						<button
 							type="button"
@@ -369,7 +371,7 @@ export function InspectChannelBanner({
 									: 'bg-surface hover:bg-hover text-ink-muted'
 							}`}
 						>
-							Flip Y
+							{tr('Flip Y')}
 						</button>
 					</>
 				)}

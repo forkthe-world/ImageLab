@@ -1,0 +1,90 @@
+{
+	"schemaVersion": "2.0.0",
+	"meta": {
+		"project": "ImageLab — Studio Créatif Local-First",
+		"subtitle": "Cahier de Recette Fonctionnelle, Besoins Utilisateurs & Matrice de Traçabilité (RTM) — Hiérarchie 4 Niveaux (Grande Page → Sous-Module → Outil → Feature)",
+		"version": "Alpha 0.1.0",
+		"campaign": "Recette Release Candidate Alpha 0.1.0 (Web + Desktop Windows / macOS / Linux)",
+		"updatedAt": "2026-12-30",
+		"owner": "Open Labs · Équipe Produit & QA ImageLab",
+		"environments": [
+			{
+				"id": "web",
+				"label": "Navigateur Web (Chrome / Safari / Firefox)",
+				"urlOrTarget": "http://localhost:4329 ou bundle statique",
+				"notes": "Navigateurs modernes (Chromium, WebKit, Firefox) avec accélération matérielle et mode secours logiciel."
+			},
+			{
+				"id": "desktop-win",
+				"label": "App Bureau Windows (11 / 10 x64)",
+				"urlOrTarget": "ImageLab Desktop (.msi / .exe)",
+				"notes": "Fenêtre sans bordure, mise à l'échelle 100 %–200 %, glisser-déposer natif, ouverture directe .ilb/.psd/.pdf/.ai/.idml, pilotage appareil photo USB."
+			},
+			{
+				"id": "desktop-mac",
+				"label": "App Bureau macOS (Apple Silicon & Intel)",
+				"urlOrTarget": "ImageLab.app (.dmg universel, macOS 14+)",
+				"notes": "Boutons feux tricolores à gauche, menu natif réduit (⌘Z direct vers la toile), raccourcis ⌘/⌥ physiques, export WebP sans perte intégré, trackpad 2 doigts + pincement."
+			},
+			{
+				"id": "desktop-linux",
+				"label": "App Bureau Linux (X11 & Wayland)",
+				"urlOrTarget": "ImageLab (.deb / .rpm / .AppImage)",
+				"notes": "Compatibilité X11 & Wayland, associations .ilb/.imagelab, export WebP sans perte intégré, pilotage boîtier photo par câble ou dossier surveillé."
+			}
+		],
+		"personas": [
+			{
+				"id": "createur-polyvalent",
+				"label": "Créateur Polyvalent",
+				"role": "Utilisateur Studio (Composer · Générer · Shoot)",
+				"permissions": "Tous les outils locaux gratuits, multi-documents, fenêtres détachées, sauvegarde .ilb hors-ligne."
+			},
+			{
+				"id": "photographe-pro",
+				"label": "Photographe / Retoucheur",
+				"role": "Chambre Noire, Shoot & Tethering",
+				"permissions": "Développement RAW 16 bits, courbes/roues 3-voies, tri clavier Shoot, pilotage boîtier photo et galerie client."
+			},
+			{
+				"id": "illustrateur-peintre",
+				"label": "Illustrateur & Peintre Numérique",
+				"role": "Peinture Aquarelle, Huile 3D & Tablette",
+				"permissions": "27 pinceaux physiques, pré-mouillage aquarelle, huile paramétrique, import .abr Photoshop et calibrage stylet."
+			},
+			{
+				"id": "designer-vectoriel",
+				"label": "Designer Vectoriel & Marque",
+				"role": "Vectoriel Unifié, Logos & Graphiques",
+				"permissions": "Groupes vectoriels profonds, Pathfinder, Concepteur de formes, largeurs variables, filets de dégradé, import .ai/.svg."
+			},
+			{
+				"id": "directeur-editorial",
+				"label": "Maquettiste & Directeur Éditorial",
+				"role": "Mise en Page Multi-Pages & Prépresse",
+				"permissions": "Doubles pages, gabarits, chemin de fer, habillage silhouette, épreuvage CMJN, import .pdf/.idml/.indd et export PDF impression."
+			},
+			{
+				"id": "developpeur-jeu-2d",
+				"label": "Créateur de Jeu 2D / Pixel Art",
+				"role": "Sprite Forge & Monde Sunmill",
+				"permissions": "Génération guidée par ancres, session de retouche pixel dédiée, test jouable en direct et export pack jeu ZIP."
+			},
+			{
+				"id": "testeur-qualite",
+				"label": "Testeur Qualité & Accessibilité",
+				"role": "Qualification, Résilience & Sécurité Locale",
+				"permissions": "Vérification hors-ligne, fichiers corrompus, sécurité des clés personnelles, endurance 4K/8K, clavier et contrastes."
+			}
+		],
+		"releaseGates": {
+			"minP0PassRate": 100,
+			"minP1PassRate": 95,
+			"minOverallCoverageRate": 90,
+			"maxOpenBlockerBugs": 0,
+			"maxOpenCriticalBugs": 0,
+			"requireZeroUnmappedCodebaseItems": true,
+			"requireZeroOrphanNeeds": true
+		}
+	}
+}

@@ -19,6 +19,7 @@ import { DOCK_PANEL_META, type DockGroup, type DockSide } from '../../../lib/doc
 import { useStudioStore } from '../../../store/studioStore'
 import { useDockDrag } from './dockDragContext'
 import { DockPanelBody, DockPanelTabLabel, getDockPanelLabel } from './DockPanelContent'
+import { useTr } from '../../../lib/i18n'
 
 interface DockGroupViewProps {
 	side: DockSide
@@ -28,6 +29,7 @@ interface DockGroupViewProps {
 }
 
 export function DockGroupView({ side, group, isFirstGroup = false, style }: DockGroupViewProps) {
+	const tr = useTr()
 	const locale = useStudioStore((s) => s.settings.locale)
 	const setDockGroupActiveTab = useStudioStore((s) => s.setDockGroupActiveTab)
 	const setDockGroupCollapsed = useStudioStore((s) => s.setDockGroupCollapsed)
@@ -105,7 +107,7 @@ export function DockGroupView({ side, group, isFirstGroup = false, style }: Dock
 			>
 				<div
 					role="tablist"
-					className="ds-rail-scroller relative z-10 -mb-px flex min-w-0 flex-1 items-end gap-0.5 overflow-x-auto overflow-y-hidden"
+					className="ds-rail-scroller ds-tab-scroll-fade relative z-10 -mb-px flex min-w-0 flex-1 items-end gap-0.5 overflow-x-auto overflow-y-hidden"
 				>
 					{group.tabs.map((panelId) => {
 						const active = group.activeTab === panelId
@@ -173,8 +175,8 @@ export function DockGroupView({ side, group, isFirstGroup = false, style }: Dock
 					{isFirstGroup && (
 						<button
 							type="button"
-							title="Collapse dock to icons"
-							aria-label="Collapse dock to icons"
+							title={tr('Collapse dock to icons')}
+							aria-label={tr('Collapse dock to icons')}
 							onClick={() => setDockColumnMode(side, 'icons')}
 							className="text-ink-faint hover:bg-hover hover:text-ink flex h-5 w-5 items-center justify-center rounded opacity-70 transition-colors group-hover/tabbar:opacity-100"
 						>
@@ -213,7 +215,7 @@ export function DockGroupView({ side, group, isFirstGroup = false, style }: Dock
 							) : (
 								<ChevronDown className="text-ink-muted h-3.5 w-3.5" aria-hidden="true" />
 							)}
-							<span>{isCollapsed ? 'Expand Group' : 'Collapse Group'}</span>
+							<span>{isCollapsed ? tr('Expand Group') : tr('Collapse Group')}</span>
 						</button>
 						<button
 							type="button"
@@ -232,7 +234,7 @@ export function DockGroupView({ side, group, isFirstGroup = false, style }: Dock
 							className="hover:bg-hover flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
 						>
 							<ExternalLink className="text-ink-muted h-3.5 w-3.5" aria-hidden="true" />
-							<span>Float Panel</span>
+							<span>{tr('Float Panel')}</span>
 						</button>
 						<button
 							type="button"
@@ -249,7 +251,7 @@ export function DockGroupView({ side, group, isFirstGroup = false, style }: Dock
 							className="hover:bg-hover flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
 						>
 							<AppWindow className="text-ink-muted h-3.5 w-3.5" aria-hidden="true" />
-							<span>Pop Out Window</span>
+							<span>{tr('Pop Out Window')}</span>
 						</button>
 						<div className="bg-border-subtle my-1 h-px" />
 						<button
@@ -262,7 +264,9 @@ export function DockGroupView({ side, group, isFirstGroup = false, style }: Dock
 							className="hover:bg-hover text-ink-muted hover:text-danger flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
 						>
 							<X className="h-3.5 w-3.5" aria-hidden="true" />
-							<span className="truncate">Close {activeLabel}</span>
+							<span className="truncate">
+								{tr('Close')} {activeLabel}
+							</span>
 						</button>
 					</div>,
 					document.body

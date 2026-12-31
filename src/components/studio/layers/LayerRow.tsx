@@ -17,9 +17,11 @@ import type React from 'react'
 import { getBlendModeShortLabel } from '../../../lib/blendModes'
 import { getLayerTypeInfo } from '../../../lib/layerClassification'
 import { hasActiveLayerEffects, inferActiveLayerModules } from '../../../lib/layerModules'
+import { formatShortcut, isPrimaryClickModifier } from '../../../lib/shortcuts'
 import type { Layer, LayerModuleId, ViewChannel } from '../../../lib/types'
 import { serializeVectorPathD } from '../../../lib/vectorPath'
 import { TAG_SWATCH_HEX } from './layerPanelConstants'
+import { useTr } from '../../../lib/i18n'
 
 interface LayerRowProps {
 	layer: Layer
@@ -64,6 +66,7 @@ interface LayerRowProps {
 	onOpenLayerStyle: () => void
 	onEyePointerDown: (e: React.PointerEvent<HTMLButtonElement>) => void
 	onEyePointerEnter: () => void
+	onEyeKeyboardToggle?: () => void
 	onToggleLock: () => void
 	onOpenMenuFromButton: (e: React.MouseEvent<HTMLButtonElement>) => void
 }
@@ -111,9 +114,11 @@ export function LayerRow({
 	onOpenLayerStyle,
 	onEyePointerDown,
 	onEyePointerEnter,
+	onEyeKeyboardToggle,
 	onToggleLock,
 	onOpenMenuFromButton
 }: LayerRowProps) {
+	const tr = useTr()
 	const fxActive = hasActiveLayerEffects(layer.effects)
 	const fxMod = inferActiveLayerModules(layer).find(
 		(m) =>
@@ -127,7 +132,7 @@ export function LayerRow({
 			m === 'pattern'
 	)
 	const typeInfo = getLayerTypeInfo(layer)
-	const showTypeBadge = typeInfo.subtype !== 'raster'
+	const showTypeBadge = typeInfo.subtype !== 'raster' || Boolean(layer.frameSpec)
 	const hasOpacityMeta = layer.opacity < 0.999
 	const hasBlendMeta = layer.blendMode !== 'normal'
 	const hasSubRow =
@@ -190,8 +195,12 @@ export function LayerRow({
 							type="button"
 							data-vector-expand={layer.id}
 							aria-expanded={vectorExpanded}
-							aria-label={vectorExpanded ? 'Collapse vector group' : 'Expand vector group'}
-							title={vectorExpanded ? 'Collapse vector objects' : `Expand ${vectorChildCount} vector objects`}
+							aria-label={vectorExpanded ? tr('Collapse vector group') : tr('Expand vector group')}
+							title={
+								vectorExpanded
+									? tr('Collapse vector objects')
+									: `Expand ${vectorChildCount} vector objects`
+							}
 							onPointerDown={(e) => e.stopPropagation()}
 							onClick={(e) => {
 								e.stopPropagation()
@@ -224,18 +233,18 @@ export function LayerRow({
 					<button
 						type="button"
 						data-layer-thumb="content"
-						title={
+						title={formatShortcut(
 							layer.kind === 'smart'
 								? 'Double-click: Edit Smart Container · Ctrl+Click: Select · +Shift Add · +Alt Sub · +Shift+Alt Intersect'
 								: layer.maskDataUrl
 									? 'Click: Edit pixels · Ctrl+Click: Select · +Shift Add · +Alt Sub · +Shift+Alt Intersect'
 									: `${layer.name} — Ctrl+Click: Select · +Shift Add · +Alt Sub · +Shift+Alt Intersect`
-						}
+						)}
 						onPointerDown={(e) => {
-							if (e.ctrlKey || e.metaKey) e.preventDefault()
+							if (isPrimaryClickModifier(e)) e.preventDefault()
 						}}
 						onClick={(e) => {
-							if (e.ctrlKey || e.metaKey) {
+							if (isPrimaryClickModifier(e)) {
 								e.stopPropagation()
 								onSelectContentThumb(e)
 								return
@@ -302,9 +311,9 @@ export function LayerRow({
 								type="button"
 								data-layer-thumb="mask"
 								aria-pressed={isEditingMask}
-								title={
+								title={tr(
 									'Layer Mask — Click: Edit · Shift: Disable · Alt: Solo B&W · Ctrl: Select (+Shift Add · +Alt Sub · +Shift+Alt Intersect)'
-								}
+								)}
 								onPointerDown={(e) => {
 									if (e.ctrlKey || e.metaKey) e.preventDefault()
 								}}
@@ -375,7 +384,7 @@ export function LayerRow({
 								type="button"
 								data-layer-thumb="vector-mask"
 								aria-pressed={isEditingVectorMask}
-								title="Vector Mask — Click: Edit handles (A) · Shift: Disable · Alt: Invert"
+								title={tr('Vector Mask — Click: Edit handles (A) · Shift: Disable · Alt: Invert')}
 								onClick={(e) => {
 									e.stopPropagation()
 									onSelectVectorMaskThumb(e)
@@ -499,28 +508,30 @@ export function LayerRow({
 								)}
 								{layer.pixelSampling === 'nearest' && typeInfo.subtype !== 'pixel-art' && (
 									<span
-										title="Pixel-crisp nearest-neighbor sampling"
+										title={tr('Pixel-crisp nearest-neighbor sampling')}
 										className="bg-well border-border-subtle text-ink-faint rounded border px-1 font-mono text-[8px] uppercase"
 									>
-										CRISP
+										{tr('CRISP')}
 									</span>
 								)}
 								{layer.isAiGuide && (
 									<span
-										title="Non-exporting AI Guide layer (sent to Nano Banana 3 as visual sketch guide; excluded from PNG/WebP/PSD exports)"
+										title={tr(
+											'Non-exporting AI Guide layer (sent to Nano Banana 3 as visual sketch guide; excluded from PNG/WebP/PSD exports)'
+										)}
 										className="bg-accent-soft text-accent rounded border border-transparent px-1 text-[8.5px] font-semibold uppercase"
 									>
-										AI Guide
+										{tr('AI Guide')}
 									</span>
 								)}
 								{isEditingMask && (
 									<span className="bg-accent text-on-accent rounded px-1 text-[9px] font-semibold uppercase">
-										Mask
+										{tr('Mask')}
 									</span>
 								)}
 								{isEditingVectorMask && (
 									<span className="bg-accent text-on-accent rounded px-1 text-[9px] font-semibold uppercase">
-										Vec Mask
+										{tr('Vec Mask')}
 									</span>
 								)}
 								{layer.vectorScene?.root.compoundOp && (
@@ -528,19 +539,21 @@ export function LayerRow({
 										title={`Live Compound Shape (${layer.vectorScene.root.compoundOp})`}
 										className="bg-accent-soft text-accent rounded px-1 font-mono text-[8.5px] font-semibold uppercase"
 									>
-										CMP
+										{tr('CMP')}
 									</span>
 								)}
 								{layer.vectorScene?.root.isClippingGroup && (
 									<span
-										title="Vector Clipping Group (Ctrl+7)"
+										title={tr('Vector Clipping Group (Ctrl+7)')}
 										className="bg-accent-soft text-accent rounded px-1 font-mono text-[8.5px] font-semibold uppercase"
 									>
-										CLIP
+										{tr('CLIP')}
 									</span>
 								)}
 								{layer.maskDataUrl && layer.maskDisabled && (
-									<span className="text-danger text-[9px] font-medium uppercase">Mask Off</span>
+									<span className="text-danger text-[9px] font-medium uppercase">
+										{tr('Mask Off')}
+									</span>
 								)}
 								{hasOpacityMeta && (
 									<span className="text-ink-faint font-mono-num">
@@ -555,7 +568,7 @@ export function LayerRow({
 								{fxActive && (
 									<button
 										type="button"
-										title="Open Layer Style Studio (fx)"
+										title={tr('Open Layer Style Studio (fx)')}
 										onClick={(e) => {
 											e.stopPropagation()
 											onOpenLayerStyle()
@@ -582,7 +595,7 @@ export function LayerRow({
 									<button
 										type="button"
 										aria-pressed={isSel && viewChannel === 'normals'}
-										title="Inspect Normals (click to toggle)"
+										title={tr('Inspect Normals (click to toggle)')}
 										onClick={(e) => {
 											e.stopPropagation()
 											onToggleInspectChannel('normals')
@@ -600,7 +613,7 @@ export function LayerRow({
 									<button
 										type="button"
 										aria-pressed={isSel && viewChannel === 'depth'}
-										title="Inspect Depth (click to toggle)"
+										title={tr('Inspect Depth (click to toggle)')}
 										onClick={(e) => {
 											e.stopPropagation()
 											onToggleInspectChannel('depth')
@@ -618,7 +631,7 @@ export function LayerRow({
 									<button
 										type="button"
 										aria-pressed={isSel && viewChannel === 'segmentation'}
-										title="Inspect Segmentation (click to toggle)"
+										title={tr('Inspect Segmentation (click to toggle)')}
 										onClick={(e) => {
 											e.stopPropagation()
 											onToggleInspectChannel('segmentation')
@@ -635,7 +648,7 @@ export function LayerRow({
 								{fxMod && (
 									<button
 										type="button"
-										title="Inspect active layer modules"
+										title={tr('Inspect active layer modules')}
 										onClick={(e) => {
 											e.stopPropagation()
 											onOpenFxModule(fxMod)
@@ -653,10 +666,14 @@ export function LayerRow({
 					<div className="flex shrink-0 items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
 						<button
 							type="button"
-							aria-label="Toggle visibility"
-							title="Visibility (Drag to scrub · Alt+Click to solo)"
+							aria-label={tr('Toggle visibility')}
+							title={tr('Visibility (Drag to scrub · Alt+Click to solo)')}
 							onPointerDown={onEyePointerDown}
 							onPointerEnter={onEyePointerEnter}
+							onClick={(e) => {
+								e.stopPropagation()
+								if (e.detail === 0) onEyeKeyboardToggle?.()
+							}}
 							className="hover:bg-hover rounded p-1"
 						>
 							{layer.visible ? (
@@ -667,8 +684,8 @@ export function LayerRow({
 						</button>
 						<button
 							type="button"
-							aria-label="Toggle lock"
-							title={layer.locked ? 'Unlock layer' : 'Lock layer'}
+							aria-label={tr('Toggle lock')}
+							title={layer.locked ? tr('Unlock layer') : tr('Lock layer')}
 							onClick={onToggleLock}
 							className={`hover:bg-hover rounded p-1 transition-opacity ${
 								layer.locked ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'

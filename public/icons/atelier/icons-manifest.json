@@ -855,7 +855,202 @@
 					"path": "public/icons/atelier/shoot@32.png"
 				}
 			]
+		},
+		"shape-builder": {
+			"subject": "two overlapping frosted glass circles merging at their intersection with a glowing burnished copper seam and a tiny crisp cursor arrow",
+			"theme": "dark",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/shape-builder.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/shape-builder@32.png"
+				}
+			]
+		},
+		"width": {
+			"subject": "curved frosted glass S-ribbon thickening smoothly in the center with two beveled burnished copper width pinch handles on either side",
+			"theme": "dark",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/width.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/width@32.png"
+				}
+			]
+		},
+		"blend": {
+			"subject": "three stepped geometric frosted glass shapes morphing diagonally from a small burnished copper square to a larger frosted circle",
+			"theme": "dark",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/blend.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/blend@32.png"
+				}
+			]
+		},
+		"mesh": {
+			"subject": "curved translucent frosted glass 3x3 warp grid sheet with glowing burnished copper diamond nodes at the grid intersections",
+			"theme": "dark",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/mesh.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/mesh@32.png"
+				}
+			]
+		},
+		"live-paint": {
+			"subject": "tilted frosted glass paint bucket pouring a single burnished copper droplet onto a small 2x2 translucent glass tile grid",
+			"theme": "dark",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/live-paint.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/live-paint@32.png"
+				}
+			]
+		},
+		"intertwine": {
+			"subject": "two thick interlocking frosted glass and burnished copper circular rings woven cleanly over and under each other",
+			"theme": "dark",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/intertwine.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/intertwine@32.png"
+				}
+			]
+		},
+		"touch-type": {
+			"subject": "serif capital letter A in frosted glass standing next to a tilted burnished copper capital letter T framed by corner handles",
+			"theme": "dark",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/touch-type.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/touch-type@32.png"
+				}
+			]
+		},
+		"symbol-sprayer": {
+			"subject": "sleek diagonal frosted glass studio airbrush spray nozzle emitting a tight fan of three crisp burnished copper stars",
+			"theme": "dark",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/symbol-sprayer.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/symbol-sprayer@32.png"
+				}
+			]
+		},
+		"artboard": {
+			"subject": "frosted glass rectangular studio artboard frame with four extended burnished copper crop corner ticks",
+			"theme": "dark",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/artboard.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/artboard@32.png"
+				}
+			]
+		},
+		"perspective-grid": {
+			"subject": "translucent frosted glass two-point architectural perspective cube grid with two beveled burnished copper vanishing point diamonds",
+			"theme": "dark",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/perspective-grid.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/perspective-grid@32.png"
+				}
+			]
+		},
+		"graph": {
+			"subject": "three ascending translucent frosted glass vertical bar chart columns with the tallest center column in burnished copper above a clean frosted baseline",
+			"theme": "dark",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/graph.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/graph@32.png"
+				}
+			]
+		},
+		"poly-lasso": {
+			"subject": "crisp angular frosted glass polygonal selection outline with beveled burnished copper corner anchor nodes",
+			"theme": "dark",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/poly-lasso.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/poly-lasso@32.png"
+				}
+			]
+		},
+		"magnetic-lasso": {
+			"subject": "curved frosted glass lasso loop paired with a tiny beveled burnished copper horseshoe magnet at its base",
+			"theme": "dark",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/magnetic-lasso.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/magnetic-lasso@32.png"
+				}
+			]
 		}
 	},
-	"updatedAt": "2026-12-13T22:13:42.806Z"
+	"updatedAt": "2026-12-26T22:41:09.430Z"
 }

@@ -1325,7 +1325,7 @@ test('containerFormat: content-addressed deduplication, legacy normalization, ex
 		height: 512,
 		layers: [{ id: 'l0', name: 'Base' }]
 	})
-	assert.equal(normalized.schemaRevision, '1.9')
+	assert.equal(normalized.schemaRevision, '1.12')
 	assert.ok(Array.isArray(normalized.layers) && normalized.layers.length === 1)
 
 	// Invalid schema throws ContainerFormatError('invalid_schema')
@@ -1694,6 +1694,7 @@ test('viewportGeometry: localToArt <-> artToLayerPx round-trip, handles, and rot
 		scaleY: 0.8,
 		rotation: 35,
 		zDepth: 0.5,
+		srcDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
 		maskInverted: false,
 		maskFeather: 0,
 		adjustments: { ...DEFAULT_ADJUSTMENTS },
@@ -1915,6 +1916,7 @@ test('toolCursors: covers all 19 studio tools, clamps hotspots, formats CSS url(
 		'pixel-pencil',
 		'eraser',
 		'heal',
+		'clone',
 		'tone-brush',
 		'fill',
 		'pen',

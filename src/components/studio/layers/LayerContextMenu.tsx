@@ -15,7 +15,8 @@ import {
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useT } from '../../../lib/i18n'
+import { useT, useTr } from '../../../lib/i18n'
+import { formatShortcut } from '../../../lib/shortcuts'
 import { getLayerTypeInfo } from '../../../lib/layerClassification'
 import {
 	countActiveLayerFx,
@@ -99,6 +100,7 @@ interface LayerContextMenuProps {
 	onFlattenVisible: () => void
 	onCaptureRef: () => void
 	onDefinePattern: () => void
+	onExportLayerInStudio: () => void
 	onQuickExport: () => void
 	onExtractAdjustment: () => void
 	onDelete: () => void
@@ -171,10 +173,12 @@ export function LayerContextMenu({
 	onFlattenVisible,
 	onCaptureRef,
 	onDefinePattern,
+	onExportLayerInStudio,
 	onQuickExport,
 	onExtractAdjustment,
 	onDelete
 }: LayerContextMenuProps) {
+	const tr = useTr()
 	const t = useT()
 	const menuRef = useRef<HTMLDivElement>(null)
 	const subRef = useRef<HTMLDivElement>(null)
@@ -319,7 +323,11 @@ export function LayerContextMenu({
 				className="floating-panel fixed z-[80] max-h-[calc(100dvh-16px)] w-[248px] overflow-y-auto p-1 text-xs shadow-xl"
 			>
 				{/* Row 1: Inline Layer Traits Strip (custom duotone icons + tooltips) */}
-				<div className="flex items-center gap-1 px-1 py-0.5" role="group" aria-label="Layer traits">
+				<div
+					className="flex items-center gap-1 px-1 py-0.5"
+					role="group"
+					aria-label={tr('Layer traits')}
+				>
 					<button
 						type="button"
 						role="menuitemcheckbox"
@@ -333,7 +341,7 @@ export function LayerContextMenu({
 							active={Boolean(layer.clippedToBelow)}
 							className="h-3.5 w-3.5"
 						/>
-						<span>Clip</span>
+						<span>{tr('Clip')}</span>
 					</button>
 					{!isAdjustment && (
 						<button
@@ -365,27 +373,27 @@ export function LayerContextMenu({
 							active={Boolean(layer.isAiGuide)}
 							className="h-3.5 w-3.5"
 						/>
-						<span>Guide</span>
+						<span>{tr('Guide')}</span>
 					</button>
 					{!isAdjustment && (
 						<button
 							type="button"
 							role="menuitemcheckbox"
 							aria-checked={isCrisp}
-							title="Pixel-Crisp nearest-neighbor sampling"
+							title={tr('Pixel-Crisp nearest-neighbor sampling')}
 							onClick={onTogglePixelSampling}
 							className={pillClass(isCrisp)}
 						>
 							<LayerActionIcon name="crisp" active={isCrisp} className="h-3.5 w-3.5" />
-							<span>Crisp</span>
+							<span>{tr('Crisp')}</span>
 						</button>
 					)}
 					<button
 						type="button"
 						role="menuitemcheckbox"
 						aria-checked={Boolean(layer.locked)}
-						title={layer.locked ? 'Unlock Layer' : 'Lock Layer'}
-						aria-label={layer.locked ? 'Unlock Layer' : 'Lock Layer'}
+						title={layer.locked ? tr('Unlock Layer') : tr('Lock Layer')}
+						aria-label={layer.locked ? tr('Unlock Layer') : tr('Lock Layer')}
 						onClick={onToggleLock}
 						className={`flex h-6 w-6 shrink-0 items-center justify-center rounded border transition-colors ${
 							layer.locked
@@ -414,7 +422,7 @@ export function LayerContextMenu({
 							>
 								<span className="flex min-w-0 items-center gap-1.5">
 									<LayerActionIcon name="convert" className="h-3.5 w-3.5 shrink-0" />
-									<span className="text-accent truncate">Convert Layer…</span>
+									<span className="text-accent truncate">{tr('Convert Layer…')}</span>
 								</span>
 								<span className="bg-well border-border-subtle text-ink-muted shrink-0 rounded border px-1 font-mono text-[9px] uppercase">
 									{typeInfo.shortBadge}
@@ -442,7 +450,10 @@ export function LayerContextMenu({
 								onClick={onBakeScale}
 								className="hover:bg-hover flex w-full items-center justify-between gap-1 rounded px-1.5 py-1 text-left disabled:opacity-40"
 							>
-								<span className="truncate">Bake Scale · ×{scaleInfo.maxScale.toFixed(1)}</span>
+								<span className="truncate">
+									{tr('Bake Scale · ×')}
+									{scaleInfo.maxScale.toFixed(1)}
+								</span>
 								<span className="text-ink-faint shrink-0 font-mono text-[9.5px]">
 									{scaleInfo.targetW}×{scaleInfo.targetH}
 								</span>
@@ -458,29 +469,29 @@ export function LayerContextMenu({
 									className="bg-accent-soft text-accent hover:bg-accent/20 flex h-6 flex-1 items-center justify-center gap-1 rounded border border-transparent px-1.5 text-[10px] font-medium"
 								>
 									<Box className="h-3 w-3 shrink-0" aria-hidden="true" />
-									<span>Edit Contents</span>
+									<span>{tr('Edit Contents')}</span>
 								</button>
 								{smartLinkedCount > 1 && (
 									<button
 										type="button"
 										role="menuitem"
-										title="Unlink this instance into an independent Smart Container"
+										title={tr('Unlink this instance into an independent Smart Container')}
 										onClick={onMakeSmartIndependent}
 										className="border-border-subtle bg-well hover:bg-hover flex h-6 items-center gap-1 rounded border px-1.5 text-[10px]"
 									>
 										<Unlink2 className="h-3 w-3 shrink-0" aria-hidden="true" />
-										<span>Unlink</span>
+										<span>{tr('Unlink')}</span>
 									</button>
 								)}
 								<button
 									type="button"
 									role="menuitem"
-									title="Expand Smart Container layers back into this document"
+									title={tr('Expand Smart Container layers back into this document')}
 									onClick={onUnpackSmartContainer}
 									className="border-border-subtle bg-well hover:bg-hover flex h-6 items-center gap-1 rounded border px-1.5 text-[10px]"
 								>
 									<FolderOutput className="h-3 w-3 shrink-0" aria-hidden="true" />
-									<span>Unpack</span>
+									<span>{tr('Unpack')}</span>
 								</button>
 							</div>
 						) : (
@@ -493,7 +504,10 @@ export function LayerContextMenu({
 							>
 								<span className="flex items-center gap-1.5">
 									<Box className="text-accent h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-									<span>Convert to Smart Container{multiSuffix}</span>
+									<span>
+										{tr('Convert to Smart Container')}
+										{multiSuffix}
+									</span>
 								</span>
 							</button>
 						)}
@@ -512,9 +526,9 @@ export function LayerContextMenu({
 				>
 					<span className="flex items-center gap-2">
 						<LayerActionIcon name="rename" className="text-ink-muted h-3.5 w-3.5 shrink-0" />
-						<span>Rename</span>
+						<span>{tr('Rename')}</span>
 					</span>
-					<span className="text-ink-faint text-[10px]">Dbl-click</span>
+					<span className="text-ink-faint text-[10px]">{tr('Dbl-click')}</span>
 				</button>
 				<button
 					type="button"
@@ -530,7 +544,7 @@ export function LayerContextMenu({
 							{multiSuffix}
 						</span>
 					</span>
-					<span className="text-ink-faint font-mono text-[10px]">Ctrl+J</span>
+					<span className="text-ink-faint font-mono text-[10px]">{formatShortcut('Ctrl+J')}</span>
 				</button>
 				<button
 					type="button"
@@ -546,7 +560,7 @@ export function LayerContextMenu({
 							{multiSuffix}
 						</span>
 					</span>
-					<span className="text-ink-faint font-mono text-[10px]">Ctrl+C</span>
+					<span className="text-ink-faint font-mono text-[10px]">{formatShortcut('Ctrl+C')}</span>
 				</button>
 				<button
 					type="button"
@@ -562,7 +576,7 @@ export function LayerContextMenu({
 							{multiSuffix}
 						</span>
 					</span>
-					<span className="text-ink-faint font-mono text-[10px]">Ctrl+X</span>
+					<span className="text-ink-faint font-mono text-[10px]">{formatShortcut('Ctrl+X')}</span>
 				</button>
 				<button
 					type="button"
@@ -576,7 +590,7 @@ export function LayerContextMenu({
 						<ClipboardPaste className="text-ink-muted h-3.5 w-3.5 shrink-0" aria-hidden="true" />
 						<span>{t('pasteLayer')}</span>
 					</span>
-					<span className="text-ink-faint font-mono text-[10px]">Ctrl+V</span>
+					<span className="text-ink-faint font-mono text-[10px]">{formatShortcut('Ctrl+V')}</span>
 				</button>
 				<button
 					type="button"
@@ -589,7 +603,7 @@ export function LayerContextMenu({
 						<LayerActionIcon name="group" className="text-ink-muted h-3.5 w-3.5 shrink-0" />
 						<span>{t('groupSelected')}</span>
 					</span>
-					<span className="text-ink-faint font-mono text-[10px]">Ctrl+G</span>
+					<span className="text-ink-faint font-mono text-[10px]">{formatShortcut('Ctrl+G')}</span>
 				</button>
 				<button
 					type="button"
@@ -602,7 +616,7 @@ export function LayerContextMenu({
 						<LayerActionIcon name="solo" className="text-ink-muted h-3.5 w-3.5 shrink-0" />
 						<span>{t('soloLayer')}</span>
 					</span>
-					<span className="text-ink-faint text-[10px]">Alt+👁</span>
+					<span className="text-ink-faint text-[10px]">{formatShortcut('Alt+👁')}</span>
 				</button>
 
 				{/* Inline Transform Strip (crisp custom duotone icons) */}
@@ -610,7 +624,7 @@ export function LayerContextMenu({
 					<div
 						className="mt-1 flex items-center gap-1 px-1 py-0.5"
 						role="group"
-						aria-label="Quick transform"
+						aria-label={tr('Quick transform')}
 						onMouseEnter={scheduleCloseSub}
 					>
 						<button
@@ -646,8 +660,8 @@ export function LayerContextMenu({
 						<button
 							type="button"
 							role="menuitem"
-							title="Rotate 90° clockwise"
-							aria-label="Rotate 90° clockwise"
+							title={tr('Rotate 90° clockwise')}
+							aria-label={tr('Rotate 90° clockwise')}
 							onClick={onRotate90}
 							className={pillClass(false)}
 						>
@@ -692,7 +706,7 @@ export function LayerContextMenu({
 						>
 							fx
 						</span>
-						<span>Layer Style…</span>
+						<span>{tr('Layer Style…')}</span>
 					</span>
 					<span className="flex items-center gap-1">
 						{fxActiveCount > 0 && (
@@ -730,7 +744,7 @@ export function LayerContextMenu({
 								layer.maskDataUrl && !layer.maskDisabled ? 'text-accent' : 'text-ink-muted'
 							}`}
 						/>
-						<span>Layer Mask</span>
+						<span>{tr('Layer Mask')}</span>
 					</span>
 					<ChevronRight className="text-ink-faint h-3.5 w-3.5" aria-hidden="true" />
 				</button>
@@ -751,7 +765,7 @@ export function LayerContextMenu({
 				>
 					<span className="flex items-center gap-2">
 						<LayerActionIcon name="merge" className="text-ink-muted h-3.5 w-3.5 shrink-0" />
-						<span>Merge &amp; Flatten</span>
+						<span>{tr('Merge & Flatten')}</span>
 					</span>
 					<ChevronRight className="text-ink-faint h-3.5 w-3.5" aria-hidden="true" />
 				</button>
@@ -773,7 +787,7 @@ export function LayerContextMenu({
 					>
 						<span className="flex items-center gap-2">
 							<LayerActionIcon name="export" className="text-ink-muted h-3.5 w-3.5 shrink-0" />
-							<span>Export &amp; Reuse</span>
+							<span>{tr('Export & Reuse')}</span>
 						</span>
 						<ChevronRight className="text-ink-faint h-3.5 w-3.5" aria-hidden="true" />
 					</button>
@@ -822,7 +836,7 @@ export function LayerContextMenu({
 							{multiSuffix}
 						</span>
 					</span>
-					<span className="font-mono text-[10px] opacity-70">Del</span>
+					<span className="font-mono text-[10px] opacity-70">{tr('Del')}</span>
 				</button>
 			</div>
 
@@ -844,7 +858,7 @@ export function LayerContextMenu({
 								onClick={onOpenLayerStyle}
 								className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left font-medium"
 							>
-								<span>Blending Options…</span>
+								<span>{tr('Blending Options…')}</span>
 								<span className="text-ink-faint text-[9.5px] italic">fx</span>
 							</button>
 							<div className="border-border-subtle my-1 border-t" />
@@ -870,7 +884,7 @@ export function LayerContextMenu({
 							})}
 							<div className="border-border-subtle my-1 border-t" />
 							<div className="text-ink-faint px-2 py-0.5 text-[9.5px] font-semibold uppercase">
-								Modern &amp; 3D
+								{tr('Modern & 3D')}
 							</div>
 							{FX_CATALOG.filter((e) => e.modern).map((entry) => {
 								const active = fxItems.some((i) => i.kind === entry.kind && i.enabled)
@@ -900,7 +914,7 @@ export function LayerContextMenu({
 								onClick={onCopyLayerStyle}
 								className="hover:bg-hover block w-full rounded px-2 py-1 text-left disabled:opacity-40"
 							>
-								Copy Layer Style
+								{tr('Copy Layer Style')}
 							</button>
 							<button
 								type="button"
@@ -909,7 +923,8 @@ export function LayerContextMenu({
 								onClick={onPasteLayerStyle}
 								className="hover:bg-hover block w-full rounded px-2 py-1 text-left disabled:opacity-40"
 							>
-								Paste Layer Style{multiSuffix}
+								{tr('Paste Layer Style')}
+								{multiSuffix}
 							</button>
 							{fxItems.length > 0 && (
 								<button
@@ -918,7 +933,7 @@ export function LayerContextMenu({
 									onClick={onToggleLayerFxEnabled}
 									className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
 								>
-									{fxMasterOn ? 'Hide All Effects' : 'Show All Effects'}
+									{fxMasterOn ? tr('Hide All Effects') : tr('Show All Effects')}
 								</button>
 							)}
 							<button
@@ -928,7 +943,8 @@ export function LayerContextMenu({
 								onClick={onClearLayerStyle}
 								className="hover:bg-hover text-danger block w-full rounded px-2 py-1 text-left disabled:opacity-40"
 							>
-								Clear Layer Style{multiSuffix}
+								{tr('Clear Layer Style')}
+								{multiSuffix}
 							</button>
 						</>
 					)}
@@ -952,7 +968,7 @@ export function LayerContextMenu({
 										className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
 									>
 										<span>{t('addMaskHideAll')}</span>
-										<span className="text-ink-faint text-[10px]">Alt</span>
+										<span className="text-ink-faint text-[10px]">{tr('Alt')}</span>
 									</button>
 								</>
 							) : (
@@ -964,7 +980,7 @@ export function LayerContextMenu({
 										className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
 									>
 										<span>{layer.maskDisabled ? t('enableMask') : t('disableMask')}</span>
-										<span className="text-ink-faint text-[10px]">Shift</span>
+										<span className="text-ink-faint text-[10px]">{tr('Shift')}</span>
 									</button>
 									<button
 										type="button"
@@ -973,7 +989,9 @@ export function LayerContextMenu({
 										className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
 									>
 										<span>{t('invertMask')}</span>
-										<span className="text-ink-faint font-mono text-[10px]">Ctrl+I</span>
+										<span className="text-ink-faint font-mono text-[10px]">
+											{formatShortcut('Ctrl+I')}
+										</span>
 									</button>
 									<button
 										type="button"
@@ -982,7 +1000,7 @@ export function LayerContextMenu({
 										className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
 									>
 										<span>{t('loadMaskSelection')}</span>
-										<span className="text-ink-faint text-[10px]">Ctrl</span>
+										<span className="text-ink-faint text-[10px]">{tr('Ctrl')}</span>
 									</button>
 									<div className="border-border-subtle my-1 border-t" />
 									<button
@@ -1024,7 +1042,7 @@ export function LayerContextMenu({
 							)}
 							<div className="border-border-subtle my-1 border-t" />
 							<div className="text-ink-faint px-2 py-0.5 text-[9.5px] font-semibold uppercase">
-								Vector Mask
+								{tr('Vector Mask')}
 							</div>
 							{!layer.vectorMask ? (
 								<>
@@ -1034,7 +1052,7 @@ export function LayerContextMenu({
 										onClick={onAddVectorMaskCircle}
 										className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
 									>
-										Add Vector Mask (Circle)
+										{tr('Add Vector Mask (Circle)')}
 									</button>
 									<button
 										type="button"
@@ -1042,7 +1060,7 @@ export function LayerContextMenu({
 										onClick={onAddVectorMaskRounded}
 										className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
 									>
-										Add Vector Mask (Rounded Rect)
+										{tr('Add Vector Mask (Rounded Rect)')}
 									</button>
 								</>
 							) : (
@@ -1053,7 +1071,7 @@ export function LayerContextMenu({
 										onClick={onEditVectorMask}
 										className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
 									>
-										<span>Edit Vector Mask</span>
+										<span>{tr('Edit Vector Mask')}</span>
 										<span className="text-ink-faint font-mono text-[10px]">A</span>
 									</button>
 									<button
@@ -1062,7 +1080,9 @@ export function LayerContextMenu({
 										onClick={onToggleVectorMaskDisabled}
 										className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
 									>
-										{layer.vectorMaskDisabled ? 'Enable Vector Mask' : 'Disable Vector Mask'}
+										{layer.vectorMaskDisabled
+											? tr('Enable Vector Mask')
+											: tr('Disable Vector Mask')}
 									</button>
 									<button
 										type="button"
@@ -1070,7 +1090,7 @@ export function LayerContextMenu({
 										onClick={onInvertVectorMask}
 										className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
 									>
-										Invert Vector Mask
+										{tr('Invert Vector Mask')}
 									</button>
 									<button
 										type="button"
@@ -1078,7 +1098,7 @@ export function LayerContextMenu({
 										onClick={onRemoveVectorMask}
 										className="hover:bg-hover text-danger block w-full rounded px-2 py-1 text-left"
 									>
-										Remove Vector Mask
+										{tr('Remove Vector Mask')}
 									</button>
 								</>
 							)}
@@ -1094,8 +1114,12 @@ export function LayerContextMenu({
 									onClick={onMerge}
 									className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1 text-left"
 								>
-									<span>{multiCount > 1 ? `Merge Selected (${multiCount})` : 'Merge Down'}</span>
-									<span className="text-ink-faint font-mono text-[10px]">Ctrl+E</span>
+									<span>
+										{multiCount > 1 ? `Merge Selected (${multiCount})` : tr('Merge Down')}
+									</span>
+									<span className="text-ink-faint font-mono text-[10px]">
+										{formatShortcut('Ctrl+E')}
+									</span>
 								</button>
 							)}
 							<button
@@ -1127,10 +1151,20 @@ export function LayerContextMenu({
 										onClick={onExtractAdjustment}
 										className="hover:bg-hover text-accent block w-full rounded px-2 py-1 text-left font-medium"
 									>
-										Extract to Adjustment Layer
+										{tr('Extract to Adjustment Layer')}
 									</button>
 									<div className="border-border-subtle my-1 border-t" />
 								</>
+							)}
+							{!isAdjustment && (
+								<button
+									type="button"
+									role="menuitem"
+									onClick={onExportLayerInStudio}
+									className="hover:bg-hover text-accent-ink block w-full rounded px-2 py-1 text-left font-medium"
+								>
+									{t('exportLayerInStudio')}
+								</button>
 							)}
 							{canQuickExport && (
 								<button

@@ -7,7 +7,7 @@ import { GripHorizontal, PanelRight, RefreshCw, Sparkles, X } from 'lucide-react
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BRUSH_SLIDER_CURVE, computeAdaptiveBrushMax } from '../../../lib/brushGeometry'
 import { DEFAULT_ADJUSTMENTS, DEFAULT_POST_FX } from '../../../lib/demoProjects'
-import { useT } from '../../../lib/i18n'
+import { useT, useTr } from '../../../lib/i18n'
 import { buildStarterProceduralSwatches } from '../../../lib/patternLibrary'
 import { estimateRequestCost, formatUsd } from '../../../lib/pricing'
 import { getProceduralGenerator } from '../../../lib/proceduralSvg'
@@ -69,6 +69,7 @@ export function FloatingOpCard({
 	containerWidth,
 	containerHeight
 }: FloatingOpCardProps) {
+	const tr = useTr()
 	const t = useT()
 	const activeOpCard = useStudioStore((s) => s.activeOpCard)
 	const selectedLightId = useStudioStore((s) => s.selectedLightId)
@@ -250,7 +251,7 @@ export function FloatingOpCard({
 				onPointerCancel={() => {
 					dragOriginRef.current = null
 				}}
-				className="bg-toolbar border-border-subtle flex cursor-grab items-center justify-between border-b px-2.5 py-1.5 active:cursor-grabbing"
+				className="ds-glass-header border-border-subtle flex cursor-grab items-center justify-between border-b px-2.5 py-1.5 active:cursor-grabbing"
 			>
 				<div className="flex items-center gap-1.5">
 					<GripHorizontal className="text-ink-faint h-3.5 w-3.5" aria-hidden="true" />
@@ -268,8 +269,8 @@ export function FloatingOpCard({
 					</button>
 					<button
 						type="button"
-						aria-label="Close parameter card"
-						title="Close (Esc)"
+						aria-label={tr('Close parameter card')}
+						title={tr('Close (Esc)')}
 						onClick={() => setActiveOpCard(null)}
 						className="text-ink-muted hover:bg-hover hover:text-ink rounded p-0.5"
 					>
@@ -334,13 +335,13 @@ export function FloatingOpCard({
 										onChange={(e) => updateShape({ kind: e.target.value as VectorShapeKind })}
 										className="bg-surface border-border-subtle rounded border px-1.5 py-0.5 text-[11px]"
 									>
-										<option value="rect">Rectangle</option>
-										<option value="rounded-rect">Rounded Rect</option>
-										<option value="ellipse">Ellipse</option>
-										<option value="polygon">Polygon</option>
-										<option value="star">Star</option>
-										<option value="line">Line</option>
-										<option value="arrow">Arrow</option>
+										<option value="rect">{tr('Rectangle')}</option>
+										<option value="rounded-rect">{tr('Rounded Rect')}</option>
+										<option value="ellipse">{tr('Ellipse')}</option>
+										<option value="polygon">{tr('Polygon')}</option>
+										<option value="star">{tr('Star')}</option>
+										<option value="line">{tr('Line')}</option>
+										<option value="arrow">{tr('Arrow')}</option>
 									</select>
 								</label>
 								{spec && curKind === 'rounded-rect' && (
@@ -472,11 +473,11 @@ export function FloatingOpCard({
 								onChange={(e) => setBrush({ preset: e.target.value as BrushPresetId })}
 								className="bg-surface border-border-subtle flex-1 rounded border px-1.5 py-0.5 text-[11px]"
 							>
-								<option value="round">Round</option>
-								<option value="calligraphy">Calligraphy</option>
-								<option value="bristle">Bristle</option>
-								<option value="spray">Spray</option>
-								<option value="charcoal">Charcoal</option>
+								<option value="round">{tr('Round')}</option>
+								<option value="calligraphy">{tr('Calligraphy')}</option>
+								<option value="bristle">{tr('Bristle')}</option>
+								<option value="spray">{tr('Spray')}</option>
+								<option value="charcoal">{tr('Charcoal')}</option>
 							</select>
 						</div>
 						<StudioSlider
@@ -556,16 +557,16 @@ export function FloatingOpCard({
 								onChange={(e) => setBrush({ symmetry: e.target.value as SymmetryMode })}
 								className="bg-surface border-border-subtle rounded border px-1.5 py-0.5 text-[11px]"
 							>
-								<option value="none">Off</option>
-								<option value="vertical">Vertical</option>
-								<option value="horizontal">Horizontal</option>
-								<option value="quad">Quad</option>
-								<option value="radial-6">6-Fold Radial</option>
+								<option value="none">{tr('Off')}</option>
+								<option value="vertical">{tr('Vertical')}</option>
+								<option value="horizontal">{tr('Horizontal')}</option>
+								<option value="quad">{tr('Quad')}</option>
+								<option value="radial-6">{tr('6-Fold Radial')}</option>
 							</select>
 						</label>
 						<button
 							type="button"
-							onClick={addBlankPaintLayer}
+							onClick={() => addBlankPaintLayer()}
 							className="ds-btn ds-btn-secondary w-full justify-center py-1 text-[11px]"
 						>
 							{t('newPaintLayer')}
@@ -729,7 +730,7 @@ export function FloatingOpCard({
 								}
 								className="bg-surface border-border-subtle rounded border px-1.5 py-0.5 text-[10px]"
 							>
-								{selectedLayer.maskMode === 'ai-edit' ? 'AI Edit' : 'Opacity'}
+								{selectedLayer.maskMode === 'ai-edit' ? tr('AI Edit') : tr('Opacity')}
 							</button>
 						</div>
 						<StudioSlider
@@ -774,7 +775,7 @@ export function FloatingOpCard({
 								onClick={() => toggleLayerMaskDisabled(selectedLayer.id)}
 								className="ds-btn ds-btn-secondary justify-center py-0.5 text-[10px]"
 							>
-								{selectedLayer.maskDisabled ? 'Enable' : 'Disable'}
+								{selectedLayer.maskDisabled ? tr('Enable') : tr('Disable')}
 							</button>
 							{selectedLayer.maskMode !== 'ai-edit' && !selectedLayer.maskDisabled && (
 								<button
@@ -782,7 +783,7 @@ export function FloatingOpCard({
 									onClick={() => void applyLayerMask(selectedLayer.id)}
 									className="ds-btn ds-btn-secondary justify-center py-0.5 text-[10px]"
 								>
-									Apply
+									{tr('Apply')}
 								</button>
 							)}
 							<button
@@ -905,7 +906,7 @@ export function FloatingOpCard({
 									className="ds-btn ds-btn-primary flex-1 justify-center gap-1 py-1 text-[10px]"
 								>
 									<Sparkles className="h-3 w-3" aria-hidden="true" />
-									<span>AI De-Light</span>
+									<span>{tr('AI De-Light')}</span>
 								</button>
 							)}
 							<button
@@ -1033,7 +1034,7 @@ export function FloatingOpCard({
 								className="ds-btn ds-btn-secondary h-7 w-full justify-center gap-1 px-2 text-[10.5px]"
 							>
 								<Sparkles className="text-accent h-3 w-3" aria-hidden="true" />
-								<span>$0 3D Relight Maps</span>
+								<span>{tr('$0 3D Relight Maps')}</span>
 							</button>
 						)}
 					</div>
@@ -1056,7 +1057,7 @@ export function FloatingOpCard({
 									className="ds-btn ds-btn-secondary h-7 w-full justify-center gap-1 px-2 text-[10.5px]"
 								>
 									<Sparkles className="text-accent h-3 w-3" aria-hidden="true" />
-									<span>$0 3D Relight Maps</span>
+									<span>{tr('$0 3D Relight Maps')}</span>
 								</button>
 							)}
 					</div>

@@ -1,0 +1,3493 @@
+{
+	"id": "PG-04",
+	"code": "compose-brushes-vector",
+	"title": "Composer : Pinceaux, Peinture en Relief 3D & Dessin Vectoriel",
+	"plane": "compose",
+	"description": "Vérification de la fluidité du pinceau, de la gomme même-pinceau (E), des 16 pinceaux testés un par un (Encrage, Dessin sec, Huile en relief 3D, Humide, Effets), de l'éditeur de pinceaux, de l'import/export Photoshop (.abr) et ImageLab (.ilbr), de l'encre vectorielle, de la Plume (P), de la Sélection directe (A), des Formes (U), des 4 découpes Pathfinder et de la vectorisation d'image.",
+	"routes": ["/"],
+	"entrypoints": [
+		"src/lib/brush/gpuBrushEngine.ts",
+		"src/lib/brush/viewportBrushSession.ts",
+		"src/lib/brush/brushShaders.ts",
+		"src/lib/webgl/compositor.ts",
+		"src/components/studio/options/PaintMaskOptions.tsx",
+		"src/lib/brush/strokeInput.ts",
+		"src/lib/brush/brushCurves.ts",
+		"src/components/studio/viewport/drawViewportOverlay.ts"
+	],
+	"submodules": [
+		{
+			"id": "SM-04.01",
+			"title": "Comportement du Pinceau, Stabilisation & Gomme Même-Pinceau",
+			"description": "Fluidité du trait sans clignotement ni bordure jaune, différence entre Opacité et Flux, lissage du trait, étanchéité entre calques et gomme gardant la même texture.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-04.01.01",
+					"title": "Outil Pinceau (B)",
+					"kind": "engine",
+					"description": "Peinture fluide sur calque ou masque avec lissage, orientation naturelle du pinceau et raccourcis rapides de taille et dureté.",
+					"sourceFiles": [
+						"src/lib/brush/gpuBrushEngine.ts",
+						"src/lib/brush/viewportBrushSession.ts",
+						"src/lib/brush/brushShaders.ts",
+						"src/lib/webgl/compositor.ts",
+						"src/components/studio/options/PaintMaskOptions.tsx",
+						"src/lib/brush/strokeInput.ts",
+						"src/lib/brush/brushCurves.ts",
+						"src/components/studio/viewport/drawViewportOverlay.ts"
+					],
+					"features": [
+						{
+							"id": "FT-04.01.01.01",
+							"legacyId": "FT-4.1.1.1",
+							"title": "Trait fluide sans clignotement & Bords doux sans halo jaune",
+							"summary": "Garantit des coups de pinceau réactifs sans flash au clic ni au relâchement, et des bords doux propres sans anneau jaune autour de la couleur.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/brush/gpuBrushEngine.ts",
+								"src/lib/brush/viewportBrushSession.ts",
+								"src/lib/brush/brushShaders.ts",
+								"src/lib/webgl/compositor.ts",
+								"src/components/studio/options/PaintMaskOptions.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.01.01.01",
+									"legacyId": "BES-P4-001",
+									"asA": "illustrateur",
+									"iWant": "que chaque coup de pinceau (B) réponde",
+									"soThat": "travailler sans clignoter au clic ou au relâchement et que les bords flous restent propres sans bordure jaune",
+									"businessValue": "critique",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.01.01.01-01",
+									"given": "nouvelle toile 1920×1080 sur fond clair Papier Écru",
+									"when": "l'utilisateur exécute « Trait fluide sans clignotement & Bords doux sans halo jaune »",
+									"then": "aucun flash ni disparition éclair du trait au début ou à la fin du coup de pinceau sur 10 traits rapides"
+								},
+								{
+									"id": "AC-04.01.01.01-02",
+									"given": "nouvelle toile 1920×1080 sur fond clair Papier Écru",
+									"when": "l'utilisateur exécute « Trait fluide sans clignotement & Bords doux sans halo jaune »",
+									"then": "aucune auréole jaune fluorescente autour d'un grand trait doux (cuivre sur fond clair) pendant le dessin ni après avoir relâché la souris"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.01.01.01-01",
+									"legacyId": "TC-P4-001",
+									"title": "Pinceau (B) : zéro clignotement au clic/relâchement et zéro halo jaune sur bords doux",
+									"requirementIds": ["REQ-04.01.01.01"],
+									"type": "visual",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Nouvelle toile 1920×1080 sur fond clair Papier Écru."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Appuyer sur B, peindre un grand rond doux en cuivre (#c4681e, taille 220 px, dureté 0 %) en regardant bien pendant le tracé et juste au moment de relâcher.",
+											"expected": "Dégradé cuivre vers fond clair parfaitement propre, sans anneau jaune autour et sans sursaut visuel au relâchement."
+										},
+										{
+											"step": 2,
+											"action": "Tracer 10 coups rapides à la suite sur la toile.",
+											"expected": "Aucune hésitation au départ du trait et aucun clignotement."
+										}
+									],
+									"expectedResult": "Peinture fluide, sans clignotement ni halo parasite.",
+									"testData": ["Variante à vérifier : Refaire le test zoomé à 50 % puis à 200 %"],
+									"tags": ["paint", "brush", "p0"]
+								}
+							],
+							"shortcuts": ["B"],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"],
+							"coverageRefs": {
+								"tools": ["paint"]
+							}
+						},
+						{
+							"id": "FT-04.01.01.02",
+							"legacyId": "FT-4.1.1.2",
+							"title": "Opacité vs Flux, Lissage (Corde Lazy Mouse) & Départ orienté propre",
+							"summary": "L'Opacité plafonne la densité d'un trait continu tandis que le Flux accumule la peinture ; le mode Lazy Mouse tire une petite corde de lissage ; les pinceaux plats démarrent bien alignés.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/brush/strokeInput.ts",
+								"src/lib/brush/brushCurves.ts",
+								"src/components/studio/viewport/drawViewportOverlay.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.01.01.02",
+									"legacyId": "BES-P4-002",
+									"asA": "dessinateur",
+									"iWant": "que l'Opacité et le Flux se comportent comme sur les grands logiciels, profiter d'une corde de lissage Lazy Mouse et obtenir des départs de traits propres",
+									"soThat": "travailler sans carré de travers",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.01.01.02-01",
+									"given": "toile 1600×1200 vierge",
+									"when": "choisir Hard Round Painter avec Opacité 40 % et Flux 15 %, puis gribouiller en cercles sans relâcher la souris",
+									"then": "avec Opacité à 40 % et Flux à 15 %, repasser plusieurs fois sans relâcher la souris assombrit doucement jusqu'à 40 % mais jamais au-delà"
+								},
+								{
+									"id": "AC-04.01.01.02-02",
+									"given": "toile 1600×1200 vierge",
+									"when": "choisir Hard Round Painter avec Opacité 40 % et Flux 15 %, puis gribouiller en cercles sans relâcher la souris",
+									"then": "en mode Lazy Mouse, un petit fil visible relie le curseur à la pointe et lisse les courbes"
+								},
+								{
+									"id": "AC-04.01.01.02-03",
+									"given": "toile 1600×1200 vierge",
+									"when": "choisir Hard Round Painter avec Opacité 40 % et Flux 15 %, puis gribouiller en cercles sans relâcher la souris",
+									"then": "avec un pinceau plat orienté, tracer vers le bas démarre bien à la verticale (jamais un petit bloc horizontal au départ), et un clic simple sans bouger pose bien une touche"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.01.01.02-01",
+									"legacyId": "TC-P4-002",
+									"title": "Plafond d'Opacité vs Flux, corde Lazy Mouse et départ propre des pinceaux plats",
+									"requirementIds": ["REQ-04.01.01.02"],
+									"type": "nominal",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile 1600×1200 vierge."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Choisir Hard Round Painter avec Opacité 40 % et Flux 15 %, puis gribouiller en cercles sans relâcher la souris.",
+											"expected": "La couleur monte doucement jusqu'à un voile uniforme à 40 % sans zones plus foncées aux croisements."
+										},
+										{
+											"step": 2,
+											"action": "Activer le lissage « Lazy Mouse » (rayon 24 px) dans l'éditeur de pinceaux et tracer un grand S.",
+											"expected": "Une petite corde guide la pointe derrière le curseur et la courbe est très lisse."
+										},
+										{
+											"step": 3,
+											"action": "Prendre « Impasto Flat Oil », tracer 4 traits verticaux vers le bas, puis faire 1 simple clic sans bouger.",
+											"expected": "Les traits démarrent bien orientés vers le bas sans petit carré horizontal au début ; le clic simple dépose bien une touche."
+										}
+									],
+									"expectedResult": "Accumulation, lissage et orientation des coups de pinceau irréprochables.",
+									"tags": ["opacity-flow", "lazy-mouse", "p0"]
+								}
+							],
+							"shortcuts": ["B"],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"]
+						},
+						{
+							"id": "FT-04.01.01.03",
+							"legacyId": "FT-4.1.1.3",
+							"title": "Étanchéité des couleurs entre calques & Raccourcis taille / dureté / ligne droite",
+							"summary": "Un pinceau estompeur sur un calque vide ne ramène jamais les couleurs d'un calque caché ; Alt+Glisser, [ / ] et Shift+Clic accélèrent le dessin.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/brush/gpuBrushEngine.ts",
+								"src/lib/brush/viewportBrushSession.ts",
+								"src/components/studio/options/PaintMaskOptions.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.01.01.03",
+									"legacyId": "BES-P4-003",
+									"asA": "peintre",
+									"iWant": "changer taille et dureté sous mon curseur",
+									"soThat": "travailler sans ouvrir de menu et être sûr qu'un nouveau calque vierge ne récupère jamais la peinture d'un ancien calque masqué",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.01.01.03-01",
+									"given": "un document avec un Calque 1 vierge",
+									"when": "l'utilisateur exécute « Étanchéité des couleurs entre calques & Raccourcis taille / dureté / ligne droite »",
+									"then": "peindre en bleu sur Calque 1, masquer Calque 1, créer un Calque 2 vide et passer l'estompeur (Oil Color Smudge) au centre laisse le Calque 2 totalement vide"
+								},
+								{
+									"id": "AC-04.01.01.03-02",
+									"given": "un document avec un Calque 1 vierge",
+									"when": "l'utilisateur exécute « Étanchéité des couleurs entre calques & Raccourcis taille / dureté / ligne droite »",
+									"then": "alt+Glisser change la taille (gauche/droite) et la dureté (haut/bas) ; [ et ] changent la taille ; Shift+Clic trace une ligne droite entre deux clics"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.01.01.03-01",
+									"legacyId": "TC-P4-003",
+									"title": "Étanchéité de l'estompeur entre calques et raccourcis Alt+Glisser / [ / ] / Shift+Clic",
+									"requirementIds": ["REQ-04.01.01.03"],
+									"type": "nominal",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un document avec un Calque 1 vierge."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Peindre en bleu vif sur Calque 1, masquer Calque 1 (icône œil), créer un Calque 2 vierge et frotter au centre avec « Oil Color Smudge ».",
+											"expected": "Le Calque 2 reste complètement transparent : aucune trace bleue fantôme ne réapparaît."
+										},
+										{
+											"step": 2,
+											"action": "Avec B actif, tester Alt+Glisser (gauche/droite puis haut/bas), les touches [ et ], puis cliquer un point A et faire Shift+Clic sur un point B.",
+											"expected": "La taille et la dureté s'ajustent en direct et Shift+Clic relie A et B par une ligne droite nette."
+										}
+									],
+									"expectedResult": "Aucun mélange fantôme entre calques et raccourcis de peinture fluides.",
+									"tags": ["brush", "smudge-isolation", "hotkeys", "p0"]
+								}
+							],
+							"shortcuts": ["B"],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"]
+						}
+					],
+					"hotkey": "B"
+				},
+				{
+					"id": "TL-04.01.02",
+					"title": "Gomme Même-Pinceau (E)",
+					"kind": "engine",
+					"description": "Efface en gardant exactement la texture et la douceur du pinceau actif, soit sur l'image soit sur le masque.",
+					"sourceFiles": [
+						"src/lib/brush/gpuBrushEngine.ts",
+						"src/lib/brush/viewportBrushSession.ts",
+						"src/components/studio/options/PaintMaskOptions.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-04.01.02.01",
+							"legacyId": "FT-4.1.2.1",
+							"title": "Gomme Même-Pinceau (Mode Image & Mode Masque)",
+							"summary": "Appuyer sur E gomme avec le même grain et la même forme que la brosse choisie, sur les pixels ou non destructivement sur un masque.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/brush/gpuBrushEngine.ts",
+								"src/lib/brush/viewportBrushSession.ts",
+								"src/components/studio/options/PaintMaskOptions.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.01.02.01",
+									"legacyId": "BES-P4-004",
+									"asA": "illustrateur",
+									"iWant": "appuyer sur E",
+									"soThat": "gommer avec exactement le même grain que mon pinceau actuel, sans casser le style de mon dessin",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.01.02.01-01",
+									"given": "un calque peint avec une large tache de couleur",
+									"when": "choisir le pinceau « Vine Charcoal », appuyer sur E (mode Pixels) et gommer à travers la tache",
+									"then": "passer de B à E avec le fusain (Vine Charcoal) ou l'aérographe gomme avec le même grain/flou sans laisser de contour sale"
+								},
+								{
+									"id": "AC-04.01.02.01-02",
+									"given": "un calque peint avec une large tache de couleur",
+									"when": "choisir le pinceau « Vine Charcoal », appuyer sur E (mode Pixels) et gommer à travers la tache",
+									"then": "en mode Masque, E cache la zone sur le masque sans détruire l'image"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.01.02.01-01",
+									"legacyId": "TC-P4-004",
+									"title": "Gomme (E) conservant le grain du pinceau actif (sur image puis sur masque)",
+									"requirementIds": ["REQ-04.01.02.01"],
+									"type": "nominal",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un calque peint avec une large tache de couleur."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Choisir le pinceau « Vine Charcoal », appuyer sur E (mode Pixels) et gommer à travers la tache.",
+											"expected": "La gomme efface avec un bord granuleux façon fusain, sans auréole."
+										},
+										{
+											"step": 2,
+											"action": "Ajouter un masque au calque, passer la gomme en mode Masque, gommer une zone puis faire Ctrl+Z.",
+											"expected": "Seul le masque est caché (les couleurs dessous sont préservées) et Ctrl+Z restaure la zone."
+										}
+									],
+									"expectedResult": "Gomme fidèle à la texture de la brosse et sûre sur masque.",
+									"tags": ["eraser", "same-brush", "mask", "p0"]
+								}
+							],
+							"shortcuts": ["E"],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"],
+							"coverageRefs": {
+								"tools": ["eraser"]
+							}
+						}
+					],
+					"hotkey": "E"
+				}
+			]
+		},
+		{
+			"id": "SM-04.02",
+			"title": "Bibliothèque des 16 Pinceaux (Testés un par un), Éditeur & Encre Vectorielle",
+			"description": "Essai individuel de chacun des 16 pinceaux fournis, de l'éditeur de pinceaux avec zone d'essai, de l'import/export .abr et .ilbr, et de l'encre vectorielle modifiable.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-04.02.01",
+					"title": "Famille Encrage — 3 Pinceaux Individuels",
+					"kind": "engine",
+					"description": "Essai un par un de G-Pen Inker, Calligraphy Nib et Technical Fineliner.",
+					"sourceFiles": [
+						"src/lib/brush/defaultBrushes.ts",
+						"src/lib/brush/gpuBrushEngine.ts",
+						"src/components/studio/panels/BrushesPanel.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-04.02.01.01",
+							"legacyId": "FT-4.2.1.1",
+							"title": "Pinceau : G-Pen Inker (Plume BD)",
+							"summary": "Plume d'encrage BD nerveuse, contour net, pointes effilées au début et à la fin avec léger lissage.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/brush/defaultBrushes.ts",
+								"src/lib/brush/gpuBrushEngine.ts",
+								"src/components/studio/panels/BrushesPanel.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.01.01",
+									"legacyId": "BES-P4-005",
+									"asA": "encreur BD",
+									"iWant": "une plume G-Pen précise aux bords nets et aux pointes effilées prête à l'emploi",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.01.01-01",
+									"given": "toile 1600×1200 fond clair, couleur noire",
+									"when": "choisir « G-Pen Inker » dans le panneau Pinceaux et tracer 5 courbes rapides puis lentes",
+									"then": "le trait noir est net sans escalier et s'affine proprement au début et à la fin"
+								},
+								{
+									"id": "AC-04.02.01.01-02",
+									"given": "toile 1600×1200 fond clair, couleur noire",
+									"when": "choisir « G-Pen Inker » dans le panneau Pinceaux et tracer 5 courbes rapides puis lentes",
+									"then": "la touche favori 1 (si configurée) ou le clic dans le panneau Pinceaux la sélectionne immédiatement"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.01.01-01",
+									"legacyId": "TC-P4-005",
+									"title": "Essai pinceau « G-Pen Inker » : contours nets et pointes effilées",
+									"requirementIds": ["REQ-04.02.01.01"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile 1600×1200 fond clair, couleur noire."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Choisir « G-Pen Inker » dans le panneau Pinceaux et tracer 5 courbes rapides puis lentes.",
+											"expected": "Trait noir franc, début et fin effilés proprement, zéro point parasite."
+										}
+									],
+									"expectedResult": "Plume G-Pen nerveuse et fidèle à l'encrage BD.",
+									"tags": ["brush-preset", "ink-gpen", "inking"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"],
+							"coverageRefs": {
+								"brushes": ["ink-gpen"]
+							}
+						},
+						{
+							"id": "FT-04.02.01.02",
+							"legacyId": "FT-4.2.1.2",
+							"title": "Pinceau : Calligraphy Nib (Plume Calligraphique)",
+							"summary": "Plume plate biseautée inclinée qui crée automatiquement des pleins épais et des déliés fins selon la direction du trait.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": ["src/lib/brush/defaultBrushes.ts", "src/lib/brush/gpuBrushEngine.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.01.02",
+									"legacyId": "BES-P4-006",
+									"asA": "lettreur",
+									"iWant": "une plume calligraphique biseautée produisant de vrais pleins et déliés fluides",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.01.02-01",
+									"given": "toile vierge fond clair",
+									"when": "choisir « Calligraphy Nib » et écrire deux grandes lettres cursives (« A », « S ») avec des boucles",
+									"then": "les diagonales dans le sens du biseau sont fines et les perpendiculaires sont larges"
+								},
+								{
+									"id": "AC-04.02.01.02-02",
+									"given": "toile vierge fond clair",
+									"when": "choisir « Calligraphy Nib » et écrire deux grandes lettres cursives (« A », « S ») avec des boucles",
+									"then": "les courbes restent continues sans effet « chapelet de points »"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.01.02-01",
+									"legacyId": "TC-P4-006",
+									"title": "Essai pinceau « Calligraphy Nib » : pleins/déliés et courbes continues",
+									"requirementIds": ["REQ-04.02.01.02"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile vierge fond clair."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Choisir « Calligraphy Nib » et écrire deux grandes lettres cursives (« A », « S ») avec des boucles.",
+											"expected": "Contraste élégant entre traits fins et épais, ruban bien lisse sans crans."
+										}
+									],
+									"expectedResult": "Plume calligraphique fluide et homogène.",
+									"tags": ["brush-preset", "ink-calligraphy", "inking"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"],
+							"coverageRefs": {
+								"brushes": ["ink-calligraphy"]
+							}
+						},
+						{
+							"id": "FT-04.02.01.03",
+							"legacyId": "FT-4.2.1.3",
+							"title": "Pinceau : Technical Fineliner (Feutre Technique Fin)",
+							"summary": "Feutre calibré de largeur quasi constante avec lissage prononcé pour croquis d'architecture et schémas.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": ["src/lib/brush/defaultBrushes.ts", "src/lib/brush/gpuBrushEngine.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.01.03",
+									"legacyId": "BES-P4-007",
+									"asA": "dessinateur technique",
+									"iWant": "un feutre fin d'épaisseur régulière qui lisse les petits tremblements de la main",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.01.03-01",
+									"given": "toile vierge fond clair",
+									"when": "choisir « Technical Fineliner » et tracer des hachures parallèles puis un cube (avec Shift+Clic)",
+									"then": "le trait garde une épaisseur uniforme d'un bout à l'autre avec des extrémités nettes"
+								},
+								{
+									"id": "AC-04.02.01.03-02",
+									"given": "toile vierge fond clair",
+									"when": "choisir « Technical Fineliner » et tracer des hachures parallèles puis un cube (avec Shift+Clic)",
+									"then": "les petits tremblements sont adoucis automatiquement"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.01.03-01",
+									"legacyId": "TC-P4-007",
+									"title": "Essai pinceau « Technical Fineliner » : épaisseur constante et stabilité",
+									"requirementIds": ["REQ-04.02.01.03"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile vierge fond clair."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Choisir « Technical Fineliner » et tracer des hachures parallèles puis un cube (avec Shift+Clic).",
+											"expected": "Trait fin et régulier sans bavure ni amincissement involontaire."
+										}
+									],
+									"expectedResult": "Feutre technique précis et propre.",
+									"tags": ["brush-preset", "ink-fineliner", "inking"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"],
+							"coverageRefs": {
+								"brushes": ["ink-fineliner"]
+							}
+						}
+					]
+				},
+				{
+					"id": "TL-04.02.02",
+					"title": "Famille Dessin Sec — 3 Pinceaux Individuels",
+					"kind": "engine",
+					"description": "Essai un par un de HB Graphite Pencil, Vine Charcoal et Dry Chalk Pastel avec grain papier.",
+					"sourceFiles": ["src/lib/brush/defaultBrushes.ts", "src/lib/brush/brushTextures.ts"],
+					"features": [
+						{
+							"id": "FT-04.02.02.01",
+							"legacyId": "FT-4.2.2.1",
+							"title": "Pinceau : HB Graphite Pencil (Crayon Graphite HB)",
+							"summary": "Crayon à papier granuleux qui marque nettement dès le premier passage et fonce progressivement quand on repasse dessus.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": ["src/lib/brush/defaultBrushes.ts", "src/lib/brush/brushTextures.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.02.01",
+									"legacyId": "BES-P4-008",
+									"asA": "dessinateur",
+									"iWant": "un crayon HB qui marque bien dès le 1er trait (jamais invisible) avec un vrai grain papier",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.02.01-01",
+									"given": "toile vierge fond clair, couleur gris foncé (#2a2521)",
+									"when": "choisir « HB Graphite Pencil » et esquisser un cercle puis des hachures croisées",
+									"then": "le crayon HB écrit immédiatement dès la 1re passe à la souris comme au stylet"
+								},
+								{
+									"id": "AC-04.02.02.01-02",
+									"given": "toile vierge fond clair, couleur gris foncé (#2a2521)",
+									"when": "choisir « HB Graphite Pencil » et esquisser un cercle puis des hachures croisées",
+									"then": "le grain du papier est visible et repasser 3 fois sur une ombre la fonce progressivement"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.02.01-01",
+									"legacyId": "TC-P4-008",
+									"title": "Essai pinceau « HB Graphite Pencil » : tracé visible dès la 1re passe et grain papier",
+									"requirementIds": ["REQ-04.02.02.01"],
+									"type": "visual",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile vierge fond clair, couleur gris foncé (#2a2521)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Choisir « HB Graphite Pencil » et esquisser un cercle puis des hachures croisées.",
+											"expected": "Le trait apparaît immédiatement avec un grain fin ressemblant à un vrai crayon sur papier."
+										},
+										{
+											"step": 2,
+											"action": "Repasser 3 fois sur une même zone d'ombre.",
+											"expected": "L'ombre fonce doucement sans devenir un trait noir numérique artificiel."
+										}
+									],
+									"expectedResult": "Crayon HB réactif, granuleux et crédible.",
+									"tags": ["brush-preset", "sketch-hb", "graphite", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"],
+							"coverageRefs": {
+								"brushes": ["sketch-hb"]
+							}
+						},
+						{
+							"id": "FT-04.02.02.02",
+							"legacyId": "FT-4.2.2.2",
+							"title": "Pinceau : Vine Charcoal (Fusain Vigne)",
+							"summary": "Fusain poudreux et irrégulier dont la matière reste organique même sur de grandes courbes.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": ["src/lib/brush/defaultBrushes.ts", "src/lib/brush/brushTextures.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.02.02",
+									"legacyId": "BES-P4-009",
+									"asA": "dessinateur",
+									"iWant": "un fusain à texture irrégulière naturelle qui ne ressemble jamais à une barre droite mécanique",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.02.02-01",
+									"given": "toile vierge fond clair, couleur noir charbon",
+									"when": "choisir « Vine Charcoal » et tracer 3 grands arcs courbes puis un aplat léger",
+									"then": "tracer de grandes courbes donne une matière poudreuse irrégulière sans bord droit artificiel ni motif tampon répété"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.02.02-01",
+									"legacyId": "TC-P4-009",
+									"title": "Essai pinceau « Vine Charcoal » : texture fusain organique, zéro barre droite mécanique",
+									"requirementIds": ["REQ-04.02.02.02"],
+									"type": "visual",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile vierge fond clair, couleur noir charbon."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Choisir « Vine Charcoal » et tracer 3 grands arcs courbes puis un aplat léger.",
+											"expected": "Matière fusain irrégulière et naturelle, aucun bord rectiligne mécanique ni répétition artificielle."
+										}
+									],
+									"expectedResult": "Fusain expressif et naturel.",
+									"tags": ["brush-preset", "sketch-charcoal", "charcoal", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"],
+							"coverageRefs": {
+								"brushes": ["sketch-charcoal"]
+							}
+						},
+						{
+							"id": "FT-04.02.02.03",
+							"legacyId": "FT-4.2.2.3",
+							"title": "Pinceau : Oily Chalk Pastel (Pastel Gras / Craie Huileuse)",
+							"summary": "Bâton de pastel gras à bords ébréchés qui accroche vivement le grain sablé du papier sous faible pression, écrase une pâte crémeuse sous forte pression et fond naturellement les pigments superposés.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": ["src/lib/brush/defaultBrushes.ts", "src/lib/brush/brushTextures.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.02.03",
+									"legacyId": "BES-P4-010",
+									"asA": "illustrateur",
+									"iWant": "un pastel gras (« craie huileuse ») qui accroche le grain du papier sur les touches légères, s'écrase en pâte riche quand j'appuie et mêle les couleurs superposées",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.02.03-01",
+									"given": "toile claire, pinceau « Oily Chalk Pastel » sélectionné",
+									"when": "l'utilisateur exécute « Pinceau : Oily Chalk Pastel (Pastel Gras / Craie Huileuse) »",
+									"then": "une touche légère effleure uniquement les sommets du grain sablé en laissant respirer le papier brut ; une pression ferme comble la matière en pâte crémeuse tout en gardant des bords cassés"
+								},
+								{
+									"id": "AC-04.02.02.03-02",
+									"given": "toile claire, pinceau « Oily Chalk Pastel » sélectionné",
+									"when": "l'utilisateur exécute « Pinceau : Oily Chalk Pastel (Pastel Gras / Craie Huileuse) »",
+									"then": "superposer du jaune sur du bleu fond un vert crémeux naturel le long du passage"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.02.03-01",
+									"legacyId": "TC-P4-010",
+									"title": "Essai pinceau « Oily Chalk Pastel » : accroche sablée, écrasement gras et mélange pigmentaire",
+									"requirementIds": ["REQ-04.02.02.03"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile claire, pinceau « Oily Chalk Pastel » sélectionné."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Tracer un passage bleu cobalt très léger puis un passage appuyé, puis recouvrir partiellement avec du jaune en inclinant légèrement le stylet.",
+											"expected": "Le passage léger accroche nettement le grain sablé ; le passage appuyé dépose une craie grasse crémeuse à relief subtil ; le jaune sur le bleu fond un vert naturel."
+										}
+									],
+									"expectedResult": "Pastel gras tactile, texturé et crémeux fidèle à une craie huileuse.",
+									"automatedRef": "src/lib/__tests__/brush-engine-pro.test.ts",
+									"tags": ["brush-preset", "sketch-pastel", "oil-pastel", "oily-chalk"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"],
+							"coverageRefs": {
+								"brushes": ["sketch-pastel"]
+							}
+						}
+					]
+				},
+				{
+					"id": "TL-04.02.03",
+					"title": "Famille Peinture & Huile en Relief 3D — 6 Pinceaux Individuels",
+					"kind": "engine",
+					"description": "Essai un par un de Hard Round Painter, Soft Round Airbrush, Alla Prima Filbert, Thin Oil Glaze, Loaded Hog Flat (relief 3D) et Dry Scumble Rake (poils secs 3D).",
+					"sourceFiles": [
+						"src/lib/brush/defaultBrushes.ts",
+						"src/lib/brush/brushShaders.ts",
+						"src/lib/brush/gpuBrushEngine.ts",
+						"src/lib/brush/brushTextures.ts",
+						"src/lib/webgl/shaders.ts",
+						"src/lib/brush/brushTypes.ts",
+						"src/components/studio/options/PaintMaskOptions.tsx",
+						"src/components/studio/BrushStudioDialog.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-04.02.03.01",
+							"legacyId": "FT-4.2.3.1",
+							"title": "Pinceau : Hard Round Painter (Rond Ferme Mélange Naturel)",
+							"summary": "Brosse ronde polyvalente pour poser les masses avec un mélange de couleurs naturel façon peinture (bleu + jaune donne vert).",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": ["src/lib/brush/defaultBrushes.ts", "src/lib/brush/brushShaders.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.03.01",
+									"legacyId": "BES-P4-011",
+									"asA": "peintre",
+									"iWant": "une brosse ronde ferme qui mélange le bleu et le jaune en un vrai vert lumineux (pas un gris terne)",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.03.01-01",
+									"given": "toile vierge",
+									"when": "avec « Hard Round Painter », poser une tache bleu cobalt puis repasser par-dessus en jaune",
+									"then": "passer du jaune sur une tache bleue produit un vert naturel lumineux"
+								},
+								{
+									"id": "AC-04.02.03.01-02",
+									"given": "toile vierge",
+									"when": "avec « Hard Round Painter », poser une tache bleu cobalt puis repasser par-dessus en jaune",
+									"then": "les bords restent fermes et nets sans effet escalier"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.03.01-01",
+									"legacyId": "TC-P4-011",
+									"title": "Essai pinceau « Hard Round Painter » : mélange naturel bleu + jaune → vert",
+									"requirementIds": ["REQ-04.02.03.01"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile vierge."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Avec « Hard Round Painter », poser une tache bleu cobalt puis repasser par-dessus en jaune.",
+											"expected": "Un vert lumineux naturel apparaît à la superposition, avec des bords fermes et propres."
+										}
+									],
+									"expectedResult": "Brosse de blocage agréable au mélange réaliste.",
+									"tags": ["brush-preset", "paint-hard-round", "spectral"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"],
+							"coverageRefs": {
+								"brushes": ["paint-hard-round"]
+							}
+						},
+						{
+							"id": "FT-04.02.03.02",
+							"legacyId": "FT-4.2.3.2",
+							"title": "Pinceau : Soft Round Airbrush (Aérographe Doux)",
+							"summary": "Aérographe très doux pour les dégradés et glacis progressifs, sans aucune bordure jaune ni escaliers de couleurs.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": ["src/lib/brush/defaultBrushes.ts", "src/lib/brush/brushShaders.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.03.02",
+									"legacyId": "BES-P4-012",
+									"asA": "retoucheur",
+									"iWant": "un aérographe très doux",
+									"soThat": "poser des lueurs et des ombres progressives sans auréole jaune ni saut de couleur",
+									"businessValue": "critique",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.03.02-01",
+									"given": "toile 1600×1200 fond clair",
+									"when": "choisir « Soft Round Airbrush » et déposer un nuage doux en cuivre (#c4681e) puis un second en noir",
+									"then": "passer plusieurs fois en cercles renforce doucement la couleur"
+								},
+								{
+									"id": "AC-04.02.03.02-02",
+									"given": "toile 1600×1200 fond clair",
+									"when": "choisir « Soft Round Airbrush » et déposer un nuage doux en cuivre (#c4681e) puis un second en noir",
+									"then": "zéro halo jaune au pourtour ni changement brusque quand on relâche la souris"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.03.02-01",
+									"legacyId": "TC-P4-012",
+									"title": "Essai pinceau « Soft Round Airbrush » : dégradé progressif sans halo jaune",
+									"requirementIds": ["REQ-04.02.03.02"],
+									"type": "visual",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile 1600×1200 fond clair."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Choisir « Soft Round Airbrush » et déposer un nuage doux en cuivre (#c4681e) puis un second en noir.",
+											"expected": "Dégradé soyeux sans halo jaune autour et sans changement au relâchement."
+										}
+									],
+									"expectedResult": "Aérographe doux propre sur fond clair comme sombre.",
+									"tags": ["brush-preset", "paint-soft-air", "airbrush", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"],
+							"coverageRefs": {
+								"brushes": ["paint-soft-air"]
+							}
+						},
+						{
+							"id": "FT-04.02.03.03",
+							"legacyId": "FT-4.2.3.3",
+							"title": "Pinceau : Loaded Hog Flat (Brosse Plate Huile Épaisse en Relief 3D)",
+							"summary": "Peinture à l'huile épaisse à rubans multicolores par touffes de poils, relief 3D longitudinal suivant le trait, épuisement naturel en queue sèche sur la toile de lin et conservation après sauvegarde .ilb.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/brush/defaultBrushes.ts",
+								"src/lib/brush/brushShaders.ts",
+								"src/lib/brush/gpuBrushEngine.ts",
+								"src/lib/brush/brushTextures.ts",
+								"src/lib/webgl/shaders.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.03.03",
+									"legacyId": "BES-P4-013",
+									"asA": "peintre",
+									"iWant": "une brosse plate en soies de porc chargée d'huile épaisse qui entraîne plusieurs couleurs en rubans séparés, creuse un relief 3D stable le long du coup de pinceau et s'effiloche naturellement en queue sèche sur le grain de la toile",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.03.03-01",
+									"given": "toile 1600×1200 à zoom 75 % et 100 %",
+									"when": "l'utilisateur exécute « Pinceau : Loaded Hog Flat (Brosse Plate Huile Épaisse en Relief 3D) »",
+									"then": "traverser des touches adjacentes (cyan, crème, terre d'ombre) entraîne des rubans multicolores parallèles sans tout écraser en gris uniforme ; aucun saut visuel au relâchement"
+								},
+								{
+									"id": "AC-04.02.03.03-02",
+									"given": "toile 1600×1200 à zoom 75 % et 100 %",
+									"when": "l'utilisateur exécute « Pinceau : Loaded Hog Flat (Brosse Plate Huile Épaisse en Relief 3D) »",
+									"then": "un long trait s'effiloche progressivement en poils secs accrochant le grain de la toile de lin (et reste plein en continu si la charge Load est réglée à 100 %)"
+								},
+								{
+									"id": "AC-04.02.03.03-03",
+									"given": "toile 1600×1200 à zoom 75 % et 100 %",
+									"when": "l'utilisateur exécute « Pinceau : Loaded Hog Flat (Brosse Plate Huile Épaisse en Relief 3D) »",
+									"then": "tourner le calque de 15° puis sauvegarder et rouvrir le fichier .ilb conserve le relief 3D intact"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.03.03-01",
+									"legacyId": "TC-P4-013",
+									"title": "Essai pinceau « Loaded Hog Flat » : rubans multicolores, relief 3D longitudinal, queue sèche & .ilb",
+									"requirementIds": ["REQ-04.02.03.03"],
+									"type": "visual",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile 1600×1200 à zoom 75 % et 100 %."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Poser deux bandes adjacentes (cyan #1ec8e0 et terre d'ombre #6a371d), choisir « Loaded Hog Flat » en crème clair et balayer longuement en travers des deux bandes.",
+											"expected": "Des rubans multicolores distincts s'étirent le long des poils en relief 3D longitudinal stable au relâchement, puis le trait s'effiloche naturellement sur le lin en fin de course."
+										},
+										{
+											"step": 2,
+											"action": "Monter Load à 100 % dans la barre supérieure et tracer un long trait, puis pivoter le calque de 15° et sauvegarder/rouvrir en .ilb.",
+											"expected": "À Load 100 % le trait reste chargé sur toute la longueur ; après rotation et réouverture .ilb, le relief 3D revient intact."
+										}
+									],
+									"expectedResult": "Peinture à l'huile épaisse expressive, multicolore et stable à la sauvegarde.",
+									"testData": [
+										"Variante à vérifier : Activer ensuite l'éclairage 3D (Relight) sur le calque : les lumières éclairent naturellement le relief"
+									],
+									"tags": ["brush-preset", "paint-flat-oil", "impasto-3d", "oil-ribbon", "p0"]
+								}
+							],
+							"automatedTests": [
+								"src/lib/__tests__/brush-engine-pro.test.ts",
+								"src/lib/__tests__/oil-paint-engine.test.ts"
+							],
+							"coverageRefs": {
+								"brushes": ["paint-flat-oil"]
+							}
+						},
+						{
+							"id": "FT-04.02.03.04",
+							"legacyId": "FT-4.2.3.4",
+							"title": "Pinceau : Dry Scumble Rake (Brosse Sèche à Poils Séparés 3D)",
+							"summary": "Brosse sèche à poils séparés pour glacer et frotter des rehauts lumineux cassés sur une sous-couche sombre sans la salir ni provoquer d'ombre fantôme.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/brush/defaultBrushes.ts",
+								"src/lib/brush/brushTextures.ts",
+								"src/lib/brush/brushShaders.ts",
+								"src/lib/webgl/shaders.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.03.04",
+									"legacyId": "BES-P4-014",
+									"asA": "peintre",
+									"iWant": "une brosse sèche à poils irréguliers capable de déposer des frottis lumineux sur un fond sombre",
+									"soThat": "travailler sans virer immédiatement à la boue ni sauter au relâchement",
+									"businessValue": "critique",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.03.04-01",
+									"given": "toile 1600×1200 contenant un aplat sombre brun-charbon, couleur crème clair sélectionnée",
+									"when": "choisir « Dry Scumble Rake » et frotter 5 mèches courbes sur l'aplat sombre en observant le clic et le relâchement",
+									"then": "aucune ombre fantôme n'apparaît au relâchement du clic ni ne disparaît au clic suivant"
+								},
+								{
+									"id": "AC-04.02.03.04-02",
+									"given": "toile 1600×1200 contenant un aplat sombre brun-charbon, couleur crème clair sélectionnée",
+									"when": "choisir « Dry Scumble Rake » et frotter 5 mèches courbes sur l'aplat sombre en observant le clic et le relâchement",
+									"then": "frotter une teinte claire par-dessus un aplat sombre laisse des mèches sèches irrégulières et lumineuses accrochant le grain de la toile"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.03.04-01",
+									"legacyId": "TC-P4-014",
+									"title": "Essai pinceau « Dry Scumble Rake » : frottis secs lumineux sur fond sombre et zéro ombre fantôme",
+									"requirementIds": ["REQ-04.02.03.04"],
+									"type": "visual",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Toile 1600×1200 contenant un aplat sombre brun-charbon, couleur crème clair sélectionnée."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Choisir « Dry Scumble Rake » et frotter 5 mèches courbes sur l'aplat sombre en observant le clic et le relâchement.",
+											"expected": "Mèches sèches irrégulières et lumineuses accrochant le grain du lin avec léger relief 3D, zéro ombre fantôme au relâchement."
+										}
+									],
+									"expectedResult": "Brosse sèche à poils 3D expressive, lumineuse et totalement stable.",
+									"tags": ["brush-preset", "paint-rake-bristle", "impasto-3d", "scumble", "p0"]
+								}
+							],
+							"automatedTests": [
+								"src/lib/__tests__/brush-engine-pro.test.ts",
+								"src/lib/__tests__/oil-paint-engine.test.ts"
+							],
+							"coverageRefs": {
+								"brushes": ["paint-rake-bristle"]
+							}
+						},
+						{
+							"id": "FT-04.02.03.05",
+							"legacyId": "FT-4.2.3.5",
+							"title": "Pinceau : Alla Prima Filbert & Barre Huile Paramétrique (Raccourci 4)",
+							"summary": "Pinceau langue-de-chat polyvalent pour peindre directement dans le frais : doux et fondant à faible pression, sculptural et crémeux à forte pression, piloté depuis la barre supérieure d'huile (Lean / Alla / Thick, Load, Blend, Body, nettoyage entre traits).",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/brush/defaultBrushes.ts",
+								"src/lib/brush/brushTypes.ts",
+								"src/lib/brush/brushTextures.ts",
+								"src/lib/brush/gpuBrushEngine.ts",
+								"src/components/studio/options/PaintMaskOptions.tsx",
+								"src/components/studio/BrushStudioDialog.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.03.05",
+									"legacyId": "BES-P4-045",
+									"asA": "peintre",
+									"iWant": "un pinceau d'huile principal rapide et crémeux avec des réglages directs dans la barre du haut (médium Lean / Alla / Thick, Charge, Mélange, Épaisseur et brosse nettoyée ou chargée entre traits)",
+									"soThat": "passer en un clic d'un lavis fluide à un empâtement sculptural",
+									"businessValue": "critique",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.03.05-01",
+									"given": "toile ouverte, outil Pinceau actif",
+									"when": "appuyer sur la touche 4 pour sélectionner « Alla Prima Filbert » et vérifier la barre d'options en haut",
+									"then": "sélectionner « Alla Prima Filbert » (ou touche 4) affiche la barre Huile en haut avec les boutons Lean / Alla / Thick, les curseurs Load, Blend, Body et la bascule de nettoyage entre traits"
+								},
+								{
+									"id": "AC-04.02.03.05-02",
+									"given": "toile ouverte, outil Pinceau actif",
+									"when": "appuyer sur la touche 4 pour sélectionner « Alla Prima Filbert » et vérifier la barre d'options en haut",
+									"then": "une pression légère fond les couleurs voisines en douceur ; une pression ferme pose une touche crémeuse à léger relief satiné"
+								},
+								{
+									"id": "AC-04.02.03.05-03",
+									"given": "toile ouverte, outil Pinceau actif",
+									"when": "appuyer sur la touche 4 pour sélectionner « Alla Prima Filbert » et vérifier la barre d'options en haut",
+									"then": "désactiver le nettoyage automatique conserve les pigments récoltés sur les poils d'un coup de pinceau au suivant jusqu'au retour sur Clean"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.03.05-01",
+									"legacyId": "TC-P4-045",
+									"title": "Essai « Alla Prima Filbert » et barre Huile paramétrique (Lean/Alla/Thick, Load, Blend, Body, nettoyage)",
+									"requirementIds": ["REQ-04.02.03.05"],
+									"type": "visual",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile ouverte, outil Pinceau actif."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Appuyer sur la touche 4 pour sélectionner « Alla Prima Filbert » et vérifier la barre d'options en haut.",
+											"expected": "Les 3 boutons Lean / Alla / Thick, les curseurs Load, Blend, Body et le bouton Clean s'affichent sans déborder ni cacher d'autres boutons."
+										},
+										{
+											"step": 2,
+											"action": "Peindre sur une base brun chaud avec une teinte chair en passant d'une pression légère à appuyée, puis cliquer sur Thick puis sur Lean.",
+											"expected": "En Alla, la touche légère fond la transition et la pression ferme dépose un empâtement crémeux ; Thick accentue nettement le relief et Lean fluidifie le trait en glacis lisse."
+										},
+										{
+											"step": 3,
+											"action": "Cliquer sur Clean pour passer en mode brosse chargée entre traits, balayer du bleu puis lever le stylet et peindre dans une zone vide.",
+											"expected": "Le pinceau conserve le bleu récolté au trait suivant tant que le nettoyage entre traits est désactivé, et repart propre dès le retour sur Clean."
+										}
+									],
+									"expectedResult": "Flux de peinture à l'huile direct, rapide et modulable de maigre à gras sans ouvrir de fenêtre.",
+									"automatedRef": "src/lib/__tests__/oil-paint-engine.test.ts",
+									"tags": ["brush-preset", "paint-alla-prima", "oil-hud", "alla-prima", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/oil-paint-engine.test.ts"],
+							"coverageRefs": {
+								"brushes": ["paint-alla-prima"]
+							}
+						},
+						{
+							"id": "FT-04.02.03.06",
+							"legacyId": "FT-4.2.3.6",
+							"title": "Pinceau : Thin Oil Glaze (Lavis d'Huile Maigre & Sous-couche)",
+							"summary": "Huile diluée fluide et semi-translucide sans relief épais pour poser rapidement les grandes masses d'ombres, glacis chauds et fonds vaporeux.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/brush/defaultBrushes.ts",
+								"src/lib/brush/brushTextures.ts",
+								"src/lib/brush/gpuBrushEngine.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.03.06",
+									"legacyId": "BES-P4-046",
+									"asA": "peintre",
+									"iWant": "un pinceau d'huile très fluide et translucide (gras sur maigre)",
+									"soThat": "monter vite mes ombres et fonds atmosphériques sans épaisseur parasite",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.03.06-01",
+									"given": "toile claire, couleur terre de Sienne brûlée sélectionnée",
+									"when": "l'utilisateur exécute « Pinceau : Thin Oil Glaze (Lavis d'Huile Maigre & Sous-couche) »",
+									"then": "le trait reste rapide, semi-translucide et souple sans créer de crêtes de relief 3D"
+								},
+								{
+									"id": "AC-04.02.03.06-02",
+									"given": "toile claire, couleur terre de Sienne brûlée sélectionnée",
+									"when": "l'utilisateur exécute « Pinceau : Thin Oil Glaze (Lavis d'Huile Maigre & Sous-couche) »",
+									"then": "plusieurs passages superposés approfondissent doucement les ombres tout en fondant les transitions"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.03.06-01",
+									"legacyId": "TC-P4-046",
+									"title": "Essai pinceau « Thin Oil Glaze » : glacis maigre fluide et fondu d'ombres sans relief",
+									"requirementIds": ["REQ-04.02.03.06"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile claire, couleur terre de Sienne brûlée sélectionnée."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Sélectionner « Thin Oil Glaze » et balayer de grands coups rapides pour bloquer un fond puis superposer 2 glacis sur une zone d'ombre.",
+											"expected": "Passage véloce et soyeux sans aucune crête 3D parasite, transitions fondues en douceur et assombrissement progressif des glacis."
+										}
+									],
+									"expectedResult": "Sous-couche et glacis d'huile rapides fidèles au principe gras sur maigre.",
+									"automatedRef": "src/lib/__tests__/oil-paint-engine.test.ts",
+									"tags": ["brush-preset", "paint-oil-glaze", "oil-glaze", "lean"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/oil-paint-engine.test.ts"],
+							"coverageRefs": {
+								"brushes": ["paint-oil-glaze"]
+							}
+						}
+					]
+				},
+				{
+					"id": "TL-04.02.04",
+					"title": "Famille Humide, Couteau & Aquarelle — 9 Pinceaux Individuels",
+					"kind": "engine",
+					"description": "Essai un par un de Soft Fan Blender (estompeur éventail), des 7 pinceaux Aquarelle et de Expressive Palette Knife (couteau à peindre).",
+					"sourceFiles": [
+						"src/lib/brush/defaultBrushes.ts",
+						"src/lib/brush/gpuBrushEngine.ts",
+						"src/lib/brush/brushShaders.ts",
+						"src/lib/brush/brushTextures.ts",
+						"src/lib/brush/wetPaperSim.ts",
+						"src/components/studio/options/PaintMaskOptions.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-04.02.04.01",
+							"legacyId": "FT-4.2.4.1",
+							"title": "Pinceau : Soft Fan Blender (Estompeur Éventail Huile — Raccourci 5)",
+							"summary": "Fond et étire en rubans souples la peinture déjà posée sur la toile sans déposer de nouvelle couleur et se nettoie proprement entre chaque geste.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/brush/defaultBrushes.ts",
+								"src/lib/brush/gpuBrushEngine.ts",
+								"src/lib/brush/brushShaders.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.04.01",
+									"legacyId": "BES-P4-015",
+									"asA": "peintre",
+									"iWant": "fondre ensemble une tache bleue et une tache jaune en un vert progressif au pinceau éventail",
+									"soThat": "travailler sans que le pinceau ne salisse ensuite une zone vierge",
+									"businessValue": "critique",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.04.01-01",
+									"given": "un calque contenant une tache bleue à côté d'une tache jaune",
+									"when": "appuyer sur la touche 5 pour choisir « Soft Fan Blender » et frotter du bleu vers le jaune",
+									"then": "balayer d'une tache bleue vers une tache jaune fond les couleurs en un dégradé vert naturel à texture de poils souples"
+								},
+								{
+									"id": "AC-04.02.04.01-02",
+									"given": "un calque contenant une tache bleue à côté d'une tache jaune",
+									"when": "appuyer sur la touche 5 pour choisir « Soft Fan Blender » et frotter du bleu vers le jaune",
+									"then": "en relâchant puis en passant sur une zone vide, le pinceau repart propre sans traîner l'ancienne couleur"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.04.01-01",
+									"legacyId": "TC-P4-015",
+									"title": "Essai pinceau « Soft Fan Blender » : fondu bleu → vert → jaune et nettoyage entre traits",
+									"requirementIds": ["REQ-04.02.04.01"],
+									"type": "visual",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un calque contenant une tache bleue à côté d'une tache jaune."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Appuyer sur la touche 5 pour choisir « Soft Fan Blender » et frotter du bleu vers le jaune.",
+											"expected": "Les deux couleurs se fondent en un dégradé vert doux et velouté sans cassure."
+										},
+										{
+											"step": 2,
+											"action": "Relâcher la souris puis frotter une zone vide du même calque.",
+											"expected": "Aucune traînée sale du coup précédent n'est déposée sur la zone vide."
+										}
+									],
+									"expectedResult": "Estompeur éventail fluide et propre entre les gestes.",
+									"tags": ["brush-preset", "blend-oil-smudge", "smudge", "p0"]
+								}
+							],
+							"automatedTests": [
+								"src/lib/__tests__/brush-engine-pro.test.ts",
+								"src/lib/__tests__/oil-paint-engine.test.ts"
+							],
+							"coverageRefs": {
+								"brushes": ["blend-oil-smudge"]
+							}
+						},
+						{
+							"id": "FT-04.02.04.02",
+							"legacyId": "FT-4.2.4.2",
+							"title": "Pinceau : Watercolor Pooling Wash (Lavis Aquarelle à Bord Pigmenté)",
+							"summary": "Lavis aquarelle réaliste avec accumulation pigmentaire asymétrique en fin de trait et sur le côté poussé, côté opposé plus lumineux, granulation papier et glacis optique.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/brush/defaultBrushes.ts",
+								"src/lib/brush/brushShaders.ts",
+								"src/lib/brush/brushTextures.ts",
+								"src/lib/brush/wetPaperSim.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.04.02",
+									"legacyId": "BES-P4-016",
+									"asA": "illustrateur",
+									"iWant": "poser des lavis aquarelle fluides qui accumulent naturellement le pigment au bord poussé et en fin de geste tandis que le côté opposé reste plus léger et lumineux",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.04.02-01",
+									"given": "toile fond papier clair",
+									"when": "l'utilisateur exécute « Pinceau : Watercolor Pooling Wash (Lavis Aquarelle à Bord Pigmenté) »",
+									"then": "le lavis montre une bordure pigmentaire organique plus soutenue au bout du trait et du côté poussé, avec un intérieur et un côté opposé plus translucides"
+								},
+								{
+									"id": "AC-04.02.04.02-02",
+									"given": "toile fond papier clair",
+									"when": "l'utilisateur exécute « Pinceau : Watercolor Pooling Wash (Lavis Aquarelle à Bord Pigmenté) »",
+									"then": "superposer deux lavis crée un glacis lumineux respectant le grain du papier coton, et la pression stylet fait varier finement transparence et largeur"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.04.02-01",
+									"legacyId": "TC-P4-016",
+									"title": "Essai pinceau « Watercolor Pooling Wash » : bord pigmenté asymétrique, glacis et sensibilité stylet",
+									"requirementIds": ["REQ-04.02.04.02"],
+									"type": "visual",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile fond papier clair."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Tracer un lavis courbe en ralentissant à la fin du geste avec « Watercolor Pooling Wash », puis croiser par-dessus un second lavis ocre.",
+											"expected": "Le pigment se concentre en bordure organique à l'extrémité et du côté poussé tandis que le côté opposé reste plus clair ; le croisement forme un glacis lumineux."
+										},
+										{
+											"step": 2,
+											"action": "Cliquer « Dry » (ou Maj+D) lorsque la diffusion humide est active puis glacer un détail net par-dessus.",
+											"expected": "Le lavis sèche instantanément et la couche suivante reste parfaitement nette sans bavure."
+										}
+									],
+									"expectedResult": "Rendu aquarelle fluide, expressif au stylet et physiquement crédible.",
+									"tags": ["brush-preset", "blend-watercolor", "watercolor", "p0"]
+								}
+							],
+							"automatedTests": [
+								"src/lib/__tests__/brush-engine-pro.test.ts",
+								"src/lib/__tests__/watercolor-physics-wacom.test.ts"
+							],
+							"coverageRefs": {
+								"brushes": ["blend-watercolor"]
+							}
+						},
+						{
+							"id": "FT-04.02.04.03",
+							"legacyId": "FT-4.2.4.4",
+							"title": "Pinceau : Soft Wet Blush (Lavis Doux Humide sur Humide)",
+							"summary": "Lavis très aérien et progressif pour les joues, ciels et dégradés humide sur humide sans bordure dure.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/brush/defaultBrushes.ts",
+								"src/lib/brush/brushShaders.ts",
+								"src/lib/brush/wetPaperSim.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.04.03",
+									"legacyId": "BES-P4-036",
+									"asA": "portraitiste",
+									"iWant": "déposer des voiles rosés ou atmosphériques très doux qui se fondent dans le papier humide",
+									"soThat": "travailler sans aucune marque de tampon",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.04.03-01",
+									"given": "toile fond papier clair",
+									"when": "déposer une touche rose pâle puis une touche pêche adjacente avec « Soft Wet Blush »",
+									"then": "à faible pression, le trait dépose un voile transparent extrêmement léger"
+								},
+								{
+									"id": "AC-04.02.04.03-02",
+									"given": "toile fond papier clair",
+									"when": "déposer une touche rose pâle puis une touche pêche adjacente avec « Soft Wet Blush »",
+									"then": "deux teintes voisines se diffusent doucement l'une dans l'autre tant que le papier reste humide"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.04.03-01",
+									"legacyId": "TC-P4-036",
+									"title": "Essai pinceau « Soft Wet Blush » : fondu doux humide sur humide",
+									"requirementIds": ["REQ-04.02.04.03"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile fond papier clair."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Déposer une touche rose pâle puis une touche pêche adjacente avec « Soft Wet Blush ».",
+											"expected": "Les deux voiles se fondent doucement sur le papier sans contour dur ni traces de coups circulaires."
+										}
+									],
+									"expectedResult": "Fondu aquarelle soyeux idéal pour les carnations et atmosphères.",
+									"tags": ["brush-preset", "wc-soft-blush", "watercolor"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/watercolor-physics-wacom.test.ts"],
+							"coverageRefs": {
+								"brushes": ["wc-soft-blush"]
+							}
+						},
+						{
+							"id": "FT-04.02.04.04",
+							"legacyId": "FT-4.2.4.8",
+							"title": "Pinceau : Fluffy Cloud Wash (Lavis Nuageux & Cotonneux)",
+							"summary": "Pointe multi-lobes cotonneuse (`watercolor-cloud`) avec double brosse organique, rotation aléatoire et diffusion humide sur humide pour les nuages, brumes et lavis vaporeux.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/brush/defaultBrushes.ts",
+								"src/lib/brush/brushTextures.ts",
+								"src/lib/brush/brushShaders.ts",
+								"src/lib/brush/wetPaperSim.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.04.04",
+									"legacyId": "BES-P4-040",
+									"asA": "aquarelliste",
+									"iWant": "un pinceau nuageux très vaporeux et cotonneux qui casse la silhouette cylindrique du trait et fuse doucement sur le papier humide",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.04.04-01",
+									"given": "toile fond papier clair",
+									"when": "poser 3 touches superposées en gris-bleu sur la toile avec « Fluffy Cloud Wash » et laisser sécher ~2 s",
+									"then": "les touches se fondent en volutes organiques cotonneuses sans bord tubulaire rectiligne"
+								},
+								{
+									"id": "AC-04.02.04.04-02",
+									"given": "toile fond papier clair",
+									"when": "poser 3 touches superposées en gris-bleu sur la toile avec « Fluffy Cloud Wash » et laisser sécher ~2 s",
+									"then": "la diffusion humide sur humide laisse un léger bord organique naturel en séchant sans jamais noircir les superpositions"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.04.04-01",
+									"legacyId": "TC-P4-040",
+									"title": "Essai pinceau « Fluffy Cloud Wash » : volutes nuageuses et diffusion humide",
+									"requirementIds": ["REQ-04.02.04.04"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile fond papier clair."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Poser 3 touches superposées en gris-bleu sur la toile avec « Fluffy Cloud Wash » et laisser sécher ~2 s.",
+											"expected": "Les touches s'unissent en un nuage cotonneux organique et lumineux aux bords vaporeux, sans taches noires ni effet tube."
+										}
+									],
+									"expectedResult": "Lavis aquarelle cotonneux et aérien idéal pour ciels, nuages et brumes.",
+									"tags": ["brush-preset", "wc-fluffy-cloud", "watercolor", "cloud"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/watercolor-physics-wacom.test.ts"],
+							"coverageRefs": {
+								"brushes": ["wc-fluffy-cloud"]
+							}
+						},
+						{
+							"id": "FT-04.02.04.05",
+							"legacyId": "FT-4.2.4.9",
+							"title": "Pinceau : Water Brush (Pré-mouillage Eau Claire & Diffusion Humide-sur-Humide)",
+							"summary": "Dépose une zone d'eau pure sur le papier coton (avec reflet humide léger non cuit à l'export) qui reste humide ~25 s afin que tout pinceau aquarelle diffusant dedans s'étende naturellement et s'arrête nettement au bord du papier sec ; ré-humidifie aussi délicatement les bords de peinture sèche.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/brush/defaultBrushes.ts",
+								"src/lib/brush/brushShaders.ts",
+								"src/lib/brush/wetPaperSim.ts",
+								"src/lib/brush/gpuBrushEngine.ts",
+								"src/components/studio/options/PaintMaskOptions.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.04.05",
+									"legacyId": "BES-P4-041",
+									"asA": "aquarelliste",
+									"iWant": "pouvoir pré-mouiller précisément une zone du papier avec un pinceau d'eau pure puis y déposer un pigment qui fuse et se diffuse uniquement à l'intérieur de cette zone humide",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "ux-erreur",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.04.05-01",
+									"given": "toile fond papier clair, pinceau « Water Brush » actif",
+									"when": "tracer une forme (nuage ou cercle) sur le papier sec avec « Water Brush »",
+									"then": "le tracé du Water Brush sur papier sec affiche un léger reflet humide en prévisualisation temps réel qui n'est jamais cuit dans les pixels lors du séchage"
+								},
+								{
+									"id": "AC-04.02.04.05-02",
+									"given": "toile fond papier clair, pinceau « Water Brush » actif",
+									"when": "tracer une forme (nuage ou cercle) sur le papier sec avec « Water Brush »",
+									"then": "peindre ensuite avec n'importe quel pinceau aquarelle (même à diffusion sèche 0 %) dans la zone mouillée provoque une diffusion fluide contenue dans la silhouette humide sans baver sur le papier sec"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.04.05-01",
+									"legacyId": "TC-P4-041",
+									"title": "Pré-mouillage « Water Brush » et diffusion humide-sur-humide confinée",
+									"requirementIds": ["REQ-04.02.04.05"],
+									"type": "visual",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile fond papier clair, pinceau « Water Brush » actif."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Tracer une forme (nuage ou cercle) sur le papier sec avec « Water Brush ».",
+											"expected": "Un subtil reflet d'eau sur grain coton apparaît en temps réel sans déposer de couleur ; la pastille d'humidité (Dry / Lock / 👁) s'active."
+										},
+										{
+											"step": 2,
+											"action": "Sélectionner « Watercolor Pooling Wash » ou « Sable Wet Liner » et toucher un bord de la zone mouillée avec du bleu cobalt, puis un autre bord avec de l'ocre.",
+											"expected": "Les pigments fusent et se mélangent dans toute la flaque d'eau et s'arrêtent nettement à la frontière du papier sec."
+										},
+										{
+											"step": 3,
+											"action": "Cliquer sur « Dry » (ou Shift+D).",
+											"expected": "Les zones d'eau pure sans pigment sèchent en transparence totale (0 trace) tandis que les pigments diffusés restent fixés sur le calque."
+										}
+									],
+									"expectedResult": "Véritable workflow aquarelle humide-sur-humide par pré-mouillage contrôlé à 120 FPS.",
+									"tags": ["brush-preset", "wc-water-brush", "watercolor", "pre-wet", "wet-in-wet"]
+								},
+								{
+									"id": "TC-04.02.04.05-02",
+									"title": "Tablette graphique Wacom (dont macOS) : variation de pression fine sur lavis aquarelle",
+									"requirementIds": ["REQ-04.02.04.05"],
+									"type": "edge",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"automatedRef": "src/lib/__tests__/cross-platform-compat.test.ts",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Tablette graphique branchée (Wacom ou équivalent) + document ouvert."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Tracer un trait très léger puis appuyer progressivement sur la toile avec le stylet (et tester dans la zone d’essai du Studio de pinceaux).",
+											"expected": "La largeur et l’intensité suivent fluidement la pression dès le premier effleurement sans rester figées à 100 %."
+										}
+									],
+									"expectedResult": "Sensibilité stylet fine et progressive sur Windows, macOS et Linux.",
+									"tags": ["wacom", "stylus", "watercolor", "macos", "p1"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/watercolor-physics-wacom.test.ts"],
+							"coverageRefs": {
+								"brushes": ["wc-water-brush"]
+							}
+						},
+						{
+							"id": "FT-04.02.04.06",
+							"legacyId": "FT-4.2.4.5",
+							"title": "Pinceau : Granulating Cold-Press (Aquarelle Granulante Papier Grain Fin)",
+							"summary": "Pigments minéraux qui se déposent dans les creux du papier coton en laissant respirer les sommets du grain.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/brush/defaultBrushes.ts",
+								"src/lib/brush/brushShaders.ts",
+								"src/lib/brush/brushTextures.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.04.06",
+									"legacyId": "BES-P4-037",
+									"asA": "illustrateur",
+									"iWant": "des lavis riches dont les pigments se déposent dans les creux du papier texturé",
+									"soThat": "donner de la matière naturelle",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.04.06-01",
+									"given": "toile fond papier clair",
+									"when": "poser un lavis large avec « Granulating Cold-Press » en papier Grain fin puis en papier Torchon",
+									"then": "le pigment s'accumule visiblement dans les vallées du papier sélectionné (Grain fin, Torchon, Washi)"
+								},
+								{
+									"id": "AC-04.02.04.06-02",
+									"given": "toile fond papier clair",
+									"when": "poser un lavis large avec « Granulating Cold-Press » en papier Grain fin puis en papier Torchon",
+									"then": "changer le papier du document dans le studio pinceau modifie la texture partagée sur les traits suivants"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.04.06-01",
+									"legacyId": "TC-P4-037",
+									"title": "Essai pinceau « Granulating Cold-Press » : granulation dans les creux du papier",
+									"requirementIds": ["REQ-04.02.04.06"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile fond papier clair."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Poser un lavis large avec « Granulating Cold-Press » en papier Grain fin puis en papier Torchon.",
+											"expected": "Les pigments se déposent de façon organique dans les creux du papier avec un bord capillaire net."
+										}
+									],
+									"expectedResult": "Granulation minérale expressive liée au support papier du document.",
+									"tags": ["brush-preset", "wc-granulating", "watercolor", "granulation"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/watercolor-physics-wacom.test.ts"],
+							"coverageRefs": {
+								"brushes": ["wc-granulating"]
+							}
+						},
+						{
+							"id": "FT-04.02.04.07",
+							"legacyId": "FT-4.2.4.6",
+							"title": "Pinceau : Clear-Water Bloomer (Pinceau Eau Pure & Auréoles)",
+							"summary": "Dépose uniquement de l'eau claire pour repousser un lavis existant en auréoles organiques et adoucir les transitions.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/brush/defaultBrushes.ts",
+								"src/lib/brush/brushShaders.ts",
+								"src/lib/brush/wetPaperSim.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.04.07",
+									"legacyId": "BES-P4-038",
+									"asA": "aquarelliste",
+									"iWant": "utiliser un pinceau chargé d'eau claire",
+									"soThat": "repousser la couleur vers les bords, créer des auréoles et diluer le centre d'un lavis",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.04.07-01",
+									"given": "un lavis posé sur la toile avec « Watercolor Pooling Wash »",
+									"when": "choisir « Clear-Water Bloomer », tamponner une zone vide puis glisser au bord du lavis coloré",
+									"then": "passer sur une zone vide ne dépose aucune couleur"
+								},
+								{
+									"id": "AC-04.02.04.07-02",
+									"given": "un lavis posé sur la toile avec « Watercolor Pooling Wash »",
+									"when": "choisir « Clear-Water Bloomer », tamponner une zone vide puis glisser au bord du lavis coloré",
+									"then": "passer dans un lavis existant éclaircit le centre et repousse le pigment en auréole organique"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.04.07-01",
+									"legacyId": "TC-P4-038",
+									"title": "Essai pinceau « Clear-Water Bloomer » : repoussage à l'eau claire et auréole",
+									"requirementIds": ["REQ-04.02.04.07"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un lavis posé sur la toile avec « Watercolor Pooling Wash »."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Choisir « Clear-Water Bloomer », tamponner une zone vide puis glisser au bord du lavis coloré.",
+											"expected": "Rien ne s'affiche en zone vide ; dans le lavis, l'eau éclaircit l'intérieur et repousse la couleur en auréole douce."
+										}
+									],
+									"expectedResult": "Effet d'eau claire fidèle aux auréoles d'aquarelle.",
+									"tags": ["brush-preset", "wc-water-bloomer", "watercolor", "bloom"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/watercolor-physics-wacom.test.ts"],
+							"coverageRefs": {
+								"brushes": ["wc-water-bloomer"]
+							}
+						},
+						{
+							"id": "FT-04.02.04.08",
+							"legacyId": "FT-4.2.4.7",
+							"title": "Pinceau : Sable Wet Liner (Pinceau Martre Fin)",
+							"summary": "Pointe martre souple et nerveuse avec forte sensibilité à la pression et fin bord capillaire pour les détails, cils et mèches.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/brush/defaultBrushes.ts",
+								"src/lib/brush/brushShaders.ts",
+								"src/lib/brush/brushTextures.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.04.08",
+									"legacyId": "BES-P4-039",
+									"asA": "illustrateur",
+									"iWant": "un pinceau martre précis capable de passer d'un trait ultra-fin à un plein aqueux d'un seul geste",
+									"soThat": "poser les détails par-dessus mes lavis",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.04.08-01",
+									"given": "toile avec lavis sec en arrière-plan",
+									"when": "tracer plusieurs courbes rapides et fines en variant la pression avec « Sable Wet Liner »",
+									"then": "le trait s'affine nettement aux extrémités et répond instantanément aux variations légères de pression"
+								},
+								{
+									"id": "AC-04.02.04.08-02",
+									"given": "toile avec lavis sec en arrière-plan",
+									"when": "tracer plusieurs courbes rapides et fines en variant la pression avec « Sable Wet Liner »",
+									"then": "les détails restent nets avec un léger dépôt pigmentaire en fin de courbe"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.04.08-01",
+									"legacyId": "TC-P4-039",
+									"title": "Essai pinceau « Sable Wet Liner » : finesse martre, effilage et détail aquarelle",
+									"requirementIds": ["REQ-04.02.04.08"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile avec lavis sec en arrière-plan."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Tracer plusieurs courbes rapides et fines en variant la pression avec « Sable Wet Liner ».",
+											"expected": "Pointe précise, plein-et-délié fluide et léger bord aquarelle propre."
+										}
+									],
+									"expectedResult": "Pinceau de détail aquarelle nerveux et expressif.",
+									"tags": ["brush-preset", "wc-detail-liner", "watercolor", "detail"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/watercolor-physics-wacom.test.ts"],
+							"coverageRefs": {
+								"brushes": ["wc-detail-liner"]
+							}
+						},
+						{
+							"id": "FT-04.02.04.09",
+							"legacyId": "FT-4.2.4.3",
+							"title": "Pinceau : Expressive Palette Knife (Couteau à Peindre Expressif)",
+							"summary": "Étire des rubans multicolores nets à la lame métallique avec rebord en relief 3D et rupture sèche sur le grain de la toile en fin de raclage.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/brush/defaultBrushes.ts",
+								"src/lib/brush/brushTextures.ts",
+								"src/lib/brush/brushShaders.ts",
+								"src/lib/brush/gpuBrushEngine.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.04.09",
+									"legacyId": "BES-P4-017",
+									"asA": "peintre",
+									"iWant": "glisser un couteau à peindre en travers de plusieurs couleurs fraîches",
+									"soThat": "tirer de longs rubans nets aux arêtes franches qui sautent sur le grain de la toile en fin de course",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.04.09-01",
+									"given": "un calque avec 3 touches adjacentes tracées au « Loaded Hog Flat » (cyan, crème, terre d'ombre)",
+									"when": "choisir « Expressive Palette Knife » et tirer un grand coup horizontal en travers des 3 touches puis vers la zone vide",
+									"then": "trancher plusieurs traits colorés avec le couteau étire des rubans multicolores parallèles nets sans les bouillir en une couleur plate"
+								},
+								{
+									"id": "AC-04.02.04.09-02",
+									"given": "un calque avec 3 touches adjacentes tracées au « Loaded Hog Flat » (cyan, crème, terre d'ombre)",
+									"when": "choisir « Expressive Palette Knife » et tirer un grand coup horizontal en travers des 3 touches puis vers la zone vide",
+									"then": "en fin de course, la lame accroche le grain du lin avec des bords nets sans créer de trous transparents involontaires"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.04.09-01",
+									"legacyId": "TC-P4-017",
+									"title": "Essai pinceau « Expressive Palette Knife » : rubans multicolores nets à la lame et rupture sur toile",
+									"requirementIds": ["REQ-04.02.04.09"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un calque avec 3 touches adjacentes tracées au « Loaded Hog Flat » (cyan, crème, terre d'ombre)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Choisir « Expressive Palette Knife » et tirer un grand coup horizontal en travers des 3 touches puis vers la zone vide.",
+											"expected": "La lame étire de longs rubans parallèles multicolores aux bords francs qui finissent par accrocher finement le grain de la toile en bout de course."
+										}
+									],
+									"expectedResult": "Couteau à peindre expressif fidèle à la peinture à l'huile contemporaine.",
+									"automatedRef": "src/lib/__tests__/oil-paint-engine.test.ts",
+									"tags": [
+										"brush-preset",
+										"blend-palette-knife",
+										"knife",
+										"oil-ribbon",
+										"impasto-3d"
+									]
+								}
+							],
+							"automatedTests": [
+								"src/lib/__tests__/brush-engine-pro.test.ts",
+								"src/lib/__tests__/oil-paint-engine.test.ts"
+							],
+							"coverageRefs": {
+								"brushes": ["blend-palette-knife"]
+							}
+						}
+					]
+				},
+				{
+					"id": "TL-04.02.05",
+					"title": "Famille Texture & Effets — 6 Pinceaux Individuels",
+					"kind": "engine",
+					"description": "Essai un par un de Seafoam Spray Plume, Mist & Foam Drift, Cresting Wave Spray, Mineral Spatter, Foliage Scatter et Stitched Ribbon.",
+					"sourceFiles": [
+						"src/lib/brush/defaultBrushes.ts",
+						"src/lib/brush/brushTextures.ts",
+						"src/lib/brush/strokeInput.ts"
+					],
+					"features": [
+						{
+							"id": "FT-04.02.05.01",
+							"legacyId": "FT-4.2.5.1",
+							"title": "Pinceau : Mineral Spatter (Éclaboussures Minérales)",
+							"summary": "Projette des gouttelettes dispersées de tailles, orientations et nuances légèrement variées pour texturer rapidement une surface.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": ["src/lib/brush/defaultBrushes.ts", "src/lib/brush/brushTextures.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.05.01",
+									"legacyId": "BES-P4-018",
+									"asA": "illustrateur",
+									"iWant": "projeter des éclaboussures variées sans effet répétitif",
+									"soThat": "texturer vite un fond ou une pierre",
+									"businessValue": "moyenne",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.05.01-01",
+									"given": "toile vierge",
+									"when": "choisir « Mineral Spatter » et balayer une large zone",
+									"then": "les gouttes varient en taille, rotation et clarté de façon organique sans former de grille répétitive"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.05.01-01",
+									"legacyId": "TC-P4-018",
+									"title": "Essai pinceau « Mineral Spatter » : éclaboussures variées sans répétition mécanique",
+									"requirementIds": ["REQ-04.02.05.01"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile vierge."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Choisir « Mineral Spatter » et balayer une large zone.",
+											"expected": "Éclaboussures organiques de tailles et nuances variées, sans motif qui se répète à l'identique."
+										}
+									],
+									"expectedResult": "Projection minérale riche et naturelle.",
+									"tags": ["brush-preset", "fx-spray-spatter", "scatter"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"],
+							"coverageRefs": {
+								"brushes": ["fx-spray-spatter"]
+							}
+						},
+						{
+							"id": "FT-04.02.05.02",
+							"legacyId": "FT-4.2.5.2",
+							"title": "Pinceau : Foliage Scatter (Feuillage Dispersé)",
+							"summary": "Dessine rapidement des grappes de feuilles nettes aux nuances légèrement variées à chaque touche.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": ["src/lib/brush/defaultBrushes.ts", "src/lib/brush/brushTextures.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.05.02",
+									"legacyId": "BES-P4-019",
+									"asA": "dessinateur de décors",
+									"iWant": "peindre vite des masses d'arbres avec des feuilles nettes et des variations naturelles de verts",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.05.02-01",
+									"given": "toile vierge, couleur vert mousse (#4a7c44)",
+									"when": "choisir « Foliage Scatter » et peindre la cime d'un arbre en quelques coups",
+									"then": "les feuilles se dispersent naturellement avec de subtiles variations de teinte et de luminosité"
+								},
+								{
+									"id": "AC-04.02.05.02-02",
+									"given": "toile vierge, couleur vert mousse (#4a7c44)",
+									"when": "choisir « Foliage Scatter » et peindre la cime d'un arbre en quelques coups",
+									"then": "les silhouettes de feuilles restent nettes sans flou baveux"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.05.02-01",
+									"legacyId": "TC-P4-019",
+									"title": "Essai pinceau « Foliage Scatter » : feuilles nettes et nuances naturelles",
+									"requirementIds": ["REQ-04.02.05.02"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile vierge, couleur vert mousse (#4a7c44)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Choisir « Foliage Scatter » et peindre la cime d'un arbre en quelques coups.",
+											"expected": "Grappes de feuilles nettes aux verts légèrement nuancés donnant aussitôt du volume."
+										}
+									],
+									"expectedResult": "Pinceau feuillage expressif et rapide.",
+									"tags": ["brush-preset", "fx-foliage-scatter", "foliage"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"],
+							"coverageRefs": {
+								"brushes": ["fx-foliage-scatter"]
+							}
+						},
+						{
+							"id": "FT-04.02.05.03",
+							"legacyId": "FT-4.2.5.3",
+							"title": "Pinceau : Stitched Ribbon (Ruban Continu Orienté)",
+							"summary": "Trace un ruban décoratif continu qui épouse les courbes et virages serrés sans jamais se retourner brusquement.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": ["src/lib/brush/defaultBrushes.ts", "src/lib/brush/strokeInput.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.05.03",
+									"legacyId": "BES-P4-020",
+									"asA": "designer",
+									"iWant": "tracer un ruban continu qui tourne proprement dans les boucles et virages serrés",
+									"soThat": "travailler sans cassure brutale",
+									"businessValue": "moyenne",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.05.03-01",
+									"given": "toile vierge",
+									"when": "choisir « Stitched Ribbon » et tracer un grand 8 puis un virage en épingle très serré",
+									"then": "le ruban suit la direction de la courbe en continu"
+								},
+								{
+									"id": "AC-04.02.05.03-02",
+									"given": "toile vierge",
+									"when": "choisir « Stitched Ribbon » et tracer un grand 8 puis un virage en épingle très serré",
+									"then": "dans un demi-tour serré en épingle, le ruban pivote en douceur sans pic de travers ni retournement brutal"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.05.03-01",
+									"legacyId": "TC-P4-020",
+									"title": "Essai pinceau « Stitched Ribbon » : boucle en 8 et virage serré en épingle",
+									"requirementIds": ["REQ-04.02.05.03"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile vierge."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Choisir « Stitched Ribbon » et tracer un grand 8 puis un virage en épingle très serré.",
+											"expected": "Le ruban reste lisse et continu tout au long des courbes sans cassure ni saut."
+										}
+									],
+									"expectedResult": "Ruban orienté fluide même dans les virages serrés.",
+									"tags": ["brush-preset", "fx-ribbon-chain", "ribbon"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"],
+							"coverageRefs": {
+								"brushes": ["fx-ribbon-chain"]
+							}
+						},
+						{
+							"id": "FT-04.02.05.04",
+							"legacyId": "FT-4.2.5.4",
+							"title": "Pinceau : Seafoam Spray Plume (Panache d'Écume & Embruns)",
+							"summary": "Peint un panache volumétrique d'écume, de nuages d'embruns et de micro-gouttelettes qui varie naturellement en taille et densité sous la pression du stylet.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": ["src/lib/brush/defaultBrushes.ts", "src/lib/brush/brushTextures.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.05.04",
+									"legacyId": "BES-P4-042",
+									"asA": "illustrateur",
+									"iWant": "disposer d'un pinceau d'embruns et de panaches atmosphériques prêt à l'emploi",
+									"soThat": "peindre en un geste des vagues, cascades, fumées ou poussières lumineuses",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.05.04-01",
+									"given": "toile ouverte sur fond sombre ou clair, pinceau « Seafoam Spray Plume » sélectionné",
+									"when": "tracer une grande vague en S en passant d'une pression très légère à appuyée puis légère",
+									"then": "le trait mêle brume volumétrique douce, écume à la base et micro-gouttelettes nettes sans répétition mécanique"
+								},
+								{
+									"id": "AC-04.02.05.04-02",
+									"given": "toile ouverte sur fond sombre ou clair, pinceau « Seafoam Spray Plume » sélectionné",
+									"when": "tracer une grande vague en S en passant d'une pression très légère à appuyée puis légère",
+									"then": "une pression légère pose une brume translucide, une pression appuyée déploie un panache dense"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.05.04-01",
+									"legacyId": "TC-P4-042",
+									"title": "Essai pinceau « Seafoam Spray Plume » : panache d'embruns et variation de pression",
+									"requirementIds": ["REQ-04.02.05.04"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Toile ouverte sur fond sombre ou clair, pinceau « Seafoam Spray Plume » sélectionné."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Tracer une grande vague en S en passant d'une pression très légère à appuyée puis légère.",
+											"expected": "Un panache organique mêlant brume douce et fines gouttelettes nettes s'étire sans répétition visible."
+										}
+									],
+									"expectedResult": "Panache d'embruns et de nuages expressif et crédible dès le premier trait.",
+									"automatedRef": "src/lib/__tests__/brush-engine-pro.test.ts",
+									"tags": ["brush-preset", "fx-spray-plume", "splash", "mist"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"],
+							"coverageRefs": {
+								"brushes": ["fx-spray-plume"]
+							}
+						},
+						{
+							"id": "FT-04.02.05.05",
+							"legacyId": "FT-4.2.5.5",
+							"title": "Pinceau : Mist & Foam Drift (Brume & Voile d'Écume)",
+							"summary": "Crée des poches de brume aériennes et une dentelle d'écume scintillante dont l'aplatissement répond en direct à la pression du stylet.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": ["src/lib/brush/defaultBrushes.ts", "src/lib/brush/brushTextures.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.05.05",
+									"legacyId": "BES-P4-043",
+									"asA": "illustrateur",
+									"iWant": "un pinceau de brume et d'écume qui s'affine en ruban horizontal à faible pression et s'ouvre en nuages aérés quand j'appuie davantage",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.05.05-01",
+									"given": "toile ouverte, pinceau « Mist & Foam Drift » sélectionné",
+									"when": "tracer deux passages : un très léger puis un second plus appuyé au centre",
+									"then": "à faible pression, le trait forme un fin voile d'écume horizontal ; à forte pression, il s'ouvre en poches de brume aérées et scintillantes"
+								},
+								{
+									"id": "AC-04.02.05.05-02",
+									"given": "toile ouverte, pinceau « Mist & Foam Drift » sélectionné",
+									"when": "tracer deux passages : un très léger puis un second plus appuyé au centre",
+									"then": "les espaces vides entre les poches évitent tout bloc opaque uniforme"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.05.05-01",
+									"legacyId": "TC-P4-043",
+									"title": "Essai pinceau « Mist & Foam Drift » : ruban fin léger vers brume aérée appuyée",
+									"requirementIds": ["REQ-04.02.05.05"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile ouverte, pinceau « Mist & Foam Drift » sélectionné."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Tracer deux passages : un très léger puis un second plus appuyé au centre.",
+											"expected": "Le passage léger dessine un ruban de brume fin et discret ; le passage appuyé déploie une brume volumineuse ponctuée de fines paillettes."
+										}
+									],
+									"expectedResult": "Contrôle expressif de la largeur de brume et d'écume par la pression.",
+									"automatedRef": "src/lib/__tests__/brush-engine-pro.test.ts",
+									"tags": ["brush-preset", "fx-mist-drift", "mist", "foam"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"],
+							"coverageRefs": {
+								"brushes": ["fx-mist-drift"]
+							}
+						},
+						{
+							"id": "FT-04.02.05.06",
+							"legacyId": "FT-4.2.5.6",
+							"title": "Pinceau : Cresting Wave Spray (Crête d'Éclaboussures Directionnelles)",
+							"summary": "Projette des éclaboussures liquides nettes et un voile d'eau déchiré qui suivent dynamiquement la direction du geste.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": ["src/lib/brush/defaultBrushes.ts", "src/lib/brush/brushTextures.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.05.06",
+									"legacyId": "BES-P4-044",
+									"asA": "illustrateur",
+									"iWant": "projeter des gerbes d'eau et de gouttes vives orientées dans le sens de mon coup de pinceau",
+									"soThat": "dynamiser une vague ou une scène d'action",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.05.06-01",
+									"given": "toile ouverte, pinceau « Cresting Wave Spray » sélectionné",
+									"when": "tracer deux courbes vives en arc de cercle dans des directions opposées",
+									"then": "les gerbes d'eau et gouttes suivent l'orientation du trait"
+								},
+								{
+									"id": "AC-04.02.05.06-02",
+									"given": "toile ouverte, pinceau « Cresting Wave Spray » sélectionné",
+									"when": "tracer deux courbes vives en arc de cercle dans des directions opposées",
+									"then": "le rendu mêle fines nappes liquides déchirées et grappes de gouttes nettes de tailles variées"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.05.06-01",
+									"legacyId": "TC-P4-044",
+									"title": "Essai pinceau « Cresting Wave Spray » : gerbe directionnelle et gouttes nettes",
+									"requirementIds": ["REQ-04.02.05.06"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile ouverte, pinceau « Cresting Wave Spray » sélectionné."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Tracer deux courbes vives en arc de cercle dans des directions opposées.",
+											"expected": "Les éclaboussures et gouttes s'orientent naturellement le long de chaque courbe avec un rythme organique."
+										}
+									],
+									"expectedResult": "Éclaboussures directionnelles nettes, vivantes et sans effet répétitif.",
+									"automatedRef": "src/lib/__tests__/brush-engine-pro.test.ts",
+									"tags": ["brush-preset", "fx-wave-crest", "splash", "droplets"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"],
+							"coverageRefs": {
+								"brushes": ["fx-wave-crest"]
+							}
+						}
+					]
+				},
+				{
+					"id": "TL-04.02.06",
+					"title": "Éditeur de Pinceaux (Brush Studio) & Import / Export .abr / .ilbr",
+					"kind": "modal",
+					"description": "Fenêtre complète de personnalisation avec zone d'essai en direct, réinitialisation, et partage de packs Photoshop (.abr) ou ImageLab (.ilbr).",
+					"sourceFiles": [
+						"src/components/studio/BrushStudioDialog.tsx",
+						"src/lib/brush/brushLibraryStore.ts",
+						"src/lib/brush/abrParser.ts",
+						"src/lib/brush/abrExporter.ts",
+						"src/components/studio/panels/BrushesPanel.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-04.02.06.01",
+							"legacyId": "FT-4.2.6.1",
+							"title": "Fenêtre Brush Studio : Zone d'essai en direct & Réinitialisation",
+							"summary": "Permet de modifier espacement, double pinceau, grain, humidité ou relief 3D en testant immédiatement dans la zone d'essai intégrée, et de revenir aux réglages d'origine en un clic.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/components/studio/BrushStudioDialog.tsx",
+								"src/lib/brush/brushLibraryStore.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.06.01",
+									"legacyId": "BES-P4-021",
+									"asA": "illustrateur",
+									"iWant": "ajuster les réglages d'un pinceau en le testant tout de suite sur un petit brouillon intégré, et pouvoir réinitialiser en un clic si besoin",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.06.01-01",
+									"given": "panneau Pinceaux ouvert dans Composer",
+									"when": "ouvrir Brush Studio, changer l'Espacement, activer Double Pinceau et augmenter le Grain, puis dessiner dans la zone d'essai",
+									"then": "modifier l'espacement, le double pinceau ou la profondeur du grain change aussitôt le tracé dans la zone d'essai sans toucher à mon dessin principal"
+								},
+								{
+									"id": "AC-04.02.06.01-02",
+									"given": "panneau Pinceaux ouvert dans Composer",
+									"when": "ouvrir Brush Studio, changer l'Espacement, activer Double Pinceau et augmenter le Grain, puis dessiner dans la zone d'essai",
+									"then": "cliquer sur Réinitialiser remet exactement les réglages d'usine du pinceau"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.06.01-01",
+									"legacyId": "TC-P4-021",
+									"title": "Éditeur Brush Studio : test en direct sur le brouillon et réinitialisation",
+									"requirementIds": ["REQ-04.02.06.01"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Panneau Pinceaux ouvert dans Composer."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir Brush Studio, changer l'Espacement, activer Double Pinceau et augmenter le Grain, puis dessiner dans la zone d'essai.",
+											"expected": "La zone d'essai reflète aussitôt chaque réglage sans rien modifier sur la toile du projet."
+										},
+										{
+											"step": 2,
+											"action": "Cliquer sur Réinitialiser (Reset) puis appuyer sur Échap pour fermer.",
+											"expected": "Tous les curseurs reviennent à leurs valeurs de départ."
+										}
+									],
+									"expectedResult": "Éditeur de pinceaux clair, réactif et sans risque d'abîmer un preset.",
+									"tags": ["brush-studio", "dialog", "scratchpad"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"],
+							"coverageRefs": {
+								"dialogs": ["BrushStudioDialog.tsx"]
+							}
+						},
+						{
+							"id": "FT-04.02.06.02",
+							"legacyId": "FT-4.2.6.2",
+							"title": "Import & Export de pinceaux Photoshop (.abr) + Fichier invalide",
+							"summary": "Exporte et importe des packs de pinceaux Photoshop (.abr) en conservant leurs pointes, et refuse proprement un fichier abîmé.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/brush/abrParser.ts",
+								"src/lib/brush/abrExporter.ts",
+								"src/lib/brush/brushLibraryStore.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.06.02",
+									"legacyId": "BES-P4-022",
+									"asA": "illustrateur ayant des pinceaux Photoshop (.abr)",
+									"iWant": "les importer/exporter facilement et qu'un fichier corrompu affiche une erreur propre",
+									"soThat": "travailler sans planter l'application",
+									"businessValue": "elevee",
+									"category": "ux-erreur",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.06.02-01",
+									"given": "panneau Pinceaux ouvert + un petit fichier texte renommé « faux.abr »",
+									"when": "exporter un pack .abr depuis le panneau Pinceaux, le réimporter puis peindre avec la brosse importée",
+									"then": "exporter puis réimporter un fichier .abr remet le pinceau dans la bibliothèque et permet de peindre avec"
+								},
+								{
+									"id": "AC-04.02.06.02-02",
+									"given": "panneau Pinceaux ouvert + un petit fichier texte renommé « faux.abr »",
+									"when": "exporter un pack .abr depuis le panneau Pinceaux, le réimporter puis peindre avec la brosse importée",
+									"then": "importer un fichier texte renommé en .abr affiche un message d'erreur clair sans bloquer les autres pinceaux"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.06.02-01",
+									"legacyId": "TC-P4-022",
+									"title": "Export puis réimport Photoshop (.abr) et rejet d'un fichier .abr abîmé",
+									"requirementIds": ["REQ-04.02.06.02"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Panneau Pinceaux ouvert + un petit fichier texte renommé « faux.abr »."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Exporter un pack .abr depuis le panneau Pinceaux, le réimporter puis peindre avec la brosse importée.",
+											"expected": "Le pinceau importé apparaît dans la liste avec sa texture et peint normalement."
+										},
+										{
+											"step": 2,
+											"action": "Tenter d'importer « faux.abr ».",
+											"expected": "Un message d'erreur clair s'affiche ; l'application reste stable et les autres pinceaux intacts."
+										}
+									],
+									"expectedResult": "Échange Photoshop .abr fiable et sécurisé.",
+									"tags": ["abr", "photoshop", "interop", "brushes"]
+								},
+								{
+									"id": "TC-04.02.06.02-02",
+									"title": "Import .abr : apparition immédiate dans le dossier Importés & rejet propre d’un fichier invalide",
+									"requirementIds": ["REQ-04.02.06.02"],
+									"type": "error",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"automatedRef": "src/lib/__tests__/abr-photoshop-parity.test.ts",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Panneau Pinceaux ouvert avec un vrai pack .abr (ex. Kyle ou WLOP) et un fichier texte renommé en faux.abr."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Importer le vrai pack .abr et observer le dossier « Imported .ABR » du panneau Pinceaux.",
+											"expected": "Les pinceaux importés apparaissent aussitôt dans la bibliothèque et peignent fidèlement sur la toile."
+										},
+										{
+											"step": 2,
+											"action": "Tenter d’importer le fichier texte renommé en faux.abr.",
+											"expected": "Une notification claire signale que le fichier n’est pas un pack de pinceaux valide ; la bibliothèque existante reste intacte."
+										}
+									],
+									"expectedResult": "Visibilité immédiate des pinceaux importés et rejet propre de tout fichier corrompu.",
+									"tags": ["brush", "abr", "error", "interop", "p1"]
+								}
+							],
+							"automatedTests": [
+								"src/lib/__tests__/brush-engine-pro.test.ts",
+								"src/lib/__tests__/abr-photoshop-parity.test.ts"
+							]
+						},
+						{
+							"id": "FT-04.02.06.03",
+							"legacyId": "FT-4.2.6.3",
+							"title": "Export & Import de pack natif ImageLab (.ilbr)",
+							"summary": "Partage des pinceaux personnalisés au format .ilbr en gardant 100 % des réglages avancés (relief 3D, grain, double pinceau, courbes).",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/brush/brushLibraryStore.ts",
+								"src/components/studio/panels/BrushesPanel.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.06.03",
+									"legacyId": "BES-P4-023",
+									"asA": "créateur partageant mes pinceaux sur mesure",
+									"iWant": "les exporter et réimporter en .ilbr",
+									"soThat": "travailler sans rien perdre de mes réglages de relief 3D ou de grain",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.06.03-01",
+									"given": "un pinceau dupliqué et personnalisé (avec relief 3D et grain)",
+									"when": "exporter le pinceau en .ilbr, supprimer la copie personnalisée, puis réimporter le fichier .ilbr",
+									"then": "exporter un pinceau personnalisé en .ilbr, le supprimer puis le réimporter restaure tous ses réglages à l'identique"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.06.03-01",
+									"legacyId": "TC-P4-023",
+									"title": "Export puis réimport d'un pack natif .ilbr avec tous ses réglages",
+									"requirementIds": ["REQ-04.02.06.03"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un pinceau dupliqué et personnalisé (avec relief 3D et grain)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Exporter le pinceau en .ilbr, supprimer la copie personnalisée, puis réimporter le fichier .ilbr.",
+											"expected": "Le pinceau réapparaît avec exactement son relief 3D, son grain et ses réglages."
+										}
+									],
+									"expectedResult": "Partage de pinceaux .ilbr sans aucune perte.",
+									"tags": ["ilbr", "interop", "brushes"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"]
+						}
+					]
+				},
+				{
+					"id": "TL-04.02.07",
+					"title": "Encre Vectorielle modifiable (Vector Ink)",
+					"kind": "tool",
+					"description": "Calque spécial d'encrage permettant d'épaissir/affiner un trait après coup, couper les dépassements aux croisements et changer de pinceau après dessin.",
+					"sourceFiles": [
+						"src/lib/brush/vectorStrokeEngine.ts",
+						"src/lib/brush/viewportBrushSession.ts",
+						"src/lib/container.ts"
+					],
+					"features": [
+						{
+							"id": "FT-04.02.07.01",
+							"legacyId": "FT-4.2.7.1",
+							"title": "Encre vectorielle : Épaissir ou affiner un trait après coup (Pinch Width)",
+							"summary": "Crée un calque « + Vec Ink » et permet d'épaissir (clic) ou d'affiner (Alt+Clic) un endroit précis d'un trait déjà dessiné.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/brush/vectorStrokeEngine.ts",
+								"src/lib/brush/viewportBrushSession.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.07.01",
+									"legacyId": "BES-P4-024",
+									"asA": "dessinateur BD",
+									"iWant": "ajuster localement l'épaisseur de mon encrage après l'avoir tracé",
+									"soThat": "travailler sans devoir redessiner toute la ligne",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.07.01-01",
+									"given": "cliquer sur « + Vec Ink » dans le panneau Pinceaux",
+									"when": "tracer une courbe au G-Pen, activer « Pinch Width », cliquer au milieu du trait puis faire Alt+Clic près d'une extrémité",
+									"then": "cliquer sur « + Vec Ink » crée un calque d'encre modifiable"
+								},
+								{
+									"id": "AC-04.02.07.01-02",
+									"given": "cliquer sur « + Vec Ink » dans le panneau Pinceaux",
+									"when": "tracer une courbe au G-Pen, activer « Pinch Width », cliquer au milieu du trait puis faire Alt+Clic près d'une extrémité",
+									"then": "en mode Pinch Width, cliquer un segment l'épaissit, Alt+Clic l'affine, et Ctrl+Z annule proprement"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.07.01-01",
+									"legacyId": "TC-P4-024",
+									"title": "Encre vectorielle : épaissir puis affiner un trait existant (Pinch Width)",
+									"requirementIds": ["REQ-04.02.07.01"],
+									"type": "nominal",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Cliquer sur « + Vec Ink » dans le panneau Pinceaux."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Tracer une courbe au G-Pen, activer « Pinch Width », cliquer au milieu du trait puis faire Alt+Clic près d'une extrémité.",
+											"expected": "Le milieu s'épaissit et l'extrémité s'affine en douceur tout en gardant l'aspect de la plume ; Ctrl+Z annule."
+										}
+									],
+									"expectedResult": "Retouche d'épaisseur post-tracé fluide et précise.",
+									"tags": ["vector-ink", "pinch-width", "lineart"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"]
+						},
+						{
+							"id": "FT-04.02.07.02",
+							"legacyId": "FT-4.2.7.2",
+							"title": "Encre vectorielle : Coupe nette des dépassements aux croisements",
+							"summary": "Supprime en un clic le bout de trait qui dépasse d'un croisement (façon Clip Studio Paint) sans toucher au reste du dessin.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/brush/vectorStrokeEngine.ts",
+								"src/lib/brush/viewportBrushSession.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.07.02",
+									"legacyId": "BES-P4-025",
+									"asA": "encreur",
+									"iWant": "effacer d'un seul clic la petite queue d'un trait qui dépasse après un croisement",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.07.02-01",
+									"given": "calque d'encre vectorielle actif avec deux traits qui se croisent en X",
+									"when": "activer la gomme d'intersection (Erase Intersect) et cliquer sur l'une des 4 queues qui dépassent du X",
+									"then": "tracer deux lignes en X puis cliquer sur une des 4 extrémités avec la gomme d'intersection coupe exactement jusqu'au croisement"
+								},
+								{
+									"id": "AC-04.02.07.02-02",
+									"given": "calque d'encre vectorielle actif avec deux traits qui se croisent en X",
+									"when": "activer la gomme d'intersection (Erase Intersect) et cliquer sur l'une des 4 queues qui dépassent du X",
+									"then": "les 3 autres branches du X restent totalement intactes"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.07.02-01",
+									"legacyId": "TC-P4-025",
+									"title": "Encre vectorielle : coupe automatique d'un dépassement jusqu'au croisement",
+									"requirementIds": ["REQ-04.02.07.02"],
+									"type": "nominal",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Calque d'encre vectorielle actif avec deux traits qui se croisent en X."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Activer la gomme d'intersection (Erase Intersect) et cliquer sur l'une des 4 queues qui dépassent du X.",
+											"expected": "Seule cette queue est coupée pile au point de croisement ; le reste du X ne bouge pas."
+										}
+									],
+									"expectedResult": "Nettoyage des croisements rapide et chirurgical.",
+									"tags": ["vector-ink", "erase-intersect"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"]
+						},
+						{
+							"id": "FT-04.02.07.03",
+							"legacyId": "FT-4.2.7.3",
+							"title": "Encre vectorielle : Changer de pinceau ou de couleur après coup & Sauvegarde .ilb",
+							"summary": "Remplace le style de pinceau ou la couleur d'un dessin déjà encré et conserve les traits modifiables après sauvegarde et réouverture .ilb.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": ["src/lib/brush/vectorStrokeEngine.ts", "src/lib/container.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-04.02.07.03",
+									"legacyId": "BES-P4-026",
+									"asA": "illustrateur",
+									"iWant": "changer la couleur ou transformer un encrage plume en fusain après coup, et retrouver mes traits modifiables quand je rouvre mon projet .ilb",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.02.07.03-01",
+									"given": "calque d'encre vectorielle contenant 2 traits dessinés au G-Pen noir",
+									"when": "changer la couleur en cuivre ou le style en Vine Charcoal, puis sauvegarder en .ilb et rouvrir le fichier",
+									"then": "changer la couleur ou le pinceau redessine aussitôt les traits existants avec le nouveau style"
+								},
+								{
+									"id": "AC-04.02.07.03-02",
+									"given": "calque d'encre vectorielle contenant 2 traits dessinés au G-Pen noir",
+									"when": "changer la couleur en cuivre ou le style en Vine Charcoal, puis sauvegarder en .ilb et rouvrir le fichier",
+									"then": "sauvegarder puis rouvrir le fichier .ilb conserve les traits toujours modifiables"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.02.07.03-01",
+									"legacyId": "TC-P4-026",
+									"title": "Encre vectorielle : changement de style après dessin et conservation en .ilb",
+									"requirementIds": ["REQ-04.02.07.03"],
+									"type": "persistence",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Calque d'encre vectorielle contenant 2 traits dessinés au G-Pen noir."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Changer la couleur en cuivre ou le style en Vine Charcoal, puis sauvegarder en .ilb et rouvrir le fichier.",
+											"expected": "Les traits adoptent immédiatement le nouveau style et restent modifiables (épaisseur / intersections) après réouverture."
+										}
+									],
+									"expectedResult": "Style modifiable à tout moment et intégralement conservé dans .ilb.",
+									"tags": ["vector-ink", "style-swap", "ilb"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/brush-engine-pro.test.ts"]
+						}
+					]
+				}
+			]
+		},
+		{
+			"id": "SM-04.03",
+			"title": "Dessin Vectoriel : Plume, Points d'ancrage, Formes, Pathfinder & Vectorisation",
+			"description": "Courbes nettes à la Plume (P), retouche des points et poignées (A), 7 formes géométriques (U), 4 opérations de combinaison Pathfinder et conversion d'image en vecteur.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-04.03.01",
+					"title": "Outil Plume & Courbure (P)",
+					"kind": "tool",
+					"description": "Trace des formes et courbes vectorielles nettes (angles vifs ou courbes lisses), contrainte à 45° et transformation du tracé en sélection.",
+					"sourceFiles": [
+						"src/lib/vectorPath.ts",
+						"src/components/studio/options/VectorPathOptions.tsx",
+						"src/components/studio/viewport/viewportPointerDown.ts"
+					],
+					"features": [
+						{
+							"id": "FT-04.03.01.01",
+							"legacyId": "FT-4.3.1.1",
+							"title": "Tracé à la Plume (P), Mode Courbure (Shift+P) & Tracé vers Sélection",
+							"summary": "Un clic pose un coin, cliquer-glisser crée une courbe, Shift aligne à 45°, cliquer le 1er point ferme la forme, et le tracé peut devenir une sélection.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["designer-vectoriel"],
+							"sourceFiles": [
+								"src/lib/vectorPath.ts",
+								"src/components/studio/options/VectorPathOptions.tsx",
+								"src/components/studio/viewport/viewportPointerDown.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.03.01.01",
+									"legacyId": "BES-P4-027",
+									"asA": "designer",
+									"iWant": "tracer des courbes précises à la Plume ou en mode Courbure automatique, fermer ma forme et la convertir en sélection si besoin",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.03.01.01-01",
+									"given": "toile vierge ouverte",
+									"when": "l'utilisateur exécute « Tracé à la Plume (P), Mode Courbure (Shift+P) & Tracé vers Sélection »",
+									"then": "clic = angle vif, clic-glisser = courbe, Shift = angle à 45°, clic sur le 1er point = forme fermée, double-clic = ligne ouverte"
+								},
+								{
+									"id": "AC-04.03.01.01-02",
+									"given": "toile vierge ouverte",
+									"when": "l'utilisateur exécute « Tracé à la Plume (P), Mode Courbure (Shift+P) & Tracé vers Sélection »",
+									"then": "shift+P active le mode Courbure (lissage automatique)"
+								},
+								{
+									"id": "AC-04.03.01.01-03",
+									"given": "toile vierge ouverte",
+									"when": "l'utilisateur exécute « Tracé à la Plume (P), Mode Courbure (Shift+P) & Tracé vers Sélection »",
+									"then": "cliquer sur « Tracé vers Sélection » transforme fidèlement la forme en sélection"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.03.01.01-01",
+									"legacyId": "TC-P4-027",
+									"title": "Plume (P), mode Courbure (Shift+P) et conversion du tracé en sélection",
+									"requirementIds": ["REQ-04.03.01.01"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile vierge ouverte."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Appuyer sur P, poser 4 points (dont 2 en cliquant-glissant pour faire des courbes et 1 avec Shift à 45°), puis cliquer le 1er point pour fermer.",
+											"expected": "Une forme vectorielle fermée apparaît avec fond et contour réglables."
+										},
+										{
+											"step": 2,
+											"action": "Essayer Shift+P (mode Courbure) pour tracer une vague fluide, puis cliquer sur « Tracé → Sélection ».",
+											"expected": "La courbe se lisse toute seule et les pointillés de sélection épousent exactement son contour."
+										}
+									],
+									"expectedResult": "Outil Plume précis en mode classique comme en mode Courbure.",
+									"tags": ["pen", "curvature", "bezier", "vector"]
+								}
+							],
+							"shortcuts": ["P / Shift+P"],
+							"automatedTests": ["src/lib/__tests__/toolrail-vector.test.ts"],
+							"coverageRefs": {
+								"tools": ["pen"]
+							}
+						}
+					],
+					"hotkey": "P / Shift+P"
+				},
+				{
+					"id": "TL-04.03.02",
+					"title": "Sélection Directe des points (A)",
+					"kind": "tool",
+					"description": "Ajuste chaque point et poignée d'une forme vectorielle, ajoute un point sur une courbe sans la déformer et change un angle en courbe.",
+					"sourceFiles": [
+						"src/lib/vectorPath.ts",
+						"src/components/studio/options/VectorPathOptions.tsx",
+						"src/components/studio/viewport/viewportPointerDown.ts"
+					],
+					"features": [
+						{
+							"id": "FT-04.03.02.01",
+							"legacyId": "FT-4.3.2.1",
+							"title": "Retouche des points & poignées (A), Ajout de point & Coin ↔ Courbe",
+							"summary": "Sélectionne un ou plusieurs points, déplace leurs poignées de courbure, insère un nouveau point sur un segment sans déformer la courbe et bascule coin ↔ lisse au double-clic.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["designer-vectoriel"],
+							"sourceFiles": [
+								"src/lib/vectorPath.ts",
+								"src/components/studio/options/VectorPathOptions.tsx",
+								"src/components/studio/viewport/viewportPointerDown.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.03.02.01",
+									"legacyId": "BES-P4-028",
+									"asA": "designer",
+									"iWant": "déplacer plusieurs points à la fois, ajuster les poignées, ajouter un point au milieu d'une courbe",
+									"soThat": "travailler sans la casser et convertir un coin en courbe douce",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.03.02.01-01",
+									"given": "une forme vectorielle fermée dessinée avec la Plume (P)",
+									"when": "appuyer sur A, encadrer 2 points pour les déplacer ensemble, puis tirer une poignée de courbure",
+									"then": "encadrer plusieurs points avec A les déplace ensemble ; tirer une poignée ajuste la courbe en direct"
+								},
+								{
+									"id": "AC-04.03.02.01-02",
+									"given": "une forme vectorielle fermée dessinée avec la Plume (P)",
+									"when": "appuyer sur A, encadrer 2 points pour les déplacer ensemble, puis tirer une poignée de courbure",
+									"then": "double-cliquer sur un segment ajoute un point sans changer la forme de la courbe"
+								},
+								{
+									"id": "AC-04.03.02.01-03",
+									"given": "une forme vectorielle fermée dessinée avec la Plume (P)",
+									"when": "appuyer sur A, encadrer 2 points pour les déplacer ensemble, puis tirer une poignée de courbure",
+									"then": "double-cliquer un point bascule entre angle pointu et courbe douce ; Suppr retire le point"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.03.02.01-01",
+									"legacyId": "TC-P4-028",
+									"title": "Sélection directe (A) : poignées, multi-points, ajout de point et bascule coin ↔ courbe",
+									"requirementIds": ["REQ-04.03.02.01"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Une forme vectorielle fermée dessinée avec la Plume (P)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Appuyer sur A, encadrer 2 points pour les déplacer ensemble, puis tirer une poignée de courbure.",
+											"expected": "Les 2 points bougent ensemble et la courbe se met à jour fluidement."
+										},
+										{
+											"step": 2,
+											"action": "Double-cliquer sur un segment courbe pour ajouter un point, puis double-cliquer sur un sommet pour basculer angle ↔ courbe douce.",
+											"expected": "Le point s'insère sans déformer la courbe ; la bascule angle ↔ courbe réagit aussitôt et s'annule par Ctrl+Z."
+										}
+									],
+									"expectedResult": "Retouche de courbes fluide et précise.",
+									"tags": ["direct-select", "bezier", "vector"]
+								}
+							],
+							"shortcuts": ["A"],
+							"automatedTests": ["src/lib/__tests__/toolrail-vector.test.ts"],
+							"coverageRefs": {
+								"tools": ["direct-select"]
+							}
+						}
+					],
+					"hotkey": "A"
+				},
+				{
+					"id": "TL-04.03.03",
+					"title": "Outil Formes géométriques (U)",
+					"kind": "tool",
+					"description": "7 formes prêtes à dessiner (Rectangle, Arrondi, Ellipse, Polygone, Étoile, Ligne, Flèche) en mode vectoriel ou peint directement en pixels.",
+					"sourceFiles": [
+						"src/lib/vectorShapes.ts",
+						"src/components/studio/options/ShapeOptions.tsx",
+						"src/components/studio/viewport/viewportPointerDown.ts"
+					],
+					"features": [
+						{
+							"id": "FT-04.03.03.01",
+							"legacyId": "FT-4.3.3.1",
+							"title": "7 Formes vectorielles (Rectangle, Arrondi, Ellipse, Polygone, Étoile, Ligne, Flèche)",
+							"summary": "Change de forme avec Shift+U, garde des proportions carrées/rondes avec Shift, crée une forme 180×180 au clic simple et accepte couleur unie, dégradé ou motif.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["designer-vectoriel"],
+							"sourceFiles": [
+								"src/lib/vectorShapes.ts",
+								"src/components/studio/options/ShapeOptions.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.03.03.01",
+									"legacyId": "BES-P4-029",
+									"asA": "graphiste",
+									"iWant": "dessiner facilement les 7 formes de base (dont flèches et étoiles) avec coins arrondis, nombre de côtés, contour et dégradé réglables",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.03.03.01-01",
+									"given": "toile vierge ouverte",
+									"when": "l'utilisateur exécute « 7 Formes vectorielles (Rectangle, Arrondi, Ellipse, Polygone, Étoile, Ligne, Flèche) »",
+									"then": "shift+U parcourt les 7 formes ; chacune reste nette à tout niveau de zoom"
+								},
+								{
+									"id": "AC-04.03.03.01-02",
+									"given": "toile vierge ouverte",
+									"when": "l'utilisateur exécute « 7 Formes vectorielles (Rectangle, Arrondi, Ellipse, Polygone, Étoile, Ligne, Flèche) »",
+									"then": "shift trace un carré ou un cercle parfait ; un simple clic sans glisser pose une forme 180×180 centrée"
+								},
+								{
+									"id": "AC-04.03.03.01-03",
+									"given": "toile vierge ouverte",
+									"when": "l'utilisateur exécute « 7 Formes vectorielles (Rectangle, Arrondi, Ellipse, Polygone, Étoile, Ligne, Flèche) »",
+									"then": "les options d'arrondi, nombre de branches, contour et dégradé s'appliquent en direct"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.03.03.01-01",
+									"legacyId": "TC-P4-029",
+									"title": "Essai des 7 formes (U), contrainte Shift, clic simple 180×180 et remplissage dégradé",
+									"requirementIds": ["REQ-04.03.03.01"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Toile vierge ouverte."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Appuyer sur U puis sur Shift+U pour dessiner chacune des 7 formes : Rectangle, Rectangle arrondi, Cercle (avec Shift), Polygone, Étoile, Ligne et Flèche.",
+											"expected": "Les 7 formes s'affichent proprement avec des contours nets et une pointe de flèche bien orientée."
+										},
+										{
+											"step": 2,
+											"action": "Activer l'option Dégradé dans la barre d'options et faire un simple clic sur la toile sans glisser.",
+											"expected": "Une forme 180×180 remplie d'un dégradé se crée au point cliqué."
+										}
+									],
+									"expectedResult": "Toutes les formes géométriques sont propres, nettes et réglables.",
+									"tags": ["shape", "primitives", "svg", "vector"]
+								}
+							],
+							"shortcuts": ["U / Shift+U"],
+							"automatedTests": ["src/lib/__tests__/toolrail-vector.test.ts"],
+							"coverageRefs": {
+								"tools": ["shape"]
+							}
+						},
+						{
+							"id": "FT-04.03.03.02",
+							"legacyId": "FT-4.3.3.2",
+							"title": "Formes en mode Pixels (Estampage direct sur un calque de peinture)",
+							"summary": "En choisissant le mode « Pixels », peint directement la forme sur le calque d'image actif sans créer de nouveau calque vectoriel et sans couper les bords.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/vectorShapes.ts",
+								"src/components/studio/options/ShapeOptions.tsx",
+								"src/components/studio/viewport/viewportPointerDown.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.03.03.02",
+									"legacyId": "BES-P4-030",
+									"asA": "peintre",
+									"iWant": "pouvoir estamper une forme directement sur mon calque d'image",
+									"soThat": "travailler sans multiplier les calques vectoriels",
+									"businessValue": "moyenne",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.03.03.02-01",
+									"given": "un calque d'image sélectionné dans Composer",
+									"when": "l'utilisateur exécute « Formes en mode Pixels (Estampage direct sur un calque de peinture) »",
+									"then": "en mode Pixels, tracer une forme la peint dans le calque sélectionné sans ajouter de nouveau calque"
+								},
+								{
+									"id": "AC-04.03.03.02-02",
+									"given": "un calque d'image sélectionné dans Composer",
+									"when": "l'utilisateur exécute « Formes en mode Pixels (Estampage direct sur un calque de peinture) »",
+									"then": "même si la forme déborde de la zone déjà peinte du calque, rien n'est coupé sur les bords"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.03.03.02-01",
+									"legacyId": "TC-P4-030",
+									"title": "Estampage d'une forme en mode Pixels sans couper les bords du calque",
+									"requirementIds": ["REQ-04.03.03.02"],
+									"type": "nominal",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un calque d'image sélectionné dans Composer."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Prendre l'outil Formes (U), passer en mode « Pixels » et tracer un cercle qui déborde légèrement la zone déjà peinte du calque, puis faire Ctrl+Z.",
+											"expected": "Le cercle s'ajoute complet sur le même calque sans être rogné, et Ctrl+Z l'annule en un coup."
+										}
+									],
+									"expectedResult": "Estampage direct en pixels propre et sans rognage.",
+									"tags": ["shape", "pixels-mode", "raster"]
+								}
+							],
+							"shortcuts": ["U / Shift+U"],
+							"automatedTests": ["src/lib/__tests__/toolrail-vector.test.ts"]
+						}
+					],
+					"hotkey": "U / Shift+U"
+				},
+				{
+					"id": "TL-04.03.04",
+					"title": "Combinaisons de Formes (Pathfinder — 4 opérations séparées)",
+					"kind": "engine",
+					"description": "Fusionner (Unite), Découper (Subtract), Garder le croisement (Intersect) et Évider le croisement (Exclude) testés un par un.",
+					"sourceFiles": [
+						"src/lib/vectorBoolean.ts",
+						"src/components/studio/options/VectorPathOptions.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-04.03.04.01",
+							"legacyId": "FT-4.3.4.1",
+							"title": "Pathfinder : Fusionner (Unite)",
+							"summary": "Réunit deux formes qui se chevauchent en une seule silhouette extérieure propre sans ligne intérieure.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["designer-vectoriel"],
+							"sourceFiles": [
+								"src/lib/vectorBoolean.ts",
+								"src/components/studio/options/VectorPathOptions.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.03.04.01",
+									"legacyId": "BES-P4-031",
+									"asA": "graphiste",
+									"iWant": "souder deux formes ensemble (Unite)",
+									"soThat": "obtenir un seul contour continu modifiable",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.03.04.01-01",
+									"given": "un cercle et un rectangle vectoriels qui se chevauchent",
+									"when": "sélectionner les 2 formes et cliquer sur Pathfinder > Unite",
+									"then": "sélectionner un cercle et un rectangle qui se chevauchent puis cliquer sur Unite produit une seule forme soudée sans couture interne"
+								},
+								{
+									"id": "AC-04.03.04.01-02",
+									"given": "un cercle et un rectangle vectoriels qui se chevauchent",
+									"when": "sélectionner les 2 formes et cliquer sur Pathfinder > Unite",
+									"then": "le résultat reste modifiable avec l'outil A et annulable par Ctrl+Z"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.03.04.01-01",
+									"legacyId": "TC-P4-031",
+									"title": "Pathfinder « Unite » : souder un cercle et un rectangle en une seule forme",
+									"requirementIds": ["REQ-04.03.04.01"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un cercle et un rectangle vectoriels qui se chevauchent."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Sélectionner les 2 formes et cliquer sur Pathfinder > Unite.",
+											"expected": "Un seul calque fusionné apparaît avec un contour extérieur propre et aucune ligne de séparation au milieu."
+										}
+									],
+									"expectedResult": "Fusion de formes propre et éditable.",
+									"tags": ["pathfinder", "unite", "boolean", "vector"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/toolrail-vector.test.ts"]
+						},
+						{
+							"id": "FT-04.03.04.02",
+							"legacyId": "FT-4.3.4.2",
+							"title": "Pathfinder : Découper / Soustraire (Subtract)",
+							"summary": "Retire la forme du dessus hors de la forme du dessous (permet par exemple de percer un trou au milieu d'un cercle).",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["designer-vectoriel"],
+							"sourceFiles": [
+								"src/lib/vectorBoolean.ts",
+								"src/components/studio/options/VectorPathOptions.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.03.04.02",
+									"legacyId": "BES-P4-032",
+									"asA": "iconographe",
+									"iWant": "découper une forme dans une autre (Subtract)",
+									"soThat": "créer des anneaux percés ou des encoches nettes",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.03.04.02-01",
+									"given": "un grand cercle et un petit cercle placé par-dessus au centre",
+									"when": "sélectionner les 2 cercles et cliquer sur Pathfinder > Subtract",
+									"then": "soustraire un petit cercle posé sur un grand cercle crée un anneau parfaitement percé au centre"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.03.04.02-01",
+									"legacyId": "TC-P4-032",
+									"title": "Pathfinder « Subtract » : percer un grand cercle avec un petit cercle",
+									"requirementIds": ["REQ-04.03.04.02"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un grand cercle et un petit cercle placé par-dessus au centre."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Sélectionner les 2 cercles et cliquer sur Pathfinder > Subtract.",
+											"expected": "Un anneau propre avec un trou transparent au centre est créé."
+										}
+									],
+									"expectedResult": "Découpe de formes précise y compris avec trous intérieurs.",
+									"tags": ["pathfinder", "subtract", "boolean", "vector"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/toolrail-vector.test.ts"]
+						},
+						{
+							"id": "FT-04.03.04.03",
+							"legacyId": "FT-4.3.4.3",
+							"title": "Pathfinder : Garder le croisement (Intersect)",
+							"summary": "Ne conserve que la partie commune où les deux formes se superposent.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["designer-vectoriel"],
+							"sourceFiles": [
+								"src/lib/vectorBoolean.ts",
+								"src/components/studio/options/VectorPathOptions.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.03.04.03",
+									"legacyId": "BES-P4-033",
+									"asA": "designer",
+									"iWant": "ne conserver que la zone de croisement de deux formes (Intersect)",
+									"soThat": "créer des lentilles ou pétales précis",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.03.04.03-01",
+									"given": "deux cercles vectoriels qui se croisent partiellement",
+									"when": "sélectionner les 2 cercles et cliquer sur Pathfinder > Intersect",
+									"then": "intersect sur deux cercles qui se croisent ne laisse qu'une forme de lentille symétrique nette"
+								},
+								{
+									"id": "AC-04.03.04.03-02",
+									"given": "deux cercles vectoriels qui se croisent partiellement",
+									"when": "sélectionner les 2 cercles et cliquer sur Pathfinder > Intersect",
+									"then": "si deux formes ne se touchent pas du tout, l'application gère le cas proprement sans planter"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.03.04.03-01",
+									"legacyId": "TC-P4-033",
+									"title": "Pathfinder « Intersect » : extraire la lentille commune à deux cercles",
+									"requirementIds": ["REQ-04.03.04.03"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Deux cercles vectoriels qui se croisent partiellement."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Sélectionner les 2 cercles et cliquer sur Pathfinder > Intersect.",
+											"expected": "Seule la zone de croisement centrale (en forme d'amande/lentille) subsiste."
+										}
+									],
+									"expectedResult": "Intersection géométrique exacte et sûre.",
+									"testData": [
+										"Variante à vérifier : Essayer avec deux formes qui ne se touchent pas : aucun plantage"
+									],
+									"tags": ["pathfinder", "intersect", "boolean", "vector"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/toolrail-vector.test.ts"]
+						},
+						{
+							"id": "FT-04.03.04.04",
+							"legacyId": "FT-4.3.4.4",
+							"title": "Pathfinder : Évider le croisement (Exclude)",
+							"summary": "Rend transparente uniquement la zone où les deux formes se superposent tout en conservant le reste des deux formes.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["designer-vectoriel"],
+							"sourceFiles": [
+								"src/lib/vectorBoolean.ts",
+								"src/components/studio/options/VectorPathOptions.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.03.04.04",
+									"legacyId": "BES-P4-034",
+									"asA": "designer",
+									"iWant": "évider uniquement la zone où deux formes se croisent (Exclude) tout en gardant leurs parties extérieures",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.03.04.04-01",
+									"given": "un cercle et un rectangle vectoriels qui se chevauchent",
+									"when": "sélectionner les 2 formes et cliquer sur Pathfinder > Exclude",
+									"then": "exclude entre un cercle et un rectangle qui se chevauchent laisse un trou transparent pile sur leur croisement"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.03.04.04-01",
+									"legacyId": "TC-P4-034",
+									"title": "Pathfinder « Exclude » : évider la zone superposée de deux formes",
+									"requirementIds": ["REQ-04.03.04.04"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un cercle et un rectangle vectoriels qui se chevauchent."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Sélectionner les 2 formes et cliquer sur Pathfinder > Exclude.",
+											"expected": "La zone commune devient transparente tandis que les deux parties extérieures restent visibles."
+										}
+									],
+									"expectedResult": "Évidement du croisement net et conforme.",
+									"tags": ["pathfinder", "exclude", "vector"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/toolrail-vector.test.ts"]
+						}
+					]
+				},
+				{
+					"id": "TL-04.03.05",
+					"title": "Vectorisation d'image (Image Trace)",
+					"kind": "engine",
+					"description": "Transforme automatiquement un logo ou dessin en pixels en un dessin vectoriel (SVG) agrandissable sans perte.",
+					"sourceFiles": ["src/lib/vectorTrace.ts", "src/components/studio/ConvertLayerDialog.tsx"],
+					"features": [
+						{
+							"id": "FT-04.03.05.01",
+							"legacyId": "FT-4.3.5.1",
+							"title": "Vectoriser une image (Nombre de couleurs, Lissage & Aperçu en direct)",
+							"summary": "Convertit un logo ou une illustration simple en formes vectorielles propres avec aperçu avant de valider.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["designer-vectoriel"],
+							"sourceFiles": [
+								"src/lib/vectorTrace.ts",
+								"src/components/studio/ConvertLayerDialog.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-04.03.05.01",
+									"legacyId": "BES-P4-035",
+									"asA": "graphiste",
+									"iWant": "transformer un logo en image normale en vrai dessin vectoriel net",
+									"soThat": "pouvoir l'agrandir à volonté sans pixelisation",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-04.03.05.01-01",
+									"given": "un calque image contenant un logo ou une icône bien contrastée",
+									"when": "faire clic droit sur le calque → Convertir le calque → Vecteur (Image Trace), choisir 4 couleurs, ajuster le lissage puis valider",
+									"then": "clic droit sur un calque d'image → Convertir → Vecteur ouvre les réglages (nombre de couleurs, lissage) avec aperçu immédiat"
+								},
+								{
+									"id": "AC-04.03.05.01-02",
+									"given": "un calque image contenant un logo ou une icône bien contrastée",
+									"when": "faire clic droit sur le calque → Convertir le calque → Vecteur (Image Trace), choisir 4 couleurs, ajuster le lissage puis valider",
+									"then": "après validation, zoomer à 400 % montre des courbes parfaitement nettes ; Ctrl+Z revient à l'image d'origine"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-04.03.05.01-01",
+									"legacyId": "TC-P4-035",
+									"title": "Vectorisation d'un logo en image vers un dessin vectoriel net à 400 %",
+									"requirementIds": ["REQ-04.03.05.01"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un calque image contenant un logo ou une icône bien contrastée."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Faire clic droit sur le calque → Convertir le calque → Vecteur (Image Trace), choisir 4 couleurs, ajuster le lissage puis valider.",
+											"expected": "L'aperçu montre des formes propres avant validation, puis un calque vectoriel est créé."
+										},
+										{
+											"step": 2,
+											"action": "Zoomer à 400 % sur le résultat puis tester Ctrl+Z.",
+											"expected": "Les bords restent parfaitement lisses sans pixels carrés à 400 %, et Ctrl+Z remet l'image d'origine."
+										}
+									],
+									"expectedResult": "Vectorisation d'image simple, propre et exploitable.",
+									"tags": ["image-trace", "vectorize", "svg"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/toolrail-vector.test.ts"]
+						}
+					]
+				}
+			]
+		}
+	]
+}

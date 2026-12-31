@@ -25,7 +25,7 @@ import {
 } from '../../../lib/brushGeometry'
 import type { CropAspectPreset } from '../../../lib/canvasCrop'
 import { ATELIER_GRADIENT_PRESETS } from '../../../lib/fillEngine'
-import { useT } from '../../../lib/i18n'
+import { useT, useTr } from '../../../lib/i18n'
 import { clampSelectionToCanvas, normalizeLassoSelection } from '../../../lib/selectionOps'
 import type {
 	Layer,
@@ -92,7 +92,8 @@ const TOOL_HELPER_TITLE: Record<ToolId, string> = {
 	'smart-select': 'Smart Selection',
 	crop: 'Crop & Expand',
 	'pixel-pencil': 'Pixel Pencil',
-	heal: 'Spot Heal & Clone',
+	heal: 'Heal & Retouch',
+	clone: 'Clone Stamp',
 	'tone-brush': 'Dodge, Burn & Sponge',
 	hand: 'View',
 	zoom: 'Zoom',
@@ -140,6 +141,7 @@ export function ToolQuickPopover({
 	onSwitchToLayerMenu,
 	onClose
 }: ToolQuickPopoverProps) {
+	const tr = useTr()
 	const t = useT()
 	const panelRef = useRef<HTMLDivElement>(null)
 
@@ -190,10 +192,15 @@ export function ToolQuickPopover({
 	const pixelMirrorX = useStudioStore((s) => s.pixelMirrorX)
 	const pixelGridVisible = useStudioStore((s) => s.pixelGridVisible)
 	const healMode = useStudioStore((s) => s.healMode)
+	const retouchSampleMode = useStudioStore((s) => s.retouchSampleMode)
+	const retouchBlendMode = useStudioStore((s) => s.retouchBlendMode)
+	const healDiffusion = useStudioStore((s) => s.healDiffusion)
 	const cloneAligned = useStudioStore((s) => s.cloneAligned)
+	const visualizeSpots = useStudioStore((s) => s.visualizeSpots)
 	const toneBrushMode = useStudioStore((s) => s.toneBrushMode)
 	const toneBrushRange = useStudioStore((s) => s.toneBrushRange)
 	const toneBrushStrength = useStudioStore((s) => s.toneBrushStrength)
+	const toneProtectTones = useStudioStore((s) => s.toneProtectTones)
 	const spongeSaturate = useStudioStore((s) => s.spongeSaturate)
 	const selectedNodeIds = useStudioStore((s) => s.selectedNodeIds)
 	const selectedLightId = useStudioStore((s) => s.selectedLightId)
@@ -222,6 +229,7 @@ export function ToolQuickPopover({
 	const setFillOptions = useStudioStore((s) => s.setFillOptions)
 	const updateLayerGradientSpec = useStudioStore((s) => s.updateLayerGradientSpec)
 	const setShapeOptions = useStudioStore((s) => s.setShapeOptions)
+	const recolorSelectedVectorTargets = useStudioStore((s) => s.recolorSelectedVectorTargets)
 	const setSelectedNodeIds = useStudioStore((s) => s.setSelectedNodeIds)
 	const updateVectorShapeSpec = useStudioStore((s) => s.updateVectorShapeSpec)
 	const updateVectorPathSpec = useStudioStore((s) => s.updateVectorPathSpec)
@@ -323,11 +331,11 @@ export function ToolQuickPopover({
 					<button
 						type="button"
 						onClick={onSwitchToLayerMenu}
-						title="Layer & Canvas actions"
+						title={tr('Layer & Canvas actions')}
 						className="text-ink-muted hover:text-ink hover:bg-hover flex h-5 items-center gap-1 rounded px-1.5 text-[10px]"
 					>
 						<Layers className="h-3 w-3" aria-hidden="true" />
-						<span>Layer</span>
+						<span>{tr('Layer')}</span>
 					</button>
 					<button
 						type="button"
@@ -350,7 +358,7 @@ export function ToolQuickPopover({
 							{brushIsDirty && (
 								<span
 									className="bg-accent inline-block h-1.5 w-1.5 shrink-0 rounded-full"
-									title="Modified"
+									title={tr('Modified')}
 								/>
 							)}
 						</div>
@@ -370,7 +378,7 @@ export function ToolQuickPopover({
 											smoothing: fresh.stabilization.strength
 										})
 									}}
-									title="Reset to saved preset"
+									title={tr('Reset to saved preset')}
 									className="text-ink-muted hover:text-ink hover:bg-hover rounded p-1"
 								>
 									<RotateCcw className="h-3 w-3" aria-hidden="true" />
@@ -385,7 +393,7 @@ export function ToolQuickPopover({
 								className="border-border-subtle bg-panel hover:bg-hover flex h-5 items-center gap-1 rounded border px-1.5 text-[10px] font-medium"
 							>
 								<SlidersHorizontal className="text-accent h-2.5 w-2.5" aria-hidden="true" />
-								<span>Studio</span>
+								<span>{tr('Studio')}</span>
 							</button>
 						</div>
 					</div>
@@ -564,7 +572,7 @@ export function ToolQuickPopover({
 							<button
 								type="button"
 								aria-pressed={sameBrushEraser}
-								title="Same-Brush Eraser (E)"
+								title={tr('Same-Brush Eraser (E)')}
 								onClick={() => setSameBrushEraser(!sameBrushEraser)}
 								className={`h-5 rounded border px-1.5 text-[9.5px] font-medium whitespace-nowrap ${
 									sameBrushEraser
@@ -572,7 +580,7 @@ export function ToolQuickPopover({
 										: 'border-border-subtle text-ink-muted hover:bg-hover'
 								}`}
 							>
-								Same-E
+								{tr('Same-E')}
 							</button>
 						</div>
 					)}
@@ -601,7 +609,7 @@ export function ToolQuickPopover({
 									onClick={() => setBrushTargetMode('auto')}
 									className="ds-segmented-btn h-6 flex-1 text-[10.5px]"
 								>
-									{isEditingMask ? 'Layer Mask' : 'Layer Pixels'}
+									{isEditingMask ? tr('Layer Mask') : tr('Layer Pixels')}
 								</button>
 								<button
 									type="button"
@@ -609,7 +617,7 @@ export function ToolQuickPopover({
 									onClick={() => setBrushTargetMode('ai-mask')}
 									className="ds-segmented-btn h-6 flex-1 text-[10.5px]"
 								>
-									AI Edit Mask
+									{tr('AI Edit Mask')}
 								</button>
 							</div>
 							{isEditingMask && selectedLayer && brushTargetMode === 'auto' ? (
@@ -623,7 +631,7 @@ export function ToolQuickPopover({
 											}
 											className="ds-segmented-btn h-6 px-2 text-[10.5px]"
 										>
-											Hide
+											{tr('Hide')}
 										</button>
 										<button
 											type="button"
@@ -633,7 +641,7 @@ export function ToolQuickPopover({
 											}
 											className="ds-segmented-btn h-6 px-2 text-[10.5px]"
 										>
-											Reveal
+											{tr('Reveal')}
 										</button>
 									</div>
 									<button
@@ -646,20 +654,20 @@ export function ToolQuickPopover({
 												: 'border-border-subtle hover:bg-hover'
 										}`}
 									>
-										Rubylith
+										{tr('Rubylith')}
 									</button>
 									<button
 										type="button"
 										onClick={() => invertLayerMask(selectedLayer.id)}
 										className="border-border-subtle hover:bg-hover h-6 rounded border px-2 text-[10.5px]"
 									>
-										Invert
+										{tr('Invert')}
 									</button>
 								</div>
 							) : (
 								<div className="flex items-center justify-between gap-2 pt-0.5">
 									<label htmlFor="quick-brush-color" className="flex items-center gap-1.5">
-										<span className="text-ink-muted">Color</span>
+										<span className="text-ink-muted">{tr('Color')}</span>
 										<input
 											id="quick-brush-color"
 											name="quickBrushColor"
@@ -679,11 +687,11 @@ export function ToolQuickPopover({
 											onChange={(e) => setBrush({ symmetry: e.target.value as SymmetryMode })}
 											className="bg-well border-border-subtle h-6 rounded border px-1.5 text-[10.5px]"
 										>
-											<option value="none">Off</option>
-											<option value="vertical">Vert</option>
-											<option value="horizontal">Horiz</option>
-											<option value="quad">Quad</option>
-											<option value="radial-6">6-Fold</option>
+											<option value="none">{tr('Off')}</option>
+											<option value="vertical">{tr('Vert')}</option>
+											<option value="horizontal">{tr('Horiz')}</option>
+											<option value="quad">{tr('Quad')}</option>
+											<option value="radial-6">{tr('6-Fold')}</option>
 										</select>
 									</label>
 								</div>
@@ -862,7 +870,7 @@ export function ToolQuickPopover({
 										onClick={() => setFillOptions({ drawMode: 'layer' })}
 										className="ds-segmented-btn h-6 px-2 text-[10.5px]"
 									>
-										Layer
+										{tr('Layer')}
 									</button>
 									<button
 										type="button"
@@ -870,7 +878,7 @@ export function ToolQuickPopover({
 										onClick={() => setFillOptions({ drawMode: 'pixels' })}
 										className="ds-segmented-btn h-6 px-2 text-[10.5px]"
 									>
-										Pixels
+										{tr('Pixels')}
 									</button>
 								</div>
 								<div className="flex items-center gap-2">
@@ -880,7 +888,7 @@ export function ToolQuickPopover({
 											checked={gradientReverse}
 											onChange={(e) => setFillOptions({ reverse: e.target.checked })}
 										/>
-										<span>Rev</span>
+										<span>{tr('Rev')}</span>
 									</label>
 									<label className="flex cursor-pointer items-center gap-1">
 										<input
@@ -888,7 +896,7 @@ export function ToolQuickPopover({
 											checked={gradientDither}
 											onChange={(e) => setFillOptions({ dither: e.target.checked })}
 										/>
-										<span>Dither</span>
+										<span>{tr('Dither')}</span>
 									</label>
 								</div>
 							</div>
@@ -926,7 +934,7 @@ export function ToolQuickPopover({
 										onClick={() => setFillOptions({ bucketSource: 'color' })}
 										className="ds-segmented-btn h-6 px-2 text-[10.5px]"
 									>
-										Color
+										{tr('Color')}
 									</button>
 									<button
 										type="button"
@@ -934,7 +942,7 @@ export function ToolQuickPopover({
 										onClick={() => setFillOptions({ bucketSource: 'pattern' })}
 										className="ds-segmented-btn h-6 px-2 text-[10.5px]"
 									>
-										Pattern
+										{tr('Pattern')}
 									</button>
 								</div>
 								<label className="flex cursor-pointer items-center gap-1">
@@ -943,7 +951,7 @@ export function ToolQuickPopover({
 										checked={fillBucketContiguous}
 										onChange={(e) => setFillOptions({ contiguous: e.target.checked })}
 									/>
-									<span>Contig.</span>
+									<span>{tr('Contig.')}</span>
 								</label>
 							</div>
 							<StudioSlider
@@ -1013,7 +1021,7 @@ export function ToolQuickPopover({
 								onClick={() => setShapeOptions({ drawMode: 'layer' })}
 								className="ds-segmented-btn h-6 px-2 text-[10.5px]"
 							>
-								Layer
+								{tr('Layer')}
 							</button>
 							<button
 								type="button"
@@ -1021,7 +1029,7 @@ export function ToolQuickPopover({
 								onClick={() => setShapeOptions({ drawMode: 'group' })}
 								className="ds-segmented-btn h-6 px-2 text-[10.5px]"
 							>
-								Group
+								{tr('Group')}
 							</button>
 							<button
 								type="button"
@@ -1029,15 +1037,15 @@ export function ToolQuickPopover({
 								onClick={() => setShapeOptions({ drawMode: 'pixels' })}
 								className="ds-segmented-btn h-6 px-2 text-[10.5px]"
 							>
-								Pixels
+								{tr('Pixels')}
 							</button>
 						</div>
 						<div className="flex items-center gap-2">
 							<label className="flex items-center gap-1">
-								<span className="text-ink-muted">Fill</span>
+								<span className="text-ink-muted">{tr('Fill')}</span>
 								<input
 									type="color"
-									aria-label="Shape fill"
+									aria-label={tr('Shape fill')}
 									value={
 										/^#[0-9a-f]{6}$/i.test(selectedLayer?.shapeSpec?.fillColor ?? '')
 											? selectedLayer!.shapeSpec!.fillColor
@@ -1053,10 +1061,10 @@ export function ToolQuickPopover({
 								/>
 							</label>
 							<label className="flex items-center gap-1">
-								<span className="text-ink-muted">Line</span>
+								<span className="text-ink-muted">{tr('Line')}</span>
 								<input
 									type="color"
-									aria-label="Shape stroke"
+									aria-label={tr('Shape stroke')}
 									value={
 										/^#[0-9a-f]{6}$/i.test(selectedLayer?.shapeSpec?.strokeColor ?? '')
 											? selectedLayer!.shapeSpec!.strokeColor
@@ -1104,7 +1112,7 @@ export function ToolQuickPopover({
 					{selectedLayer?.textStyle ? (
 						<>
 							<select
-								aria-label="Font family"
+								aria-label={tr('Font family')}
 								value={selectedLayer.textStyle.fontFamily}
 								onChange={(e) =>
 									updateTextStyle(selectedLayer.id, { fontFamily: e.target.value }, true)
@@ -1135,7 +1143,7 @@ export function ToolQuickPopover({
 							<div className="flex items-center justify-between gap-2">
 								<input
 									type="color"
-									aria-label="Text color"
+									aria-label={tr('Text color')}
 									value={selectedLayer.textStyle.color}
 									onChange={(e) =>
 										updateTextStyle(selectedLayer.id, { color: e.target.value }, false)
@@ -1194,7 +1202,7 @@ export function ToolQuickPopover({
 							}}
 							className="border-border-subtle hover:bg-hover h-7 w-full rounded border font-medium"
 						>
-							+ Add Text Layer
+							{tr('+ Add Text Layer')}
 						</button>
 					)}
 				</div>
@@ -1215,13 +1223,13 @@ export function ToolQuickPopover({
 											onClick={() => updateLight(selectedLight.id, { kind: lt }, true)}
 											className="ds-segmented-btn h-6 flex-1 text-[10.5px] capitalize"
 										>
-											{lt === 'directional' ? 'Dir' : lt}
+											{lt === 'directional' ? tr('Dir') : lt}
 										</button>
 									))}
 								</div>
 								<input
 									type="color"
-									aria-label="Light color"
+									aria-label={tr('Light color')}
 									value={selectedLight.color}
 									onChange={(e) => updateLight(selectedLight.id, { color: e.target.value }, false)}
 									className="h-5 w-6 cursor-pointer rounded border-0 bg-transparent"
@@ -1273,7 +1281,7 @@ export function ToolQuickPopover({
 						}}
 						className="border-border-subtle hover:bg-hover h-6 w-full rounded border font-medium"
 					>
-						+ Add 3D Light
+						{tr('+ Add 3D Light')}
 					</button>
 				</div>
 			)}
@@ -1307,7 +1315,7 @@ export function ToolQuickPopover({
 							}}
 							className="ds-btn-primary h-6 flex-1 rounded text-[11px] font-medium"
 						>
-							Apply Crop
+							{tr('Apply Crop')}
 						</button>
 						<button
 							type="button"
@@ -1317,7 +1325,7 @@ export function ToolQuickPopover({
 							}}
 							className="border-border-subtle hover:bg-hover h-6 flex-1 rounded border text-[11px]"
 						>
-							Cancel
+							{tr('Cancel')}
 						</button>
 					</div>
 				</div>
@@ -1435,14 +1443,14 @@ export function ToolQuickPopover({
 					return (
 						<div className="flex flex-col gap-2">
 							{/* Shape (Fill+Stroke) vs Path Only (Tracé — cancels drawing options) */}
-							<div className="ds-segmented w-full" role="group" aria-label="Pen output mode">
+							<div className="ds-segmented w-full" role="group" aria-label={tr('Pen output mode')}>
 								<button
 									type="button"
 									aria-pressed={effectiveMode === 'shape'}
 									onClick={() => toggleOutputMode('shape')}
 									className="ds-segmented-btn h-6 flex-1 text-[10.5px]"
 								>
-									Shape (Draw)
+									{tr('Shape (Draw)')}
 								</button>
 								<button
 									type="button"
@@ -1450,7 +1458,7 @@ export function ToolQuickPopover({
 									onClick={() => toggleOutputMode('path')}
 									className="ds-segmented-btn h-6 flex-1 text-[10.5px]"
 								>
-									Path Only
+									{tr('Path Only')}
 								</button>
 							</div>
 
@@ -1463,23 +1471,23 @@ export function ToolQuickPopover({
 											onClick={() => void makeSelectionOp('replace')}
 											className="ds-btn-primary h-6 flex-1 rounded px-2 text-[10.5px] font-medium"
 										>
-											Make Selection
+											{tr('Make Selection')}
 										</button>
 										<button
 											type="button"
-											title="Add path to current selection"
+											title={tr('Add path to current selection')}
 											onClick={() => void makeSelectionOp('add')}
 											className="border-border-subtle hover:bg-hover h-6 rounded border px-1.5 text-[10px] font-medium"
 										>
-											+Sel
+											{tr('+Sel')}
 										</button>
 										<button
 											type="button"
-											title="Subtract path from current selection"
+											title={tr('Subtract path from current selection')}
 											onClick={() => void makeSelectionOp('subtract')}
 											className="border-border-subtle hover:bg-hover h-6 rounded border px-1.5 text-[10px] font-medium"
 										>
-											−Sel
+											{tr('−Sel')}
 										</button>
 									</div>
 
@@ -1487,10 +1495,10 @@ export function ToolQuickPopover({
 										<button
 											type="button"
 											onClick={() => void maskLayerBelow()}
-											title="Create non-destructive opacity mask on layer below"
+											title={tr('Create non-destructive opacity mask on layer below')}
 											className="border-border-subtle hover:bg-hover h-6 rounded border px-1 text-[10px] font-medium"
 										>
-											Mask Below
+											{tr('Mask Below')}
 										</button>
 										<button
 											type="button"
@@ -1503,10 +1511,10 @@ export function ToolQuickPopover({
 												)
 												onClose()
 											}}
-											title="Fill path interior with active fill color"
+											title={tr('Fill path interior with active fill color')}
 											className="border-border-subtle hover:bg-hover h-6 rounded border px-1 text-[10px]"
 										>
-											Fill Path
+											{tr('Fill Path')}
 										</button>
 										<button
 											type="button"
@@ -1522,10 +1530,10 @@ export function ToolQuickPopover({
 												)
 												onClose()
 											}}
-											title="Stroke path with active stroke color & width"
+											title={tr('Stroke path with active stroke color & width')}
 											className="border-border-subtle hover:bg-hover h-6 rounded border px-1 text-[10px]"
 										>
-											Stroke Path
+											{tr('Stroke Path')}
 										</button>
 									</div>
 
@@ -1534,7 +1542,7 @@ export function ToolQuickPopover({
 											htmlFor="quick-path-feather"
 											className="text-ink-muted flex items-center gap-1.5 text-[10px]"
 										>
-											<span>Feather</span>
+											<span>{tr('Feather')}</span>
 											<input
 												id="quick-path-feather"
 												name="quickPathFeather"
@@ -1554,10 +1562,10 @@ export function ToolQuickPopover({
 												deleteLayers([selectedLayer.id])
 												onClose()
 											}}
-											title="Delete vector path layer"
+											title={tr('Delete vector path layer')}
 											className="border-border-subtle hover:bg-hover text-danger h-5 rounded border px-1.5 text-[10px]"
 										>
-											Delete Path
+											{tr('Delete Path')}
 										</button>
 									</div>
 								</div>
@@ -1618,7 +1626,7 @@ export function ToolQuickPopover({
 											}
 											className="border-border-subtle hover:bg-hover h-6 rounded border px-1 text-[10px]"
 										>
-											Sharp (0)
+											{tr('Sharp (0)')}
 										</button>
 										<button
 											type="button"
@@ -1639,7 +1647,7 @@ export function ToolQuickPopover({
 											}
 											className="border-border-subtle hover:bg-hover h-6 rounded border px-1 text-[10px]"
 										>
-											Equalize
+											{tr('Equalize')}
 										</button>
 										<button
 											type="button"
@@ -1651,7 +1659,7 @@ export function ToolQuickPopover({
 											}
 											className="border-border-subtle hover:bg-hover h-6 rounded border px-1 text-[10px]"
 										>
-											Auto-Smooth
+											{tr('Auto-Smooth')}
 										</button>
 									</div>
 								</div>
@@ -1676,7 +1684,7 @@ export function ToolQuickPopover({
 										}
 										className="border-border-subtle hover:bg-hover h-6 rounded border px-1 text-[10px]"
 									>
-										{allClosed ? 'Open' : 'Close'}
+										{allClosed ? tr('Open') : tr('Close')}
 									</button>
 									<button
 										type="button"
@@ -1688,7 +1696,7 @@ export function ToolQuickPopover({
 										}
 										className="border-border-subtle hover:bg-hover h-6 rounded border px-1 text-[10px]"
 									>
-										Subdiv
+										{tr('Subdiv')}
 									</button>
 									<button
 										type="button"
@@ -1702,7 +1710,7 @@ export function ToolQuickPopover({
 										}
 										className="border-border-subtle hover:bg-hover h-6 rounded border px-1 text-[10px] disabled:opacity-40"
 									>
-										Break
+										{tr('Break')}
 									</button>
 									<button
 										type="button"
@@ -1719,7 +1727,7 @@ export function ToolQuickPopover({
 										}}
 										className="border-border-subtle hover:bg-hover h-6 rounded border px-1 text-[10px]"
 									>
-										Join
+										{tr('Join')}
 									</button>
 								</div>
 							)}
@@ -1749,12 +1757,12 @@ export function ToolQuickPopover({
 								<div className="border-border-subtle flex flex-col gap-1.5 border-t pt-1.5">
 									<div className="flex items-center justify-between gap-2">
 										<label htmlFor="quick-path-fill" className="flex items-center gap-1.5">
-											<span className="text-ink-muted">Fill</span>
+											<span className="text-ink-muted">{tr('Fill')}</span>
 											<input
 												id="quick-path-fill"
 												name="quickPathFill"
 												type="color"
-												aria-label="Path fill"
+												aria-label={tr('Path fill')}
 												value={
 													/^#[0-9a-f]{6}$/i.test(selectedLayer?.shapeSpec?.fillColor ?? '')
 														? selectedLayer!.shapeSpec!.fillColor
@@ -1774,12 +1782,12 @@ export function ToolQuickPopover({
 											/>
 										</label>
 										<label htmlFor="quick-path-stroke" className="flex items-center gap-1.5">
-											<span className="text-ink-muted">Stroke</span>
+											<span className="text-ink-muted">{tr('Stroke')}</span>
 											<input
 												id="quick-path-stroke"
 												name="quickPathStroke"
 												type="color"
-												aria-label="Path stroke"
+												aria-label={tr('Path stroke')}
 												value={
 													/^#[0-9a-f]{6}$/i.test(selectedLayer?.shapeSpec?.strokeColor ?? '')
 														? selectedLayer!.shapeSpec!.strokeColor
@@ -1829,7 +1837,7 @@ export function ToolQuickPopover({
 									}}
 									className="border-border-subtle hover:bg-hover h-6 rounded border text-[10.5px] font-medium"
 								>
-									Convert Shape to Bezier Path
+									{tr('Convert Shape to Bezier Path')}
 								</button>
 							)}
 
@@ -1858,7 +1866,7 @@ export function ToolQuickPopover({
 			{(activeTool === 'hand' || activeTool === 'zoom') && (
 				<div className="flex flex-col gap-2">
 					<div className="flex items-center justify-between text-[11px]">
-						<span className="text-ink-muted">Zoom</span>
+						<span className="text-ink-muted">{tr('Zoom')}</span>
 						<span className="font-mono-num font-medium">{Math.round(zoom * 100)}%</span>
 					</div>
 					<div className="grid grid-cols-4 gap-1">
@@ -1870,7 +1878,7 @@ export function ToolQuickPopover({
 							}}
 							className="border-border-subtle hover:bg-hover h-6 rounded border"
 						>
-							Fit
+							{tr('Fit')}
 						</button>
 						<button
 							type="button"
@@ -1918,7 +1926,7 @@ export function ToolQuickPopover({
 								onClick={() => setPixelPencilOptions({ size: sz })}
 								className="ds-segmented-btn h-6 flex-1 text-[10.5px]"
 							>
-								{sz === 1 ? '1×1 px' : '2×2 px'}
+								{sz === 1 ? tr('1×1 px') : tr('2×2 px')}
 							</button>
 						))}
 					</div>
@@ -1929,7 +1937,7 @@ export function ToolQuickPopover({
 								checked={pixelPerfectMode}
 								onChange={(e) => setPixelPencilOptions({ pixelPerfect: e.target.checked })}
 							/>
-							<span>Pixel-Perfect</span>
+							<span>{tr('Pixel-Perfect')}</span>
 						</label>
 						<label className="flex cursor-pointer items-center gap-1.5">
 							<input
@@ -1937,7 +1945,7 @@ export function ToolQuickPopover({
 								checked={pixelMirrorX}
 								onChange={(e) => setPixelPencilOptions({ mirrorX: e.target.checked })}
 							/>
-							<span>Mirror-X</span>
+							<span>{tr('Mirror-X')}</span>
 						</label>
 						<label className="flex cursor-pointer items-center gap-1.5">
 							<input
@@ -1945,11 +1953,11 @@ export function ToolQuickPopover({
 								checked={pixelGridVisible}
 								onChange={(e) => setPixelPencilOptions({ gridVisible: e.target.checked })}
 							/>
-							<span>Grid</span>
+							<span>{tr('Grid')}</span>
 						</label>
 					</div>
 					<label className="flex items-center justify-between">
-						<span className="text-ink-muted">Pixel Color</span>
+						<span className="text-ink-muted">{tr('Pixel Color')}</span>
 						<input
 							type="color"
 							aria-label={t('brushColor')}
@@ -1961,21 +1969,23 @@ export function ToolQuickPopover({
 				</div>
 			)}
 
-			{activeTool === 'heal' && (
+			{(activeTool === 'heal' || activeTool === 'clone') && (
 				<div className="flex flex-col gap-2">
-					<div className="ds-segmented w-full">
-						{HEAL_MODES.map((m) => (
-							<button
-								key={m.id}
-								type="button"
-								aria-pressed={healMode === m.id}
-								onClick={() => setRetouchOptions({ healMode: m.id })}
-								className="ds-segmented-btn h-6 flex-1 text-[10.5px]"
-							>
-								{m.short}
-							</button>
-						))}
-					</div>
+					{activeTool === 'heal' && (
+						<div className="ds-segmented w-full">
+							{HEAL_MODES.map((m) => (
+								<button
+									key={m.id}
+									type="button"
+									aria-pressed={healMode === m.id}
+									onClick={() => setRetouchOptions({ healMode: m.id })}
+									className="ds-segmented-btn h-6 flex-1 text-[10.5px]"
+								>
+									{tr(m.short)}
+								</button>
+							))}
+						</div>
+					)}
 					<StudioSlider
 						label={t('brushSize')}
 						value={brushSize}
@@ -2004,16 +2014,70 @@ export function ToolQuickPopover({
 						labelClassName="text-ink-muted w-16 shrink-0"
 						readoutClassName="font-mono-num w-12 shrink-0 text-right"
 					/>
-					{healMode === 'clone' && (
+					<div className="grid grid-cols-2 gap-1.5">
+						<select
+							aria-label={tr('Retouch sample layers')}
+							value={retouchSampleMode}
+							onChange={(e) =>
+								setRetouchOptions({
+									retouchSampleMode: e.target
+										.value as import('../../../lib/types').RetouchSampleMode
+								})
+							}
+							className="ds-select h-6 px-1.5 text-[10.5px]"
+						>
+							<option value="current">{tr('Current')}</option>
+							<option value="current-and-below">{tr('Below')}</option>
+							<option value="all">{tr('All')}</option>
+						</select>
+						<select
+							aria-label={tr('Retouch blend mode')}
+							value={retouchBlendMode}
+							onChange={(e) =>
+								setRetouchOptions({
+									retouchBlendMode: e.target.value as import('../../../lib/types').RetouchBlendMode
+								})
+							}
+							className="ds-select h-6 px-1.5 text-[10.5px]"
+						>
+							<option value="normal">{tr('Normal')}</option>
+							<option value="replace">{tr('Replace')}</option>
+							<option value="lighten">{tr('Lighten')}</option>
+							<option value="darken">{tr('Darken')}</option>
+						</select>
+					</div>
+					{activeTool === 'heal' && (
+						<StudioSlider
+							label={tr('Diffusion')}
+							value={healDiffusion}
+							defaultValue={4}
+							min={1}
+							max={7}
+							step={1}
+							decimals={0}
+							onChange={(v) => setRetouchOptions({ healDiffusion: v })}
+							labelClassName="text-ink-muted w-16 shrink-0"
+							readoutClassName="font-mono-num w-12 shrink-0 text-right"
+						/>
+					)}
+					{(activeTool === 'clone' || healMode === 'heal-brush') && (
 						<label className="flex cursor-pointer items-center gap-1.5">
 							<input
 								type="checkbox"
 								checked={cloneAligned}
 								onChange={(e) => setRetouchOptions({ cloneAligned: e.target.checked })}
 							/>
-							<span>Aligned offset (Alt+Click source)</span>
+							<span>{tr('Aligned offset (Alt+Click source)')}</span>
 						</label>
 					)}
+					<label className="flex cursor-pointer items-center gap-1.5">
+						<input
+							type="checkbox"
+							checked={visualizeSpots.enabled}
+							onChange={(e) => setRetouchOptions({ visualizeSpots: { enabled: e.target.checked } })}
+						/>
+						<span>{tr('Visualize Spots')}</span>
+					</label>
 				</div>
 			)}
 
@@ -2054,7 +2118,7 @@ export function ToolQuickPopover({
 								onClick={() => setRetouchOptions({ spongeSaturate: false })}
 								className="ds-segmented-btn h-6 flex-1 text-[10.5px]"
 							>
-								Desaturate
+								{tr('Desaturate')}
 							</button>
 							<button
 								type="button"
@@ -2062,7 +2126,7 @@ export function ToolQuickPopover({
 								onClick={() => setRetouchOptions({ spongeSaturate: true })}
 								className="ds-segmented-btn h-6 flex-1 text-[10.5px]"
 							>
-								Saturate
+								{tr('Saturate')}
 							</button>
 						</div>
 					)}
@@ -2081,7 +2145,7 @@ export function ToolQuickPopover({
 						readoutClassName="font-mono-num w-12 shrink-0 text-right"
 					/>
 					<StudioSlider
-						label="Exposure"
+						label={t('exposure')}
 						value={toneBrushStrength}
 						defaultValue={0.25}
 						min={0.02}
@@ -2094,6 +2158,16 @@ export function ToolQuickPopover({
 						labelClassName="text-ink-muted w-16 shrink-0"
 						readoutClassName="font-mono-num w-12 shrink-0 text-right"
 					/>
+					{toneBrushMode !== 'sponge' && (
+						<label className="flex cursor-pointer items-center gap-1.5">
+							<input
+								type="checkbox"
+								checked={toneProtectTones}
+								onChange={(e) => setRetouchOptions({ toneProtectTones: e.target.checked })}
+							/>
+							<span>{tr('Protect Tones')}</span>
+						</label>
+					)}
 				</div>
 			)}
 
@@ -2118,7 +2192,7 @@ export function ToolQuickPopover({
 							className="border-border-subtle hover:bg-hover flex h-6 items-center gap-1 rounded border px-2"
 						>
 							<Copy className="h-3 w-3" aria-hidden="true" />
-							<span>Copy</span>
+							<span>{tr('Copy')}</span>
 						</button>
 					</div>
 					<div className="flex gap-1.5">
@@ -2130,17 +2204,20 @@ export function ToolQuickPopover({
 							}}
 							className="border-border-subtle hover:bg-hover h-6 flex-1 rounded border"
 						>
-							To Brush
+							{tr('To Brush')}
 						</button>
 						<button
 							type="button"
 							onClick={() => {
-								if (eyedropperHex) setShapeOptions({ fill: eyedropperHex })
+								if (eyedropperHex) {
+									setShapeOptions({ fill: eyedropperHex })
+									recolorSelectedVectorTargets(eyedropperHex, 'fill', true)
+								}
 								onClose()
 							}}
 							className="border-border-subtle hover:bg-hover h-6 flex-1 rounded border"
 						>
-							To Shape
+							{tr('To Shape')}
 						</button>
 					</div>
 				</div>

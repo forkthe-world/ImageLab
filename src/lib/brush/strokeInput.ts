@@ -48,16 +48,22 @@ export function pointerEventToRawSample(
 	y: number,
 	e: {
 		pressure?: number
+		buttons?: number
 		tiltX?: number
 		tiltY?: number
 		twist?: number
 		pointerType?: string
 		timeStamp?: number
 	},
-	calibration: GlobalStylusCalibration
+	calibration: GlobalStylusCalibration,
+	isActiveStroke = false
 ): RawPointerSample {
 	const pType = e.pointerType ?? 'mouse'
-	const rawP = typeof e.pressure === 'number' ? e.pressure : pType === 'pen' ? 0.5 : 1
+	let rawP = typeof e.pressure === 'number' ? e.pressure : pType === 'pen' ? 0.5 : 1
+	// Guard Windows Ink / Chrome coalesced PointerEvent quirk where active pen contact emits pressure=0
+	if (pType === 'pen' && rawP === 0 && (isActiveStroke || (e.buttons ?? 0) > 0)) {
+		rawP = Math.max(0.025, calibration.deadZone + 0.015)
+	}
 	const pressure = applyGlobalStylusPressure(rawP, pType, calibration)
 	const tx = e.tiltX ?? 0
 	const ty = e.tiltY ?? 0
@@ -86,19 +92,6 @@ function lerpAngle(a: number, b: number, t: number): number {
 	while (diff > Math.PI) diff -= Math.PI * 2
 	while (diff < -Math.PI) diff += Math.PI * 2
 	return a + diff * t
-}
-
-/** Evaluates a tension-damped Catmull-Rom spline scalar at `t in [0, 1]`. */
-function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
-	const t2 = t * t
-	const t3 = t2 * t
-	return (
-		0.5 *
-		(2 * p1 +
-			(-p0 + p2) * t +
-			(2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
-			(-p0 + 3 * p1 - 3 * p2 + p3) * t3)
-	)
 }
 
 /**
@@ -154,6 +147,8 @@ export class StrokeInputStream {
 	private lastDirection = 0
 	private hasDirection = false
 	private lastVelocity = 0
+	private dwellAccum = 0
+	private lastPenPressure = 0.35
 	private pendingStart: StabilizerPoint | null = null
 	public activeTether: { fromX: number; fromY: number; toX: number; toY: number } | null = null
 
@@ -175,6 +170,8 @@ export class StrokeInputStream {
 		this.lastDirection = 0
 		this.hasDirection = false
 		this.lastVelocity = 0
+		this.dwellAccum = 0
+		this.lastPenPressure = 0.35
 		this.pendingStart = null
 		this.activeTether = null
 	}
@@ -238,7 +235,14 @@ export class StrokeInputStream {
 		if (this.carryDist > 0.25) {
 			this.totalDist += this.carryDist
 			this.carryDist = 0
-			return [this.makeDab(last, this.lastDirection, this.lastVelocity, baseSize)]
+			// Terminal stroke-end bead boost so releasing a wet brush pools richly at the end
+			this.dwellAccum = Math.min(1, Math.max(this.dwellAccum, 0.85))
+			return [this.makeDab(last, this.lastDirection, this.lastVelocity * 0.25, baseSize)]
+		}
+		if (this.dabIndex > 0) {
+			// Even when carryDist was tiny, deposit a gentle terminal bead at pen-up for watercolor pooling
+			this.dwellAccum = 1
+			return [this.makeDab(last, this.lastDirection, 0.04, baseSize)]
 		}
 		return []
 	}
@@ -251,10 +255,19 @@ export class StrokeInputStream {
 	 */
 	private stabilize(sample: RawPointerSample, isStart: boolean): StabilizerPoint {
 		const s = clamp01(this.stab.strength)
+		// Guard sporadic Windows Ink coalesced zero-pressure drops mid-stroke
+		let guardedPressure = sample.pressure
+		if (sample.pointerType === 'pen') {
+			if (guardedPressure <= 0.002 && !isStart) {
+				guardedPressure = this.lastPenPressure
+			} else if (guardedPressure > 0.002) {
+				this.lastPenPressure = guardedPressure
+			}
+		}
 		const basePt: StabilizerPoint = {
 			x: sample.x,
 			y: sample.y,
-			pressure: sample.pressure,
+			pressure: guardedPressure,
 			tilt: sample.tilt,
 			azimuth: sample.azimuth,
 			barrel: sample.barrel,
@@ -379,7 +392,11 @@ export class StrokeInputStream {
 
 		const chordDist = Math.hypot(p2.x - p1.x, p2.y - p1.y)
 		const subSteps = Math.max(2, Math.min(24, Math.ceil(chordDist / 2.5)))
-		const stepDist = Math.max(baseSize <= 4 ? 0.5 : 0.75, baseSize * Math.max(0.02, spacingRatio))
+		const segPressureScale = Math.max(0.32, Math.min(1, (p1.pressure + p2.pressure) * 0.5))
+		const stepDist = Math.max(
+			baseSize <= 4 ? 0.5 : 0.75,
+			baseSize * segPressureScale * Math.max(0.02, spacingRatio)
+		)
 
 		const out: InterpolatedDab[] = []
 		let prevX = p1.x
@@ -424,9 +441,12 @@ export class StrokeInputStream {
 			const dir = this.lastDirection
 			const vel = chordDist / dtSeg
 			this.lastVelocity = this.lastVelocity * 0.4 + vel * 0.6
+			const slowFactor = clamp01(1 - this.lastVelocity / 0.42)
+			this.dwellAccum = clamp01(this.dwellAccum * 0.72 + slowFactor * 0.28)
 
-			const pressure = clamp01(catmullRom(p0.pressure, p1.pressure, p2.pressure, p3.pressure, t))
-			const tilt = clamp01(catmullRom(p0.tilt, p1.tilt, p2.tilt, p3.tilt, t))
+			// Zero-overshoot monotone linear interpolation for pressure & tilt (prevents Catmull-Rom blobs/dropouts!)
+			const pressure = clamp01(p1.pressure + (p2.pressure - p1.pressure) * t)
+			const tilt = clamp01(p1.tilt + (p2.tilt - p1.tilt) * t)
 			const azimuth = lerpAngle(p1.azimuth, p2.azimuth, t)
 			const barrel = lerpAngle(p1.barrel, p2.barrel, t)
 
@@ -488,6 +508,7 @@ export class StrokeInputStream {
 			barrel: pt.barrel,
 			direction,
 			velocity,
+			dwell: this.dwellAccum,
 			distance: this.totalDist,
 			startTaperFactor,
 			endTaperFactor: 1,

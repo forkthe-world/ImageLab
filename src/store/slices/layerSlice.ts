@@ -82,16 +82,23 @@ import {
 	buildDefaultArcTextPath,
 	buildDefaultCircleTextPath,
 	buildDefaultGraphSpec,
+	buildEditableTargetCornerRadiiPatch,
+	buildEditableTargetFillPaintPatch,
+	buildEditableTargetMeshPatch,
+	buildEditableTargetPathPatch,
+	buildGraphBackdropEffects,
 	buildGraphVectorScene,
 	buildPathNodeFromBooleanResult,
 	buildVectorGroupLayerFromArtboardNodes,
 	buildVectorGroupLayerFromPieces,
 	buildVectorPathFromLivePaintFace,
 	cleanupVectorPath,
+	collectVectorSceneLeafTargets,
 	computeDocumentAdvancedPathfinder,
 	computePathTightBounds,
 	computeVectorNodeBounds,
 	computeVectorTargetsBoolean,
+	countVectorSceneLeaves,
 	createCompoundShapeGroupLayer,
 	createDefaultBlendSpineFromNodes,
 	createDefaultPerspectiveGrid,
@@ -101,6 +108,7 @@ import {
 	createVectorGroupWithShape,
 	DEFAULT_AREA_OPTIONS,
 	dedupeVectorTargets,
+	detachLiveContainerLink,
 	ensureShapeSpecAppearance,
 	expandCompoundShapeLayer,
 	expandGraphScene,
@@ -109,7 +117,9 @@ import {
 	expandStrokeToPath,
 	expandVectorBlendGroup,
 	extractDocumentArrangementInputs,
+	generateRemixBlobSymbol,
 	getEffectiveSymbols,
+	getLiveLinkDetachToast,
 	groupNodesInScene,
 	IDENTITY_MATRIX,
 	invertMatrix,
@@ -121,13 +131,17 @@ import {
 	multiplyMatrix,
 	offsetVectorPath,
 	patchGlyphTransform,
+	primitiveNodeToPathSpec,
 	projectVectorSceneToPerspectivePlane,
+	pruneEmptyVectorGroups,
 	recolorSymbolMasterScene,
 	reframeVectorSceneLayer,
 	releaseCompoundPathLayer,
 	releasePerspectiveFromScene,
 	releaseVectorClippingGroupLayer,
 	remapLayerVectorColors,
+	resolveActiveEditableVectorTarget,
+	resolveEditableVectorTargetFromNode,
 	resolveLayerVectorScene,
 	reverseBlendSpine,
 	sameVectorTarget,
@@ -139,6 +153,7 @@ import {
 	splitBoundsIntoGridNodes,
 	STARTER_GRAPHIC_STYLES,
 	syncSymbolGroupScene,
+	syncSymbolMasterToBrandKit,
 	syncShapeSpecFromAppearance,
 	syncVectorSceneLayerFields,
 	toggleIntertwineByLasso,
@@ -151,6 +166,7 @@ import {
 	type VectorFillEntry,
 	type VectorGradientMeshSpec,
 	type VectorGraphicStyle,
+	type VectorGroupNode,
 	type VectorNode,
 	type VectorPaint,
 	type VectorPathNode,
@@ -273,9 +289,11 @@ export type LayerSlice = Pick<
 	| 'attachSelectedShapeAsTextPath'
 	| 'createTextLayerOutlines'
 	| 'saveLayerAsSymbol'
+	| 'createRemixBlobSymbol'
 	| 'deleteVectorSymbol'
 	| 'renameVectorSymbol'
 	| 'recolorVectorSymbolMaster'
+	| 'syncVectorSymbolToBrandKit'
 	| 'placeSymbolInstance'
 	| 'applySymbolSprayerAtStroke'
 	| 'breakSymbolLayerLink'
@@ -384,13 +402,13 @@ export function nextPaintLayerName(layers: ReadonlyArray<Pick<Layer, 'name'>>): 
 }
 
 export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
-	addBlankPaintLayer: () => {
+	addBlankPaintLayer: (opts) => {
 		const id = makeId('layer')
 		set((s) =>
 			updateActiveDoc(s, (doc) => {
 				const layer: Layer = {
 					id,
-					name: nextPaintLayerName(doc.layers),
+					name: opts?.name?.trim() || nextPaintLayerName(doc.layers),
 					kind: 'raster',
 					visible: true,
 					locked: false,
@@ -409,8 +427,16 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 					adjustments: { ...DEFAULT_ADJUSTMENTS },
 					perception: {}
 				}
+				const nextLayers = [...doc.layers]
+				if (opts?.insertAboveLayerId) {
+					const idx = nextLayers.findIndex((l) => l.id === opts.insertAboveLayerId)
+					if (idx >= 0) nextLayers.splice(idx + 1, 0, layer)
+					else nextLayers.push(layer)
+				} else {
+					nextLayers.push(layer)
+				}
 				return pushDocHistory(
-					{ ...doc, layers: [...doc.layers, layer], selectedLayerId: id },
+					{ ...doc, layers: nextLayers, selectedLayerId: id },
 					'Add Paint Layer',
 					'layer'
 				)
@@ -1017,48 +1043,85 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 		set((s) => {
 			const doc = getActiveDocument(s)
 			const existing = doc.layers.find((l) => l.id === layerId)
-			if (!existing?.shapeSpec) return {}
-			const cur = existing.shapeSpec
-			const shouldReframe = opts?.reframe !== false
-			const reframed = shouldReframe
-				? reframeVectorPathBounds(path, existing.x, existing.y, cur.strokeWidth)
-				: {
-						path,
-						x: existing.x,
-						y: existing.y,
-						width: cur.width,
-						height: cur.height
-					}
-			const nextSpec: VectorShapeSpec = {
-				...cur,
-				kind: 'path',
-				width: reframed.width,
-				height: reframed.height,
-				path: reframed.path
-			}
-			const svgMarkup = buildVectorShapeSvg(nextSpec)
-			return updateActiveDoc(s, (d) => {
-				const nextDoc: StudioDocument = {
-					...d,
-					layers: d.layers.map((l) =>
-						l.id === layerId
-							? {
-									...l,
-									x: reframed.x,
-									y: reframed.y,
-									width: reframed.width,
-									height: reframed.height,
-									shapeSpec: nextSpec,
-									svgMarkup
-								}
-							: l
-					),
-					modifiedAt: Date.now()
+			if (!existing || existing.locked) return {}
+			if (existing.shapeSpec) {
+				const cur = existing.shapeSpec
+				const shouldReframe = opts?.reframe !== false
+				const reframed = shouldReframe
+					? reframeVectorPathBounds(path, existing.x, existing.y, cur.strokeWidth)
+					: {
+							path,
+							x: existing.x,
+							y: existing.y,
+							width: cur.width,
+							height: cur.height
+						}
+				const nextSpec: VectorShapeSpec = {
+					...cur,
+					kind: 'path',
+					width: reframed.width,
+					height: reframed.height,
+					path: reframed.path
 				}
-				return opts?.commit
-					? pushDocHistory(nextDoc, opts.label ?? 'Edit Vector Nodes', 'layer')
-					: nextDoc
-			})
+				const svgMarkup = buildVectorShapeSvg(nextSpec)
+				return updateActiveDoc(s, (d) => {
+					const nextDoc: StudioDocument = {
+						...d,
+						layers: d.layers.map((l) =>
+							l.id === layerId
+								? {
+										...l,
+										x: reframed.x,
+										y: reframed.y,
+										width: reframed.width,
+										height: reframed.height,
+										shapeSpec: nextSpec,
+										svgMarkup
+									}
+								: l
+						),
+						modifiedAt: Date.now()
+					}
+					return opts?.commit
+						? pushDocHistory(nextDoc, opts.label ?? 'Edit Vector Nodes', 'layer')
+						: nextDoc
+				})
+			}
+
+			if (existing.vectorScene) {
+				const resolvedTarget = opts?.sceneNodeId
+					? resolveEditableVectorTargetFromNode(existing, opts.sceneNodeId, doc.brandKit)
+					: resolveActiveEditableVectorTarget(doc, s.selectedVectorTargets, s.vectorIsolation, {
+							fallbackToFirstLeaf: true
+						})
+				if (
+					!resolvedTarget ||
+					resolvedTarget.kind !== 'scene-node' ||
+					resolvedTarget.layer.id !== layerId
+				) {
+					return {}
+				}
+				const built = buildEditableTargetPathPatch(existing, resolvedTarget, path, {
+					reframe: opts?.reframe !== false
+				})
+				if (!built) return {}
+				const detachMsg = opts?.commit ? getLiveLinkDetachToast(built.detachedKind) : null
+				return {
+					...updateActiveDoc(s, (d) => {
+						const nextDoc: StudioDocument = {
+							...d,
+							layers: d.layers.map((l) => (l.id === layerId ? { ...l, ...built.patch } : l)),
+							modifiedAt: Date.now()
+						}
+						return opts?.commit
+							? pushDocHistory(nextDoc, opts.label ?? 'Edit Vector Nodes', 'layer')
+							: nextDoc
+					}),
+					...(detachMsg ? { toast: { id: Date.now(), message: detachMsg, tone: 'info' } } : {})
+				}
+			}
+
+			return {}
 		}),
 
 	convertLayerShapeToPath: (layerId) => {
@@ -1132,6 +1195,12 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 				const ordered = doc.layers.filter(
 					(l) => targetIds.has(l.id) && isVectorCapableLayer(l, doc.brandKit)
 				)
+				if (ordered.length === 1 && ordered[0]!.vectorScene) {
+					const leaves = collectVectorSceneLeafTargets(ordered[0]!)
+					if (leaves.length >= 2) {
+						return { targets: leaves, orderedLayers: ordered }
+					}
+				}
 				return {
 					targets: ordered.map((l): VectorTargetRef => ({ kind: 'layer', layerId: l.id })),
 					orderedLayers: ordered
@@ -1254,7 +1323,8 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 							for (const nid of removeNids) {
 								pruned = updateVectorNodeInScene(pruned, nid, () => null)
 							}
-							if (pruned.root.children.length > 0) {
+							pruned = { ...pruned, root: pruneEmptyVectorGroups(pruned.root) }
+							if (countVectorSceneLeaves(pruned.root) > 0) {
 								nextLayers.push(reframeVectorSceneLayer(l, pruned))
 							}
 							continue
@@ -1283,9 +1353,19 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 				}
 			}
 
-			// 1. Unified VectorTargetRef Pathfinder (supports sibling nodes inside 1 Vector Group AND cross-group Ctrl+Shift+Click!)
-			if (!explicitLayerIds && s.selectedVectorTargets.length >= 2) {
-				const targets = s.selectedVectorTargets
+			// 1. Unified VectorTargetRef Pathfinder (supports sibling nodes inside 1 Vector Group, single VGRP leaves, AND cross-group Ctrl+Shift+Click!)
+			const singleVgrpResolved =
+				!explicitLayerIds && s.selectedVectorTargets.length < 2 ? resolveTargets() : null
+			const nodeTargetsForBool: VectorTargetRef[] =
+				!explicitLayerIds && s.selectedVectorTargets.length >= 2
+					? s.selectedVectorTargets
+					: singleVgrpResolved &&
+						  singleVgrpResolved.targets.length >= 2 &&
+						  singleVgrpResolved.targets.every((t) => t.kind === 'node')
+						? singleVgrpResolved.targets
+						: []
+			if (nodeTargetsForBool.length >= 2) {
+				const targets = nodeTargetsForBool
 				const res = computeVectorTargetsBoolean(doc, targets, op)
 				if (!res) {
 					return {
@@ -1325,11 +1405,12 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 									pruned = updateVectorNodeInScene(pruned, t.nodeId, () => null)
 								}
 							}
+							const cleanedRoot = pruneEmptyVectorGroups(pruned.root)
 							const nextScene = {
 								...pruned,
 								root: {
-									...pruned.root,
-									children: [...pruned.root.children, localNode]
+									...cleanedRoot,
+									children: [...cleanedRoot.children, localNode]
 								}
 							}
 							const updatedGroup = reframeVectorSceneLayer(groupLayer, nextScene)
@@ -1431,7 +1512,8 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 							for (const nid of removeNids) {
 								pruned = updateVectorNodeInScene(pruned, nid, () => null)
 							}
-							if (pruned.root.children.length > 0) {
+							pruned = { ...pruned, root: pruneEmptyVectorGroups(pruned.root) }
+							if (countVectorSceneLeaves(pruned.root) > 0) {
 								nextLayers.push(reframeVectorSceneLayer(l, pruned))
 							}
 							continue
@@ -1665,7 +1747,8 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 						for (const nid of removeNids) {
 							pruned = updateVectorNodeInScene(pruned, nid, () => null)
 						}
-						if (pruned.root.children.length > 0) {
+						pruned = { ...pruned, root: pruneEmptyVectorGroups(pruned.root) }
+						if (countVectorSceneLeaves(pruned.root) > 0) {
 							nextLayers.push(reframeVectorSceneLayer(l, pruned))
 						}
 						continue
@@ -1954,31 +2037,58 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 		return ok
 	},
 
-	updateLayerLiveCorners: (layerId, cornerRadii, commit = false) =>
+	updateLayerLiveCorners: (layerId, cornerRadii, commit = false, sceneNodeId) =>
 		set((s) => {
 			const doc = getActiveDocument(s)
 			const layer = doc.layers.find((l) => l.id === layerId)
-			if (!layer?.shapeSpec || layer.locked) return s
-			const basePath = layer.shapeSpec.cornerBasePath ?? convertShapeSpecToPath(layer.shapeSpec)
-			const filleted = applyCornerRadiiToPath(basePath, cornerRadii)
-			const nextSpec: VectorShapeSpec = {
-				...layer.shapeSpec,
-				kind: 'path',
-				path: filleted,
-				cornerBasePath: basePath,
-				cornerRadii
-			}
-			const svgMarkup = buildVectorShapeSvg(nextSpec)
-			return updateActiveDoc(s, (d) => {
-				const nextDoc: StudioDocument = {
-					...d,
-					layers: d.layers.map((l) =>
-						l.id === layerId ? { ...l, shapeSpec: nextSpec, svgMarkup } : l
-					),
-					modifiedAt: Date.now()
+			if (!layer || layer.locked) return s
+			if (layer.shapeSpec) {
+				const basePath = layer.shapeSpec.cornerBasePath ?? convertShapeSpecToPath(layer.shapeSpec)
+				const filleted = applyCornerRadiiToPath(basePath, cornerRadii)
+				const nextSpec: VectorShapeSpec = {
+					...layer.shapeSpec,
+					kind: 'path',
+					path: filleted,
+					cornerBasePath: basePath,
+					cornerRadii
 				}
-				return commit ? pushDocHistory(nextDoc, 'Live Corners', 'layer') : nextDoc
-			})
+				const svgMarkup = buildVectorShapeSvg(nextSpec)
+				return updateActiveDoc(s, (d) => {
+					const nextDoc: StudioDocument = {
+						...d,
+						layers: d.layers.map((l) =>
+							l.id === layerId ? { ...l, shapeSpec: nextSpec, svgMarkup } : l
+						),
+						modifiedAt: Date.now()
+					}
+					return commit ? pushDocHistory(nextDoc, 'Live Corners', 'layer') : nextDoc
+				})
+			}
+
+			if (layer.vectorScene) {
+				const resolved = sceneNodeId
+					? resolveEditableVectorTargetFromNode(layer, sceneNodeId, doc.brandKit)
+					: resolveActiveEditableVectorTarget(doc, s.selectedVectorTargets, s.vectorIsolation, {
+							fallbackToFirstLeaf: true
+						})
+				if (!resolved || resolved.kind !== 'scene-node' || resolved.layer.id !== layerId) return s
+				const built = buildEditableTargetCornerRadiiPatch(layer, resolved, cornerRadii)
+				if (!built) return s
+				const detachMsg = commit ? getLiveLinkDetachToast(built.detachedKind) : null
+				return {
+					...updateActiveDoc(s, (d) => {
+						const nextDoc: StudioDocument = {
+							...d,
+							layers: d.layers.map((l) => (l.id === layerId ? { ...l, ...built.patch } : l)),
+							modifiedAt: Date.now()
+						}
+						return commit ? pushDocHistory(nextDoc, 'Live Corners', 'layer') : nextDoc
+					}),
+					...(detachMsg ? { toast: { id: Date.now(), message: detachMsg, tone: 'info' } } : {})
+				}
+			}
+
+			return s
 		}),
 
 	splitVectorLayerIntoGrid: (layerId, rows, cols, gutterPx) => {
@@ -2809,7 +2919,20 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 					...doc,
 					layers: doc.layers.map((l) => {
 						if (l.id !== id || !l.textStyle) return l
-						const nextStyle = { ...l.textStyle, ...patch }
+						const mergedStyle = { ...l.textStyle, ...patch }
+						const clampedFontSize = Math.max(
+							6,
+							Math.min(2000, Number.isFinite(mergedStyle.fontSize) ? mergedStyle.fontSize : 48)
+						)
+						const clampedLineHeight = Math.max(
+							0.5,
+							Math.min(6, Number.isFinite(mergedStyle.lineHeight) ? mergedStyle.lineHeight : 1.15)
+						)
+						const nextStyle = {
+							...mergedStyle,
+							fontSize: clampedFontSize,
+							lineHeight: clampedLineHeight
+						}
 						const lines = Math.max(1, nextStyle.text.split('\n').length)
 						const neededH = Math.ceil(lines * nextStyle.fontSize * nextStyle.lineHeight + 24)
 						return {
@@ -3017,6 +3140,7 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 			return {
 				documents: s.documents.map((d) => (d.id === doc.id ? updated : d)),
 				selectedLayerIds: layers.map((l) => l.id),
+				...(payload.selectionCutout ? { activeSelection: null } : {}),
 				copiedLayers: payload,
 				toast: {
 					id: Date.now(),
@@ -3123,12 +3247,16 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 					...l,
 					visible: othersVisible ? l.id === id : true
 				}))
-				return {
-					...doc,
-					layers: nextLayers,
-					selectedLayerId: id,
-					modifiedAt: Date.now()
-				}
+				return pushDocHistory(
+					{
+						...doc,
+						layers: nextLayers,
+						selectedLayerId: id,
+						modifiedAt: Date.now()
+					},
+					'Solo Layer',
+					'layer'
+				)
 			})
 		),
 
@@ -4071,7 +4199,7 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 			)
 		),
 
-	updateGroup: (groupId, patch, recordHistory = true) =>
+	updateGroup: (groupId, patch, recordHistory = true, label = 'Edit Group') =>
 		set((s) =>
 			updateActiveDoc(s, (doc) => {
 				const next: StudioDocument = {
@@ -4079,7 +4207,7 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 					groups: (doc.groups ?? []).map((g) => (g.id === groupId ? { ...g, ...patch } : g)),
 					modifiedAt: Date.now()
 				}
-				return recordHistory ? pushDocHistory(next, 'Edit Group', 'layer') : next
+				return recordHistory ? pushDocHistory(next, label, 'layer') : next
 			})
 		),
 
@@ -4841,7 +4969,13 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 	// Phase 3 Vector Engine: Appearance Stack, Offset, Outline, Expand, Styles & Recolor
 	// -------------------------------------------------------------------------
 
-	updateLayerVectorAppearance: (layerId, appearance, commit = true, label = 'Edit Appearance') =>
+	updateLayerVectorAppearance: (
+		layerId,
+		appearance,
+		commit = true,
+		label = 'Edit Appearance',
+		sceneNodeId
+	) =>
 		set((s) => {
 			const doc = getActiveDocument(s)
 			const target = doc.layers.find((l) => l.id === layerId)
@@ -4864,9 +4998,9 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 			}
 
 			if (target.vectorScene) {
-				// Update selected leaf node(s) in vectorScene, or first leaf child if none isolated
-				const targetNodeIds =
-					s.vectorIsolation?.layerId === layerId && s.vectorIsolation.selectedNodeIds.length > 0
+				const targetNodeIds = sceneNodeId
+					? [sceneNodeId]
+					: s.vectorIsolation?.layerId === layerId && s.vectorIsolation.selectedNodeIds.length > 0
 						? s.vectorIsolation.selectedNodeIds
 						: s.selectedVectorTargets
 								.filter(
@@ -4891,18 +5025,24 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 				} else {
 					nextScene = { ...nextScene, root: applyAllLeaf(nextScene.root) as typeof nextScene.root }
 				}
+				const detached = detachLiveContainerLink(nextScene)
+				nextScene = detached.scene
+				const detachMsg = commit ? getLiveLinkDetachToast(detached.detachedKind) : null
 				const svgMarkup = serializeVectorSceneToSvg(nextScene)
 				const srcDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`
-				return updateActiveDoc(s, (d) => {
-					const nextDoc: StudioDocument = {
-						...d,
-						layers: d.layers.map((l) =>
-							l.id === layerId ? { ...l, vectorScene: nextScene, svgMarkup, srcDataUrl } : l
-						),
-						modifiedAt: Date.now()
-					}
-					return commit ? pushDocHistory(nextDoc, label, 'layer') : nextDoc
-				})
+				return {
+					...updateActiveDoc(s, (d) => {
+						const nextDoc: StudioDocument = {
+							...d,
+							layers: d.layers.map((l) =>
+								l.id === layerId ? { ...l, vectorScene: nextScene, svgMarkup, srcDataUrl } : l
+							),
+							modifiedAt: Date.now()
+						}
+						return commit ? pushDocHistory(nextDoc, label, 'layer') : nextDoc
+					}),
+					...(detachMsg ? { toast: { id: Date.now(), message: detachMsg, tone: 'info' } } : {})
+				}
 			}
 
 			return s
@@ -4919,7 +5059,117 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 		set((s) => {
 			const doc = getActiveDocument(s)
 			const target = doc.layers.find((l) => l.id === layerId)
-			if (!target?.shapeSpec || target.locked) return s
+			if (!target || target.locked) return s
+
+			if (!target.shapeSpec && target.vectorScene) {
+				const scene = target.vectorScene
+				const sceneToArt = sceneToArtboardMatrix(target, scene)
+				const activeTarget = resolveActiveEditableVectorTarget(
+					doc,
+					s.selectedVectorTargets,
+					s.vectorIsolation
+				)
+				const singleNodeId =
+					activeTarget?.kind === 'scene-node' && activeTarget.layer.id === layerId
+						? activeTarget.nodeId
+						: undefined
+
+				const artNodes: VectorPathNode[] = []
+				const walk = (n: VectorNode, parentMat: typeof IDENTITY_MATRIX) => {
+					if (!n.visible) return
+					const m = multiplyMatrix(parentMat, n.transform)
+					if (n.type === 'group') {
+						for (const ch of n.children) walk(ch, m)
+						return
+					}
+					if (n.type !== 'path' && n.type !== 'primitive') return
+					if (singleNodeId && n.id !== singleNodeId) return
+					const worldMat = multiplyMatrix(sceneToArt, m)
+					const rawPath = n.type === 'path' ? n.path : primitiveNodeToPathSpec(n)
+					const worldPath = transformVectorPath(rawPath, worldMat)
+					const offPath = offsetVectorPath(worldPath, offsetPx, join, miterLimit)
+					if (offPath.subPaths.length === 0) return
+					artNodes.push({
+						type: 'path',
+						id: makeId('vnode'),
+						name: `${n.name} · Offset`,
+						visible: true,
+						locked: false,
+						opacity: n.opacity,
+						blendMode: n.blendMode,
+						transform: IDENTITY_MATRIX,
+						path: offPath,
+						appearance: structuredClone(n.appearance)
+					})
+				}
+				walk(scene.root, IDENTITY_MATRIX)
+				if (artNodes.length === 0) {
+					return {
+						toast: {
+							id: Date.now(),
+							message: 'Offset collapsed the shape to empty geometry',
+							tone: 'info'
+						}
+					}
+				}
+				const builtGroup = buildVectorGroupLayerFromArtboardNodes(
+					artNodes,
+					nextDerivedLayerName(
+						target.name,
+						`Offset ${offsetPx > 0 ? '+' : ''}${offsetPx}px`,
+						doc.layers
+					)
+				)
+				if (!builtGroup) return s
+
+				if (mode === 'replace' && !singleNodeId) {
+					createdId = layerId
+					return {
+						...updateActiveDoc(s, (d) =>
+							pushDocHistory(
+								{
+									...d,
+									layers: d.layers.map((l) =>
+										l.id === layerId ? { ...builtGroup, id: layerId, name: l.name } : l
+									)
+								},
+								`Offset Path (${offsetPx > 0 ? '+' : ''}${offsetPx}px)`,
+								'layer'
+							)
+						),
+						toast: {
+							id: Date.now(),
+							message: `Offset Path (${offsetPx > 0 ? '+' : ''}${offsetPx} px) applied`,
+							tone: 'success'
+						}
+					}
+				}
+				const newId = builtGroup.id
+				createdId = newId
+				const idx = doc.layers.findIndex((l) => l.id === layerId)
+				const insertAt = offsetPx > 0 ? Math.max(0, idx) : idx + 1
+				return {
+					...updateActiveDoc(s, (d) => {
+						const nextLayers = [...d.layers]
+						nextLayers.splice(insertAt, 0, builtGroup)
+						return pushDocHistory(
+							{ ...d, layers: nextLayers, selectedLayerId: newId },
+							`Offset Path (${offsetPx > 0 ? '+' : ''}${offsetPx}px)`,
+							'layer'
+						)
+					}),
+					selectedLayerIds: [newId],
+					selectedVectorTargets: [],
+					selectedNodeIds: [],
+					toast: {
+						id: Date.now(),
+						message: `Offset Path (${offsetPx > 0 ? '+' : ''}${offsetPx} px) created`,
+						tone: 'success'
+					}
+				}
+			}
+
+			if (!target.shapeSpec) return s
 			const basePath = target.shapeSpec.path ?? convertShapeSpecToPath(target.shapeSpec)
 			const offsetLocal = offsetVectorPath(basePath, offsetPx, join, miterLimit)
 			if (offsetLocal.subPaths.length === 0) {
@@ -5020,12 +5270,115 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 		return createdId
 	},
 
-	outlineLayerStroke: (layerId) => {
+	outlineLayerStroke: (layerId, sceneNodeId) => {
 		let ok = false
 		set((s) => {
 			const doc = getActiveDocument(s)
 			const target = doc.layers.find((l) => l.id === layerId)
-			if (!target?.shapeSpec || target.locked) return s
+			if (!target || target.locked) return s
+
+			if (!target.shapeSpec && target.vectorScene) {
+				const explicitTarget = sceneNodeId
+					? resolveEditableVectorTargetFromNode(target, sceneNodeId, doc.brandKit)
+					: resolveActiveEditableVectorTarget(doc, s.selectedVectorTargets, s.vectorIsolation)
+				const singleNodeId =
+					explicitTarget?.kind === 'scene-node' && explicitTarget.layer.id === layerId
+						? explicitTarget.nodeId
+						: undefined
+
+				let outlinedCount = 0
+				const outlineNode = (n: VectorNode): VectorNode => {
+					if (!n.visible || n.locked) return n
+					if (n.type === 'group') {
+						let changedChild = false
+						const nextChildren = n.children.map((ch) => {
+							const nextCh = outlineNode(ch)
+							if (nextCh !== ch) changedChild = true
+							return nextCh
+						})
+						return changedChild ? { ...n, children: nextChildren } : n
+					}
+					if (n.type !== 'path' && n.type !== 'primitive') return n
+					if (singleNodeId && n.id !== singleNodeId) return n
+					const activeStrokes = n.appearance.strokes.filter(
+						(st) => st.visible && st.width > 0.05 && st.paint.kind !== 'none'
+					)
+					if (activeStrokes.length === 0) return n
+					const rawPath = n.type === 'path' ? n.path : primitiveNodeToPathSpec(n)
+					const effectiveBase = n.appearance.effects?.some((fx) => fx.enabled)
+						? (applyVectorEffectsToPaths(rawPath, n.appearance.effects)[0] ?? rawPath)
+						: rawPath
+					const primaryStroke = activeStrokes[0]!
+					const expanded = expandStrokeToPath(effectiveBase, primaryStroke)
+					if (expanded.subPaths.length === 0) return n
+					outlinedCount++
+					const outlinedApp: VectorAppearance = {
+						fills: [
+							{
+								id: makeId('vfill'),
+								visible: true,
+								opacity: primaryStroke.opacity,
+								blendMode: primaryStroke.blendMode,
+								paint: structuredClone(primaryStroke.paint)
+							}
+						],
+						strokes: []
+					}
+					return {
+						id: n.id,
+						name: `${n.name} · Outlined`,
+						visible: n.visible,
+						locked: n.locked,
+						opacity: n.opacity,
+						blendMode: n.blendMode,
+						transform: n.transform,
+						type: 'path',
+						path: expanded,
+						appearance: outlinedApp
+					}
+				}
+				const nextRoot = outlineNode(target.vectorScene.root) as VectorGroupNode
+				if (outlinedCount === 0) {
+					return {
+						toast: {
+							id: Date.now(),
+							message: 'Selected shape has no visible stroke to outline',
+							tone: 'info'
+						}
+					}
+				}
+				const updatedScene = { ...target.vectorScene, root: nextRoot }
+				const { scene: detachedScene, detachedKind } = detachLiveContainerLink(updatedScene)
+				const reframed = reframeVectorSceneLayer(target, detachedScene)
+				ok = true
+				const detachMsg = getLiveLinkDetachToast(detachedKind)
+				return {
+					...updateActiveDoc(s, (d) =>
+						pushDocHistory(
+							{
+								...d,
+								layers: d.layers.map((l) => (l.id === layerId ? reframed : l)),
+								modifiedAt: Date.now()
+							},
+							'Outline Stroke',
+							'layer'
+						)
+					),
+					selectedNodeIds: [],
+					widthToolActive: false,
+					toast: {
+						id: Date.now(),
+						message:
+							detachMsg ??
+							(outlinedCount > 1
+								? `Converted ${outlinedCount} strokes to editable filled paths`
+								: 'Stroke converted to editable filled path'),
+						tone: 'success'
+					}
+				}
+			}
+
+			if (!target.shapeSpec) return s
 			const app = ensureShapeSpecAppearance(target.shapeSpec)
 			const activeStrokes = app.strokes.filter(
 				(st) => st.visible && st.width > 0.05 && st.paint.kind !== 'none'
@@ -5126,7 +5479,108 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 		set((s) => {
 			const doc = getActiveDocument(s)
 			const target = doc.layers.find((l) => l.id === layerId)
-			if (!target?.shapeSpec || target.locked) return s
+			if (!target || target.locked) return s
+
+			if (!target.shapeSpec && target.vectorScene) {
+				const scene = target.vectorScene
+				const sceneToArt = sceneToArtboardMatrix(target, scene)
+				const artNodes: VectorPathNode[] = []
+				const walkExpand = (n: VectorNode, parentMat: typeof IDENTITY_MATRIX) => {
+					if (!n.visible) return
+					const m = multiplyMatrix(parentMat, n.transform)
+					if (n.type === 'group') {
+						for (const ch of n.children) walkExpand(ch, m)
+						return
+					}
+					if (n.type !== 'path' && n.type !== 'primitive') return
+					const worldMat = multiplyMatrix(sceneToArt, m)
+					const basePath = n.type === 'path' ? n.path : primitiveNodeToPathSpec(n)
+					const effPaths = n.appearance.effects?.some((fx) => fx.enabled)
+						? applyVectorEffectsToPaths(basePath, n.appearance.effects)
+						: [basePath]
+					for (const pSpec of effPaths) {
+						for (const fl of n.appearance.fills) {
+							if (!fl.visible || fl.paint.kind === 'none' || fl.opacity <= 0.001) continue
+							artNodes.push({
+								type: 'path',
+								id: makeId('vnode'),
+								name: `${n.name} Fill`,
+								visible: true,
+								locked: false,
+								opacity: fl.opacity * n.opacity,
+								blendMode: fl.blendMode,
+								transform: IDENTITY_MATRIX,
+								path: transformVectorPath(pSpec, worldMat),
+								appearance: {
+									fills: [
+										{ ...structuredClone(fl), id: makeId('vfill'), opacity: 1, blendMode: 'normal' }
+									],
+									strokes: []
+								}
+							})
+						}
+						for (const stEntry of n.appearance.strokes) {
+							if (!stEntry.visible || stEntry.width <= 0.05 || stEntry.paint.kind === 'none')
+								continue
+							const expStroke = expandStrokeToPath(pSpec, stEntry)
+							if (expStroke.subPaths.length === 0) continue
+							artNodes.push({
+								type: 'path',
+								id: makeId('vnode'),
+								name: `${n.name} Stroke`,
+								visible: true,
+								locked: false,
+								opacity: stEntry.opacity * n.opacity,
+								blendMode: stEntry.blendMode,
+								transform: IDENTITY_MATRIX,
+								path: transformVectorPath(expStroke, worldMat),
+								appearance: {
+									fills: [
+										{
+											id: makeId('vfill'),
+											visible: true,
+											opacity: 1,
+											blendMode: 'normal',
+											paint: structuredClone(stEntry.paint)
+										}
+									],
+									strokes: []
+								}
+							})
+						}
+					}
+				}
+				walkExpand(scene.root, IDENTITY_MATRIX)
+				if (artNodes.length === 0) return s
+				const groupLayer = buildVectorGroupLayerFromArtboardNodes(
+					artNodes,
+					`${target.name} · Expanded`
+				)
+				if (!groupLayer) return s
+				ok = true
+				return {
+					...updateActiveDoc(s, (d) =>
+						pushDocHistory(
+							{
+								...d,
+								layers: d.layers.map((l) => (l.id === layerId ? { ...groupLayer, id: layerId } : l))
+							},
+							'Expand Appearance',
+							'layer'
+						)
+					),
+					selectedNodeIds: [],
+					selectedVectorTargets: [],
+					widthToolActive: false,
+					toast: {
+						id: Date.now(),
+						message: `Expanded Appearance into ${artNodes.length} editable path${artNodes.length > 1 ? 's' : ''}`,
+						tone: 'success'
+					}
+				}
+			}
+
+			if (!target.shapeSpec) return s
 			const app = ensureShapeSpecAppearance(target.shapeSpec)
 			const basePath = target.shapeSpec.path ?? convertShapeSpecToPath(target.shapeSpec)
 			const effectivePaths = app.effects?.some((fx) => fx.enabled)
@@ -5450,67 +5904,122 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 		layerId,
 		paint: VectorPaint,
 		commit = true,
-		label = 'Edit Gradient'
+		label = 'Edit Gradient',
+		sceneNodeId
 	) => {
 		const st = get()
 		const doc = getActiveDocument(st)
 		const target = doc.layers.find((l) => l.id === layerId)
-		if (!target || target.locked || !target.shapeSpec) return
-		const app = ensureShapeSpecAppearance(target.shapeSpec)
-		if (app.fills.length === 0) {
-			app.fills.push({
-				id: makeId('vfill'),
-				visible: true,
-				opacity: 1,
-				blendMode: 'normal',
-				paint
-			})
-		} else {
-			app.fills[0] = {
-				...app.fills[0]!,
-				visible: true,
-				opacity: Math.max(0.05, app.fills[0]!.opacity),
-				paint
+		if (!target || target.locked) return
+		if (target.shapeSpec) {
+			const app = ensureShapeSpecAppearance(target.shapeSpec)
+			if (app.fills.length === 0) {
+				app.fills.push({
+					id: makeId('vfill'),
+					visible: true,
+					opacity: 1,
+					blendMode: 'normal',
+					paint
+				})
+			} else {
+				app.fills[0] = {
+					...app.fills[0]!,
+					visible: true,
+					opacity: Math.max(0.05, app.fills[0]!.opacity),
+					paint
+				}
 			}
+			st.updateLayerVectorAppearance(layerId, app, commit, label)
+			return
 		}
-		st.updateLayerVectorAppearance(layerId, app, commit, label)
+		if (target.vectorScene) {
+			const resolved = sceneNodeId
+				? resolveEditableVectorTargetFromNode(target, sceneNodeId, doc.brandKit)
+				: resolveActiveEditableVectorTarget(doc, st.selectedVectorTargets, st.vectorIsolation, {
+						fallbackToFirstLeaf: true
+					})
+			if (!resolved || resolved.kind !== 'scene-node' || resolved.layer.id !== layerId) return
+			const built = buildEditableTargetFillPaintPatch(target, resolved, paint)
+			if (!built) return
+			const detachMsg = commit ? getLiveLinkDetachToast(built.detachedKind) : null
+			set((s) => ({
+				...updateActiveDoc(s, (d) => {
+					const nextDoc: StudioDocument = {
+						...d,
+						layers: d.layers.map((l) => (l.id === layerId ? { ...l, ...built.patch } : l)),
+						modifiedAt: Date.now()
+					}
+					return commit ? pushDocHistory(nextDoc, label, 'layer') : nextDoc
+				}),
+				...(detachMsg ? { toast: { id: Date.now(), message: detachMsg, tone: 'info' } } : {})
+			}))
+		}
 	},
 
 	updateLayerGradientMesh: (
 		layerId,
 		mesh: VectorGradientMeshSpec | undefined,
 		commit = true,
-		label = 'Gradient Mesh'
+		label = 'Gradient Mesh',
+		sceneNodeId
 	) =>
-		set((s) =>
-			updateActiveDoc(s, (doc) => {
-				const target = doc.layers.find((l) => l.id === layerId)
-				if (!target || target.locked || !target.shapeSpec) return doc
-				const basePath = target.shapeSpec.path ?? convertShapeSpecToPath(target.shapeSpec)
-				const nextSpec: VectorShapeSpec = {
-					...target.shapeSpec,
-					kind: 'path',
-					path: basePath,
-					mesh
+		set((s) => {
+			const doc = getActiveDocument(s)
+			const target = doc.layers.find((l) => l.id === layerId)
+			if (!target || target.locked) return s
+			if (target.shapeSpec) {
+				return updateActiveDoc(s, (d) => {
+					const t = d.layers.find((l) => l.id === layerId)
+					if (!t?.shapeSpec || t.locked) return d
+					const basePath = t.shapeSpec.path ?? convertShapeSpecToPath(t.shapeSpec)
+					const nextSpec: VectorShapeSpec = {
+						...t.shapeSpec,
+						kind: 'path',
+						path: basePath,
+						mesh
+					}
+					const nextSvg = serializeVectorSceneToSvg(shapeSpecToVectorScene(nextSpec))
+					const nextDoc: StudioDocument = {
+						...d,
+						layers: d.layers.map((l) =>
+							l.id === layerId
+								? {
+										...l,
+										shapeSpec: nextSpec,
+										svgMarkup: nextSvg,
+										srcDataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(nextSvg)}`
+									}
+								: l
+						),
+						modifiedAt: Date.now()
+					}
+					return commit ? pushDocHistory(nextDoc, label, 'layer') : nextDoc
+				})
+			}
+			if (target.vectorScene) {
+				const resolved = sceneNodeId
+					? resolveEditableVectorTargetFromNode(target, sceneNodeId, doc.brandKit)
+					: resolveActiveEditableVectorTarget(doc, s.selectedVectorTargets, s.vectorIsolation, {
+							fallbackToFirstLeaf: true
+						})
+				if (!resolved || resolved.kind !== 'scene-node' || resolved.layer.id !== layerId) return s
+				const built = buildEditableTargetMeshPatch(target, resolved, mesh)
+				if (!built) return s
+				const detachMsg = commit ? getLiveLinkDetachToast(built.detachedKind) : null
+				return {
+					...updateActiveDoc(s, (d) => {
+						const nextDoc: StudioDocument = {
+							...d,
+							layers: d.layers.map((l) => (l.id === layerId ? { ...l, ...built.patch } : l)),
+							modifiedAt: Date.now()
+						}
+						return commit ? pushDocHistory(nextDoc, label, 'layer') : nextDoc
+					}),
+					...(detachMsg ? { toast: { id: Date.now(), message: detachMsg, tone: 'info' } } : {})
 				}
-				const nextSvg = serializeVectorSceneToSvg(shapeSpecToVectorScene(nextSpec))
-				const nextDoc: StudioDocument = {
-					...doc,
-					layers: doc.layers.map((l) =>
-						l.id === layerId
-							? {
-									...l,
-									shapeSpec: nextSpec,
-									svgMarkup: nextSvg,
-									srcDataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(nextSvg)}`
-								}
-							: l
-					),
-					modifiedAt: Date.now()
-				}
-				return commit ? pushDocHistory(nextDoc, label, 'layer') : nextDoc
-			})
-		),
+			}
+			return s
+		}),
 
 	makeVectorBlend: (layerIdsOverride, opts) => {
 		const st = get()
@@ -6253,20 +6762,131 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 			const pad = radius * 2.5
 
 			// Collect visible, unlocked open vector shape layers overlapping the scrub stroke bbox
+			// (compute rotated 4-corner world bounds so rotated Line layers are never missed)
 			const openCandidates = doc.layers.filter((l) => {
 				if (!l.visible || l.locked || !l.shapeSpec) return false
 				const path = l.shapeSpec.path ?? convertShapeSpecToPath(l.shapeSpec)
 				if (!path.subPaths.some((sp) => !sp.closed && sp.nodes.length >= 2)) return false
 				const lw = l.width * Math.abs(l.scaleX)
 				const lh = l.height * Math.abs(l.scaleY)
+				let lMinX = l.x
+				let lMaxX = l.x + lw
+				let lMinY = l.y
+				let lMaxY = l.y + lh
+				if (Math.abs(l.rotation) > 1e-4) {
+					const cx = l.x + lw * 0.5
+					const cy = l.y + lh * 0.5
+					const rad = (l.rotation * Math.PI) / 180
+					const cos = Math.abs(Math.cos(rad))
+					const sin = Math.abs(Math.sin(rad))
+					const halfW = (lw * cos + lh * sin) * 0.5
+					const halfH = (lw * sin + lh * cos) * 0.5
+					lMinX = cx - halfW
+					lMaxX = cx + halfW
+					lMinY = cy - halfH
+					lMaxY = cy + halfH
+				}
 				return !(
-					l.x + lw + pad < minX ||
-					l.x - pad > maxX ||
-					l.y + lh + pad < minY ||
-					l.y - pad > maxY
+					lMaxX + pad < minX ||
+					lMinX - pad > maxX ||
+					lMaxY + pad < minY ||
+					lMinY - pad > maxY
 				)
 			})
-			if (openCandidates.length === 0) return s
+			if (openCandidates.length === 0) {
+				// Fallback: scrub-join open paths directly inside an active VectorGroup (`vectorScene`)!
+				const grp = doc.layers.find(
+					(l) => l.id === doc.selectedLayerId && l.visible && !l.locked && Boolean(l.vectorScene)
+				)
+				if (!grp?.vectorScene) return s
+				const scene = grp.vectorScene
+				const sceneToArt = sceneToArtboardMatrix(grp, scene)
+				const invSceneToArt = invertMatrix(sceneToArt)
+				if (!invSceneToArt) return s
+				const openNodes: Array<{ node: VectorPathNode; worldMat: typeof IDENTITY_MATRIX }> = []
+				const walkOpen = (n: VectorNode, parentMat: typeof IDENTITY_MATRIX) => {
+					if (!n.visible || n.locked) return
+					const m = multiplyMatrix(parentMat, n.transform)
+					if (n.type === 'group') {
+						for (const ch of n.children) walkOpen(ch, m)
+						return
+					}
+					if (
+						n.type === 'path' &&
+						n.path.subPaths.some((sp) => !sp.closed && sp.nodes.length >= 2)
+					) {
+						openNodes.push({ node: n, worldMat: multiplyMatrix(sceneToArt, m) })
+					}
+				}
+				walkOpen(scene.root, IDENTITY_MATRIX)
+				if (openNodes.length === 0) return s
+				const combinedSubs: VectorPathSpec['subPaths'] = []
+				const ownerNodeIds: string[] = []
+				for (const item of openNodes) {
+					const wp = transformVectorPath(item.node.path, item.worldMat)
+					for (const sp of wp.subPaths) {
+						combinedSubs.push(sp)
+						ownerNodeIds.push(item.node.id)
+					}
+				}
+				const grpRes = scrubJoinOpenPaths(
+					{ subPaths: combinedSubs, fillRule: 'nonzero' },
+					artPts,
+					radius
+				)
+				if (!grpRes.changed) return s
+				const primaryItem = openNodes[0]!
+				const invPrimaryWorld = invertMatrix(primaryItem.worldMat)
+				if (!invPrimaryWorld) return s
+				const keptOldIds = new Set(grpRes.path.subPaths.map((sp) => sp.id))
+				const absorbedNodeIds = new Set<string>()
+				for (let i = 0; i < combinedSubs.length; i++) {
+					if (!keptOldIds.has(combinedSubs[i]!.id)) {
+						const owner = ownerNodeIds[i]!
+						if (owner !== primaryItem.node.id) absorbedNodeIds.add(owner)
+					}
+				}
+				const weldedWorldSubs = grpRes.path.subPaths.filter((sp) => {
+					const oldIdx = combinedSubs.findIndex((orig) => orig.id === sp.id)
+					return (
+						oldIdx === -1 ||
+						ownerNodeIds[oldIdx] === primaryItem.node.id ||
+						absorbedNodeIds.has(ownerNodeIds[oldIdx]!)
+					)
+				})
+				const nextLocalPath = transformVectorPath(
+					{ subPaths: weldedWorldSubs, fillRule: primaryItem.node.path.fillRule },
+					invPrimaryWorld
+				)
+				let nextScene = updateVectorNodeInScene(scene, primaryItem.node.id, (n) =>
+					n.type === 'path' ? { ...n, path: nextLocalPath } : n
+				)
+				for (const absId of absorbedNodeIds) {
+					nextScene = updateVectorNodeInScene(nextScene, absId, () => null)
+				}
+				const { scene: detachedScene, detachedKind } = detachLiveContainerLink(nextScene)
+				const reframedGrp = reframeVectorSceneLayer(grp, detachedScene)
+				joined = true
+				const detachMsg = getLiveLinkDetachToast(detachedKind)
+				return {
+					...updateActiveDoc(s, (d) =>
+						pushDocHistory(
+							{
+								...d,
+								layers: d.layers.map((l) => (l.id === grp.id ? reframedGrp : l)),
+								modifiedAt: Date.now()
+							},
+							'Scrub Join',
+							'layer'
+						)
+					),
+					toast: {
+						id: Date.now(),
+						message: detachMsg ?? 'Trimmed & joined paths in group',
+						tone: 'success'
+					}
+				}
+			}
 
 			// Put selected candidate first so its styling wins on cross-layer joins
 			openCandidates.sort((a, b) =>
@@ -6338,9 +6958,12 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 				0,
 				strokeW
 			)
+			const hasOnlyOpenSubs = primaryMergedSubs.every((sp) => !sp.closed)
+			const clearLineFill = primary.shapeSpec!.kind === 'line' && hasOnlyOpenSubs
 			const nextShapeSpec: VectorShapeSpec = {
 				...primary.shapeSpec!,
 				kind: 'path',
+				...(clearLineFill ? { fillColor: 'transparent', fillOpacity: 0 } : {}),
 				width: reframed.width,
 				height: reframed.height,
 				path: reframed.path
@@ -6660,7 +7283,45 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 					toast: { id: Date.now(), message: 'Converted text to Type on a Path', tone: 'success' }
 				}
 			}
-			if (!sel.shapeSpec) {
+			let basePath: VectorPathSpec
+			let baseX = sel.x
+			let baseY = sel.y
+			let baseW = sel.width
+			let baseH = sel.height
+			let baseScaleX = sel.scaleX
+			let baseScaleY = sel.scaleY
+			let baseRot = sel.rotation
+
+			if (sel.shapeSpec) {
+				basePath = sel.shapeSpec.path ?? convertShapeSpecToPath(sel.shapeSpec)
+			} else if (sel.vectorScene) {
+				const resolved = resolveActiveEditableVectorTarget(
+					doc,
+					s.selectedVectorTargets,
+					s.vectorIsolation,
+					{ fallbackToFirstLeaf: true }
+				)
+				if (!resolved || resolved.layer.id !== sel.id) {
+					return {
+						...s,
+						toast: {
+							id: Date.now(),
+							message: 'Select a vector shape or path inside the group for Type on a Path',
+							tone: 'info'
+						}
+					}
+				}
+				const worldPath = transformVectorPath(resolved.path, resolved.localToArt)
+				const ref = reframeVectorPathBounds(worldPath, 0, 0, 0)
+				basePath = ref.path
+				baseX = ref.x
+				baseY = ref.y
+				baseW = ref.width
+				baseH = ref.height
+				baseScaleX = 1
+				baseScaleY = 1
+				baseRot = 0
+			} else {
 				return {
 					...s,
 					toast: {
@@ -6670,7 +7331,6 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 					}
 				}
 			}
-			const basePath = sel.shapeSpec.path ?? convertShapeSpecToPath(sel.shapeSpec)
 			const pad = 42
 			const shiftedPath: VectorPathSpec = {
 				...basePath,
@@ -6681,7 +7341,7 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 			}
 			const id = makeId('layer')
 			createdId = id
-			const fontSize = Math.max(18, Math.min(48, Math.round(Math.min(sel.width, sel.height) * 0.12)))
+			const fontSize = Math.max(18, Math.min(48, Math.round(Math.min(baseW, baseH) * 0.12)))
 			const textLayer: Layer = {
 				id,
 				name: `${sel.name} · Path Text`,
@@ -6690,13 +7350,13 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 				locked: false,
 				opacity: 1,
 				blendMode: 'normal',
-				x: Math.round(sel.x - pad),
-				y: Math.round(sel.y - pad),
-				width: Math.round(sel.width + pad * 2),
-				height: Math.round(sel.height + pad * 2),
-				scaleX: sel.scaleX,
-				scaleY: sel.scaleY,
-				rotation: sel.rotation,
+				x: Math.round(baseX - pad),
+				y: Math.round(baseY - pad),
+				width: Math.round(baseW + pad * 2),
+				height: Math.round(baseH + pad * 2),
+				scaleX: baseScaleX,
+				scaleY: baseScaleY,
+				rotation: baseRot,
 				zDepth: sel.zDepth,
 				enabledModules: ['text'],
 				maskInverted: false,
@@ -6740,7 +7400,11 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 				),
 				selectedLayerIds: [id],
 				activeTool: 'text',
-				toast: { id: Date.now(), message: 'Created Type on a Path from selected shape', tone: 'success' }
+				toast: {
+					id: Date.now(),
+					message: 'Created Type on a Path from selected shape',
+					tone: 'success'
+				}
 			}
 		})
 		return createdId
@@ -6773,7 +7437,7 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 		}
 		const svgMarkup = serializeVectorSceneToSvg(scene)
 		const newId = makeId('layer')
-		const outlineLayer: Layer = {
+		const rawOutlineLayer: Layer = {
 			...target,
 			id: newId,
 			name: nextDerivedLayerName(target.name, 'Outlines', doc.layers),
@@ -6783,32 +7447,31 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 			srcDataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`,
 			enabledModules: ['shape']
 		}
-		delete outlineLayer.textStyle
-		delete outlineLayer.shapeSpec
+		delete rawOutlineLayer.textStyle
+		delete rawOutlineLayer.shapeSpec
+		const outlineLayer = reframeVectorSceneLayer(rawOutlineLayer, scene)
 
-		set((cur) =>
-			({
-				...updateActiveDoc(cur, (d) => {
-					const idx = d.layers.findIndex((l) => l.id === target.id)
-					if (idx < 0) return d
-					const nextLayers = [...d.layers]
-					nextLayers.splice(idx, 1, outlineLayer)
-					return pushDocHistory(
-						{ ...d, layers: nextLayers, selectedLayerId: newId, modifiedAt: Date.now() },
-						'Create Outlines',
-						'layer'
-					)
-				}),
-				selectedLayerIds: [newId],
-				selectedGlyphIndex: null,
-				activeTool: 'direct-select' as const,
-				toast: {
-					id: Date.now(),
-					message: `Created exact vector outlines (${scene.root.children.length} glyph paths)`,
-					tone: 'success' as const
-				}
-			})
-		)
+		set((cur) => ({
+			...updateActiveDoc(cur, (d) => {
+				const idx = d.layers.findIndex((l) => l.id === target.id)
+				if (idx < 0) return d
+				const nextLayers = [...d.layers]
+				nextLayers.splice(idx, 1, outlineLayer)
+				return pushDocHistory(
+					{ ...d, layers: nextLayers, selectedLayerId: newId, modifiedAt: Date.now() },
+					'Create Outlines',
+					'layer'
+				)
+			}),
+			selectedLayerIds: [newId],
+			selectedGlyphIndex: null,
+			activeTool: 'direct-select' as const,
+			toast: {
+				id: Date.now(),
+				message: `Created exact vector outlines (${scene.root.children.length} glyph paths)`,
+				tone: 'success' as const
+			}
+		}))
 		return newId
 	},
 
@@ -6844,6 +7507,28 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 				),
 				activeSymbolId: sym.id,
 				toast: { id: Date.now(), message: `Saved symbol "${sym.name}"`, tone: 'success' }
+			}
+		})
+		return createdSymId
+	},
+
+	createRemixBlobSymbol: (category) => {
+		let createdSymId: string | null = null
+		set((s) => {
+			const doc = getActiveDocument(s)
+			const sym = generateRemixBlobSymbol(category, undefined, doc.brandKit)
+			createdSymId = sym.id
+			const nextSymbols = [sym, ...(doc.vectorSymbols ?? [])]
+			return {
+				...updateActiveDoc(s, (d) =>
+					pushDocHistory(
+						{ ...d, vectorSymbols: nextSymbols, modifiedAt: Date.now() },
+						`Remix Symbol: ${sym.name}`,
+						'layer'
+					)
+				),
+				activeSymbolId: sym.id,
+				toast: { id: Date.now(), message: `Forged symbol "${sym.name}"`, tone: 'success' }
 			}
 		})
 		return createdSymId
@@ -6930,6 +7615,53 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 						updatedCount > 0
 							? `Updated master "${target.name}" (${updatedCount} linked instances synced)`
 							: `Updated master "${target.name}"`,
+					tone: 'success'
+				}
+			}
+		}),
+
+	syncVectorSymbolToBrandKit: (symbolId) =>
+		set((s) => {
+			const doc = getActiveDocument(s)
+			const all = getEffectiveSymbols(doc.vectorSymbols)
+			const target = all.find((sym) => sym.id === symbolId)
+			if (!target) return s
+			const updatedSym = {
+				...target,
+				scene: syncSymbolMasterToBrandKit(target.scene, doc.brandKit)
+			}
+			const existing = doc.vectorSymbols ?? []
+			const nextDocSymbols = existing.some((sym) => sym.id === symbolId)
+				? existing.map((sym) => (sym.id === symbolId ? updatedSym : sym))
+				: [...existing, updatedSym]
+			const mergedSymbols = getEffectiveSymbols(nextDocSymbols)
+
+			let updatedCount = 0
+			const nextLayers = doc.layers.map((l) => {
+				if (!l.vectorScene?.root.symbolSet) return l
+				const ss = l.vectorScene.root.symbolSet
+				if (ss.symbolId !== symbolId && !ss.instances.some((i) => i.symbolId === symbolId)) {
+					return l
+				}
+				updatedCount += ss.instances.filter((i) => i.symbolId === symbolId).length
+				const synced = syncSymbolGroupScene(l.vectorScene, mergedSymbols)
+				return { ...l, ...syncVectorSceneLayerFields(synced) }
+			})
+
+			return {
+				...updateActiveDoc(s, (d) =>
+					pushDocHistory(
+						{ ...d, vectorSymbols: nextDocSymbols, layers: nextLayers, modifiedAt: Date.now() },
+						`Sync Symbol to Brand Kit: ${target.name}`,
+						'layer'
+					)
+				),
+				toast: {
+					id: Date.now(),
+					message:
+						updatedCount > 0
+							? `Synced "${target.name}" to Brand Kit (${updatedCount} linked instances)`
+							: `Synced "${target.name}" to Brand Kit`,
 					tone: 'success'
 				}
 			}
@@ -7099,7 +7831,11 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 						'layer'
 					)
 				),
-				toast: { id: Date.now(), message: 'Broke link to Symbol — instances are now editable vectors', tone: 'info' }
+				toast: {
+					id: Date.now(),
+					message: 'Broke link to Symbol — instances are now editable vectors',
+					tone: 'info'
+				}
 			}
 		})
 		return ok
@@ -7235,7 +7971,11 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 			if (existing.length <= 1) {
 				return {
 					...s,
-					toast: { id: Date.now(), message: 'Cannot delete the last remaining Artboard', tone: 'info' }
+					toast: {
+						id: Date.now(),
+						message: 'Cannot delete the last remaining Artboard',
+						tone: 'info'
+					}
 				}
 			}
 			const next = existing.filter((a) => a.id !== artboardId)
@@ -7276,7 +8016,8 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 	togglePerspectiveGrid: (visible) =>
 		set((s) =>
 			updateActiveDoc(s, (doc) => {
-				const cur = doc.perspectiveGrid ?? createDefaultPerspectiveGrid(doc.width, doc.height, '2-point')
+				const cur =
+					doc.perspectiveGrid ?? createDefaultPerspectiveGrid(doc.width, doc.height, '2-point')
 				const nextVisible = visible !== undefined ? visible : !cur.visible
 				const nextGrid = { ...cur, visible: nextVisible }
 				return pushDocHistory(
@@ -7313,7 +8054,8 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 	setPerspectiveActivePlane: (plane) =>
 		set((s) =>
 			updateActiveDoc(s, (doc) => {
-				const cur = doc.perspectiveGrid ?? createDefaultPerspectiveGrid(doc.width, doc.height, '2-point')
+				const cur =
+					doc.perspectiveGrid ?? createDefaultPerspectiveGrid(doc.width, doc.height, '2-point')
 				return {
 					...doc,
 					perspectiveGrid: { ...cur, visible: true, activePlane: plane },
@@ -7325,7 +8067,8 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 	updatePerspectiveGrid: (patch, recordHistory = false) =>
 		set((s) =>
 			updateActiveDoc(s, (doc) => {
-				const cur = doc.perspectiveGrid ?? createDefaultPerspectiveGrid(doc.width, doc.height, '2-point')
+				const cur =
+					doc.perspectiveGrid ?? createDefaultPerspectiveGrid(doc.width, doc.height, '2-point')
 				const nextHorizon = patch.horizonY ?? cur.horizonY
 				const nextGrid = {
 					...cur,
@@ -7372,7 +8115,11 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 			const layer = doc.layers.find((l) => l.id === doc.selectedLayerId)
 			if (!layer || layer.locked) {
 				return {
-					toast: { id: Date.now(), message: 'Select an unlocked vector layer to project', tone: 'info' }
+					toast: {
+						id: Date.now(),
+						message: 'Select an unlocked vector layer to project',
+						tone: 'info'
+					}
 				}
 			}
 			const baseScene = layer.vectorScene ?? resolveLayerVectorScene(layer, doc.brandKit)
@@ -7388,13 +8135,10 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 					}
 				}
 			}
-			const grid = doc.perspectiveGrid ?? createDefaultPerspectiveGrid(doc.width, doc.height, '2-point')
+			const grid =
+				doc.perspectiveGrid ?? createDefaultPerspectiveGrid(doc.width, doc.height, '2-point')
 			const targetPlane: 'left' | 'right' | 'floor' =
-				plane && plane !== 'none'
-					? plane
-					: grid.activePlane !== 'none'
-						? grid.activePlane
-						: 'left'
+				plane && plane !== 'none' ? plane : grid.activePlane !== 'none' ? grid.activePlane : 'left'
 			const existingUv = baseScene.root.perspective
 				? {
 						u0: baseScene.root.perspective.u0,
@@ -7516,7 +8260,11 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 						'layer'
 					)
 				),
-				toast: { id: Date.now(), message: 'Expanded perspective to editable paths', tone: 'success' }
+				toast: {
+					id: Date.now(),
+					message: 'Expanded perspective to editable paths',
+					tone: 'success'
+				}
 			}
 		})
 		return expanded
@@ -7529,7 +8277,14 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 			const graphKind = kind ?? s.activeGraphKind
 			const w = Math.max(220, Math.round(width))
 			const h = Math.max(160, Math.round(height))
-			const spec = buildDefaultGraphSpec(graphKind, doc.brandKit)
+			const isStudioDark =
+				s.settings.colorScheme === 'dark' ||
+				(s.settings.colorScheme === 'system' &&
+					typeof window !== 'undefined' &&
+					typeof window.matchMedia === 'function' &&
+					window.matchMedia('(prefers-color-scheme: dark)').matches)
+			const defaultTheme = isStudioDark ? 'dark-glass-espresso' : 'ecru-glass-satin'
+			const spec = buildDefaultGraphSpec(graphKind, doc.brandKit, defaultTheme)
 			const scene = buildGraphVectorScene(spec, w, h, doc.brandKit)
 			const titleMap = {
 				column: 'Column Graph',
@@ -7587,11 +8342,25 @@ export const createLayerSlice: StudioSliceCreator<LayerSlice> = (set, get) => ({
 			if (!layer || !curSpec || layer.locked) return {}
 			const nextSpec = { ...curSpec, ...patch }
 			const scene = buildGraphVectorScene(nextSpec, layer.width, layer.height, doc.brandKit)
+			const backdropToggled =
+				'backdropGlass' in patch || (nextSpec.backdropGlass && 'themeId' in patch)
 			const nextDoc: StudioDocument = {
 				...doc,
-				layers: doc.layers.map((l) =>
-					l.id === layerId ? { ...l, ...syncVectorSceneLayerFields(scene) } : l
-				),
+				layers: doc.layers.map((l) => {
+					if (l.id !== layerId) return l
+					const nextLayer: Layer = { ...l, ...syncVectorSceneLayerFields(scene) }
+					if (backdropToggled) {
+						if (nextSpec.backdropGlass) {
+							nextLayer.effects = buildGraphBackdropEffects(nextSpec.themeId)
+							const mods = new Set(nextLayer.enabledModules ?? [])
+							mods.add('effects')
+							nextLayer.enabledModules = Array.from(mods)
+						} else {
+							nextLayer.effects = undefined
+						}
+					}
+					return nextLayer
+				}),
 				modifiedAt: Date.now()
 			}
 			return {

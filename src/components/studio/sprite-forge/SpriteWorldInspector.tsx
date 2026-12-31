@@ -40,6 +40,7 @@ import {
 	useSpriteWorldStore
 } from '../../../store/spriteWorldStore'
 import { pickImageDataUrls } from './pickImageFiles'
+import { useTr } from '../../../lib/i18n'
 
 type ViewerMode = 'final' | 'compare' | 'tile3x3' | 'anim'
 type MatMode = 'dark' | 'mid' | 'light'
@@ -141,6 +142,7 @@ function AnimStripPreview({
 }
 
 export function SpriteWorldInspector() {
+	const tr = useTr()
 	const selectedAssetId = useSpriteWorldStore((s) => s.selectedAssetId)
 	const selectedSubId = useSpriteWorldStore((s) => s.selectedSubId)
 	const assetStates = useSpriteWorldStore((s) => s.assetStates)
@@ -243,8 +245,16 @@ export function SpriteWorldInspector() {
 	const canHeadLock = supportsHeadLock(item, subId)
 	const isTerrain = item.family === 'terrain_meadow' || activeSub?.kind === 'tile_seamless'
 
-	const displayW = activeSub ? activeSub.cols * activeSub.cellW : item.width
-	const displayH = activeSub ? activeSub.rows * activeSub.cellH : item.height
+	const displayW = activeSub
+		? activeSub.cellW > 0
+			? activeSub.cols * activeSub.cellW
+			: activeSub.width
+		: item.width
+	const displayH = activeSub
+		? activeSub.cellH > 0
+			? activeSub.rows * activeSub.cellH
+			: activeSub.height
+		: item.height
 
 	const updateParam = (patch: Partial<WorldPostProcessParams>) => {
 		const next = { ...params, ...patch }
@@ -304,10 +314,10 @@ export function SpriteWorldInspector() {
 						type="button"
 						disabled={!procUrl}
 						onClick={() => patchAsset(item.id, { approved: !slotState.approved })}
-						title={slotState.approved ? 'Approved' : 'Approve asset'}
+						title={slotState.approved ? tr('Approved') : tr('Approve asset')}
 						className={`flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] font-medium disabled:opacity-40 ${
 							slotState.approved
-								? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-400'
+								? 'border-success/45 bg-success/12 text-success'
 								: 'bg-elevated border-border-subtle text-ink-muted hover:text-ink'
 						}`}
 					>
@@ -317,10 +327,10 @@ export function SpriteWorldInspector() {
 						type="button"
 						disabled={!procUrl}
 						onClick={() => patchAsset(item.id, { pinnedAnchor: !slotState.pinnedAnchor })}
-						title={slotState.pinnedAnchor ? 'Unpin style anchor' : 'Pin as style anchor'}
+						title={slotState.pinnedAnchor ? tr('Unpin style anchor') : tr('Pin as style anchor')}
 						className={`flex h-6 items-center justify-center rounded border px-1.5 disabled:opacity-40 ${
 							slotState.pinnedAnchor
-								? 'border-transparent bg-accent-soft text-accent-ink'
+								? 'bg-accent-soft text-accent-ink border-transparent'
 								: 'bg-elevated border-border-subtle text-ink-muted hover:text-ink'
 						}`}
 					>
@@ -329,7 +339,7 @@ export function SpriteWorldInspector() {
 					<button
 						type="button"
 						onClick={() => selectAsset(null)}
-						title="Close inspector"
+						title={tr('Close inspector')}
 						className="text-ink-muted hover:bg-hover hover:text-ink flex h-6 w-6 items-center justify-center rounded"
 					>
 						<X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -345,14 +355,23 @@ export function SpriteWorldInspector() {
 						onClick={() => selectAsset(item.id, null)}
 						className={`h-5.5 rounded border px-1.5 text-[10px] transition-colors ${
 							!subId
-								? 'border-transparent bg-accent-soft text-accent-ink font-medium'
+								? 'bg-accent-soft text-accent-ink border-transparent font-medium'
 								: 'bg-elevated border-border-subtle text-ink-muted hover:text-ink'
 						}`}
 					>
-						Assembled
+						{tr('Assembled')}
 					</button>
 					{item.subSpecs.map((sub) => {
-						const ready = Boolean(slotState.subStates[sub.subId]?.hasProcessed)
+						const subSlot = slotState.subStates[sub.subId]
+						const ready = Boolean(subSlot?.hasProcessed)
+						const subQa = subSlot?.qa?.status
+						const dotClass = !ready
+							? 'bg-ink-muted/35'
+							: subQa === 'fail'
+								? 'bg-danger'
+								: subQa === 'warn'
+									? 'bg-warning'
+									: 'bg-success'
 						const active = subId === sub.subId
 						return (
 							<button
@@ -361,15 +380,11 @@ export function SpriteWorldInspector() {
 								onClick={() => selectAsset(item.id, sub.subId)}
 								className={`flex h-5.5 items-center gap-1 rounded border px-1.5 text-[10px] transition-colors ${
 									active
-										? 'border-transparent bg-accent-soft text-accent-ink font-medium'
+										? 'bg-accent-soft text-accent-ink border-transparent font-medium'
 										: 'bg-elevated border-border-subtle text-ink-muted hover:text-ink'
 								}`}
 							>
-								<span
-									className={`h-1.5 w-1.5 rounded-full ${
-										ready ? 'bg-emerald-400' : 'bg-ink-muted/35'
-									}`}
-								/>
+								<span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
 								<span>{sub.label.replace(/ \(.*\)$/, '')}</span>
 							</button>
 						)
@@ -388,7 +403,7 @@ export function SpriteWorldInspector() {
 							onClick={() => setViewerMode('final')}
 							className="ds-segmented-btn h-5.5 px-2 text-[10px]"
 						>
-							Final
+							{tr('Final')}
 						</button>
 						<button
 							type="button"
@@ -396,7 +411,7 @@ export function SpriteWorldInspector() {
 							onClick={() => setViewerMode('compare')}
 							className="ds-segmented-btn h-5.5 px-2 text-[10px]"
 						>
-							Compare
+							{tr('Compare')}
 						</button>
 						{isTerrain && (
 							<button
@@ -415,7 +430,7 @@ export function SpriteWorldInspector() {
 								onClick={() => setViewerMode('anim')}
 								className="ds-segmented-btn h-5.5 px-2 text-[10px]"
 							>
-								Anim
+								{tr('Anim')}
 							</button>
 						)}
 					</div>
@@ -438,10 +453,10 @@ export function SpriteWorldInspector() {
 							type="button"
 							aria-pressed={showGrid}
 							onClick={() => setShowGrid((v) => !v)}
-							title="Toggle 16px grid overlay"
+							title={tr('Toggle 16px grid overlay')}
 							className={`flex h-5.5 w-5.5 items-center justify-center rounded border ${
 								showGrid
-									? 'border-transparent bg-accent-soft text-accent-ink'
+									? 'bg-accent-soft text-accent-ink border-transparent'
 									: 'bg-elevated border-border-subtle text-ink-muted'
 							}`}
 						>
@@ -451,10 +466,10 @@ export function SpriteWorldInspector() {
 							type="button"
 							aria-pressed={showGhost}
 							onClick={() => setShowGhost((v) => !v)}
-							title="Overlay ghost template silhouette"
+							title={tr('Overlay ghost template silhouette')}
 							className={`flex h-5.5 w-5.5 items-center justify-center rounded border ${
 								showGhost
-									? 'border-transparent bg-accent-soft text-accent-ink'
+									? 'bg-accent-soft text-accent-ink border-transparent'
 									: 'bg-elevated border-border-subtle text-ink-muted'
 							}`}
 						>
@@ -470,7 +485,7 @@ export function SpriteWorldInspector() {
 					{isBusy ? (
 						<div className="text-accent flex flex-col items-center gap-1.5">
 							<Loader2 className="h-6 w-6 animate-spin" aria-hidden="true" />
-							<span className="text-[11px] font-medium">Forging & QA verifying…</span>
+							<span className="text-[11px] font-medium">{tr('Forging & QA verifying…')}</span>
 						</div>
 					) : viewerMode === 'compare' ? (
 						<div className="grid w-full grid-cols-2 gap-1.5">
@@ -529,7 +544,7 @@ export function SpriteWorldInspector() {
 									className="bg-panel/85 border-border-subtle text-ink flex h-5.5 items-center gap-1 rounded border px-2 text-[10px]"
 								>
 									{playing ? <Pause className="h-2.5 w-2.5" /> : <Play className="h-2.5 w-2.5" />}
-									<span>{playing ? 'Pause' : 'Play'}</span>
+									<span>{playing ? tr('Pause') : tr('Play')}</span>
 								</button>
 								<div className="ds-segmented">
 									{[4, 6, 8, 10].map((v) => (
@@ -554,7 +569,7 @@ export function SpriteWorldInspector() {
 									>
 										{Array.from({ length: animGeom.rows }, (_, i) => (
 											<option key={i} value={i}>
-												Row {i + 1}
+												{tr('Row')} {i + 1}
 											</option>
 										))}
 									</select>
@@ -562,7 +577,13 @@ export function SpriteWorldInspector() {
 							</div>
 						</div>
 					) : (
-						<div className="relative flex items-center justify-center">
+						<div
+							onDoubleClick={() =>
+								void openSlotOnCanvas(item.id, subId, { switchToCompose: false })
+							}
+							title={tr('Double-click to open isolated pixel editor')}
+							className="relative flex cursor-pointer items-center justify-center"
+						>
 							{procUrl || sourceUrl ? (
 								<img
 									src={procUrl ?? sourceUrl}
@@ -571,7 +592,7 @@ export function SpriteWorldInspector() {
 									style={{ imageRendering: 'pixelated' }}
 								/>
 							) : (
-								<span className="text-ink-muted text-[11px]">No preview</span>
+								<span className="text-ink-muted text-[11px]">{tr('No preview')}</span>
 							)}
 							{showGhost && sourceUrl && procUrl && (
 								<img
@@ -600,22 +621,22 @@ export function SpriteWorldInspector() {
 					<div
 						className={`mt-2 rounded-md border px-2.5 py-1.5 text-[10.5px] ${
 							qa.status === 'ok'
-								? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+								? 'border-success/35 bg-success/10 text-success'
 								: qa.status === 'warn'
-									? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
-									: 'border-red-500/40 bg-red-500/10 text-red-300'
+									? 'border-warning/40 bg-warning/10 text-warning'
+									: 'border-danger/40 bg-danger/10 text-danger'
 						}`}
 					>
 						<div className="flex items-center justify-between font-semibold uppercase">
-							<span>QA {qa.status}</span>
-							<span className="font-mono-num text-[9.5px] font-normal opacity-85">
-								{typeof qa.seamScore === 'number'
-									? `Seam ${Math.round(qa.seamScore * 100)}% · `
-									: ''}
+							<span>
+								{tr('QA')} {qa.status}
+							</span>
+							<span className="font-mono-num text-[9.5px] font-normal opacity-90">
+								{typeof qa.seamScore === 'number' ? `Seam ${Math.round(qa.seamScore)}% · ` : ''}
 								{typeof qa.temporalDriftPx === 'number'
 									? `Drift ${qa.temporalDriftPx.toFixed(1)}px · `
 									: ''}
-								Off-pal {Math.round(qa.offPaletteRatio * 100)}%
+								{tr('Off-pal')} {Math.round(qa.offPaletteRatio * 100)}%
 							</span>
 						</div>
 						{qa.notes.length > 0 && (
@@ -646,12 +667,12 @@ export function SpriteWorldInspector() {
 							)}
 							<span>
 								{isRecolor && !slotState.isRecolorOverridden
-									? 'Derive $0 Recolor'
+									? tr('Derive $0 Recolor')
 									: isProcIdle && !slotState.isIdleOverridden
-										? 'Synthesize $0 Idle'
+										? tr('Synthesize $0 Idle')
 										: procUrl
-											? 'Regenerate'
-											: 'Forge Sprite'}
+											? tr('Regenerate')
+											: tr('Forge Sprite')}
 							</span>
 						</button>
 
@@ -660,10 +681,10 @@ export function SpriteWorldInspector() {
 								type="button"
 								disabled={isBusy || batchRunning}
 								onClick={() => void generateSlot(item.id, { mode: 'fresh', subId, forceAi: true })}
-								title="Override $0 derivation and call AI model"
+								title={tr('Override $0 derivation and call AI model')}
 								className="ds-btn ds-btn-secondary h-7.5 px-2 text-[10.5px]"
 							>
-								Force AI
+								{tr('Force AI')}
 							</button>
 						)}
 					</div>
@@ -673,39 +694,43 @@ export function SpriteWorldInspector() {
 						<button
 							type="button"
 							onClick={() => void openSlotOnCanvas(item.id, subId, { switchToCompose: false })}
-							title="Open in ImageLab Pixel Canvas (edits sync live back here)"
+							title={tr(
+								'Edit sprite in isolated pixel view (Validate or Discard back to Sprite Forge)'
+							)}
 							className="ds-btn ds-btn-secondary h-6.5 gap-1 px-1.5 text-[10px]"
 						>
 							<Paintbrush className="text-accent h-3 w-3 shrink-0" aria-hidden="true" />
-							<span>Paint</span>
+							<span>{tr('Paint')}</span>
 						</button>
 						<button
 							type="button"
 							onClick={() => void openSlotOnCanvas(item.id, subId, { switchToCompose: true })}
-							title="Open in Compose for 3D Normal-Map Relighting"
+							title={tr(
+								'Relight sprite in isolated 3D view (Validate or Discard back to Sprite Forge)'
+							)}
 							className="ds-btn ds-btn-secondary h-6.5 gap-1 px-1.5 text-[10px]"
 						>
 							<Sun className="text-accent h-3 w-3 shrink-0" aria-hidden="true" />
-							<span>Relight</span>
+							<span>{tr('Relight')}</span>
 						</button>
 						<button
 							type="button"
 							onClick={() => void handleUploadPng()}
-							title="Import custom 1:1 PNG or high-res art into this slot"
+							title={tr('Import custom 1:1 PNG or high-res art into this slot')}
 							className="ds-btn ds-btn-secondary h-6.5 gap-1 px-1.5 text-[10px]"
 						>
 							<Upload className="h-3 w-3 shrink-0" aria-hidden="true" />
-							<span>Import</span>
+							<span>{tr('Import')}</span>
 						</button>
 						<button
 							type="button"
 							disabled={!prevRawUrl || isBusy}
 							onClick={() => void revertRaw(item.id, subId)}
-							title="Revert to previous AI render"
+							title={tr('Revert to previous AI render')}
 							className="ds-btn ds-btn-secondary h-6.5 gap-1 px-1.5 text-[10px] disabled:opacity-40"
 						>
 							<RotateCcw className="h-3 w-3 shrink-0" aria-hidden="true" />
-							<span>Revert</span>
+							<span>{tr('Revert')}</span>
 						</button>
 					</div>
 
@@ -727,7 +752,7 @@ export function SpriteWorldInspector() {
 										})
 									}
 								}}
-								placeholder="Targeted AI fix (e.g. warmer roof, cleaner eyes)…"
+								placeholder={tr('Targeted AI fix (e.g. warmer roof, cleaner eyes)…')}
 								className="bg-surface border-border-subtle text-ink placeholder:text-ink-faint focus:border-border-strong h-6.5 min-w-0 flex-1 rounded border px-2 text-[10.5px] outline-none"
 							/>
 							<button
@@ -743,7 +768,7 @@ export function SpriteWorldInspector() {
 								className="ds-btn ds-btn-secondary h-6.5 gap-1 px-2 text-[10px] disabled:opacity-40"
 							>
 								<Wand2 className="h-3 w-3" aria-hidden="true" />
-								<span>Fix</span>
+								<span>{tr('Fix')}</span>
 							</button>
 						</div>
 					)}
@@ -756,7 +781,7 @@ export function SpriteWorldInspector() {
 							htmlFor="sf-slot-guide-mode"
 							className="text-ink-muted text-[10.5px] font-medium"
 						>
-							Guide Mode
+							{tr('Guide Mode')}
 						</label>
 						<select
 							id="sf-slot-guide-mode"
@@ -770,16 +795,19 @@ export function SpriteWorldInspector() {
 							}}
 							className="bg-surface border-border-subtle text-ink h-6 rounded border px-1.5 text-[10.5px]"
 						>
-							<option value="auto">Auto ({recommendedGuideMode(item, subId)})</option>
-							<option value="blueprint">Blueprint</option>
-							<option value="silhouette">Pose Silhouette</option>
-							<option value="retexture">Retexture</option>
+							<option value="auto">
+								{tr('Auto (')}
+								{recommendedGuideMode(item, subId)})
+							</option>
+							<option value="blueprint">{tr('Blueprint')}</option>
+							<option value="silhouette">{tr('Pose Silhouette')}</option>
+							<option value="retexture">{tr('Retexture')}</option>
 						</select>
 					</div>
 
 					{!item.isOverlay && (
 						<label className="flex cursor-pointer items-center justify-between text-[10.5px]">
-							<span className="text-ink-muted">Co-Scaled 1:1 Anchor Stage</span>
+							<span className="text-ink-muted">{tr('Co-Scaled 1:1 Anchor Stage')}</span>
 							<input
 								id="sf-slot-scale-stage"
 								name="useScaleStage"
@@ -797,7 +825,7 @@ export function SpriteWorldInspector() {
 						type="text"
 						value={slotState.customPromptNote}
 						onChange={(e) => patchAsset(item.id, { customPromptNote: e.target.value })}
-						placeholder="Slot prompt note (e.g. moss-covered copper roof)…"
+						placeholder={tr('Slot prompt note (e.g. moss-covered copper roof)…')}
 						className="bg-surface border-border-subtle text-ink placeholder:text-ink-faint focus:border-border-strong h-6.5 w-full rounded border px-2 text-[10.5px] outline-none"
 					/>
 				</div>
@@ -810,16 +838,16 @@ export function SpriteWorldInspector() {
 							onClick={() => setShowPipeline((v) => !v)}
 							className="text-ink text-[11px] font-semibold tracking-tight"
 						>
-							Pixel Post-Pipeline ($0 live) {showPipeline ? '▾' : '▸'}
+							{tr('Pixel Post-Pipeline ($0 live)')} {showPipeline ? '▾' : '▸'}
 						</button>
 						<button
 							type="button"
 							onClick={() => updateParam(getDefaultWorldParams(item, subId))}
-							title="Reset slot pipeline parameters to defaults"
+							title={tr('Reset slot pipeline parameters to defaults')}
 							className="text-ink-muted hover:text-ink flex items-center gap-0.5 text-[10px]"
 						>
 							<RefreshCw className="h-2.5 w-2.5" aria-hidden="true" />
-							<span>Reset</span>
+							<span>{tr('Reset')}</span>
 						</button>
 					</div>
 
@@ -828,7 +856,7 @@ export function SpriteWorldInspector() {
 							{/* Fit Mode & Scale Method */}
 							<div className="grid grid-cols-2 gap-1.5">
 								<label className="flex flex-col gap-0.5">
-									<span className="text-ink-muted text-[9.5px]">Fit Mode</span>
+									<span className="text-ink-muted text-[9.5px]">{tr('Fit Mode')}</span>
 									<select
 										id="sf-pp-fit-mode"
 										name="fitMode"
@@ -838,13 +866,13 @@ export function SpriteWorldInspector() {
 										}
 										className="bg-surface border-border-subtle text-ink h-6 rounded border px-1.5 text-[10.5px]"
 									>
-										<option value="fit_source">Fit Source</option>
-										<option value="fit_height">Fit Height</option>
-										<option value="canvas">Full Canvas</option>
+										<option value="fit_source">{tr('Fit Source')}</option>
+										<option value="fit_height">{tr('Fit Height')}</option>
+										<option value="canvas">{tr('Full Canvas')}</option>
 									</select>
 								</label>
 								<label className="flex flex-col gap-0.5">
-									<span className="text-ink-muted text-[9.5px]">Downsample</span>
+									<span className="text-ink-muted text-[9.5px]">{tr('Downsample')}</span>
 									<select
 										id="sf-pp-scale-method"
 										name="scaleMethod"
@@ -856,10 +884,10 @@ export function SpriteWorldInspector() {
 										}
 										className="bg-surface border-border-subtle text-ink h-6 rounded border px-1.5 text-[10.5px]"
 									>
-										<option value="mode">Mode (Crisp)</option>
-										<option value="center">Center</option>
-										<option value="median">Median</option>
-										<option value="area">Area</option>
+										<option value="mode">{tr('Mode (Crisp)')}</option>
+										<option value="center">{tr('Center')}</option>
+										<option value="median">{tr('Median')}</option>
+										<option value="area">{tr('Area')}</option>
 									</select>
 								</label>
 							</div>
@@ -868,7 +896,7 @@ export function SpriteWorldInspector() {
 							<div className="space-y-1.5">
 								<div className="flex items-center justify-between gap-2">
 									<label htmlFor="sf-pp-bg-tol" className="text-ink-muted">
-										BG Tolerance
+										{tr('BG Tolerance')}
 									</label>
 									<span className="font-mono-num text-ink text-[10px]">
 										{params.bgTolerance.toFixed(2)}
@@ -888,7 +916,7 @@ export function SpriteWorldInspector() {
 
 								<div className="flex items-center justify-between gap-2">
 									<label htmlFor="sf-pp-fit-scale" className="text-ink-muted">
-										Fit Scale
+										{tr('Fit Scale')}
 									</label>
 									<span className="font-mono-num text-ink text-[10px]">
 										{params.fitScale.toFixed(2)}×
@@ -908,7 +936,7 @@ export function SpriteWorldInspector() {
 
 								<div className="flex items-center justify-between gap-2">
 									<label htmlFor="sf-pp-pal-str" className="text-ink-muted">
-										OKLab Palette Lock
+										{tr('OKLab Palette Lock')}
 									</label>
 									<span className="font-mono-num text-ink text-[10px]">
 										{Math.round(params.paletteStrength * 100)}%
@@ -930,7 +958,7 @@ export function SpriteWorldInspector() {
 							{/* Outline & Dither */}
 							<div className="grid grid-cols-2 gap-1.5">
 								<label className="flex flex-col gap-0.5">
-									<span className="text-ink-muted text-[9.5px]">Outline</span>
+									<span className="text-ink-muted text-[9.5px]">{tr('Outline')}</span>
 									<select
 										id="sf-pp-outline"
 										name="outlineOverride"
@@ -944,14 +972,14 @@ export function SpriteWorldInspector() {
 										}}
 										className="bg-surface border-border-subtle text-ink h-6 rounded border px-1.5 text-[10.5px]"
 									>
-										<option value="bible">Style Bible</option>
-										<option value="tinted_dark">1px Tinted</option>
-										<option value="pure_black">1px Dark</option>
-										<option value="none">None</option>
+										<option value="bible">{tr('Style Bible')}</option>
+										<option value="tinted_dark">{tr('1px Tinted')}</option>
+										<option value="pure_black">{tr('1px Dark')}</option>
+										<option value="none">{tr('None')}</option>
 									</select>
 								</label>
 								<label className="flex flex-col gap-0.5">
-									<span className="text-ink-muted text-[9.5px]">Dither</span>
+									<span className="text-ink-muted text-[9.5px]">{tr('Dither')}</span>
 									<select
 										id="sf-pp-dither"
 										name="ditherMode"
@@ -963,9 +991,9 @@ export function SpriteWorldInspector() {
 										}
 										className="bg-surface border-border-subtle text-ink h-6 rounded border px-1.5 text-[10.5px]"
 									>
-										<option value="none">None</option>
-										<option value="bayer2">Bayer 2×2</option>
-										<option value="bayer4">Bayer 4×4</option>
+										<option value="none">{tr('None')}</option>
+										<option value="bayer2">{tr('Bayer 2×2')}</option>
+										<option value="bayer4">{tr('Bayer 4×4')}</option>
 									</select>
 								</label>
 							</div>
@@ -981,7 +1009,7 @@ export function SpriteWorldInspector() {
 										onChange={(e) => updateParam({ autoPhase: e.target.checked })}
 										className="accent-[var(--ds-accent)]"
 									/>
-									<span className="text-ink-muted">Auto-Phase</span>
+									<span className="text-ink-muted">{tr('Auto-Phase')}</span>
 								</label>
 								<label className="flex cursor-pointer items-center gap-1.5">
 									<input
@@ -992,7 +1020,7 @@ export function SpriteWorldInspector() {
 										onChange={(e) => updateParam({ despeckle: e.target.checked })}
 										className="accent-[var(--ds-accent)]"
 									/>
-									<span className="text-ink-muted">Despeckle</span>
+									<span className="text-ink-muted">{tr('Despeckle')}</span>
 								</label>
 								<label className="flex cursor-pointer items-center gap-1.5">
 									<input
@@ -1003,7 +1031,7 @@ export function SpriteWorldInspector() {
 										onChange={(e) => updateParam({ clusterClean: e.target.checked ? 2 : 0 })}
 										className="accent-[var(--ds-accent)]"
 									/>
-									<span className="text-ink-muted">Cluster Clean</span>
+									<span className="text-ink-muted">{tr('Cluster Clean')}</span>
 								</label>
 								<label className="flex cursor-pointer items-center gap-1.5">
 									<input
@@ -1014,7 +1042,7 @@ export function SpriteWorldInspector() {
 										onChange={(e) => updateParam({ addShadow: e.target.checked })}
 										className="accent-[var(--ds-accent)]"
 									/>
-									<span className="text-ink-muted">Ground Shadow</span>
+									<span className="text-ink-muted">{tr('Ground Shadow')}</span>
 								</label>
 							</div>
 
@@ -1022,7 +1050,7 @@ export function SpriteWorldInspector() {
 							{canHeadLock && (
 								<div className="bg-surface/70 border-border-subtle space-y-1.5 rounded border p-2">
 									<label className="flex cursor-pointer items-center justify-between">
-										<span className="text-ink font-medium">Head-Lock to Turnaround</span>
+										<span className="text-ink font-medium">{tr('Head-Lock to Turnaround')}</span>
 										<input
 											id="sf-pp-headlock"
 											name="lockHeadToTurnaround"
@@ -1036,7 +1064,7 @@ export function SpriteWorldInspector() {
 										<>
 											<div className="flex items-center justify-between">
 												<label htmlFor="sf-pp-head-ratio" className="text-ink-muted text-[9.5px]">
-													Head Ratio
+													{tr('Head Ratio')}
 												</label>
 												<span className="font-mono-num text-[9.5px]">
 													{Math.round(params.headLockRatio * 100)}%
@@ -1062,7 +1090,7 @@ export function SpriteWorldInspector() {
 							{isTerrain && (
 								<div className="bg-surface/70 border-border-subtle space-y-1.5 rounded border p-2">
 									<label className="flex cursor-pointer items-center justify-between">
-										<span className="text-ink-muted">Flatten Tile Center</span>
+										<span className="text-ink-muted">{tr('Flatten Tile Center')}</span>
 										<input
 											id="sf-pp-flatten"
 											name="flattenTileCenter"
@@ -1074,7 +1102,7 @@ export function SpriteWorldInspector() {
 									</label>
 									<div className="flex items-center justify-between">
 										<label htmlFor="sf-pp-seamless" className="text-ink-muted text-[9.5px]">
-											Seamless Edge Blend
+											{tr('Seamless Edge Blend')}
 										</label>
 										<span className="font-mono-num text-[9.5px]">{params.seamlessBlend}px</span>
 									</div>
@@ -1097,7 +1125,7 @@ export function SpriteWorldInspector() {
 								<div className="bg-surface/70 border-border-subtle space-y-1.5 rounded border p-2">
 									<div className="flex items-center justify-between">
 										<label htmlFor="sf-pp-hue" className="text-ink-muted text-[9.5px]">
-											OKLab Hue Shift
+											{tr('OKLab Hue Shift')}
 										</label>
 										<span className="font-mono-num text-[9.5px]">
 											{Math.round(params.recolorHueShift)}°

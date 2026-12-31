@@ -6,8 +6,10 @@
 import { ATELIER_GRADIENT_PRESETS } from '../../../lib/fillEngine'
 import type { GradientKind, Layer } from '../../../lib/types'
 import { useStudioStore } from '../../../store/studioStore'
+import { useTr } from '../../../lib/i18n'
 
 export function GradientControls({ layer }: { layer: Layer }) {
+	const tr = useTr()
 	const updateLayerGradientSpec = useStudioStore((s) => s.updateLayerGradientSpec)
 	const spec = layer.gradientSpec
 	if (!spec) return null
@@ -33,7 +35,7 @@ export function GradientControls({ layer }: { layer: Layer }) {
 			</div>
 			<div className="flex items-center justify-between gap-2">
 				<label className="flex items-center gap-1.5">
-					<span className="text-ink-muted">Start</span>
+					<span className="text-ink-muted">{tr('Start')}</span>
 					<input
 						type="color"
 						value={first.color}
@@ -51,7 +53,7 @@ export function GradientControls({ layer }: { layer: Layer }) {
 					/>
 				</label>
 				<label className="flex items-center gap-1.5">
-					<span className="text-ink-muted">End</span>
+					<span className="text-ink-muted">{tr('End')}</span>
 					<input
 						type="color"
 						value={last.color}
@@ -113,7 +115,7 @@ export function GradientControls({ layer }: { layer: Layer }) {
 						checked={Boolean(spec.reverse)}
 						onChange={(e) => updateLayerGradientSpec(layer.id, { reverse: e.target.checked }, true)}
 					/>
-					<span className="text-ink-muted">Reverse</span>
+					<span className="text-ink-muted">{tr('Reverse')}</span>
 				</label>
 				<label className="flex cursor-pointer items-center gap-1.5">
 					<input
@@ -121,7 +123,7 @@ export function GradientControls({ layer }: { layer: Layer }) {
 						checked={spec.dither !== false}
 						onChange={(e) => updateLayerGradientSpec(layer.id, { dither: e.target.checked }, true)}
 					/>
-					<span className="text-ink-muted">Dither</span>
+					<span className="text-ink-muted">{tr('Dither')}</span>
 				</label>
 			</div>
 		</div>

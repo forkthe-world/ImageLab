@@ -6,7 +6,7 @@
 
 import { Download, FileArchive, Pipette, RotateCcw, Save } from 'lucide-react'
 import { DEFAULT_ADJUSTMENTS } from '../../../lib/demoProjects'
-import { useT } from '../../../lib/i18n'
+import { useT, useTr } from '../../../lib/i18n'
 import { useShootStore } from '../../../store/shootStore'
 import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
 import { ColorWheelControl } from '../ColorWheelControl'
@@ -14,6 +14,7 @@ import { ToneCurveEditor } from '../inspector/ToneCurveEditor'
 import { StudioSlider } from '../StudioSlider'
 
 export function DarkroomGradingPanel() {
+	const tr = useTr()
 	const t = useT()
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const pickingWhiteBalance = useStudioStore((s) => s.pickingWhiteBalance)
@@ -39,7 +40,7 @@ export function DarkroomGradingPanel() {
 	if (!selectedLayer) {
 		return (
 			<div className="text-ink-muted py-6 text-center text-[11px]">
-				Open an image or shoot folder to grade.
+				{tr('Open an image or shoot folder to grade.')}
 			</div>
 		)
 	}
@@ -52,35 +53,35 @@ export function DarkroomGradingPanel() {
 			<section className="space-y-1.5">
 				<div className="flex items-center justify-between">
 					<span className="text-ink-muted text-[10px] font-semibold tracking-wide uppercase">
-						White Balance
+						{tr('White Balance')}
 					</span>
 					<div className="flex items-center gap-1">
 						<button
 							type="button"
 							aria-pressed={pickingWhiteBalance}
-							title="Click neutral gray pixel on canvas to balance Temperature & Tint"
+							title={tr('Click neutral gray pixel on canvas to balance Temperature & Tint')}
 							onClick={() => setPickingWhiteBalance(!pickingWhiteBalance)}
 							className={`flex h-5 items-center gap-1 rounded border px-1.5 text-[10px] ${
 								pickingWhiteBalance
-									? 'bg-accent-soft border-transparent text-accent font-semibold'
+									? 'bg-accent-soft text-accent border-transparent font-semibold'
 									: 'border-border-subtle bg-surface hover:bg-hover'
 							}`}
 						>
 							<Pipette className="h-2.5 w-2.5" aria-hidden="true" />
-							<span>Pick Gray</span>
+							<span>{tr('Pick Gray')}</span>
 						</button>
 						<button
 							type="button"
 							aria-pressed={showClippingZebras}
-							title="Toggle Highlight (>=98.5%) & Shadow (<=1.2%) clipping warning zebras"
+							title={tr('Toggle Highlight (>=98.5%) & Shadow (<=1.2%) clipping warning zebras')}
 							onClick={() => setShowClippingZebras(!showClippingZebras)}
 							className={`h-5 rounded border px-1.5 text-[10px] ${
 								showClippingZebras
-									? 'bg-accent-soft border-transparent text-accent font-semibold'
+									? 'bg-accent-soft text-accent border-transparent font-semibold'
 									: 'border-border-subtle bg-surface hover:bg-hover'
 							}`}
 						>
-							Zebras
+							{tr('Zebras')}
 						</button>
 					</div>
 				</div>
@@ -115,12 +116,12 @@ export function DarkroomGradingPanel() {
 			<section className="border-border-subtle space-y-1.5 border-t pt-2.5">
 				<div className="flex items-center justify-between">
 					<span className="text-ink-muted text-[10px] font-semibold tracking-wide uppercase">
-						Exposure & HDR
+						{tr('Exposure & HDR')}
 					</span>
 					<button
 						type="button"
-						title="Reset all grading on this layer"
-						aria-label="Reset grading"
+						title={tr('Reset all grading on this layer')}
+						aria-label={tr('Reset grading')}
 						onClick={() =>
 							updateLayerAdjustments(selectedLayer.id, { ...DEFAULT_ADJUSTMENTS }, true)
 						}
@@ -163,7 +164,7 @@ export function DarkroomGradingPanel() {
 			{/* GPU 1D-LUT Cubic Tone Curve */}
 			<section className="border-border-subtle space-y-1.5 border-t pt-2.5">
 				<span className="text-ink-muted block text-[10px] font-semibold tracking-wide uppercase">
-					Cubic Tone Curve (GPU LUT)
+					{tr('Cubic Tone Curve (GPU LUT)')}
 				</span>
 				<ToneCurveEditor
 					curves={adj.curves}
@@ -204,7 +205,7 @@ export function DarkroomGradingPanel() {
 			{/* Deliverables & Client Proof Sheet ZIP */}
 			<section className="border-border-subtle space-y-1.5 border-t pt-2.5">
 				<span className="text-ink-muted block text-[10px] font-semibold tracking-wide uppercase">
-					Deliverables
+					{tr('Deliverables')}
 				</span>
 				{items.length > 0 ? (
 					<div className="space-y-1.5">
@@ -216,7 +217,7 @@ export function DarkroomGradingPanel() {
 									className="border-border-subtle bg-surface hover:bg-hover flex h-7 items-center justify-center gap-1 rounded border px-2 text-[10.5px]"
 								>
 									<Save className="h-3 w-3" aria-hidden="true" />
-									<span>Sidecar</span>
+									<span>{tr('Sidecar')}</span>
 								</button>
 							)}
 							<button
@@ -231,13 +232,15 @@ export function DarkroomGradingPanel() {
 								className="ds-btn ds-btn-secondary h-7 flex-1 px-2 text-[10.5px] disabled:opacity-50"
 							>
 								<Download className="h-3 w-3" aria-hidden="true" />
-								<span>Export {picksCount > 0 ? `${picksCount} Picks` : 'Visible'} ZIP</span>
+								<span>
+									{tr('Export')} {picksCount > 0 ? `${picksCount} Picks` : tr('Visible')} ZIP
+								</span>
 							</button>
 						</div>
 						<button
 							type="button"
 							disabled={exportingProof}
-							title="Build self-contained offline HTML gallery + JPEG contact sheet ZIP"
+							title={tr('Build self-contained offline HTML gallery + JPEG contact sheet ZIP')}
 							onClick={() =>
 								void exportShootBatchProofZip({
 									scope: 'visible',
@@ -247,7 +250,9 @@ export function DarkroomGradingPanel() {
 							className="ds-btn ds-btn-primary h-7 w-full px-2.5 text-[10.5px] disabled:opacity-50"
 						>
 							<FileArchive className="h-3.5 w-3.5" aria-hidden="true" />
-							<span>{exportingProof ? 'Packing Proof ZIP…' : 'Client Proof HTML + ZIP'}</span>
+							<span>
+								{exportingProof ? tr('Packing Proof ZIP…') : tr('Client Proof HTML + ZIP')}
+							</span>
 						</button>
 					</div>
 				) : (
@@ -257,7 +262,7 @@ export function DarkroomGradingPanel() {
 						className="ds-btn ds-btn-primary h-7 w-full px-2.5 text-[11px]"
 					>
 						<Download className="h-3.5 w-3.5" aria-hidden="true" />
-						<span>Export Graded Shot…</span>
+						<span>{tr('Export Graded Shot…')}</span>
 					</button>
 				)}
 			</section>

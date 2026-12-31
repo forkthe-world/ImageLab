@@ -6,6 +6,7 @@
 import { ChevronDown, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { useTr } from '../../../lib/i18n'
 
 interface OptionsMorePopoverProps {
 	label: string
@@ -22,6 +23,9 @@ export function OptionsMorePopover({
 	widthClassName = 'w-[256px]',
 	children
 }: OptionsMorePopoverProps) {
+	const tr = useTr()
+	const displayLabel = tr(label)
+	const displayTitle = title ? tr(title) : displayLabel
 	const [open, setOpen] = useState(false)
 	const [pos, setPos] = useState<{ top: number; left: number }>({ top: 72, left: 16 })
 	const triggerRef = useRef<HTMLButtonElement>(null)
@@ -70,16 +74,16 @@ export function OptionsMorePopover({
 				type="button"
 				aria-expanded={open}
 				aria-haspopup="dialog"
-				title={title ?? label}
+				title={displayTitle}
 				onClick={() => setOpen((v) => !v)}
 				className={`flex h-[22px] shrink-0 items-center gap-1 rounded border px-1.5 text-[10.5px] font-medium whitespace-nowrap transition-colors ${
 					open || activeCount > 0
-						? 'bg-accent-soft border-transparent text-accent'
+						? 'bg-accent-soft text-accent border-transparent'
 						: 'border-border-subtle bg-panel hover:bg-hover text-ink-muted hover:text-ink'
 				}`}
 			>
 				<SlidersHorizontal className="h-3 w-3 shrink-0" aria-hidden="true" />
-				<span>{label}</span>
+				<span>{displayLabel}</span>
 				{activeCount > 0 && (
 					<span className="bg-accent text-on-accent font-mono-num flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 text-[9px] leading-none font-semibold">
 						{activeCount}
@@ -97,7 +101,7 @@ export function OptionsMorePopover({
 					<div
 						ref={panelRef}
 						role="dialog"
-						aria-label={label}
+						aria-label={displayLabel}
 						style={{ top: pos.top, left: pos.left }}
 						className={`floating-panel border-border-strong fixed z-[70] space-y-2.5 border p-3 text-xs shadow-xl select-none ${widthClassName}`}
 					>
@@ -108,4 +112,3 @@ export function OptionsMorePopover({
 		</>
 	)
 }
-

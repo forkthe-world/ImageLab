@@ -20,8 +20,10 @@ import { TetherLiveViewStage } from '../TetherLiveViewStage'
 import { Viewport } from '../Viewport'
 import { BatchGridStage } from './BatchGridStage'
 import { DocumentTabStrip } from './DocumentTabStrip'
+import { useTr } from '../../../lib/i18n'
 
 function ShootCompareStage({ primaryDocId }: { primaryDocId: string }) {
+	const tr = useTr()
 	const documents = useStudioStore((s) => s.documents)
 	const activeDoc = useStudioStore(
 		(s) => s.documents.find((d) => d.id === primaryDocId) ?? getActiveDocument(s)
@@ -44,13 +46,15 @@ function ShootCompareStage({ primaryDocId }: { primaryDocId: string }) {
 	return (
 		<div className="bg-well absolute inset-0 z-20 flex flex-col overflow-hidden">
 			<div className="bg-toolbar border-border-subtle flex h-7 shrink-0 items-center justify-between border-b px-2.5 text-[10.5px] select-none">
-				<span className="font-semibold">2-Up Compare · {activeDoc.name}</span>
+				<span className="font-semibold">
+					{tr('2-Up Compare ·')} {activeDoc.name}
+				</span>
 				<div className="flex items-center gap-2">
 					{shootItems.length > 0 && (
 						<select
 							id="shoot-compare-candidate"
 							name="shootCompareCandidate"
-							aria-label="Comparison candidate"
+							aria-label={tr('Comparison candidate')}
 							value={compareItem?.id ?? ''}
 							onChange={(e) => setShootCompareItemId(e.target.value || null)}
 							className="bg-surface border-border-subtle h-5 rounded border px-1.5 text-[10px]"
@@ -67,7 +71,7 @@ function ShootCompareStage({ primaryDocId }: { primaryDocId: string }) {
 						onClick={() => setShootStageMode('loupe')}
 						className="border-border-subtle bg-surface hover:bg-hover h-5 rounded border px-2 text-[10px]"
 					>
-						Exit Compare
+						{tr('Exit Compare')}
 					</button>
 				</div>
 			</div>
@@ -91,22 +95,24 @@ function ShootCompareStage({ primaryDocId }: { primaryDocId: string }) {
 								onClick={() => void openShootItem(compareItem.id)}
 								className="ds-btn ds-btn-secondary h-6 px-2.5 text-[10.5px]"
 							>
-								Load {compareItem.name} into Loupe
+								{tr('Load')} {compareItem.name} {tr('into Loupe')}
 							</button>
 						</div>
 					) : activeUnlitLayer?.srcDataUrl ? (
 						<div className="flex h-full w-full flex-col items-center justify-center gap-1.5">
 							<span className="bg-panel border-border-subtle text-ink-muted rounded border px-2 py-0.5 font-mono text-[9.5px]">
-								Original Ungraded Source
+								{tr('Original Ungraded Source')}
 							</span>
 							<img
 								src={activeUnlitLayer.srcDataUrl}
-								alt="Original ungraded source"
+								alt={tr('Original ungraded source')}
 								className="max-h-[86%] max-w-full rounded object-contain shadow"
 							/>
 						</div>
 					) : (
-						<span className="text-ink-muted text-xs">Open a second shot or folder to compare.</span>
+						<span className="text-ink-muted text-xs">
+							{tr('Open a second shot or folder to compare.')}
+						</span>
 					)}
 				</div>
 			</div>
@@ -121,6 +127,7 @@ function ViewportPaneView({
 	pane: ViewportPaneNode
 	singlePaneMode: boolean
 }) {
+	const tr = useTr()
 	const activePaneId = useStudioStore((s) => s.viewportLayout.activePaneId)
 	const workspaceMode = useStudioStore((s) => s.workspaceMode)
 	const generateStageMode = useStudioStore((s) => s.generateStageMode)
@@ -146,7 +153,7 @@ function ViewportPaneView({
 					<div className="text-ink text-xs font-semibold">
 						{detachedViewCount > 0
 							? `${detachedViewCount} view${detachedViewCount > 1 ? 's' : ''} open in external window`
-							: 'All views floating'}
+							: tr('All views floating')}
 					</div>
 				</div>
 				{detachedViewCount > 0 && (
@@ -155,7 +162,7 @@ function ViewportPaneView({
 						onClick={() => void bringAllDetachedWindowsHome()}
 						className="ds-btn ds-btn-secondary h-7 px-3 text-xs"
 					>
-						Bring Views Back to Main
+						{tr('Bring Views Back to Main')}
 					</button>
 				)}
 				<ShootContactSheet />
@@ -224,6 +231,7 @@ function ViewportPaneView({
 }
 
 function SplitNodeView({ node, singlePaneMode }: { node: ViewportNode; singlePaneMode: boolean }) {
+	const tr = useTr()
 	const resizeViewportSplit = useStudioStore((s) => s.resizeViewportSplit)
 	const containerRef = useRef<HTMLDivElement>(null)
 
@@ -266,7 +274,7 @@ function SplitNodeView({ node, singlePaneMode }: { node: ViewportNode; singlePan
 			<div
 				role="separator"
 				aria-orientation={isRow ? 'vertical' : 'horizontal'}
-				aria-label="Resize document split"
+				aria-label={tr('Resize document split')}
 				onPointerDown={startSplitResize}
 				className={`bg-border-subtle hover:bg-accent/70 shrink-0 transition-colors ${
 					isRow ? 'mx-0.5 w-[4px] cursor-col-resize' : 'my-0.5 h-[4px] cursor-row-resize'
@@ -283,6 +291,7 @@ function SplitNodeView({ node, singlePaneMode }: { node: ViewportNode; singlePan
 }
 
 function FloatingDocWindowCard({ win }: { win: FloatingDocWindow }) {
+	const tr = useTr()
 	const activePaneId = useStudioStore((s) => s.viewportLayout.activePaneId)
 	const focusViewportPane = useStudioStore((s) => s.focusViewportPane)
 	const updateFloatingDocWindow = useStudioStore((s) => s.updateFloatingDocWindow)
@@ -355,7 +364,7 @@ function FloatingDocWindowCard({ win }: { win: FloatingDocWindow }) {
 		>
 			<div className="bg-toolbar border-border-subtle flex h-[28px] shrink-0 items-center border-b select-none">
 				<div
-					title="Drag to move floating document window"
+					title={tr('Drag to move floating document window')}
 					onPointerDown={startMove}
 					className="text-ink-faint hover:text-ink flex h-full w-5 shrink-0 cursor-move items-center justify-center"
 				>
@@ -373,8 +382,8 @@ function FloatingDocWindowCard({ win }: { win: FloatingDocWindow }) {
 				/>
 				<button
 					type="button"
-					title="Consolidate all views back to tabs"
-					aria-label="Consolidate all views to tabs"
+					title={tr('Consolidate all views back to tabs')}
+					aria-label={tr('Consolidate all views to tabs')}
 					onClick={() => arrangeDocuments('consolidate')}
 					className="hover:bg-hover text-ink-muted hover:text-ink mr-1 rounded p-0.5"
 				>
@@ -395,7 +404,7 @@ function FloatingDocWindowCard({ win }: { win: FloatingDocWindow }) {
 
 				<div
 					role="separator"
-					aria-label="Resize floating document window"
+					aria-label={tr('Resize floating document window')}
 					onPointerDown={startResize}
 					className="absolute right-0 bottom-0 z-20 h-4 w-4 cursor-nwse-resize"
 				>

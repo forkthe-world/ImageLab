@@ -52,6 +52,16 @@ export function getLayerTypeInfo(layer: Layer): LayerTypeInfo {
 	}
 
 	if (layer.kind === 'text') {
+		if (layer.storyFrame) {
+			return {
+				family: 'text',
+				subtype: 'text',
+				label: 'Story Frame',
+				shortBadge: 'STORY',
+				isPathOnly: false,
+				targets: ['raster', 'pixel-art']
+			}
+		}
 		return {
 			family: 'text',
 			subtype: 'text',
@@ -63,6 +73,16 @@ export function getLayerTypeInfo(layer: Layer): LayerTypeInfo {
 	}
 
 	if (layer.kind === 'svg') {
+		if (layer.tableSpec) {
+			return {
+				family: 'vector',
+				subtype: 'svg',
+				label: 'Editorial Table',
+				shortBadge: 'TBL',
+				isPathOnly: false,
+				targets: ['vector', 'raster']
+			}
+		}
 		if (layer.proceduralSpec) {
 			return {
 				family: 'dynamic',
@@ -132,6 +152,17 @@ export function getLayerTypeInfo(layer: Layer): LayerTypeInfo {
 			subtype: 'pattern',
 			label: 'Pattern',
 			shortBadge: 'PAT',
+			isPathOnly: false,
+			targets: ['raster', 'vector', 'pixel-art']
+		}
+	}
+
+	if (layer.frameSpec) {
+		return {
+			family: 'raster',
+			subtype: 'raster',
+			label: 'Picture Frame',
+			shortBadge: 'FRM',
 			isPathOnly: false,
 			targets: ['raster', 'vector', 'pixel-art']
 		}

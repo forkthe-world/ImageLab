@@ -17,6 +17,7 @@ import {
 } from '../../lib/vectorTrace'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
 import { StudioSlider } from './StudioSlider'
+import { useTr } from '../../lib/i18n'
 
 type TracePresetId = 'auto' | 'color-6' | 'color-3' | 'bw' | 'grayscale' | 'centerline'
 
@@ -30,6 +31,7 @@ const TRACE_PRESETS: ReadonlyArray<{ id: TracePresetId; label: string }> = [
 ]
 
 export function ImageTracePanel() {
+	const tr = useTr()
 	const open = useStudioStore((s) => s.imageTracePanelOpen)
 	const setOpen = useStudioStore((s) => s.setImageTracePanelOpen)
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
@@ -163,9 +165,9 @@ export function ImageTracePanel() {
 	return (
 		<div
 			role="region"
-			aria-label="Image Trace"
+			aria-label={tr('Image Trace')}
 			style={{ transform: `translate(${pos.dx}px, ${pos.dy}px)` }}
-			className="floating-panel border-border-strong fixed top-24 right-[304px] z-40 flex w-[280px] flex-col overflow-hidden rounded-lg border text-[11px] shadow-xl select-none"
+			className="floating-panel fixed top-24 right-[304px] z-40 flex w-[280px] flex-col overflow-hidden rounded-lg text-[11px] shadow-xl select-none"
 		>
 			<div
 				onPointerDown={(e) => {
@@ -183,15 +185,15 @@ export function ImageTracePanel() {
 				onPointerUp={() => {
 					dragRef.current = null
 				}}
-				className="bg-toolbar border-border-subtle flex cursor-grab items-center justify-between border-b px-2.5 py-1.5 active:cursor-grabbing"
+				className="ds-glass-header border-border-subtle flex cursor-grab items-center justify-between border-b px-2.5 py-1.5 active:cursor-grabbing"
 			>
 				<div className="flex items-center gap-1.5">
 					<GripHorizontal className="text-ink-faint h-3.5 w-3.5" aria-hidden="true" />
-					<span className="text-ink font-semibold">Image Trace</span>
+					<span className="text-ink font-semibold">{tr('Image Trace')}</span>
 				</div>
 				<button
 					type="button"
-					aria-label="Close Image Trace"
+					aria-label={tr('Close Image Trace')}
 					onClick={() => setOpen(false)}
 					className="text-ink-muted hover:bg-hover hover:text-ink rounded p-0.5"
 				>
@@ -205,12 +207,12 @@ export function ImageTracePanel() {
 					{previewSvgUrl ? (
 						<img
 							src={previewSvgUrl}
-							alt="Traced vector preview"
+							alt={tr('Traced vector preview')}
 							className="max-h-full max-w-full object-contain"
 						/>
 					) : (
 						<span className="text-ink-faint text-[10.5px]">
-							{rasterSourceLayer ? 'Tracing…' : 'Select a raster layer'}
+							{rasterSourceLayer ? tr('Tracing…') : tr('Select a raster layer')}
 						</span>
 					)}
 					{pathCount > 0 && (
@@ -221,7 +223,7 @@ export function ImageTracePanel() {
 				</div>
 
 				{/* Preset Grid */}
-				<div className="grid grid-cols-3 gap-1" role="group" aria-label="Trace preset">
+				<div className="grid grid-cols-3 gap-1" role="group" aria-label={tr('Trace preset')}>
 					{TRACE_PRESETS.map((p) => (
 						<button
 							key={p.id}
@@ -324,7 +326,7 @@ export function ImageTracePanel() {
 								checked={ignoreWhite}
 								onChange={(e) => setIgnoreWhite(e.target.checked)}
 							/>
-							<span>Ignore White</span>
+							<span>{tr('Ignore White')}</span>
 						</label>
 					)}
 					{brandHexes.length > 0 && (
@@ -334,7 +336,7 @@ export function ImageTracePanel() {
 								checked={useBrandPalette}
 								onChange={(e) => setUseBrandPalette(e.target.checked)}
 							/>
-							<span>Brand Palette</span>
+							<span>{tr('Brand Palette')}</span>
 						</label>
 					)}
 					<label className="flex cursor-pointer items-center gap-1">
@@ -343,7 +345,7 @@ export function ImageTracePanel() {
 							checked={hideSource}
 							onChange={(e) => setHideSource(e.target.checked)}
 						/>
-						<span>Hide Source</span>
+						<span>{tr('Hide Source')}</span>
 					</label>
 				</div>
 
@@ -354,7 +356,7 @@ export function ImageTracePanel() {
 						onClick={() => setOpen(false)}
 						className="border-border-subtle hover:bg-hover h-6 rounded border px-2 text-[10.5px]"
 					>
-						Cancel
+						{tr('Cancel')}
 					</button>
 					<button
 						type="button"
@@ -363,7 +365,7 @@ export function ImageTracePanel() {
 						className="ds-btn ds-btn-primary flex h-6 items-center gap-1 px-2.5 text-[10.5px] disabled:opacity-45"
 					>
 						<Sparkles className="h-3 w-3" aria-hidden="true" />
-						<span>Expand to Vector</span>
+						<span>{tr('Expand to Vector')}</span>
 					</button>
 				</div>
 			</div>

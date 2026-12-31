@@ -13,13 +13,19 @@ import {
 import {
 	computeMoveSnap,
 	computeResizeSnap,
+	getLayerContentSnapBox,
 	getLayerSnapBox,
 	type SmartAlignGuide,
 	type SmartSpacingGuide,
 	type SnapBox
 } from '../../../lib/smartGuides'
 import type { CanvasGuide, Layer } from '../../../lib/types'
-import type { HandleKind } from './viewportGeometry'
+import {
+	getLayerContentFrame,
+	layerPxToArt,
+	solveLayerOriginForAnchor,
+	type HandleKind
+} from './viewportGeometry'
 
 export interface LayerMoveDragItem {
 	id: string
@@ -68,8 +74,6 @@ export function computeLayerMoveDrag(params: {
 
 	let nextX = primaryItem.origX + rawDx
 	let nextY = primaryItem.origY + rawDy
-	const lw = primaryLayer.width * Math.abs(primaryLayer.scaleX)
-	const lh = primaryLayer.height * Math.abs(primaryLayer.scaleY)
 	const thresh = 6 / Math.max(0.2, zoom)
 
 	let smartGuides: SmartAlignGuide[] = []
@@ -79,18 +83,13 @@ export function computeLayerMoveDrag(params: {
 		const movingIds = new Set(items.map((it) => it.id))
 		const siblings: SnapBox[] = allLayers
 			.filter((l) => l.visible && !movingIds.has(l.id))
-			.map(getLayerSnapBox)
+			.map(getLayerContentSnapBox)
+			.filter((b): b is SnapBox => b !== null)
 
-		const snap = computeMoveSnap(
-			{ x: nextX, y: nextY, width: lw, height: lh },
-			siblings,
-			guides,
-			docWidth,
-			docHeight,
-			thresh
-		)
-		nextX = snap.x
-		nextY = snap.y
+		const movingBox = getLayerSnapBox({ ...primaryLayer, x: nextX, y: nextY })
+		const snap = computeMoveSnap(movingBox, siblings, guides, docWidth, docHeight, thresh)
+		nextX = Math.round(nextX + snap.dx)
+		nextY = Math.round(nextY + snap.dy)
 		smartGuides = snap.alignGuides
 		spacingGuides = snap.spacingGuides
 	}
@@ -104,8 +103,11 @@ export function computeLayerMoveDrag(params: {
 	for (const item of items) {
 		patches[item.id] = { x: item.origX + snapDx, y: item.origY + snapDy }
 	}
+	const hudBox = getLayerSnapBox({ ...primaryLayer, x: nextX, y: nextY })
 	const hudText =
-		items.length > 1 ? `ΔX:${snapDx} ΔY:${snapDy} (${items.length})` : `X:${nextX} Y:${nextY}`
+		items.length > 1
+			? `ΔX:${snapDx} ΔY:${snapDy} (${items.length})`
+			: `X:${Math.round(hudBox.x)} Y:${Math.round(hudBox.y)}`
 
 	return { moved, patches, snapX, snapY, smartGuides, spacingGuides, hudText }
 }
@@ -156,45 +158,47 @@ export function computeLayerResizeDrag(params: {
 	const ldx = dx * cos - dy * sin
 	const ldy = dx * sin + dy * cos
 
-	const origW = ol.width * Math.abs(ol.scaleX)
-	const origH = ol.height * Math.abs(ol.scaleY)
+	const frame = getLayerContentFrame(ol)
+	const localRect = frame?.localRect ?? {
+		x: 0,
+		y: 0,
+		width: Math.max(1, ol.width),
+		height: Math.max(1, ol.height)
+	}
+	const origW = frame ? frame.w : ol.width * Math.abs(ol.scaleX)
+	const origH = frame ? frame.h : ol.height * Math.abs(ol.scaleY)
+	const minDim = Math.min(16, Math.max(4, Math.min(origW, origH)))
 	let newW = origW
 	let newH = origH
-	let shiftX = 0
-	let shiftY = 0
 	const mult = altKey ? 2 : 1
 
-	if (handle.includes('e')) newW = Math.max(16, origW + ldx * mult)
-	if (handle.includes('w')) {
-		newW = Math.max(16, origW - ldx * mult)
-		if (!altKey) shiftX = origW - newW
-	}
-	if (handle.includes('s')) newH = Math.max(16, origH + ldy * mult)
-	if (handle.includes('n')) {
-		newH = Math.max(16, origH - ldy * mult)
-		if (!altKey) shiftY = origH - newH
-	}
+	if (handle.includes('e')) newW = Math.max(minDim, origW + ldx * mult)
+	if (handle.includes('w')) newW = Math.max(minDim, origW - ldx * mult)
+	if (handle.includes('s')) newH = Math.max(minDim, origH + ldy * mult)
+	if (handle.includes('n')) newH = Math.max(minDim, origH - ldy * mult)
 
 	if (shiftKey && origW > 0 && origH > 0) {
 		const ratio = Math.max(newW / origW, newH / origH)
-		newW = Math.max(16, origW * ratio)
-		newH = Math.max(16, origH * ratio)
-		if (handle.includes('w') && !altKey) shiftX = origW - newW
-		if (handle.includes('n') && !altKey) shiftY = origH - newH
+		newW = Math.max(minDim, origW * ratio)
+		newH = Math.max(minDim, origH * ratio)
 	}
 
-	const sgnX = ol.scaleX < 0 ? -1 : 1
-	const sgnY = ol.scaleY < 0 ? -1 : 1
-	let nextX = altKey ? ol.x + (origW - newW) * 0.5 : ol.x + shiftX
-	let nextY = altKey ? ol.y + (origH - newH) * 0.5 : ol.y + shiftY
 	let smartGuides: SmartAlignGuide[] = []
+	const isAxisAligned = Math.abs(ol.rotation % 360) < 0.01
 
 	// Axis-aligned magnetic edge snap during non-rotated, non-Alt, non-aspect-locked resize
-	if (snapEnabled && !altKey && !shiftKey && Math.abs(ol.rotation % 360) < 0.01) {
+	if (snapEnabled && !altKey && !shiftKey && isAxisAligned) {
 		const thresh = 6 / Math.max(0.2, zoom)
-		const siblings = allLayers.filter((l) => l.visible && l.id !== ol.id).map(getLayerSnapBox)
+		const siblings = allLayers
+			.filter((l) => l.visible && l.id !== ol.id)
+			.map(getLayerContentSnapBox)
+			.filter((b): b is SnapBox => b !== null)
+		const origBoxX = frame ? frame.cx - origW * 0.5 : ol.x
+		const origBoxY = frame ? frame.cy - origH * 0.5 : ol.y
+		const tentativeX = handle.includes('w') ? origBoxX + (origW - newW) : origBoxX
+		const tentativeY = handle.includes('n') ? origBoxY + (origH - newH) : origBoxY
 		const snapped = computeResizeSnap(
-			{ x: nextX, y: nextY, width: newW, height: newH },
+			{ x: tentativeX, y: tentativeY, width: newW, height: newH },
 			handle,
 			siblings,
 			guides,
@@ -202,19 +206,52 @@ export function computeLayerResizeDrag(params: {
 			docHeight,
 			thresh
 		)
-		nextX = snapped.box.x
-		nextY = snapped.box.y
 		newW = snapped.box.width
 		newH = snapped.box.height
 		smartGuides = snapped.alignGuides
 	}
 
+	const sgnX = ol.scaleX < 0 ? -1 : 1
+	const sgnY = ol.scaleY < 0 ? -1 : 1
+	const nextScaleX = sgnX * (newW / Math.max(1e-4, localRect.width))
+	const nextScaleY = sgnY * (newH / Math.max(1e-4, localRect.height))
+
+	// Pin the opposite content corner/edge (or content center when Alt is held) in artboard space
+	let anchorLx = localRect.x + localRect.width * 0.5
+	let anchorLy = localRect.y + localRect.height * 0.5
+	if (!altKey) {
+		if (handle.includes('e')) {
+			anchorLx = ol.scaleX >= 0 ? localRect.x : localRect.x + localRect.width
+		} else if (handle.includes('w')) {
+			anchorLx = ol.scaleX >= 0 ? localRect.x + localRect.width : localRect.x
+		}
+		if (handle.includes('s')) {
+			anchorLy = ol.scaleY >= 0 ? localRect.y : localRect.y + localRect.height
+		} else if (handle.includes('n')) {
+			anchorLy = ol.scaleY >= 0 ? localRect.y + localRect.height : localRect.y
+		}
+	}
+	const pinnedArt = layerPxToArt(ol, anchorLx, anchorLy)
+	const origin = solveLayerOriginForAnchor(
+		{
+			width: ol.width,
+			height: ol.height,
+			scaleX: nextScaleX,
+			scaleY: nextScaleY,
+			rotation: ol.rotation
+		},
+		anchorLx,
+		anchorLy,
+		pinnedArt.ax,
+		pinnedArt.ay
+	)
+
 	return {
 		patch: {
-			x: Math.round(nextX),
-			y: Math.round(nextY),
-			scaleX: sgnX * (newW / ol.width),
-			scaleY: sgnY * (newH / ol.height)
+			x: isAxisAligned ? Math.round(origin.x) : Math.round(origin.x * 100) / 100,
+			y: isAxisAligned ? Math.round(origin.y) : Math.round(origin.y * 100) / 100,
+			scaleX: nextScaleX,
+			scaleY: nextScaleY
 		},
 		smartGuides,
 		hudText: `${Math.round(newW)} × ${Math.round(newH)} px`
@@ -229,12 +266,35 @@ export function computeLayerRotateDrag(params: {
 	ax: number
 	ay: number
 	shiftKey: boolean
-}): { rotation: number; hudText: string } {
-	const { origRot, cx, cy, startAngle, ax, ay, shiftKey } = params
+	origLayer?: Layer
+	pivotLocal?: { lx: number; ly: number }
+}): { x?: number; y?: number; rotation: number; hudText: string } {
+	const { origRot, cx, cy, startAngle, ax, ay, shiftKey, origLayer, pivotLocal } = params
 	const curAngle = Math.atan2(ay - cy, ax - cx)
 	let deg = origRot + ((curAngle - startAngle) * 180) / Math.PI
 	if (shiftKey) deg = Math.round(deg / 15) * 15
 	deg = Math.round(deg)
+	if (origLayer && pivotLocal) {
+		const origin = solveLayerOriginForAnchor(
+			{
+				width: origLayer.width,
+				height: origLayer.height,
+				scaleX: origLayer.scaleX,
+				scaleY: origLayer.scaleY,
+				rotation: deg
+			},
+			pivotLocal.lx,
+			pivotLocal.ly,
+			cx,
+			cy
+		)
+		return {
+			x: Math.round(origin.x * 100) / 100,
+			y: Math.round(origin.y * 100) / 100,
+			rotation: deg,
+			hudText: `${deg}°`
+		}
+	}
 	return { rotation: deg, hudText: `${deg}°` }
 }
 

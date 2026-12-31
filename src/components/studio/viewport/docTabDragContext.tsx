@@ -17,6 +17,7 @@ import {
 import { isTauriRuntime } from '../../../lib/platform'
 import type { DocDropTarget } from '../../../lib/viewportLayout'
 import { useStudioStore } from '../../../store/studioStore'
+import { useTr } from '../../../lib/i18n'
 
 type DocDragOutcome =
 	| { kind: 'dock'; target: DocDropTarget }
@@ -265,6 +266,7 @@ function hitTestDocDropTarget(
 }
 
 export function DocTabDragProvider({ children }: { children: ReactNode }) {
+	const tr = useTr()
 	const moveDocViewTab = useStudioStore((s) => s.moveDocViewTab)
 	const popOutDocView = useStudioStore((s) => s.popOutDocView)
 	const [activeDrag, setActiveDrag] = useState<ActiveDocDrag | null>(null)
@@ -540,7 +542,7 @@ export function DocTabDragProvider({ children }: { children: ReactNode }) {
 					>
 						<span className="max-w-[180px] truncate">{activeDrag.docName}</span>
 						{activeDrag.preview?.isTearOff && (
-							<span className="text-ink-muted text-[10px]">· New window</span>
+							<span className="text-ink-muted text-[10px]">{tr('· New window')}</span>
 						)}
 					</div>
 				</div>

@@ -6,7 +6,7 @@
 
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useT } from '../../lib/i18n'
+import { useT, useTr } from '../../lib/i18n'
 import { estimateModelImageCostUsd, getCachedOpenRouterModels } from '../../lib/openRouterModels'
 import { formatUsd } from '../../lib/pricing'
 import { useShootStore } from '../../store/shootStore'
@@ -40,6 +40,7 @@ import {
 } from './toolVariants'
 
 export function ToolOptionsBar() {
+	const tr = useTr()
 	const t = useT()
 	const toolbarRef = useRef<HTMLDivElement>(null)
 	const scrollStripRef = useRef<HTMLDivElement>(null)
@@ -96,6 +97,8 @@ export function ToolOptionsBar() {
 				return `Pixel Pencil · ${pixelPencilSize}px`
 			case 'heal':
 				return HEAL_MODES.find((m) => m.id === healMode)?.short ?? 'Heal'
+			case 'clone':
+				return tr('Clone Stamp')
 			case 'tone-brush':
 				return TONE_BRUSH_MODES.find((m) => m.id === toneBrushMode)?.short ?? 'Dodge'
 			case 'hand':
@@ -207,14 +210,14 @@ export function ToolOptionsBar() {
 		<div
 			ref={toolbarRef}
 			role="toolbar"
-			aria-label="Tool options"
+			aria-label={tr('Tool options')}
 			className="ds-options-bar bg-toolbar border-border-subtle flex h-[32px] shrink-0 items-center justify-between gap-2 border-b px-2.5 text-xs select-none"
 		>
 			<div className="relative flex min-w-0 flex-1 items-center overflow-hidden">
 				{canScrollLeft && (
 					<button
 						type="button"
-						aria-label="Scroll options left"
+						aria-label={tr('Scroll options left')}
 						onClick={() => nudgeScroll(-180)}
 						className="from-toolbar via-toolbar/90 text-ink-muted hover:text-ink absolute top-0 bottom-0 left-0 z-10 flex w-6 items-center justify-start bg-gradient-to-r to-transparent pl-0.5"
 					>
@@ -235,7 +238,11 @@ export function ToolOptionsBar() {
 					{/* Workflow-Specific Stage Switcher (Generate Lab & Shoot Darkroom) */}
 					{workspaceMode === 'generate' && (
 						<>
-							<div role="group" aria-label="Generate stage view" className="ds-segmented shrink-0">
+							<div
+								role="group"
+								aria-label={tr('Generate stage view')}
+								className="ds-segmented shrink-0"
+							>
 								<button
 									type="button"
 									aria-pressed={generateStageMode === 'canvas'}
@@ -277,7 +284,11 @@ export function ToolOptionsBar() {
 
 					{workspaceMode === 'shoot' && (
 						<>
-							<div role="group" aria-label="Shoot stage view" className="ds-segmented shrink-0">
+							<div
+								role="group"
+								aria-label={tr('Shoot stage view')}
+								className="ds-segmented shrink-0"
+							>
 								<button
 									type="button"
 									aria-pressed={shootStageMode === 'loupe'}
@@ -305,7 +316,7 @@ export function ToolOptionsBar() {
 								<button
 									type="button"
 									aria-pressed={shootStageMode === 'liveview'}
-									title="Full-stage Camera Live View with click-to-focus"
+									title={tr('Full-stage Camera Live View with click-to-focus')}
 									onClick={() => {
 										if (tetherConnected && !tetherLiveViewActive) {
 											void setTetherLiveView(true, { takeoverStage: true })
@@ -318,10 +329,14 @@ export function ToolOptionsBar() {
 									{tetherLiveViewActive && (
 										<span className="bg-accent inline-block h-1.5 w-1.5 rounded-full" />
 									)}
-									<span>Live View</span>
+									<span>{tr('Live View')}</span>
 								</button>
 							</div>
-							<div role="group" aria-label="Quick culling filter" className="ds-segmented shrink-0">
+							<div
+								role="group"
+								aria-label={tr('Quick culling filter')}
+								className="ds-segmented shrink-0"
+							>
 								<button
 									type="button"
 									aria-pressed={shootFilter.flag === 'all' && shootFilter.minRating === 0}
@@ -352,7 +367,7 @@ export function ToolOptionsBar() {
 							<button
 								type="button"
 								aria-pressed={showClippingZebras}
-								title="Toggle Highlight & Shadow Clipping Warning Zebras"
+								title={tr('Toggle Highlight & Shadow Clipping Warning Zebras')}
 								onClick={() => setShowClippingZebras(!showClippingZebras)}
 								className={`h-5 shrink-0 rounded border px-1.5 text-[10px] font-medium ${
 									showClippingZebras
@@ -390,7 +405,9 @@ export function ToolOptionsBar() {
 								activeTool === 'smart-select') && <MarqueeOptions />}
 							{activeTool === 'crop' && <CropOptions />}
 							{activeTool === 'pixel-pencil' && <PixelPencilOptions />}
-							{(activeTool === 'heal' || activeTool === 'tone-brush') && <RetouchOptions />}
+							{(activeTool === 'heal' || activeTool === 'clone' || activeTool === 'tone-brush') && (
+								<RetouchOptions />
+							)}
 							{(activeTool === 'paint' || activeTool === 'eraser') && <PaintMaskOptions />}
 							{activeTool === 'fill' && <FillOptions />}
 							{(activeTool === 'pen' || activeTool === 'direct-select') && <VectorPathOptions />}
@@ -417,7 +434,7 @@ export function ToolOptionsBar() {
 				{canScrollRight && (
 					<button
 						type="button"
-						aria-label="Scroll options right"
+						aria-label={tr('Scroll options right')}
 						onClick={() => nudgeScroll(180)}
 						className="from-toolbar via-toolbar/90 text-ink-muted hover:text-ink absolute top-0 right-0 bottom-0 z-10 flex w-6 items-center justify-end bg-gradient-to-l to-transparent pr-0.5"
 					>
@@ -431,8 +448,8 @@ export function ToolOptionsBar() {
 					<select
 						id="options-sprite-forge-model"
 						name="spriteForgeModel"
-						aria-label="AI Image Model"
-						title="Active image model for Sprite Forge"
+						aria-label={tr('AI Image Model')}
+						title={tr('Active image model for Sprite Forge')}
 						value={settings.model}
 						onChange={(e) => updateSettings({ model: e.target.value })}
 						className="bg-panel border-border-subtle text-ink h-5 max-w-[220px] rounded border px-1.5 text-[10.5px] font-medium"

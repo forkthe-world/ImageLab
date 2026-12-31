@@ -70,10 +70,14 @@ export const createHistorySlice: StudioSliceCreator<HistorySlice> = (set, get) =
 			const restored = snap.layers.filter((l) => !prevIds.has(l.id))
 			const nextSelectedId =
 				restored.length > 0 ? restored[restored.length - 1]!.id : snap.selectedLayerId
+			const nextTimeline = snap.timeline
+				? { ...snap.timeline, editingFeatureId: null, ephemeralRollback: false }
+				: doc.timeline
 			return {
 				...updateActiveDoc(s, (d) => ({
 					...d,
 					...snap,
+					timeline: nextTimeline,
 					selectedLayerId: nextSelectedId,
 					historyIndex: nextIdx,
 					modifiedAt: Date.now()
@@ -89,10 +93,14 @@ export const createHistorySlice: StudioSliceCreator<HistorySlice> = (set, get) =
 			if (doc.historyIndex >= doc.history.length - 1) return s
 			const nextIdx = doc.historyIndex + 1
 			const snap = getHistoryStateAt(doc, nextIdx)
+			const nextTimeline = snap.timeline
+				? { ...snap.timeline, editingFeatureId: null, ephemeralRollback: false }
+				: doc.timeline
 			return {
 				...updateActiveDoc(s, (d) => ({
 					...d,
 					...snap,
+					timeline: nextTimeline,
 					historyIndex: nextIdx,
 					modifiedAt: Date.now()
 				})),
@@ -106,9 +114,13 @@ export const createHistorySlice: StudioSliceCreator<HistorySlice> = (set, get) =
 			updateActiveDoc(s, (doc) => {
 				if (index < 0 || index >= doc.history.length) return doc
 				const snap = getHistoryStateAt(doc, index)
+				const nextTimeline = snap.timeline
+					? { ...snap.timeline, editingFeatureId: null, ephemeralRollback: false }
+					: doc.timeline
 				return {
 					...doc,
 					...snap,
+					timeline: nextTimeline,
 					historyIndex: index,
 					modifiedAt: Date.now()
 				}
@@ -339,9 +351,35 @@ export const createHistorySlice: StudioSliceCreator<HistorySlice> = (set, get) =
 					ephemeralRollback: true
 				}
 				const evaluated = evaluateProceduralTimeline(nextTl)
+				// Sync History Panel active step index cleanly with the timeline rollback slot.
+				// Initial seed layers (which all belong to History step 0) map back to 0 instead
+				// of falsely advancing into downstream history steps.
+				let syncedHistoryIndex = doc.historyIndex
+				if (doc.history.length > 0) {
+					if (clamped === 0) {
+						syncedHistoryIndex = 0
+					} else if (clamped >= tl.features.length) {
+						syncedHistoryIndex = doc.history.length - 1
+					} else {
+						let matched = -1
+						for (let fi = clamped - 1; fi >= 0; fi--) {
+							const feat = tl.features[fi]
+							if (!feat) continue
+							for (let hi = doc.history.length - 1; hi >= 1; hi--) {
+								if (doc.history[hi]!.label === feat.label) {
+									matched = hi
+									break
+								}
+							}
+							if (matched >= 0) break
+						}
+						syncedHistoryIndex = matched >= 0 ? matched : 0
+					}
+				}
 				return {
 					...doc,
 					...evaluated,
+					historyIndex: syncedHistoryIndex,
 					timeline: nextTl
 				}
 			})

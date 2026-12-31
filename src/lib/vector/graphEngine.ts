@@ -1,17 +1,25 @@
-// 6-Type Live Parametric Vector Graph Engine (Phase 5B)
-// -----------------------------------------------------
+// 6-Type Live Parametric Vector Graph Engine (Atelier Editorial & Glass)
+// ----------------------------------------------------------------------
 // Description: Zero-dependency pure-TS vector chart generator supporting Column/Bar (clustered &
 // stacked), Line (straight & Catmull-Rom smooth), Area (layered & stacked), Pie/Donut (exact cubic
-// arcs + exploded slice), Radar (spider-web), and Scatter (+ least-squares linear trendline),
-// with Excel/Sheets CSV/TSV parser and Brand Kit palette synchronization.
+// arcs + exploded slice + center KPI), Radar (spider-web), and Scatter (+ trendline & point halos),
+// with 8 Atelier Dark/Écru Glass & Editorial themes, optional GPU Backdrop Glass FX, Excel/Sheets
+// CSV/TSV auto-header parsing, and Brand Kit palette synchronization.
 
 import { makeId } from '../id'
+import {
+	createDefaultFxItem,
+	type DropShadowFxItem,
+	type LayerEffectsV2,
+	type LiquidGlassFxItem
+} from '../layerFx/fxSchema'
 import type {
 	BrandKit,
 	VectorAnchorNode,
 	VectorGraphKind,
 	VectorGraphRow,
 	VectorGraphSpec,
+	VectorGraphThemeId,
 	VectorPathSpec
 } from '../types'
 import { createCornerNode } from '../vectorPath'
@@ -24,7 +32,7 @@ import type {
 	VectorTextNode
 } from './vectorTypes'
 
-/** Default zero-purple Atelier editorial data palette. */
+/** Default zero-purple Atelier editorial data palette (optimized for Light Papier Écru). */
 export const ATELIER_GRAPH_PALETTE: readonly string[] = [
 	'#c4681e', // Burnished Copper
 	'#3e6b58', // Studio Sage
@@ -34,32 +42,393 @@ export const ATELIER_GRAPH_PALETTE: readonly string[] = [
 	'#b84a39' // Terracotta Crimson
 ]
 
+/** High-legibility zero-purple Atelier palette tuned for Dark Glass smoked-espresso cards. */
+export const ATELIER_DARK_GRAPH_PALETTE: readonly string[] = [
+	'#e58e45', // Luminous Burnished Copper
+	'#6ea68f', // Bright Studio Sage
+	'#ebb95c', // Warm Ochre Gold
+	'#7ca8bd', // Coastal Slate
+	'#d48358', // Terracotta Clay
+	'#e8dccd' // Warm Alabaster
+]
+
+export interface VectorGraphThemeDef {
+	id: VectorGraphThemeId
+	label: string
+	shortLabel: string
+	family: 'ecru-glass' | 'dark-glass' | 'editorial' | 'transparent'
+	isDark: boolean
+	isGlass: boolean
+	cardRadius: number
+	cardFillTop: string
+	cardFillBottom: string
+	cardOpacity: number
+	sheenColor: string
+	sheenOpacity: number
+	innerRimColor: string
+	innerRimOpacity: number
+	innerRimWidth: number
+	outerBorderColor: string
+	outerBorderOpacity: number
+	topAccentColor?: string
+	titleColor: string
+	subtitleColor: string
+	inkColor: string
+	mutedInkColor: string
+	gridColor: string
+	gridOpacity: number
+	axisColor: string
+	pointCoreColor: string
+	sliceGapColor: string
+	palette: readonly string[]
+	swatchBg: string
+	swatchBorder: string
+}
+
+export const VECTOR_GRAPH_THEMES: readonly VectorGraphThemeDef[] = [
+	{
+		id: 'ecru-glass-satin',
+		label: 'Écru Glass · Papier Satin',
+		shortLabel: 'Écru Satin',
+		family: 'ecru-glass',
+		isDark: false,
+		isGlass: true,
+		cardRadius: 16,
+		cardFillTop: '#fdfbf7',
+		cardFillBottom: '#efe8de',
+		cardOpacity: 0.9,
+		sheenColor: '#ffffff',
+		sheenOpacity: 0.5,
+		innerRimColor: '#fffdf9',
+		innerRimOpacity: 0.92,
+		innerRimWidth: 1.5,
+		outerBorderColor: '#cfc3b4',
+		outerBorderOpacity: 0.9,
+		titleColor: '#201815',
+		subtitleColor: '#6f6155',
+		inkColor: '#2c221c',
+		mutedInkColor: '#75685c',
+		gridColor: '#cabeb0',
+		gridOpacity: 0.55,
+		axisColor: '#9b8d7f',
+		pointCoreColor: '#fbf8f3',
+		sliceGapColor: '#f6f1e9',
+		palette: ATELIER_GRAPH_PALETTE,
+		swatchBg: 'linear-gradient(135deg, #fdfbf7, #ebe2d5)',
+		swatchBorder: '#cfc3b4'
+	},
+	{
+		id: 'ecru-glass-copper',
+		label: 'Écru Glass · Copper Glaze',
+		shortLabel: 'Écru Copper',
+		family: 'ecru-glass',
+		isDark: false,
+		isGlass: true,
+		cardRadius: 16,
+		cardFillTop: '#fbf5ec',
+		cardFillBottom: '#eedcc7',
+		cardOpacity: 0.9,
+		sheenColor: '#fffaf2',
+		sheenOpacity: 0.45,
+		innerRimColor: '#e58e45',
+		innerRimOpacity: 0.78,
+		innerRimWidth: 1.6,
+		outerBorderColor: '#c4681e',
+		outerBorderOpacity: 0.55,
+		topAccentColor: '#c4681e',
+		titleColor: '#221712',
+		subtitleColor: '#7b5a42',
+		inkColor: '#2c2019',
+		mutedInkColor: '#7b6453',
+		gridColor: '#cfb79e',
+		gridOpacity: 0.55,
+		axisColor: '#a88467',
+		pointCoreColor: '#faf3e9',
+		sliceGapColor: '#f4e8d8',
+		palette: ATELIER_GRAPH_PALETTE,
+		swatchBg: 'linear-gradient(135deg, #fbf5ec, #e8d0b5)',
+		swatchBorder: '#c4681e'
+	},
+	{
+		id: 'ecru-glass-linen',
+		label: 'Écru Glass · Clear Linen',
+		shortLabel: 'Écru Linen',
+		family: 'ecru-glass',
+		isDark: false,
+		isGlass: true,
+		cardRadius: 18,
+		cardFillTop: '#ffffff',
+		cardFillBottom: '#f2ebe0',
+		cardOpacity: 0.72,
+		sheenColor: '#ffffff',
+		sheenOpacity: 0.55,
+		innerRimColor: '#ffffff',
+		innerRimOpacity: 0.95,
+		innerRimWidth: 1.8,
+		outerBorderColor: '#bfb2a0',
+		outerBorderOpacity: 0.75,
+		titleColor: '#201815',
+		subtitleColor: '#6d6055',
+		inkColor: '#251e18',
+		mutedInkColor: '#6f6257',
+		gridColor: '#bfb3a4',
+		gridOpacity: 0.5,
+		axisColor: '#918376',
+		pointCoreColor: '#ffffff',
+		sliceGapColor: '#f8f4ed',
+		palette: ATELIER_GRAPH_PALETTE,
+		swatchBg: 'linear-gradient(135deg, #ffffff, #f0e7db)',
+		swatchBorder: '#b2a493'
+	},
+	{
+		id: 'dark-glass-espresso',
+		label: 'Dark Glass · Smoked Espresso',
+		shortLabel: 'Dark Espresso',
+		family: 'dark-glass',
+		isDark: true,
+		isGlass: true,
+		cardRadius: 16,
+		cardFillTop: '#2e231d',
+		cardFillBottom: '#16110e',
+		cardOpacity: 0.9,
+		sheenColor: '#f5efe6',
+		sheenOpacity: 0.14,
+		innerRimColor: '#f0e7de',
+		innerRimOpacity: 0.28,
+		innerRimWidth: 1.4,
+		outerBorderColor: '#0c0907',
+		outerBorderOpacity: 0.9,
+		titleColor: '#f4ece3',
+		subtitleColor: '#b09f90',
+		inkColor: '#ebe1d6',
+		mutedInkColor: '#9e8e80',
+		gridColor: '#5c4b40',
+		gridOpacity: 0.55,
+		axisColor: '#756153',
+		pointCoreColor: '#201815',
+		sliceGapColor: '#1d1612',
+		palette: ATELIER_DARK_GRAPH_PALETTE,
+		swatchBg: 'linear-gradient(135deg, #332721, #15100d)',
+		swatchBorder: '#5c4a3e'
+	},
+	{
+		id: 'dark-glass-copper',
+		label: 'Dark Glass · Copper Bevel',
+		shortLabel: 'Dark Copper',
+		family: 'dark-glass',
+		isDark: true,
+		isGlass: true,
+		cardRadius: 16,
+		cardFillTop: '#352216',
+		cardFillBottom: '#140f0c',
+		cardOpacity: 0.92,
+		sheenColor: '#e58e45',
+		sheenOpacity: 0.2,
+		innerRimColor: '#e58e45',
+		innerRimOpacity: 0.78,
+		innerRimWidth: 1.8,
+		outerBorderColor: '#100b08',
+		outerBorderOpacity: 0.92,
+		topAccentColor: '#e58e45',
+		titleColor: '#faf3eb',
+		subtitleColor: '#cca98d',
+		inkColor: '#f0e4d7',
+		mutedInkColor: '#ad9480',
+		gridColor: '#664a37',
+		gridOpacity: 0.52,
+		axisColor: '#8d6448',
+		pointCoreColor: '#1d140f',
+		sliceGapColor: '#1b130f',
+		palette: ATELIER_DARK_GRAPH_PALETTE,
+		swatchBg: 'linear-gradient(135deg, #3b2416, #140f0c)',
+		swatchBorder: '#c4681e'
+	},
+	{
+		id: 'dark-glass-obsidian',
+		label: 'Dark Glass · Obsidian Frost',
+		shortLabel: 'Dark Obsidian',
+		family: 'dark-glass',
+		isDark: true,
+		isGlass: true,
+		cardRadius: 18,
+		cardFillTop: '#241e1a',
+		cardFillBottom: '#0f0c0a',
+		cardOpacity: 0.82,
+		sheenColor: '#ffffff',
+		sheenOpacity: 0.12,
+		innerRimColor: '#f5efe6',
+		innerRimOpacity: 0.4,
+		innerRimWidth: 1.5,
+		outerBorderColor: '#090705',
+		outerBorderOpacity: 0.85,
+		titleColor: '#f7f1ea',
+		subtitleColor: '#a69a90',
+		inkColor: '#eee7df',
+		mutedInkColor: '#968b81',
+		gridColor: '#52473f',
+		gridOpacity: 0.5,
+		axisColor: '#6e6056',
+		pointCoreColor: '#171310',
+		sliceGapColor: '#15110e',
+		palette: ATELIER_DARK_GRAPH_PALETTE,
+		swatchBg: 'linear-gradient(135deg, #2b231e, #100c0a)',
+		swatchBorder: '#a8988a'
+	},
+	{
+		id: 'editorial-minimal',
+		label: 'Editorial · Warm Print',
+		shortLabel: 'Editorial',
+		family: 'editorial',
+		isDark: false,
+		isGlass: false,
+		cardRadius: 4,
+		cardFillTop: '#faf6ef',
+		cardFillBottom: '#faf6ef',
+		cardOpacity: 1,
+		sheenColor: '#ffffff',
+		sheenOpacity: 0,
+		innerRimColor: '#e0d6c8',
+		innerRimOpacity: 0.9,
+		innerRimWidth: 1,
+		outerBorderColor: '#d4cabd',
+		outerBorderOpacity: 0,
+		topAccentColor: '#201815',
+		titleColor: '#1b1410',
+		subtitleColor: '#6b5e53',
+		inkColor: '#251e18',
+		mutedInkColor: '#75685c',
+		gridColor: '#d8cec1',
+		gridOpacity: 0.7,
+		axisColor: '#251e18',
+		pointCoreColor: '#faf6ef',
+		sliceGapColor: '#faf6ef',
+		palette: ATELIER_GRAPH_PALETTE,
+		swatchBg: '#faf6ef',
+		swatchBorder: '#201815'
+	},
+	{
+		id: 'transparent',
+		label: 'Transparent · No Card',
+		shortLabel: 'No Card',
+		family: 'transparent',
+		isDark: false,
+		isGlass: false,
+		cardRadius: 0,
+		cardFillTop: 'none',
+		cardFillBottom: 'none',
+		cardOpacity: 0,
+		sheenColor: 'none',
+		sheenOpacity: 0,
+		innerRimColor: 'none',
+		innerRimOpacity: 0,
+		innerRimWidth: 0,
+		outerBorderColor: 'none',
+		outerBorderOpacity: 0,
+		titleColor: '#201815',
+		subtitleColor: '#64574c',
+		inkColor: '#251e18',
+		mutedInkColor: '#6d6055',
+		gridColor: '#b5a99a',
+		gridOpacity: 0.45,
+		axisColor: '#7d7063',
+		pointCoreColor: '#f8f4ed',
+		sliceGapColor: '#f8f4ed',
+		palette: ATELIER_GRAPH_PALETTE,
+		swatchBg: 'repeating-conic-gradient(#d8d0c4 0% 25%, #f5efe6 0% 50%) 50% / 8px 8px',
+		swatchBorder: '#9e9080'
+	}
+]
+
+export function getGraphThemeDef(themeId?: VectorGraphThemeId): VectorGraphThemeDef {
+	return VECTOR_GRAPH_THEMES.find((t) => t.id === themeId) ?? VECTOR_GRAPH_THEMES[0]!
+}
+
+/** Builds matching real GPU Liquid Glass + Drop Shadow effects for the 1-click Backdrop Glass toggle. */
+export function buildGraphBackdropEffects(themeId?: VectorGraphThemeId): LayerEffectsV2 {
+	const theme = getGraphThemeDef(themeId)
+	const lg = createDefaultFxItem('liquid-glass', makeId('glg')) as LiquidGlassFxItem
+	const ds = createDefaultFxItem('drop-shadow', makeId('gds')) as DropShadowFxItem
+	lg.preserveContent = true
+	if (theme.isDark) {
+		lg.frostBlur = theme.id === 'dark-glass-obsidian' ? 22 : 17
+		lg.refraction = theme.id === 'dark-glass-copper' ? 18 : 14
+		lg.bevelWidth = 28
+		lg.dispersion = theme.id === 'dark-glass-copper' ? 0.2 : 0.12
+		lg.tintColor = theme.cardFillTop
+		lg.tintOpacity = 0.56
+		lg.specular = 0.78
+		ds.distance = 14
+		ds.size = 28
+		ds.opacity = 0.42
+		ds.color = '#0e0a07'
+	} else {
+		lg.frostBlur = theme.id === 'ecru-glass-linen' ? 13 : 16
+		lg.refraction = 16
+		lg.bevelWidth = 26
+		lg.dispersion = theme.id === 'ecru-glass-copper' ? 0.16 : 0.1
+		lg.tintColor = theme.id === 'transparent' ? '#f8f4ed' : theme.cardFillTop
+		lg.tintOpacity = theme.id === 'ecru-glass-linen' || theme.id === 'transparent' ? 0.36 : 0.54
+		lg.specular = 0.74
+		ds.distance = 10
+		ds.size = 22
+		ds.opacity = 0.2
+		ds.color = '#2b221c'
+	}
+	return { enabled: true, items: [lg, ds] }
+}
+
+function adjustHexLightness(hex: string, delta: number): string {
+	const clean = hex.replace('#', '').trim()
+	if (clean.length !== 6) return hex
+	const r = parseInt(clean.slice(0, 2), 16)
+	const g = parseInt(clean.slice(2, 4), 16)
+	const b = parseInt(clean.slice(4, 6), 16)
+	const mix = (c: number) =>
+		delta >= 0
+			? Math.min(255, Math.round(c + (255 - c) * delta))
+			: Math.max(0, Math.round(c * (1 + delta)))
+	return (
+		'#' +
+		mix(r).toString(16).padStart(2, '0') +
+		mix(g).toString(16).padStart(2, '0') +
+		mix(b).toString(16).padStart(2, '0')
+	)
+}
+
 export function resolveGraphPalette(spec: VectorGraphSpec, brandKit?: BrandKit): string[] {
 	if (spec.useBrandKit && brandKit && brandKit.swatches.length > 0) {
-		const valid = brandKit.swatches
-			.map((s) => s.hex)
-			.filter((h) => /^#[0-9a-f]{6}$/i.test(h))
+		const valid = brandKit.swatches.map((s) => s.hex).filter((h) => /^#[0-9a-f]{6}$/i.test(h))
 		if (valid.length > 0) return valid
 	}
-	if (spec.paletteColors && spec.paletteColors.length > 0) {
-		return spec.paletteColors
+	const theme = getGraphThemeDef(spec.themeId)
+	const usesDefaultLight =
+		spec.paletteColors.length === ATELIER_GRAPH_PALETTE.length &&
+		spec.paletteColors.every((c, i) => c.toLowerCase() === ATELIER_GRAPH_PALETTE[i]!.toLowerCase())
+	const usesDefaultDark =
+		spec.paletteColors.length === ATELIER_DARK_GRAPH_PALETTE.length &&
+		spec.paletteColors.every(
+			(c, i) => c.toLowerCase() === ATELIER_DARK_GRAPH_PALETTE[i]!.toLowerCase()
+		)
+	if (usesDefaultLight || usesDefaultDark || spec.paletteColors.length === 0) {
+		return [...theme.palette]
 	}
-	return [...ATELIER_GRAPH_PALETTE]
+	return spec.paletteColors
 }
 
 export function buildDefaultGraphSpec(
 	kind: VectorGraphKind = 'column',
-	brandKit?: BrandKit
+	_brandKit?: BrandKit,
+	themeId: VectorGraphThemeId = 'ecru-glass-satin'
 ): VectorGraphSpec {
-	const palette =
-		brandKit && brandKit.swatches.length >= 3
-			? brandKit.swatches.slice(0, 6).map((s) => s.hex)
-			: [...ATELIER_GRAPH_PALETTE]
+	const theme = getGraphThemeDef(themeId)
+	const palette = [...theme.palette]
 
 	if (kind === 'pie') {
 		return {
 			kind: 'pie',
 			title: 'Studio Allocation',
+			subtitle: 'Share by creative discipline',
+			themeId,
 			headers: ['Share'],
 			rows: [
 				{ label: 'Design', values: [38] },
@@ -67,7 +436,7 @@ export function buildDefaultGraphSpec(
 				{ label: 'Vector', values: [21] },
 				{ label: 'Print', values: [14] }
 			],
-			donutRatio: 0.42,
+			donutRatio: 0.56,
 			explodeIndex: 0,
 			showGrid: false,
 			showLegend: true,
@@ -80,6 +449,8 @@ export function buildDefaultGraphSpec(
 		return {
 			kind: 'radar',
 			title: 'Craft Profile',
+			subtitle: 'Atelier studio benchmark',
+			themeId,
 			headers: ['Studio A', 'Studio B'],
 			rows: [
 				{ label: 'Speed', values: [88, 72] },
@@ -99,6 +470,8 @@ export function buildDefaultGraphSpec(
 		return {
 			kind: 'scatter',
 			title: 'Output vs Time',
+			subtitle: 'Linear regression trend',
+			themeId,
 			headers: ['X', 'Series 1', 'Series 2'],
 			rows: [
 				{ label: 'P1', values: [12, 24, 18] },
@@ -119,6 +492,9 @@ export function buildDefaultGraphSpec(
 	return {
 		kind,
 		title: 'Quarterly Performance',
+		subtitle: 'Atelier edition · FY26',
+		themeId,
+		barRadius: 5,
 		headers: ['Print', 'Digital', 'Brand'],
 		rows: [
 			{ label: 'Q1', values: [42, 58, 34] },
@@ -150,7 +526,11 @@ export function parseDelimitedGraphData(
 	if (lines.length < 2) return null
 
 	const first = lines[0]!
-	const delim = first.includes('\t') ? '\t' : first.includes(';') && !first.includes(',') ? ';' : ','
+	const delim = first.includes('\t')
+		? '\t'
+		: first.includes(';') && !first.includes(',')
+			? ';'
+			: ','
 
 	const splitRow = (line: string): string[] => {
 		const out: string[] = []
@@ -176,15 +556,26 @@ export function parseDelimitedGraphData(
 		return out
 	}
 
-	const headerCells = splitRow(first)
-	if (headerCells.length < 2) return null
-	const headers = headerCells.slice(1).map((h, i) => h || `Series ${i + 1}`)
+	const firstCells = splitRow(first)
+	if (firstCells.length < 2) return null
+
+	const isNumericCell = (cell: string): boolean => {
+		const cleaned = cell.replace(/[$€£%\s]/g, '')
+		return cleaned.length > 0 && Number.isFinite(Number(cleaned))
+	}
+
+	// Auto-detect headerless data rows (e.g. "Q1\t10\t25") so row 1 is not consumed as headers
+	const firstRowNumeric = firstCells.slice(1).every(isNumericCell)
+	const headers = firstRowNumeric
+		? firstCells.slice(1).map((_, i) => `Series ${i + 1}`)
+		: firstCells.slice(1).map((h, i) => h || `Series ${i + 1}`)
 
 	const rows: VectorGraphRow[] = []
-	for (let r = 1; r < lines.length; r++) {
+	const startRow = firstRowNumeric ? 0 : 1
+	for (let r = startRow; r < lines.length; r++) {
 		const cells = splitRow(lines[r]!)
 		if (cells.length === 0) continue
-		const label = cells[0] || `Row ${r}`
+		const label = cells[0] || `Row ${rows.length + 1}`
 		const values = headers.map((_, ci) => {
 			const rawNum = (cells[ci + 1] ?? '0').replace(/[$€£%\s]/g, '')
 			const parsed = Number(rawNum)
@@ -205,9 +596,10 @@ export function serializeGraphDataToCsv(spec: Pick<VectorGraphSpec, 'headers' | 
 }
 
 /** Transposes rows ↔ series headers cleanly. */
-export function transposeGraphData(
-	spec: Pick<VectorGraphSpec, 'headers' | 'rows'>
-): { headers: string[]; rows: VectorGraphRow[] } {
+export function transposeGraphData(spec: Pick<VectorGraphSpec, 'headers' | 'rows'>): {
+	headers: string[]
+	rows: VectorGraphRow[]
+} {
 	const nextHeaders = spec.rows.map((r) => r.label)
 	const nextRows: VectorGraphRow[] = spec.headers.map((h, sIdx) => ({
 		label: h,
@@ -216,11 +608,24 @@ export function transposeGraphData(
 	return { headers: nextHeaders, rows: nextRows }
 }
 
-function makeFillApp(color: string, opacity = 1, strokeColor?: string, strokeWidth = 0): VectorAppearance {
+function makeFillApp(
+	color: string,
+	opacity = 1,
+	strokeColor?: string,
+	strokeWidth = 0
+): VectorAppearance {
 	return {
 		fills:
 			color !== 'none'
-				? [{ id: makeId('gf'), visible: true, opacity, blendMode: 'normal', paint: { kind: 'solid', color } }]
+				? [
+						{
+							id: makeId('gf'),
+							visible: true,
+							opacity,
+							blendMode: 'normal',
+							paint: { kind: 'solid', color }
+						}
+					]
 				: [],
 		strokes:
 			strokeColor && strokeWidth > 0
@@ -242,29 +647,59 @@ function makeFillApp(color: string, opacity = 1, strokeColor?: string, strokeWid
 	}
 }
 
-function makeRectNode(
-	name: string,
+function makeVerticalGradientApp(
+	topColor: string,
+	bottomColor: string,
+	topOpacity = 1,
+	bottomOpacity = 1,
+	horizontal = false
+): VectorAppearance {
+	return {
+		fills: [
+			{
+				id: makeId('ggf'),
+				visible: true,
+				opacity: 1,
+				blendMode: 'normal',
+				paint: {
+					kind: 'linear-gradient',
+					x1: horizontal ? 1 : 0,
+					y1: 0,
+					x2: 0,
+					y2: horizontal ? 0 : 1,
+					units: 'objectBoundingBox',
+					stops: [
+						{ offset: 0, color: topColor, opacity: topOpacity },
+						{ offset: 1, color: bottomColor, opacity: bottomOpacity }
+					]
+				}
+			}
+		],
+		strokes: []
+	}
+}
+
+/** Builds a smooth cubic-Bézier rounded rectangle (supports selective per-corner radii). */
+function buildRoundedRectPath(
 	x: number,
 	y: number,
 	w: number,
 	h: number,
-	fill: string,
-	opacity = 1,
-	stroke?: string,
-	strokeW = 0
-): VectorPathNode {
+	rTL: number,
+	rTR: number,
+	rBR: number,
+	rBL: number
+): VectorPathSpec {
 	const rw = Math.max(0.5, w)
 	const rh = Math.max(0.5, h)
-	return {
-		id: makeId('grect'),
-		name,
-		type: 'path',
-		visible: true,
-		locked: false,
-		opacity: 1,
-		blendMode: 'normal',
-		transform: IDENTITY_MATRIX,
-		path: {
+	const maxR = Math.min(rw * 0.5, rh * 0.5)
+	const tl = Math.max(0, Math.min(maxR, rTL))
+	const tr = Math.max(0, Math.min(maxR, rTR))
+	const br = Math.max(0, Math.min(maxR, rBR))
+	const bl = Math.max(0, Math.min(maxR, rBL))
+
+	if (tl < 0.25 && tr < 0.25 && br < 0.25 && bl < 0.25) {
+		return {
 			subPaths: [
 				{
 					id: makeId('sp'),
@@ -278,8 +713,80 @@ function makeRectNode(
 				}
 			],
 			fillRule: 'nonzero'
-		},
-		appearance: makeFillApp(fill, opacity, stroke, strokeW)
+		}
+	}
+
+	const k = 0.5522847498
+	const nodes: VectorAnchorNode[] = []
+	const pushNode = (nx: number, ny: number, inX = 0, inY = 0, outX = 0, outY = 0) => {
+		const prev = nodes[nodes.length - 1]
+		if (prev && Math.hypot(prev.x - nx, prev.y - ny) < 0.05) {
+			prev.outX = outX
+			prev.outY = outY
+			return
+		}
+		nodes.push({ id: makeId('pt'), x: nx, y: ny, inX, inY, outX, outY, kind: 'corner' })
+	}
+
+	// Top edge -> TR corner
+	pushNode(x + tl, y, 0, 0, 0, 0)
+	if (tr > 0.25) {
+		pushNode(x + rw - tr, y, 0, 0, tr * k, 0)
+		pushNode(x + rw, y + tr, 0, -tr * k, 0, 0)
+	} else {
+		pushNode(x + rw, y)
+	}
+	// Right edge -> BR corner
+	if (br > 0.25) {
+		pushNode(x + rw, y + rh - br, 0, 0, 0, br * k)
+		pushNode(x + rw - br, y + rh, br * k, 0, 0, 0)
+	} else {
+		pushNode(x + rw, y + rh)
+	}
+	// Bottom edge -> BL corner
+	if (bl > 0.25) {
+		pushNode(x + bl, y + rh, 0, 0, -bl * k, 0)
+		pushNode(x, y + rh - bl, 0, bl * k, 0, 0)
+	} else {
+		pushNode(x, y + rh)
+	}
+	// Left edge -> TL corner
+	if (tl > 0.25) {
+		pushNode(x, y + tl, 0, 0, 0, -tl * k)
+		const first = nodes[0]!
+		first.inX = -tl * k
+		first.inY = 0
+	} else {
+		pushNode(x, y)
+	}
+
+	return {
+		subPaths: [{ id: makeId('sp'), closed: true, nodes }],
+		fillRule: 'nonzero'
+	}
+}
+
+function makeRoundedRectNode(
+	name: string,
+	x: number,
+	y: number,
+	w: number,
+	h: number,
+	radii: number | [number, number, number, number],
+	appearance: VectorAppearance
+): VectorPathNode {
+	const [tl, tr, br, bl] = Array.isArray(radii) ? radii : [radii, radii, radii, radii]
+	return {
+		id: makeId('grect'),
+		name,
+		type: 'path',
+		visible: true,
+		locked: false,
+		opacity: 1,
+		blendMode: 'normal',
+		transform: IDENTITY_MATRIX,
+		path: buildRoundedRectPath(x, y, w, h, tl, tr, br, bl),
+		appearance
 	}
 }
 
@@ -329,7 +836,8 @@ function makeCircleNode(
 	r: number,
 	fill: string,
 	stroke?: string,
-	strokeW = 0
+	strokeW = 0,
+	fillOpacity = 1
 ): VectorPathNode {
 	const k = r * 0.5522847498
 	return {
@@ -347,16 +855,52 @@ function makeCircleNode(
 					id: makeId('sp'),
 					closed: true,
 					nodes: [
-						{ id: makeId('pt'), x: cx, y: cy - r, inX: -k, inY: 0, outX: k, outY: 0, kind: 'symmetric' },
-						{ id: makeId('pt'), x: cx + r, y: cy, inX: 0, inY: -k, outX: 0, outY: k, kind: 'symmetric' },
-						{ id: makeId('pt'), x: cx, y: cy + r, inX: k, inY: 0, outX: -k, outY: 0, kind: 'symmetric' },
-						{ id: makeId('pt'), x: cx - r, y: cy, inX: 0, inY: k, outX: 0, outY: -k, kind: 'symmetric' }
+						{
+							id: makeId('pt'),
+							x: cx,
+							y: cy - r,
+							inX: -k,
+							inY: 0,
+							outX: k,
+							outY: 0,
+							kind: 'symmetric'
+						},
+						{
+							id: makeId('pt'),
+							x: cx + r,
+							y: cy,
+							inX: 0,
+							inY: -k,
+							outX: 0,
+							outY: k,
+							kind: 'symmetric'
+						},
+						{
+							id: makeId('pt'),
+							x: cx,
+							y: cy + r,
+							inX: k,
+							inY: 0,
+							outX: -k,
+							outY: 0,
+							kind: 'symmetric'
+						},
+						{
+							id: makeId('pt'),
+							x: cx - r,
+							y: cy,
+							inX: 0,
+							inY: k,
+							outX: 0,
+							outY: -k,
+							kind: 'symmetric'
+						}
 					]
 				}
 			],
 			fillRule: 'nonzero'
 		},
-		appearance: makeFillApp(fill, 1, stroke, strokeW)
+		appearance: makeFillApp(fill, fillOpacity, stroke, strokeW)
 	}
 }
 
@@ -367,7 +911,9 @@ function makeLabelNode(
 	fontSize: number,
 	align: 'left' | 'center' | 'right' = 'center',
 	color = '#3b312a',
-	fontWeight = 500
+	fontWeight = 500,
+	fontFamily: 'Raleway' | 'DM Serif Display' | 'Source Code Pro' = 'Raleway',
+	letterSpacing = 0
 ): VectorTextNode {
 	return {
 		id: makeId('gtxt'),
@@ -381,11 +927,11 @@ function makeLabelNode(
 		text,
 		x,
 		y,
-		fontFamily: 'Raleway',
+		fontFamily,
 		fontSize,
 		fontWeight,
 		italic: false,
-		letterSpacing: 0,
+		letterSpacing,
 		lineHeight: 1.15,
 		align,
 		mode: 'point',
@@ -460,7 +1006,16 @@ function buildPieSlicePath(
 						last.outX = outX
 						last.outY = outY
 					} else {
-						nodes.push({ id: makeId('pt'), x: x0, y: y0, inX: 0, inY: 0, outX, outY, kind: 'corner' })
+						nodes.push({
+							id: makeId('pt'),
+							x: x0,
+							y: y0,
+							inX: 0,
+							inY: 0,
+							outX,
+							outY,
+							kind: 'corner'
+						})
 					}
 				}
 			} else {
@@ -520,9 +1075,94 @@ function formatTickValue(v: number): string {
 	return Number.isInteger(v) ? String(v) : v.toFixed(1)
 }
 
+function buildGlassCardAppearance(
+	theme: VectorGraphThemeDef,
+	backdropGlass?: boolean
+): VectorAppearance {
+	// When real GPU Backdrop Glass is active, keep a light translucent glaze (0.14..0.16, safely
+	// above the 0.03 preserveContent SDF threshold) so GPU refraction + Fresnel rim shine through
+	// cleanly while all chart series, axes & typography composite at 100% sharpness on top!
+	const baseOpacity = backdropGlass ? (theme.isDark ? 0.14 : 0.16) : theme.cardOpacity
+	const fills: VectorAppearance['fills'] = [
+		{
+			id: makeId('gcard-f'),
+			visible: true,
+			opacity: baseOpacity,
+			blendMode: 'normal',
+			paint:
+				theme.cardFillTop === theme.cardFillBottom
+					? { kind: 'solid', color: theme.cardFillTop }
+					: {
+							kind: 'linear-gradient',
+							x1: 0,
+							y1: 0,
+							x2: 1,
+							y2: 1,
+							units: 'objectBoundingBox',
+							stops: [
+								{ offset: 0, color: theme.cardFillTop },
+								{ offset: 1, color: theme.cardFillBottom }
+							]
+						}
+		}
+	]
+	if (!backdropGlass && theme.isGlass && theme.sheenOpacity > 0.01) {
+		fills.push({
+			id: makeId('gcard-sheen'),
+			visible: true,
+			opacity: theme.sheenOpacity,
+			blendMode: 'screen',
+			paint: {
+				kind: 'linear-gradient',
+				x1: 0,
+				y1: 0,
+				x2: 0.7,
+				y2: 0.55,
+				units: 'objectBoundingBox',
+				stops: [
+					{ offset: 0, color: theme.sheenColor, opacity: 1 },
+					{ offset: 0.45, color: theme.sheenColor, opacity: 0.22 },
+					{ offset: 1, color: theme.cardFillBottom, opacity: 0 }
+				]
+			}
+		})
+	}
+	const strokes: VectorAppearance['strokes'] = []
+	if (theme.outerBorderOpacity > 0.01 && theme.outerBorderColor !== 'none') {
+		strokes.push({
+			id: makeId('gcard-out'),
+			visible: true,
+			opacity: theme.outerBorderOpacity,
+			blendMode: 'normal',
+			paint: { kind: 'solid', color: theme.outerBorderColor },
+			width: 1,
+			align: 'outside',
+			cap: 'round',
+			join: 'round',
+			miterLimit: 4
+		})
+	}
+	if (theme.innerRimOpacity > 0.01 && theme.innerRimWidth > 0 && theme.innerRimColor !== 'none') {
+		strokes.push({
+			id: makeId('gcard-in'),
+			visible: true,
+			opacity: theme.innerRimOpacity,
+			blendMode: 'normal',
+			paint: { kind: 'solid', color: theme.innerRimColor },
+			width: theme.innerRimWidth,
+			align: 'inside',
+			cap: 'round',
+			join: 'round',
+			miterLimit: 4
+		})
+	}
+	return { fills, strokes }
+}
+
 /**
  * Generates a complete resolution-independent `VectorScene` for any of the **6 Live Graph Types**
- * (`column`, `line`, `area`, `pie`, `radar`, `scatter`), embedding `spec` on `root.graphSpec`!
+ * (`column`, `line`, `area`, `pie`, `radar`, `scatter`), styled via Atelier Dark/Écru Glass or
+ * Editorial themes and embedding `spec` on `root.graphSpec`.
  */
 export function buildGraphVectorScene(
 	spec: VectorGraphSpec,
@@ -532,16 +1172,83 @@ export function buildGraphVectorScene(
 ): VectorScene {
 	const w = Math.max(160, Math.round(width))
 	const h = Math.max(120, Math.round(height))
+	const theme = getGraphThemeDef(spec.themeId)
 	const palette = resolveGraphPalette(spec, brandKit)
-	const colorAt = (idx: number) => palette[idx % palette.length] ?? ATELIER_GRAPH_PALETTE[0]!
+	const colorAt = (idx: number) => palette[idx % palette.length] ?? theme.palette[0]!
 	const children: VectorNode[] = []
 
-	// Subtle crisp warm parchment card plate behind chart for readability
-	children.push(makeRectNode('Chart Background', 0, 0, w, h, '#fbf8f3', 0.96, '#d9cfc3', 1))
+	// 1. Tactile Glass / Editorial Card Plate (omitted on `transparent` unless Backdrop Glass is ON)
+	if (theme.family !== 'transparent') {
+		children.push(
+			makeRoundedRectNode(
+				'Chart Card',
+				0,
+				0,
+				w,
+				h,
+				theme.cardRadius,
+				buildGlassCardAppearance(theme, spec.backdropGlass)
+			)
+		)
+		if (theme.topAccentColor) {
+			children.push(
+				makeRoundedRectNode(
+					'Top Accent Rule',
+					22,
+					0,
+					Math.min(72, w * 0.22),
+					3,
+					[0, 0, 2, 2],
+					makeFillApp(theme.topAccentColor, 0.92)
+				)
+			)
+		}
+	} else if (spec.backdropGlass) {
+		children.push(
+			makeRoundedRectNode(
+				'Chart Card',
+				0,
+				0,
+				w,
+				h,
+				16,
+				makeFillApp('#fdfbf7', 0.08, '#ffffff', 1.2)
+			)
+		)
+	}
 
-	const titleH = spec.title?.trim() ? 30 : 10
-	if (spec.title?.trim()) {
-		children.push(makeLabelNode(spec.title.trim(), 22, 24, 15, 'left', '#201815', 700))
+	// 2. Editorial Typography Header (DM Serif Display Title + Optional Muted Subtitle)
+	const hasTitle = Boolean(spec.title?.trim())
+	const hasSub = Boolean(spec.subtitle?.trim())
+	const headerH = hasTitle ? (hasSub ? 48 : 34) : 14
+	if (hasTitle) {
+		children.push(
+			makeLabelNode(
+				spec.title!.trim(),
+				24,
+				28,
+				17,
+				'left',
+				theme.titleColor,
+				600,
+				'DM Serif Display'
+			)
+		)
+	}
+	if (hasSub) {
+		children.push(
+			makeLabelNode(
+				spec.subtitle!.trim(),
+				24,
+				hasTitle ? 43 : 24,
+				10.5,
+				'left',
+				theme.subtitleColor,
+				500,
+				'Raleway',
+				0.2
+			)
+		)
 	}
 
 	const legendItems =
@@ -552,11 +1259,11 @@ export function buildGraphVectorScene(
 				: spec.headers.map((hdr, i) => ({ label: hdr, color: colorAt(i) }))
 
 	const showLegend = spec.showLegend !== false && legendItems.length > 0
-	const legendH = showLegend ? 26 : 6
-	const padL = spec.kind === 'pie' || spec.kind === 'radar' ? 24 : 46
-	const padR = 22
-	const padT = titleH + 14
-	const padB = legendH + (spec.kind === 'pie' || spec.kind === 'radar' ? 14 : 32)
+	const legendH = showLegend ? 28 : 10
+	const padL = spec.kind === 'pie' || spec.kind === 'radar' ? 24 : 50
+	const padR = 24
+	const padT = headerH + 14
+	const padB = legendH + (spec.kind === 'pie' || spec.kind === 'radar' ? 14 : 30)
 	const plotX = padL
 	const plotY = padT
 	const plotW = Math.max(60, w - padL - padR)
@@ -564,6 +1271,7 @@ export function buildGraphVectorScene(
 
 	const seriesCount = Math.max(1, spec.headers.length)
 	const rows = spec.rows.length > 0 ? spec.rows : [{ label: 'Item', values: [10] }]
+	const barCapR = spec.barRadius ?? 5
 
 	if (spec.kind === 'column') {
 		const isHoriz = Boolean(spec.horizontal)
@@ -582,49 +1290,130 @@ export function buildGraphVectorScene(
 		const scaleMax = niceScaleMax(maxVal || 10)
 		const ticks = 4
 
-		// Gridlines + value axis ticks
+		// Soft dashed hairline grid + Source Code Pro tabular ticks
 		for (let t = 0; t <= ticks; t++) {
 			const frac = t / ticks
 			const tickVal = scaleMax * frac
 			if (isHoriz) {
 				const gx = plotX + frac * plotW
-				if (spec.showGrid !== false) {
-					children.push(makeLineNode(`Grid ${t}`, gx, plotY, gx, plotY + plotH, '#dcd2c6', 1, 0.85))
+				if (spec.showGrid !== false && t > 0) {
+					children.push(
+						makeLineNode(
+							`Grid ${t}`,
+							gx,
+							plotY,
+							gx,
+							plotY + plotH,
+							theme.gridColor,
+							1,
+							theme.gridOpacity,
+							[3, 4]
+						)
+					)
 				}
 				children.push(
-					makeLabelNode(formatTickValue(tickVal), gx, plotY + plotH + 16, 10, 'center', '#6b5c51')
+					makeLabelNode(
+						formatTickValue(tickVal),
+						gx,
+						plotY + plotH + 16,
+						9.5,
+						'center',
+						theme.mutedInkColor,
+						500,
+						'Source Code Pro'
+					)
 				)
 			} else {
 				const gy = plotY + plotH - frac * plotH
-				if (spec.showGrid !== false) {
-					children.push(makeLineNode(`Grid ${t}`, plotX, gy, plotX + plotW, gy, '#dcd2c6', 1, 0.85))
+				if (spec.showGrid !== false && t > 0) {
+					children.push(
+						makeLineNode(
+							`Grid ${t}`,
+							plotX,
+							gy,
+							plotX + plotW,
+							gy,
+							theme.gridColor,
+							1,
+							theme.gridOpacity,
+							[3, 4]
+						)
+					)
 				}
 				children.push(
-					makeLabelNode(formatTickValue(tickVal), plotX - 8, gy + 3, 10, 'right', '#6b5c51')
+					makeLabelNode(
+						formatTickValue(tickVal),
+						plotX - 10,
+						gy + 3,
+						9.5,
+						'right',
+						theme.mutedInkColor,
+						500,
+						'Source Code Pro'
+					)
 				)
 			}
 		}
 
-		// Axis spine
-		children.push(makeLineNode('Y Axis', plotX, plotY, plotX, plotY + plotH, '#8a7c70', 1.2))
-		children.push(
-			makeLineNode('X Axis', plotX, plotY + plotH, plotX + plotW, plotY + plotH, '#8a7c70', 1.2)
-		)
+		// Clean baseline axis only (editorial, no bulky L-box)
+		if (isHoriz) {
+			children.push(
+				makeLineNode(
+					'Baseline Axis',
+					plotX,
+					plotY,
+					plotX,
+					plotY + plotH,
+					theme.axisColor,
+					1.2,
+					0.85
+				)
+			)
+		} else {
+			children.push(
+				makeLineNode(
+					'Baseline Axis',
+					plotX,
+					plotY + plotH,
+					plotX + plotW,
+					plotY + plotH,
+					theme.axisColor,
+					1.2,
+					0.85
+				)
+			)
+		}
 
 		const groupSpan = (isHoriz ? plotH : plotW) / rows.length
-		const groupPad = groupSpan * 0.18
-		const innerSpan = Math.max(6, groupSpan - groupPad * 2)
+		const groupPad = groupSpan * 0.2
+		const innerSpan = Math.max(8, groupSpan - groupPad * 2)
 
 		for (let rIdx = 0; rIdx < rows.length; rIdx++) {
 			const row = rows[rIdx]!
 			const gStart = (isHoriz ? plotY : plotX) + rIdx * groupSpan + groupPad
 			if (isHoriz) {
 				children.push(
-					makeLabelNode(row.label, plotX - 8, gStart + innerSpan * 0.5 + 3, 10.5, 'right', '#201815')
+					makeLabelNode(
+						row.label,
+						plotX - 10,
+						gStart + innerSpan * 0.5 + 3.5,
+						10.5,
+						'right',
+						theme.inkColor,
+						600
+					)
 				)
 			} else {
 				children.push(
-					makeLabelNode(row.label, gStart + innerSpan * 0.5, plotY + plotH + 16, 10.5, 'center', '#201815')
+					makeLabelNode(
+						row.label,
+						gStart + innerSpan * 0.5,
+						plotY + plotH + 16,
+						10.5,
+						'center',
+						theme.inkColor,
+						600
+					)
 				)
 			}
 
@@ -632,45 +1421,105 @@ export function buildGraphVectorScene(
 			for (let sIdx = 0; sIdx < seriesCount; sIdx++) {
 				const val = Math.max(0, row.values[sIdx] ?? 0)
 				const col = colorAt(sIdx)
+				const barApp = makeVerticalGradientApp(
+					adjustHexLightness(col, theme.isDark ? 0.16 : 0.12),
+					adjustHexLightness(col, theme.isDark ? -0.06 : -0.08),
+					0.96,
+					0.98,
+					isHoriz
+				)
+
 				if (isStacked) {
 					const lenPx = (val / scaleMax) * (isHoriz ? plotW : plotH)
 					const offPx = (stackAcc / scaleMax) * (isHoriz ? plotW : plotH)
+					const isLastSeg = sIdx === seriesCount - 1
 					stackAcc += val
+					if (lenPx < 0.5) continue
 					if (isHoriz) {
+						const r = isLastSeg ? Math.min(barCapR, innerSpan * 0.4, lenPx * 0.5) : 0
 						children.push(
-							makeRectNode(`${row.label} · ${spec.headers[sIdx]}`, plotX + offPx, gStart, lenPx, innerSpan, col)
+							makeRoundedRectNode(
+								`${row.label} · ${spec.headers[sIdx]}`,
+								plotX + offPx,
+								gStart,
+								lenPx,
+								innerSpan,
+								[0, r, r, 0],
+								barApp
+							)
 						)
 					} else {
+						const r = isLastSeg ? Math.min(barCapR, innerSpan * 0.4, lenPx * 0.5) : 0
 						children.push(
-							makeRectNode(
+							makeRoundedRectNode(
 								`${row.label} · ${spec.headers[sIdx]}`,
 								gStart,
 								plotY + plotH - offPx - lenPx,
 								innerSpan,
 								lenPx,
-								col
+								[r, r, 0, 0],
+								barApp
 							)
 						)
 					}
 				} else {
-					const barGap = seriesCount > 1 ? 3 : 0
-					const barW = Math.max(3, (innerSpan - barGap * (seriesCount - 1)) / seriesCount)
+					const barGap = seriesCount > 1 ? 4 : 0
+					const barW = Math.max(4, (innerSpan - barGap * (seriesCount - 1)) / seriesCount)
 					const lenPx = (val / scaleMax) * (isHoriz ? plotW : plotH)
 					const pos = gStart + sIdx * (barW + barGap)
+					const r = Math.min(barCapR, barW * 0.42, lenPx * 0.45)
 					if (isHoriz) {
 						children.push(
-							makeRectNode(`${row.label} · ${spec.headers[sIdx]}`, plotX, pos, lenPx, barW, col)
+							makeRoundedRectNode(
+								`${row.label} · ${spec.headers[sIdx]}`,
+								plotX,
+								pos,
+								lenPx,
+								barW,
+								[0, r, r, 0],
+								barApp
+							)
 						)
 						if (spec.showValues) {
-							children.push(makeLabelNode(formatTickValue(val), plotX + lenPx + 6, pos + barW * 0.5 + 3, 9.5, 'left', '#201815'))
+							children.push(
+								makeLabelNode(
+									formatTickValue(val),
+									plotX + lenPx + 6,
+									pos + barW * 0.5 + 3,
+									9.5,
+									'left',
+									theme.inkColor,
+									600,
+									'Source Code Pro'
+								)
+							)
 						}
 					} else {
 						const by = plotY + plotH - lenPx
 						children.push(
-							makeRectNode(`${row.label} · ${spec.headers[sIdx]}`, pos, by, barW, lenPx, col)
+							makeRoundedRectNode(
+								`${row.label} · ${spec.headers[sIdx]}`,
+								pos,
+								by,
+								barW,
+								lenPx,
+								[r, r, 0, 0],
+								barApp
+							)
 						)
 						if (spec.showValues) {
-							children.push(makeLabelNode(formatTickValue(val), pos + barW * 0.5, by - 5, 9.5, 'center', '#201815'))
+							children.push(
+								makeLabelNode(
+									formatTickValue(val),
+									pos + barW * 0.5,
+									by - 6,
+									9.5,
+									'center',
+									theme.inkColor,
+									600,
+									'Source Code Pro'
+								)
+							)
 						}
 					}
 				}
@@ -682,7 +1531,10 @@ export function buildGraphVectorScene(
 		let maxVal = 0
 		for (const r of rows) {
 			if (isStacked) {
-				maxVal = Math.max(maxVal, r.values.reduce((acc, v) => acc + Math.max(0, v), 0))
+				maxVal = Math.max(
+					maxVal,
+					r.values.reduce((acc, v) => acc + Math.max(0, v), 0)
+				)
 			} else {
 				for (const v of r.values) maxVal = Math.max(maxVal, v)
 			}
@@ -692,18 +1544,61 @@ export function buildGraphVectorScene(
 		for (let t = 0; t <= ticks; t++) {
 			const frac = t / ticks
 			const gy = plotY + plotH - frac * plotH
-			if (spec.showGrid !== false) {
-				children.push(makeLineNode(`Grid ${t}`, plotX, gy, plotX + plotW, gy, '#dcd2c6', 1, 0.85))
+			if (spec.showGrid !== false && t > 0) {
+				children.push(
+					makeLineNode(
+						`Grid ${t}`,
+						plotX,
+						gy,
+						plotX + plotW,
+						gy,
+						theme.gridColor,
+						1,
+						theme.gridOpacity,
+						[3, 4]
+					)
+				)
 			}
-			children.push(makeLabelNode(formatTickValue(scaleMax * frac), plotX - 8, gy + 3, 10, 'right', '#6b5c51'))
+			children.push(
+				makeLabelNode(
+					formatTickValue(scaleMax * frac),
+					plotX - 10,
+					gy + 3,
+					9.5,
+					'right',
+					theme.mutedInkColor,
+					500,
+					'Source Code Pro'
+				)
+			)
 		}
-		children.push(makeLineNode('Y Axis', plotX, plotY, plotX, plotY + plotH, '#8a7c70', 1.2))
-		children.push(makeLineNode('X Axis', plotX, plotY + plotH, plotX + plotW, plotY + plotH, '#8a7c70', 1.2))
+		children.push(
+			makeLineNode(
+				'Baseline Axis',
+				plotX,
+				plotY + plotH,
+				plotX + plotW,
+				plotY + plotH,
+				theme.axisColor,
+				1.2,
+				0.85
+			)
+		)
 
 		const xStep = rows.length > 1 ? plotW / (rows.length - 1) : 0
 		for (let rIdx = 0; rIdx < rows.length; rIdx++) {
 			const rx = rows.length > 1 ? plotX + rIdx * xStep : plotX + plotW * 0.5
-			children.push(makeLabelNode(rows[rIdx]!.label, rx, plotY + plotH + 16, 10.5, 'center', '#201815'))
+			children.push(
+				makeLabelNode(
+					rows[rIdx]!.label,
+					rx,
+					plotY + plotH + 16,
+					10.5,
+					'center',
+					theme.inkColor,
+					600
+				)
+			)
 		}
 
 		const cumBase = new Array<number>(rows.length).fill(0)
@@ -717,7 +1612,8 @@ export function buildGraphVectorScene(
 				return { x, y, val, baseY: plotY + plotH - (cumBase[rIdx]! / scaleMax) * plotH }
 			})
 
-			if (isArea && pts.length >= 2) {
+			// Translucent vertical gradient wash (lush on Area, subtle glass glow under primary Line)
+			if (pts.length >= 2 && (isArea || (theme.isGlass && sIdx === 0))) {
 				const topNodes = buildSeriesCurveNodes(pts, Boolean(spec.smoothCurve))
 				const botNodes = [...pts]
 					.reverse()
@@ -735,7 +1631,13 @@ export function buildGraphVectorScene(
 						subPaths: [{ id: makeId('sp'), closed: true, nodes: [...topNodes, ...botNodes] }],
 						fillRule: 'nonzero'
 					},
-					appearance: makeFillApp(col, 0.28)
+					appearance: makeVerticalGradientApp(
+						col,
+						col,
+						isArea ? (theme.isDark ? 0.4 : 0.34) : 0.14,
+						0.02,
+						false
+					)
 				}
 				children.push(areaNode)
 			}
@@ -752,17 +1654,23 @@ export function buildGraphVectorScene(
 					transform: IDENTITY_MATRIX,
 					path: {
 						subPaths: [
-							{ id: makeId('sp'), closed: false, nodes: buildSeriesCurveNodes(pts, Boolean(spec.smoothCurve)) }
+							{
+								id: makeId('sp'),
+								closed: false,
+								nodes: buildSeriesCurveNodes(pts, Boolean(spec.smoothCurve))
+							}
 						],
 						fillRule: 'nonzero'
 					},
-					appearance: makeFillApp('none', 1, col, 2.5)
+					appearance: makeFillApp('none', 1, col, 2.6)
 				}
 				children.push(strokeNode)
 			}
 
 			for (const p of pts) {
-				children.push(makeCircleNode(`${spec.headers[sIdx]} Pt`, p.x, p.y, 4, '#fbf8f3', col, 2.2))
+				children.push(
+					makeCircleNode(`${spec.headers[sIdx]} Pt`, p.x, p.y, 4.2, theme.pointCoreColor, col, 2.3)
+				)
 			}
 
 			if (isStacked) {
@@ -774,7 +1682,7 @@ export function buildGraphVectorScene(
 	} else if (spec.kind === 'pie') {
 		const cx = plotX + plotW * 0.5
 		const cy = plotY + plotH * 0.5
-		const outerR = Math.max(28, Math.min(plotW, plotH) * 0.44)
+		const outerR = Math.max(30, Math.min(plotW, plotH) * 0.45)
 		const innerR = outerR * Math.max(0, Math.min(0.82, spec.donutRatio ?? 0))
 		const vals = rows.map((r) => Math.max(0, r.values[0] ?? 0))
 		const total = vals.reduce((a, b) => a + b, 0) || 1
@@ -785,11 +1693,29 @@ export function buildGraphVectorScene(
 			const frac = val / total
 			const nextAngle = curAngle + frac * Math.PI * 2
 			const midAngle = (curAngle + nextAngle) * 0.5
-			const explode = spec.explodeIndex === i ? outerR * 0.08 : 0
+			const explode = spec.explodeIndex === i ? outerR * 0.07 : 0
 			const sx = cx + Math.cos(midAngle) * explode
 			const sy = cy + Math.sin(midAngle) * explode
-
+			const col = colorAt(i)
 			const slicePath = buildPieSlicePath(sx, sy, outerR, innerR, curAngle, nextAngle)
+			const sliceApp = makeVerticalGradientApp(
+				adjustHexLightness(col, theme.isDark ? 0.14 : 0.1),
+				adjustHexLightness(col, -0.06),
+				0.98,
+				0.98
+			)
+			sliceApp.strokes.push({
+				id: makeId('gs'),
+				visible: true,
+				opacity: 0.9,
+				blendMode: 'normal',
+				paint: { kind: 'solid', color: theme.sliceGapColor },
+				width: 2,
+				align: 'center',
+				cap: 'round',
+				join: 'round',
+				miterLimit: 4
+			})
 			children.push({
 				id: makeId('gslice'),
 				name: `${rows[i]!.label} (${Math.round(frac * 100)}%)`,
@@ -800,27 +1726,56 @@ export function buildGraphVectorScene(
 				blendMode: 'normal',
 				transform: IDENTITY_MATRIX,
 				path: slicePath,
-				appearance: makeFillApp(colorAt(i), 1, '#fbf8f3', 1.6)
+				appearance: sliceApp
 			})
 
-			if (spec.showValues !== false && frac >= 0.06) {
+			if (spec.showValues !== false && frac >= 0.07) {
 				const lr = innerR > 1 ? (outerR + innerR) * 0.5 : outerR * 0.64
 				const lx = sx + Math.cos(midAngle) * lr
 				const ly = sy + Math.sin(midAngle) * lr + 3.5
-				children.push(makeLabelNode(`${Math.round(frac * 100)}%`, lx, ly, 10.5, 'center', '#ffffff', 700))
+				children.push(
+					makeLabelNode(
+						`${Math.round(frac * 100)}%`,
+						lx,
+						ly,
+						10,
+						'center',
+						'#ffffff',
+						700,
+						'Source Code Pro'
+					)
+				)
 			}
 			curAngle = nextAngle
+		}
+
+		// Editorial Center KPI Readout inside Donut Ring
+		if (innerR >= 26) {
+			children.push(
+				makeLabelNode(
+					formatTickValue(total),
+					cx,
+					cy + 2,
+					18,
+					'center',
+					theme.titleColor,
+					600,
+					'DM Serif Display'
+				)
+			)
+			children.push(
+				makeLabelNode('TOTAL', cx, cy + 16, 8.5, 'center', theme.mutedInkColor, 600, 'Raleway', 1.4)
+			)
 		}
 	} else if (spec.kind === 'radar') {
 		const cx = plotX + plotW * 0.5
 		const cy = plotY + plotH * 0.5
-		const radius = Math.max(32, Math.min(plotW, plotH) * 0.4)
+		const radius = Math.max(34, Math.min(plotW, plotH) * 0.41)
 		const axes = Math.max(3, rows.length)
 		let maxVal = 0
 		for (const r of rows) for (const v of r.values) maxVal = Math.max(maxVal, v)
 		const scaleMax = niceScaleMax(maxVal || 100)
 
-		// Concentric spider-web rings + spokes
 		if (spec.showGrid !== false) {
 			for (let ring = 1; ring <= 4; ring++) {
 				const rr = (radius * ring) / 4
@@ -828,6 +1783,11 @@ export function buildGraphVectorScene(
 					const ang = -Math.PI * 0.5 + (i * Math.PI * 2) / axes
 					return createCornerNode(cx + Math.cos(ang) * rr, cy + Math.sin(ang) * rr)
 				})
+				const ringApp = makeFillApp('none', 1, theme.gridColor, 1)
+				if (ringApp.strokes[0]) {
+					ringApp.strokes[0].opacity = theme.gridOpacity
+					if (ring < 4) ringApp.strokes[0].dashArray = [3, 3]
+				}
 				children.push({
 					id: makeId('gradar-ring'),
 					name: `Radar Ring ${ring}`,
@@ -837,8 +1797,11 @@ export function buildGraphVectorScene(
 					opacity: 1,
 					blendMode: 'normal',
 					transform: IDENTITY_MATRIX,
-					path: { subPaths: [{ id: makeId('sp'), closed: true, nodes: ringNodes }], fillRule: 'nonzero' },
-					appearance: makeFillApp('none', 1, '#d6cbc0', 1)
+					path: {
+						subPaths: [{ id: makeId('sp'), closed: true, nodes: ringNodes }],
+						fillRule: 'nonzero'
+					},
+					appearance: ringApp
 				})
 			}
 		}
@@ -847,19 +1810,21 @@ export function buildGraphVectorScene(
 			const ang = -Math.PI * 0.5 + (i * Math.PI * 2) / axes
 			const ex = cx + Math.cos(ang) * radius
 			const ey = cy + Math.sin(ang) * radius
-			children.push(makeLineNode(`Spoke ${i}`, cx, cy, ex, ey, '#cbbeb0', 1))
-			const lx = cx + Math.cos(ang) * (radius + 16)
-			const ly = cy + Math.sin(ang) * (radius + 14) + 3.5
-			children.push(makeLabelNode(rows[i]!.label, lx, ly, 10.5, 'center', '#201815', 600))
+			children.push(
+				makeLineNode(`Spoke ${i}`, cx, cy, ex, ey, theme.gridColor, 1, theme.gridOpacity * 0.9)
+			)
+			const lx = cx + Math.cos(ang) * (radius + 17)
+			const ly = cy + Math.sin(ang) * (radius + 15) + 3.5
+			children.push(makeLabelNode(rows[i]!.label, lx, ly, 10.5, 'center', theme.inkColor, 600))
 		}
 
 		for (let sIdx = 0; sIdx < seriesCount; sIdx++) {
 			const col = colorAt(sIdx)
-			const polyNodes = rows.map((r, i) => {
+			const polyPts = rows.map((r, i) => {
 				const ang = -Math.PI * 0.5 + (i * Math.PI * 2) / axes
 				const val = Math.max(0, r.values[sIdx] ?? 0)
 				const rr = (val / scaleMax) * radius
-				return createCornerNode(cx + Math.cos(ang) * rr, cy + Math.sin(ang) * rr)
+				return { x: cx + Math.cos(ang) * rr, y: cy + Math.sin(ang) * rr }
 			})
 			children.push({
 				id: makeId('gradar-s'),
@@ -870,12 +1835,25 @@ export function buildGraphVectorScene(
 				opacity: 1,
 				blendMode: 'normal',
 				transform: IDENTITY_MATRIX,
-				path: { subPaths: [{ id: makeId('sp'), closed: true, nodes: polyNodes }], fillRule: 'nonzero' },
-				appearance: makeFillApp(col, 0.24, col, 2.2)
+				path: {
+					subPaths: [
+						{
+							id: makeId('sp'),
+							closed: true,
+							nodes: polyPts.map((p) => createCornerNode(p.x, p.y))
+						}
+					],
+					fillRule: 'nonzero'
+				},
+				appearance: makeFillApp(col, theme.isDark ? 0.28 : 0.22, col, 2.2)
 			})
+			for (const p of polyPts) {
+				children.push(
+					makeCircleNode(`Radar Pt ${sIdx + 1}`, p.x, p.y, 3.2, theme.pointCoreColor, col, 1.8)
+				)
+			}
 		}
 	} else if (spec.kind === 'scatter') {
-		// Column 0 is numeric X; columns 1..n are Y series (falls back to index X if single column)
 		const hasExplicitX = seriesCount >= 2
 		const ySeriesCount = hasExplicitX ? seriesCount - 1 : 1
 		let maxX = 0
@@ -896,15 +1874,71 @@ export function buildGraphVectorScene(
 			const frac = t / 4
 			const gx = plotX + frac * plotW
 			const gy = plotY + plotH - frac * plotH
-			if (spec.showGrid !== false) {
-				children.push(makeLineNode(`VGrid ${t}`, gx, plotY, gx, plotY + plotH, '#e3dad0', 1))
-				children.push(makeLineNode(`HGrid ${t}`, plotX, gy, plotX + plotW, gy, '#e3dad0', 1))
+			if (spec.showGrid !== false && t > 0) {
+				children.push(
+					makeLineNode(
+						`VGrid ${t}`,
+						gx,
+						plotY,
+						gx,
+						plotY + plotH,
+						theme.gridColor,
+						1,
+						theme.gridOpacity * 0.8,
+						[3, 4]
+					)
+				)
+				children.push(
+					makeLineNode(
+						`HGrid ${t}`,
+						plotX,
+						gy,
+						plotX + plotW,
+						gy,
+						theme.gridColor,
+						1,
+						theme.gridOpacity * 0.8,
+						[3, 4]
+					)
+				)
 			}
-			children.push(makeLabelNode(formatTickValue(scaleMaxX * frac), gx, plotY + plotH + 16, 10, 'center', '#6b5c51'))
-			children.push(makeLabelNode(formatTickValue(scaleMaxY * frac), plotX - 8, gy + 3, 10, 'right', '#6b5c51'))
+			children.push(
+				makeLabelNode(
+					formatTickValue(scaleMaxX * frac),
+					gx,
+					plotY + plotH + 16,
+					9.5,
+					'center',
+					theme.mutedInkColor,
+					500,
+					'Source Code Pro'
+				)
+			)
+			children.push(
+				makeLabelNode(
+					formatTickValue(scaleMaxY * frac),
+					plotX - 10,
+					gy + 3,
+					9.5,
+					'right',
+					theme.mutedInkColor,
+					500,
+					'Source Code Pro'
+				)
+			)
 		}
-		children.push(makeLineNode('Y Axis', plotX, plotY, plotX, plotY + plotH, '#8a7c70', 1.2))
-		children.push(makeLineNode('X Axis', plotX, plotY + plotH, plotX + plotW, plotY + plotH, '#8a7c70', 1.2))
+		children.push(
+			makeLineNode(
+				'Baseline Axis',
+				plotX,
+				plotY + plotH,
+				plotX + plotW,
+				plotY + plotH,
+				theme.axisColor,
+				1.2,
+				0.85
+			)
+		)
 
 		for (let yi = 0; yi < ySeriesCount; yi++) {
 			const col = colorAt(yi)
@@ -919,7 +1953,6 @@ export function buildGraphVectorScene(
 				}
 			})
 
-			// Optional least-squares linear regression trendline
 			if (spec.showTrendline && pts.length >= 2) {
 				const n = pts.length
 				let sumX = 0
@@ -947,7 +1980,7 @@ export function buildGraphVectorScene(
 							plotY + plotH - (y1 / scaleMaxY) * plotH,
 							col,
 							1.6,
-							0.75,
+							0.78,
 							[5, 4]
 						)
 					)
@@ -955,20 +1988,27 @@ export function buildGraphVectorScene(
 			}
 
 			for (const p of pts) {
-				children.push(makeCircleNode(`Scatter ${yi + 1}`, p.px, p.py, 5, col, '#fbf8f3', 1.5))
+				children.push(
+					makeCircleNode(`Scatter Halo ${yi + 1}`, p.px, p.py, 8.2, col, undefined, 0, 0.2)
+				)
+				children.push(
+					makeCircleNode(`Scatter ${yi + 1}`, p.px, p.py, 4.6, col, theme.pointCoreColor, 1.5)
+				)
 			}
 		}
 	}
 
-	// Clean horizontal Legend Strip at bottom
+	// 3. Refined Circular-Dot Legend Strip at bottom
 	if (showLegend) {
-		const itemSpan = Math.min(96, (w - 32) / Math.max(1, legendItems.length))
+		const itemSpan = Math.min(104, (w - 36) / Math.max(1, legendItems.length))
 		const totalLegW = itemSpan * legendItems.length
 		let lx = (w - totalLegW) * 0.5
 		const ly = h - 14
 		for (const item of legendItems) {
-			children.push(makeRectNode(`Legend ${item.label}`, lx, ly - 7, 9, 9, item.color))
-			children.push(makeLabelNode(item.label.slice(0, 12), lx + 13, ly + 1, 10, 'left', '#3b312a', 500))
+			children.push(makeCircleNode(`Legend ${item.label}`, lx + 4.5, ly - 2.5, 4.2, item.color))
+			children.push(
+				makeLabelNode(item.label.slice(0, 14), lx + 13, ly + 1, 10, 'left', theme.inkColor, 500)
+			)
 			lx += itemSpan
 		}
 	}
@@ -999,4 +2039,3 @@ export function expandGraphScene(scene: VectorScene): VectorScene | null {
 	delete next.root.graphSpec
 	return next
 }
-

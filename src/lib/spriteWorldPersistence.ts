@@ -127,7 +127,7 @@ export function hydrateWorldMeta(
 	return {
 		version: 1,
 		packName:
-			typeof raw.packName === 'string' && raw.packName.trim() ? raw.packName : 'Cloverpatch Pack',
+			typeof raw.packName === 'string' && raw.packName.trim() ? raw.packName : 'Sunmill Pack',
 		worldLore: typeof raw.worldLore === 'string' ? raw.worldLore : '',
 		activeTab: tab,
 		defaultGuideMode: guideMode,

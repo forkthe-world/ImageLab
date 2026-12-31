@@ -125,7 +125,10 @@ describe('Core Vector Engine — True DOM SVG Codec & TC-P4-035 Regression', () 
 		// Semicircle arch with glued flags "a50 50 0 01100 0" (180 deg => split into two 90 deg cubics!)
 		const semi = parseSvgPathDToSubPaths('M 0 50 a50 50 0 01100 0 Z')
 		assert.equal(semi.length, 1)
-		assert.ok(semi[0]!.nodes.length >= 3, '180° semicircle must emit apex node and two cubic segments')
+		assert.ok(
+			semi[0]!.nodes.length >= 3,
+			'180° semicircle must emit apex node and two cubic segments'
+		)
 		const minY = Math.min(...semi[0]!.nodes.map((n) => n.y))
 		assert.ok(Math.abs(minY - 0) < 0.5, `Expected semicircle apex at y=0, got ${minY}`)
 	})
@@ -148,7 +151,11 @@ describe('Core Vector Engine — True DOM SVG Codec & TC-P4-035 Regression', () 
 
 		const scene = importSvgMarkupToVectorScene(svg, 200, 200)
 		const stats = computeVectorSceneStats(scene)
-		assert.equal(stats.nodeCount, 2, 'Only rect + <use> circle should be visible (not clipPath rect!)')
+		assert.equal(
+			stats.nodeCount,
+			2,
+			'Only rect + <use> circle should be visible (not clipPath rect!)'
+		)
 
 		const regions = flattenVectorSceneToRegions(scene)
 		assert.equal(regions.length, 2)
@@ -195,7 +202,14 @@ describe('Core Vector Engine — True DOM SVG Codec & TC-P4-035 Regression', () 
 			svgMarkup: serializeVectorSceneToSvg(scene),
 			maskInverted: false,
 			maskFeather: 0,
-			adjustments: { exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, vignette: 0 },
+			adjustments: {
+				exposure: 0,
+				contrast: 0,
+				saturation: 0,
+				temperature: 0,
+				tint: 0,
+				vignette: 0
+			},
 			perception: {}
 		})
 
@@ -241,7 +255,14 @@ describe('Core Vector Engine — True DOM SVG Codec & TC-P4-035 Regression', () 
 			vectorScene: scene,
 			maskInverted: false,
 			maskFeather: 0,
-			adjustments: { exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, vignette: 0 },
+			adjustments: {
+				exposure: 0,
+				contrast: 0,
+				saturation: 0,
+				temperature: 0,
+				tint: 0,
+				vignette: 0
+			},
 			perception: {}
 		})
 
@@ -253,4 +274,3 @@ describe('Core Vector Engine — True DOM SVG Codec & TC-P4-035 Regression', () 
 		assert.equal(computeVectorSceneStats(loadedLayer.vectorScene).pathCount, 1)
 	})
 })
-

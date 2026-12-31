@@ -42,7 +42,7 @@ export interface NativeShootScanResult {
 	sidecars: NativeFileMeta[]
 }
 
-export type NativeDragKind = 'image' | 'document' | 'folder' | 'mixed' | 'unsupported'
+export type NativeDragKind = 'image' | 'document' | 'brush' | 'folder' | 'mixed' | 'unsupported'
 
 export interface NativeDragHoverPayload {
 	hovering: boolean
@@ -101,8 +101,71 @@ export function getRuntimePlatform(): RuntimePlatform {
 	return isTauriRuntime() ? 'tauri' : 'browser'
 }
 
-export function joinNativePath(dirPath: string, fileName: string): string {
-	const sep = dirPath.includes('\\') ? '\\' : '/'
+export type DesktopOsKind = 'windows' | 'macos' | 'linux'
+export type DesktopDisplayServer = 'wayland' | 'x11' | 'native'
+
+export interface DesktopEnvInfo {
+	os: DesktopOsKind
+	arch: string
+	displayServer: DesktopDisplayServer
+}
+
+export type WindowResizeDirection =
+	'North' | 'South' | 'East' | 'West' | 'NorthEast' | 'NorthWest' | 'SouthEast' | 'SouthWest'
+
+let desktopEnvCache: DesktopEnvInfo | null = null
+let desktopEnvPromise: Promise<DesktopEnvInfo> | null = null
+
+function inferBrowserDesktopOs(): DesktopOsKind {
+	if (typeof navigator === 'undefined') return 'linux'
+	const raw = `${(navigator as Navigator & { platform?: string }).platform || ''} ${navigator.userAgent || ''}`
+	if (/Win/i.test(raw)) return 'windows'
+	if (/Mac|iPhone|iPad|iPod/i.test(raw)) return 'macos'
+	return 'linux'
+}
+
+export function getCachedDesktopOs(): DesktopOsKind {
+	return desktopEnvCache?.os ?? inferBrowserDesktopOs()
+}
+
+export async function getDesktopEnv(): Promise<DesktopEnvInfo> {
+	if (desktopEnvCache) return desktopEnvCache
+	if (!isTauriRuntime()) {
+		desktopEnvCache = {
+			os: inferBrowserDesktopOs(),
+			arch: 'web',
+			displayServer: 'native'
+		}
+		return desktopEnvCache
+	}
+	if (!desktopEnvPromise) {
+		desktopEnvPromise = invoke<DesktopEnvInfo>('get_desktop_env')
+			.then((info) => {
+				desktopEnvCache = info
+				return info
+			})
+			.catch(() => {
+				const fallback: DesktopEnvInfo = {
+					os: inferBrowserDesktopOs(),
+					arch: 'unknown',
+					displayServer: 'native'
+				}
+				desktopEnvCache = fallback
+				return fallback
+			})
+	}
+	return desktopEnvPromise
+}
+
+export function joinNativePath(dirPath: string, fileName: string, osHint?: DesktopOsKind): string {
+	const os =
+		osHint ??
+		(dirPath.startsWith('/')
+			? 'linux'
+			: /^[a-zA-Z]:[\\/]/.test(dirPath) || dirPath.startsWith('\\\\')
+				? 'windows'
+				: getCachedDesktopOs())
+	const sep = os === 'windows' ? '\\' : '/'
 	const trimmed = dirPath.replace(/[\\/]+$/, '')
 	return `${trimmed}${sep}${fileName}`
 }
@@ -128,11 +191,27 @@ export async function readNativeFileBinary(path: string): Promise<Uint8Array> {
 	return new Uint8Array(buf)
 }
 
+export function formatRuntimeError(err: unknown, fallback = 'Unknown error'): string {
+	if (typeof err === 'string' && err.trim().length > 0) return err.trim()
+	if (err instanceof Error && err.message.trim().length > 0) return err.message.trim()
+	if (err && typeof err === 'object' && 'message' in err) {
+		const msg = (err as { message?: unknown }).message
+		if (typeof msg === 'string' && msg.trim().length > 0) return msg.trim()
+	}
+	return fallback
+}
+
+function toExactUint8Array(bytes: Uint8Array): Uint8Array {
+	return bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+		? bytes
+		: bytes.slice()
+}
+
 export async function writeNativeFileBinary(path: string, bytes: Uint8Array): Promise<void> {
 	if (!isTauriRuntime()) {
 		throw new Error('Tauri runtime unavailable for writeNativeFileBinary')
 	}
-	await invoke<void>('write_file_binary', bytes, {
+	await invoke<void>('write_file_binary', toExactUint8Array(bytes), {
 		headers: { 'x-imagelab-path': encodeURIComponent(path) }
 	})
 }
@@ -253,6 +332,11 @@ export async function takeTauriStartupFolder(): Promise<NativeFolderMeta | null>
 export async function pickShootFolderNative(): Promise<NativeFolderMeta | null> {
 	if (!isTauriRuntime()) return null
 	return invoke<NativeFolderMeta | null>('pick_shoot_folder')
+}
+
+export async function pickExportFolderNative(): Promise<NativeFolderMeta | null> {
+	if (!isTauriRuntime()) return null
+	return invoke<NativeFolderMeta | null>('pick_export_folder')
 }
 
 export async function ensureDefaultShootFolderNative(
@@ -454,6 +538,34 @@ export async function startDesktopWindowDrag(): Promise<void> {
 	await getCurrentWindow().startDragging()
 }
 
+export async function startDesktopWindowResize(dir: WindowResizeDirection): Promise<void> {
+	if (!isTauriRuntime()) return
+	try {
+		await getCurrentWindow().startResizeDragging(dir)
+	} catch {
+		// Ignore on compositors that disallow programmatic resize drag
+	}
+}
+
+export async function encodeWebpNative(
+	rgba: Uint8Array,
+	width: number,
+	height: number
+): Promise<Uint8Array | null> {
+	if (!isTauriRuntime()) return null
+	try {
+		const buf = await invoke<ArrayBuffer>('encode_webp_native', toExactUint8Array(rgba), {
+			headers: {
+				'x-imagelab-width': String(Math.round(width)),
+				'x-imagelab-height': String(Math.round(height))
+			}
+		})
+		return new Uint8Array(buf)
+	} catch {
+		return null
+	}
+}
+
 export async function isDesktopWindowMaximized(): Promise<boolean> {
 	if (!isTauriRuntime()) return false
 	try {
@@ -533,6 +645,8 @@ export async function subscribeTauriDesktopEvents(handlers: {
 		dragKind?: NativeDragKind
 	) => void
 	onNativeDrop?: (payload: NativeDropPayload) => void
+	onMenuAbout?: () => void
+	onMenuSettings?: () => void
 }): Promise<() => void> {
 	if (!isTauriRuntime()) return () => {}
 	const unlisteners: UnlistenFn[] = []
@@ -575,6 +689,14 @@ export async function subscribeTauriDesktopEvents(handlers: {
 			)
 		)
 	}
+	if (handlers.onMenuAbout) {
+		unlisteners.push(await listen<void>('imagelab://menu-about', () => handlers.onMenuAbout?.()))
+	}
+	if (handlers.onMenuSettings) {
+		unlisteners.push(
+			await listen<void>('imagelab://menu-settings', () => handlers.onMenuSettings?.())
+		)
+	}
 	return () => {
 		for (const fn of unlisteners) fn()
 	}
@@ -613,6 +735,18 @@ export function removeStorageKey(storage: KeyStorageMode, key: string): void {
 }
 
 export async function copyImageBlobToClipboard(blob: Blob): Promise<boolean> {
+	return copyImagePromiseToClipboard(Promise.resolve(blob), blob.type || 'image/png')
+}
+
+/**
+ * Safari & macOS WKWebView require `navigator.clipboard.write([new ClipboardItem({ mime: Promise<Blob> })])`
+ * to be invoked synchronously inside the user gesture before any `await`. Falls back cleanly to awaiting
+ * the blob for runtimes whose `ClipboardItem` only accepts resolved `Blob` values.
+ */
+export async function copyImagePromiseToClipboard(
+	blobPromise: Promise<Blob>,
+	mime = 'image/png'
+): Promise<boolean> {
 	if (
 		typeof navigator === 'undefined' ||
 		!navigator.clipboard ||
@@ -622,11 +756,17 @@ export async function copyImageBlobToClipboard(blob: Blob): Promise<boolean> {
 		return false
 	}
 	try {
-		const mime = blob.type || 'image/png'
-		await navigator.clipboard.write([new ClipboardItem({ [mime]: blob })])
+		await navigator.clipboard.write([new ClipboardItem({ [mime]: blobPromise })])
 		return true
 	} catch {
-		return false
+		try {
+			const blob = await blobPromise
+			const resolvedMime = blob.type || mime
+			await navigator.clipboard.write([new ClipboardItem({ [resolvedMime]: blob })])
+			return true
+		} catch {
+			return false
+		}
 	}
 }
 

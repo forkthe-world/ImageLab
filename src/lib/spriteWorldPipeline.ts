@@ -575,7 +575,7 @@ function percentileNum(vals: number[], pct: number): number {
 	return s[lo]! * (1 - (pos - lo)) + s[hi]! * (pos - lo)
 }
 
-/** Applies ONE uniform scale factor & spine/foot anchor across all frames of an animation row. */
+/** Applies uniform scale & spine/foot anchor across an animation row, soft-clamping body-spine outlier scale drift. */
 export function scaleRowUniformToHeightRgba(
 	rowHdCells: RgbaBuffer[],
 	cellW: number,
@@ -587,6 +587,7 @@ export function scaleRowUniformToHeightRgba(
 ): RgbaBuffer[] {
 	const boxes: Array<Box4 | null> = []
 	const anchorsLocal: Array<[number, number] | null> = []
+	const cellRefHeights: Array<number | null> = []
 	const refHeights: number[] = []
 	const heights: number[] = []
 	const widths: number[] = []
@@ -609,6 +610,7 @@ export function scaleRowUniformToHeightRgba(
 		if (x1 < x0) {
 			boxes.push(null)
 			anchorsLocal.push(null)
+			cellRefHeights.push(null)
 			continue
 		}
 		const b: Box4 = [x0, y0, x1 + 1, y1 + 1]
@@ -622,14 +624,16 @@ export function scaleRowUniformToHeightRgba(
 			const sp = computeBodySpineAndFoot(sub)
 			anchorsLocal.push([sp.spineX, sp.footY + 1])
 			refHeights.push(sp.coreHeight)
+			cellRefHeights.push(sp.coreHeight)
 		} else {
 			anchorsLocal.push([cw * 0.5, ch])
 			refHeights.push(ch)
+			cellRefHeights.push(ch)
 		}
 	}
 
 	if (heights.length === 0) return rowHdCells
-	const pct = useBodySpine && cellW > 35 ? 40 : 75
+	const pct = useBodySpine && cellW > 35 ? 50 : 75
 	const refHdH = percentileNum(refHeights, pct)
 	const maxHdH = Math.max(...heights)
 	const maxHdW = Math.max(...widths)
@@ -649,22 +653,102 @@ export function scaleRowUniformToHeightRgba(
 	return rowHdCells.map((cell, idx) => {
 		const box = boxes[idx]
 		const loc = anchorsLocal[idx]
+		const cellRefH = cellRefHeights[idx]
 		if (!box || !loc) return makeEmptyRgba(canvasW, canvasH)
 		const cropW = Math.max(1, box[2] - box[0])
 		const cropH = Math.max(1, box[3] - box[1])
-		const rw = Math.max(1, Math.round(cropW * sRow * workScale))
-		const rh = Math.max(1, Math.round(cropH * sRow * workScale))
+		let sCell = sRow
+		if (useBodySpine && cellRefH && refHdH > 0) {
+			const frameRatio = cellRefH / refHdH
+			if (frameRatio > 1.08 || frameRatio < 0.92) {
+				const clampedRatio = Math.max(0.92, Math.min(1.08, frameRatio))
+				sCell = Math.min(
+					sRow * (clampedRatio / frameRatio),
+					(cellH - 1) / cropH,
+					(cellW - 1) / cropW
+				)
+			}
+		}
+		const rw = Math.max(1, Math.round(cropW * sCell * workScale))
+		const rh = Math.max(1, Math.round(cropH * sCell * workScale))
 		const cropped = cropRgbaRect(cell, box[0], box[1], box[2], box[3])
 		const resized =
 			rw >= cropW ? resizeNearestRgba(cropped, rw, rh) : resizeBilinearRgba(cropped, rw, rh)
-		const axScaled = loc[0] * sRow * workScale
-		const ayScaled = loc[1] * sRow * workScale
+		const axScaled = loc[0] * sCell * workScale
+		const ayScaled = loc[1] * sCell * workScale
 		const dx = Math.max(0, Math.min(canvasW - rw, Math.round(centerX * workScale - axScaled)))
 		const dy = Math.max(0, Math.min(canvasH - rh, Math.round(baseY * workScale - ayScaled)))
 		const out = makeEmptyRgba(canvasW, canvasH)
 		blitOverRgba(out, resized, dx, dy)
 		return out
 	})
+}
+
+/** Strips stray 1-2px full-width baseline/floor strokes drawn by AI beneath character feet. */
+export function stripStrayFloorLineRgba(src: RgbaBuffer): RgbaBuffer {
+	const { width: w, height: h, data } = src
+	if (w < 24 || h < 8) return src
+	let y1 = -1
+	for (let y = h - 1; y >= 0; y--) {
+		for (let x = 0; x < w; x++) {
+			if (data[(y * w + x) * 4 + 3]! >= 128) {
+				y1 = y
+				break
+			}
+		}
+		if (y1 >= 0) break
+	}
+	if (y1 < 3) return src
+
+	const minBarLen = Math.max(22, Math.round(w * 0.65))
+	const rowInfo = (y: number): { count: number; maxRun: number } => {
+		if (y < 0 || y >= h) return { count: 0, maxRun: 0 }
+		let count = 0
+		let curRun = 0
+		let maxRun = 0
+		for (let x = 0; x < w; x++) {
+			if (data[(y * w + x) * 4 + 3]! >= 128) {
+				count++
+				curRun++
+				if (curRun > maxRun) maxRun = curRun
+			} else {
+				curRun = 0
+			}
+		}
+		return { count, maxRun }
+	}
+
+	const barRows: number[] = []
+	for (let y = y1; y >= Math.max(2, y1 - 1); y--) {
+		const cur = rowInfo(y)
+		if (cur.maxRun >= minBarLen) {
+			const above2 = rowInfo(y - 2)
+			if (above2.count <= cur.maxRun * 0.55) {
+				barRows.push(y)
+			}
+		}
+	}
+	if (barRows.length === 0) return src
+
+	const out = cloneRgbaBuffer(src)
+	const highestBar = Math.min(...barRows)
+	const refRow = Math.max(0, highestBar - 2)
+	for (const y of barRows) {
+		for (let x = 0; x < w; x++) {
+			const off = (y * w + x) * 4
+			if (out.data[off + 3]! < 128) continue
+			const refOpaque = src.data[(refRow * w + x) * 4 + 3]! >= 128
+			const directAboveOpaque =
+				y > 0 && !barRows.includes(y - 1) && src.data[((y - 1) * w + x) * 4 + 3]! >= 128
+			if (!refOpaque && !directAboveOpaque) {
+				out.data[off] = 0
+				out.data[off + 1] = 0
+				out.data[off + 2] = 0
+				out.data[off + 3] = 0
+			}
+		}
+	}
+	return out
 }
 
 /** Scales all frames of a VFX strip with one common scale & linear horizontal pitch. */
@@ -926,7 +1010,7 @@ export function processWorldSingleSpriteRgba(
 		const { mode, hex } = resolveWorldOutline(params, bible)
 		if (mode !== 'none') px = applyPixelOutline(px, mode, hex)
 		if (params.addShadow) {
-			px = addProceduralGroundShadow(px, '#181d17', params.shadowOpacity)
+			px = addProceduralGroundShadow(px, bible?.outlineColor || '#221a18', params.shadowOpacity)
 		}
 	}
 
@@ -1140,6 +1224,10 @@ export function processWorldCellGridRgba(
 						}
 					}
 				}
+			}
+
+			if (opts.useBodySpine && params.alphaMode === 'binary') {
+				px = stripStrayFloorLineRgba(px)
 			}
 
 			if (opts.cellAnchor) {

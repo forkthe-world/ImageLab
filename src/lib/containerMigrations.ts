@@ -3,7 +3,7 @@
 // Description: Validates project.json payloads on open, backfills defaults for older minor
 // revisions, preserves unknown extension namespaces, and runs declarative v->v+1 migrations.
 
-export const IMAGELAB_SCHEMA_REVISION = '1.9'
+export const IMAGELAB_SCHEMA_REVISION = '1.12'
 
 export type ContainerErrorCode =
 	'invalid_archive' | 'unsupported_version' | 'integrity_failed' | 'invalid_schema'

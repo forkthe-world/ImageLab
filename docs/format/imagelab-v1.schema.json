@@ -201,6 +201,37 @@
 						"additionalProperties": true
 					},
 					"rawSpec": { "type": "object", "additionalProperties": true },
+					"retouchPins": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"required": ["id", "kind", "enabled", "points", "radius", "sourceOffset"],
+							"properties": {
+								"id": { "type": "string" },
+								"kind": { "type": "string", "enum": ["spot-heal", "heal-brush", "clone"] },
+								"enabled": { "type": "boolean" },
+								"points": {
+									"type": "array",
+									"items": {
+										"type": "object",
+										"required": ["x", "y"],
+										"properties": { "x": { "type": "number" }, "y": { "type": "number" } }
+									}
+								},
+								"radius": { "type": "number" },
+								"hardness": { "type": "number" },
+								"opacity": { "type": "number" },
+								"diffusion": { "type": "number" },
+								"blendMode": { "type": "string" },
+								"sourceOffset": {
+									"type": "object",
+									"required": ["dx", "dy"],
+									"properties": { "dx": { "type": "number" }, "dy": { "type": "number" } }
+								},
+								"sourceTransform": { "type": "object", "additionalProperties": true }
+							}
+						}
+					},
 					"vectorScene": { "type": "object", "additionalProperties": true },
 					"vectorMask": { "type": "object", "additionalProperties": true },
 					"vectorMaskInverted": { "type": "boolean" },

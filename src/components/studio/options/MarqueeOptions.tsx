@@ -6,7 +6,7 @@
 import { Loader2, Sparkles, UserCheck } from 'lucide-react'
 import { useState } from 'react'
 import { computeAdaptiveSmartBrushMax } from '../../../lib/brushGeometry'
-import { useT } from '../../../lib/i18n'
+import { useT, useTr } from '../../../lib/i18n'
 import type { SelectionBooleanOp, SmartRangeKind } from '../../../lib/types'
 import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
 import { MarqueeShapeIcon } from '../StudioIcons'
@@ -16,6 +16,7 @@ import { getActiveCompositor } from '../Viewport'
 import { OptionsMorePopover } from './OptionsMorePopover'
 
 export function MarqueeOptions() {
+	const tr = useTr()
 	const t = useT()
 	const activeTool = useStudioStore((s) => s.activeTool)
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
@@ -57,7 +58,7 @@ export function MarqueeOptions() {
 		<div className="flex items-center gap-2">
 			{/* Scoped Sub-Variant Pills */}
 			{activeTool === 'marquee' && (
-				<div className="ds-segmented" role="group" aria-label="Marquee shape">
+				<div className="ds-segmented" role="group" aria-label={tr('Marquee shape')}>
 					{MARQUEE_KINDS.map((m) => (
 						<button
 							key={m.id}
@@ -76,7 +77,7 @@ export function MarqueeOptions() {
 			)}
 
 			{activeTool === 'lasso' && (
-				<div className="ds-segmented" role="group" aria-label="Lasso mode">
+				<div className="ds-segmented" role="group" aria-label={tr('Lasso mode')}>
 					{LASSO_KINDS.map((m) => (
 						<button
 							key={m.id}
@@ -95,7 +96,7 @@ export function MarqueeOptions() {
 			)}
 
 			{activeTool === 'smart-select' && (
-				<div className="ds-segmented" role="group" aria-label="Smart selection mode">
+				<div className="ds-segmented" role="group" aria-label={tr('Smart selection mode')}>
 					{SMART_SELECT_KINDS.map((m) => (
 						<button
 							key={m.id}
@@ -114,7 +115,10 @@ export function MarqueeOptions() {
 			)}
 
 			{/* Boolean Selection Mode (Replace / Add / Subtract / Intersect) */}
-			<div className="ds-segmented" title="Selection combination mode (Shift add · Alt subtract)">
+			<div
+				className="ds-segmented"
+				title={tr('Selection combination mode (Shift add · Alt subtract)')}
+			>
 				{(
 					[
 						['replace', 'New', 'Replace selection'],
@@ -142,7 +146,7 @@ export function MarqueeOptions() {
 					type="button"
 					disabled={Boolean(smartSelectBusy)}
 					onClick={() => void selectSubjectLocal(getActiveCompositor())}
-					title="Local WebGPU Subject & Hair Matting (BiRefNet-Lite · MIT · $0 offline)"
+					title={tr('Local WebGPU Subject & Hair Matting (BiRefNet-Lite · MIT · $0 offline)')}
 					className="border-border-subtle hover:bg-hover flex items-center gap-1 rounded border px-2 text-[11px] font-medium whitespace-nowrap disabled:opacity-50"
 				>
 					{smartSelectBusy ? (
@@ -183,7 +187,7 @@ export function MarqueeOptions() {
 					step={1}
 					decimals={0}
 					unit="px"
-					title="Edge-detection search radius around cursor"
+					title={tr('Edge-detection search radius around cursor')}
 					onChange={setMagneticSnapRadius}
 					className="flex items-center gap-1.5 text-[11px]"
 					labelClassName="text-ink-muted shrink-0"
@@ -233,8 +237,8 @@ export function MarqueeOptions() {
 				<button
 					type="button"
 					onClick={() => setSmartObjectPins([])}
-					title="Clear active Smart Object +/- pins"
-					className="bg-accent-soft border-transparent text-accent rounded border px-1.5 font-mono text-[10px] whitespace-nowrap"
+					title={tr('Clear active Smart Object +/- pins')}
+					className="bg-accent-soft text-accent rounded border border-transparent px-1.5 font-mono text-[10px] whitespace-nowrap"
 				>
 					+{smartObjectPins.filter((p) => p.label === 1).length} / −
 					{smartObjectPins.filter((p) => p.label === 0).length} ×
@@ -246,7 +250,7 @@ export function MarqueeOptions() {
 					id="options-smart-range-kind"
 					name="smartRangeKind"
 					value={smartRangeKind}
-					aria-label="Range selection channel"
+					aria-label={tr('Range selection channel')}
 					onChange={(e) => {
 						const nextKind = e.target.value as SmartRangeKind
 						setSmartSelectOptions({ rangeKind: nextKind })
@@ -256,17 +260,17 @@ export function MarqueeOptions() {
 					}}
 					className="bg-well border-border-subtle h-[22px] rounded border px-1.5 text-[11px]"
 				>
-					<option value="luminosity">Luminosity</option>
-					<option value="color">Color (Click)</option>
-					<option value="depth">3D Depth Slice</option>
-					<option value="normal">3D Normal (Click)</option>
+					<option value="luminosity">{tr('Luminosity')}</option>
+					<option value="color">{tr('Color (Click)')}</option>
+					<option value="depth">{tr('3D Depth Slice')}</option>
+					<option value="normal">{tr('3D Normal (Click)')}</option>
 				</select>
 			)}
 
 			{/* Progressive Disclosure: Feather, Sampling, Semantic AI Select & Range Slices */}
 			<OptionsMorePopover
 				label={t('optMore')}
-				title="Feather, Sampling, AI Semantic Select & Range Controls"
+				title={tr('Feather, Sampling, AI Semantic Select & Range Controls')}
 				activeCount={
 					(selectionFeather > 0 ? 1 : 0) +
 					(marqueeShape === 'smart-wand' && !smartContiguous ? 1 : 0) +
@@ -345,17 +349,17 @@ export function MarqueeOptions() {
 							value={semanticQuery}
 							onChange={(e) => setSemanticQuery(e.target.value)}
 							placeholder={t('aiSelectPlaceholder')}
-							aria-label="Semantic AI selection prompt"
+							aria-label={tr('Semantic AI selection prompt')}
 							className="bg-well border-border-subtle h-6 min-w-0 flex-1 rounded border px-2 text-[11px]"
 						/>
 						<button
 							type="submit"
 							disabled={!semanticQuery.trim() || Boolean(smartSelectBusy)}
-							title="Run BYOK Nano Banana 3 semantic selection"
+							title={tr('Run BYOK Nano Banana 3 semantic selection')}
 							className="border-border-subtle bg-panel hover:bg-hover flex h-6 shrink-0 items-center gap-1 rounded border px-2 text-[11px] whitespace-nowrap disabled:opacity-40"
 						>
 							<Sparkles className="text-accent h-3 w-3" aria-hidden="true" />
-							<span>Select</span>
+							<span>{tr('Select')}</span>
 						</button>
 					</form>
 				)}
@@ -447,18 +451,18 @@ export function MarqueeOptions() {
 			{!activeSelection && (
 				<span className="text-ink-muted hidden text-[11px] whitespace-nowrap 2xl:inline">
 					{marqueeShape === 'smart-object'
-						? 'Click +pin · Alt+Click −pin · Drag box'
+						? tr('Click +pin · Alt+Click −pin · Drag box')
 						: marqueeShape === 'smart-brush'
-							? 'Drag to snap edges · Alt subtract'
+							? tr('Drag to snap edges · Alt subtract')
 							: marqueeShape === 'smart-wand'
-								? 'Click CIELAB color · Shift add · Alt subtract'
+								? tr('Click CIELAB color · Shift add · Alt subtract')
 								: marqueeShape === 'smart-range'
-									? 'Click canvas or pick slice'
+									? tr('Click canvas or pick slice')
 									: marqueeShape === 'magnetic-lasso'
-										? 'Drag or click near edges · Enter/Dbl-click close'
+										? tr('Drag or click near edges · Enter/Dbl-click close')
 										: marqueeShape === 'poly-lasso'
-											? 'Click points · Shift 45° · Dbl-click/Enter close'
-											: 'Drag to select · Shift add · Alt subtract'}
+											? tr('Click points · Shift 45° · Dbl-click/Enter close')
+											: tr('Drag to select · Shift add · Alt subtract')}
 				</span>
 			)}
 		</div>

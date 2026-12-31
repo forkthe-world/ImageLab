@@ -13,7 +13,8 @@ import {
 	type BrushPreset,
 	cloneBrushPreset,
 	DEFAULT_GLOBAL_CALIBRATION,
-	type GlobalStylusCalibration
+	type GlobalStylusCalibration,
+	STYLUS_CALIBRATION_VERSION
 } from './brushTypes'
 import { DEFAULT_BRUSH_PRESETS, getDefaultBrushPreset } from './defaultBrushes'
 
@@ -71,13 +72,17 @@ async function saveBrushAssets(assets: readonly BrushBitmapAsset[]): Promise<voi
 	if (typeof indexedDB === 'undefined' || assets.length === 0) return
 	try {
 		const db = await openBrushDb()
-		await new Promise<void>((resolve, reject) => {
-			const tx = db.transaction(ASSET_STORE, 'readwrite')
-			const store = tx.objectStore(ASSET_STORE)
-			for (const a of assets) store.put(a, a.id)
-			tx.oncomplete = () => resolve()
-			tx.onerror = () => reject(tx.error ?? new Error('Failed to save brush bitmap assets'))
-		})
+		const CHUNK = 32
+		for (let i = 0; i < assets.length; i += CHUNK) {
+			const slice = assets.slice(i, i + CHUNK)
+			await new Promise<void>((resolve, reject) => {
+				const tx = db.transaction(ASSET_STORE, 'readwrite')
+				const store = tx.objectStore(ASSET_STORE)
+				for (const a of slice) store.put(a, a.id)
+				tx.oncomplete = () => resolve()
+				tx.onerror = () => reject(tx.error ?? new Error('Failed to save brush bitmap assets'))
+			})
+		}
 		db.close()
 	} catch {
 		// Best effort
@@ -123,6 +128,7 @@ function stableJson(preset: BrushPreset): string {
 		grain: preset.grain,
 		colorDynamics: preset.colorDynamics,
 		wet: preset.wet,
+		watercolor: preset.watercolor,
 		impasto: preset.impasto,
 		stabilization: preset.stabilization,
 		dynamics: preset.dynamics
@@ -142,6 +148,8 @@ export interface BrushLibraryState {
 	brushStudioSection: string
 	/** Vector Brush Layer post-stroke tool mode: paint | pinch-width | erase-intersect */
 	vectorStrokeMode: 'paint' | 'pinch-width' | 'erase-intersect'
+	/** Signals BrushesPanel to auto-focus a newly imported .abr / .ilbr pack from any drop/open surface. */
+	lastImportedPack: { label: string; nonce: number } | null
 	hydrated: boolean
 
 	// Actions
@@ -153,9 +161,15 @@ export interface BrushLibraryState {
 	saveDraftAsNewPreset: (name: string, folder?: BrushPreset['folder']) => BrushPreset
 	duplicatePreset: (id: string) => BrushPreset | null
 	deletePreset: (id: string) => void
+	deleteImportedPack: (packLabel: string) => void
 	toggleFavorite: (id: string) => void
 	setPresetHotkey: (id: string, hotkey: string | undefined) => void
-	importPresetsAndAssets: (presets: BrushPreset[], assets: BrushBitmapAsset[]) => number
+	importPresetsAndAssets: (
+		presets: BrushPreset[],
+		assets: BrushBitmapAsset[],
+		packLabel?: string
+	) => number
+	setLastImportedPack: (label: string) => void
 	setSameBrushEraser: (enabled: boolean) => void
 	setEraserPresetId: (id: string) => void
 	setQuickEraseHeld: (held: boolean) => void
@@ -211,12 +225,16 @@ export const useBrushLibraryStore = create<BrushLibraryState>((set, get) => {
 		brushStudioOpen: false,
 		brushStudioSection: 'tip',
 		vectorStrokeMode: 'paint',
+		lastImportedPack: null,
 		hydrated: false,
 
 		hydrate: async () => {
 			if (get().hydrated) return
 			const { meta, assets } = await loadLibraryFromIdb()
 			for (const a of assets) registerBrushBitmapAsset(a)
+			// Preserve any presets imported/created while IndexedDB hydration was in flight
+			const curBeforeHydrate = get()
+			const inFlightUsers = curBeforeHydrate.presets.filter((p) => !p.builtIn)
 			if (meta && meta.version === 1) {
 				const favSet = new Set(meta.favoriteIds ?? [])
 				const builtins = DEFAULT_BRUSH_PRESETS.map((p) => {
@@ -231,22 +249,44 @@ export const useBrushLibraryStore = create<BrushLibraryState>((set, get) => {
 					if (meta.hotkeys?.[u.id]) c.hotkey = meta.hotkeys[u.id]
 					return c
 				})
-				const merged = [...builtins, ...users]
-				const active = merged.find((p) => p.id === meta.activePresetId) ?? merged[0]!
+				const persistedIds = new Set(users.map((u) => u.id))
+				const freshInFlight = inFlightUsers.filter((u) => !persistedIds.has(u.id))
+				const merged = [...builtins, ...users, ...freshInFlight]
+				const active =
+					freshInFlight.length > 0
+						? (merged.find((p) => p.id === curBeforeHydrate.activePresetId) ?? freshInFlight[0]!)
+						: (merged.find((p) => p.id === meta.activePresetId) ?? merged[0]!)
+				// Migrate untouched legacy v1 linear calibration cleanly to expressive v2 Painterly Balanced
+				const rawCal = meta.calibration
+				const isUntouchedLegacyLinear =
+					rawCal &&
+					(rawCal.calibrationVersion ?? 1) < STYLUS_CALIBRATION_VERSION &&
+					Math.abs(rawCal.deadZone - 0.015) < 0.002 &&
+					rawCal.curve.length === 3 &&
+					Math.abs((rawCal.curve[1]?.x ?? 0) - 0.5) < 0.02 &&
+					Math.abs((rawCal.curve[1]?.y ?? 0) - 0.5) < 0.02
+				const resolvedCal =
+					!rawCal || isUntouchedLegacyLinear
+						? cloneCalibration(DEFAULT_GLOBAL_CALIBRATION)
+						: cloneCalibration({
+								...DEFAULT_GLOBAL_CALIBRATION,
+								...rawCal,
+								calibrationVersion: STYLUS_CALIBRATION_VERSION
+							})
 				set({
 					presets: merged,
 					activePresetId: active.id,
 					activeDraft: cloneBrushPreset(active),
 					isDirty: false,
-					calibration: meta.calibration
-						? cloneCalibration(meta.calibration)
-						: cloneCalibration(DEFAULT_GLOBAL_CALIBRATION),
+					calibration: resolvedCal,
 					sameBrushEraser: meta.sameBrushEraser !== false,
 					eraserPresetId: meta.eraserPresetId || 'paint-hard-round',
 					hydrated: true
 				})
+				if (freshInFlight.length > 0) schedulePersist(get())
 			} else {
 				set({ hydrated: true })
+				if (inFlightUsers.length > 0) schedulePersist(get())
 			}
 		},
 
@@ -353,6 +393,29 @@ export const useBrushLibraryStore = create<BrushLibraryState>((set, get) => {
 			schedulePersist(get())
 		},
 
+		deleteImportedPack: (packLabel) => {
+			const cur = get()
+			const nextList = cur.presets.filter(
+				(p) => p.builtIn || p.folder !== 'imported' || (p.folderLabel || 'Imported') !== packLabel
+			)
+			if (nextList.length === cur.presets.length) return
+			const activeStillPresent = nextList.some((p) => p.id === cur.activePresetId)
+			const fallback = activeStillPresent
+				? null
+				: (nextList.find((p) => p.id === 'paint-hard-round') ?? nextList[0]!)
+			set({
+				presets: nextList,
+				...(fallback
+					? {
+							activePresetId: fallback.id,
+							activeDraft: cloneBrushPreset(fallback),
+							isDirty: false
+						}
+					: {})
+			})
+			schedulePersist(get())
+		},
+
 		toggleFavorite: (id) => {
 			set((s) => ({
 				presets: s.presets.map((p) => (p.id === id ? { ...p, favorite: !p.favorite } : p))
@@ -372,7 +435,7 @@ export const useBrushLibraryStore = create<BrushLibraryState>((set, get) => {
 			schedulePersist(get())
 		},
 
-		importPresetsAndAssets: (newPresets, newAssets) => {
+		importPresetsAndAssets: (newPresets, newAssets, packLabel) => {
 			if (newPresets.length === 0) return 0
 			for (const a of newAssets) registerBrushBitmapAsset(a)
 			void saveBrushAssets(newAssets)
@@ -381,14 +444,22 @@ export const useBrushLibraryStore = create<BrushLibraryState>((set, get) => {
 				builtIn: false,
 				updatedAt: new Date().toISOString()
 			}))
+			const resolvedLabel = packLabel ?? cloned[0]!.folderLabel ?? 'all'
 			set((s) => ({
 				presets: [...s.presets, ...cloned],
 				activePresetId: cloned[0]!.id,
 				activeDraft: cloneBrushPreset(cloned[0]!),
-				isDirty: false
+				isDirty: false,
+				lastImportedPack: { label: resolvedLabel, nonce: (s.lastImportedPack?.nonce ?? 0) + 1 }
 			}))
 			schedulePersist(get())
 			return cloned.length
+		},
+
+		setLastImportedPack: (label) => {
+			set((s) => ({
+				lastImportedPack: { label, nonce: (s.lastImportedPack?.nonce ?? 0) + 1 }
+			}))
 		},
 
 		setSameBrushEraser: (sameBrushEraser) => {
@@ -437,4 +508,3 @@ function cloneCalibration(c: GlobalStylusCalibration): GlobalStylusCalibration {
 if (typeof window !== 'undefined') {
 	void useBrushLibraryStore.getState().hydrate()
 }
-

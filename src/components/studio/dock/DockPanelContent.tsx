@@ -6,6 +6,7 @@
 import {
 	Aperture,
 	BarChart3,
+	BookOpen,
 	Boxes,
 	Brush,
 	Camera,
@@ -13,12 +14,15 @@ import {
 	Images,
 	Layers,
 	Palette,
+	ShieldCheck,
 	SlidersHorizontal,
 	Sparkles,
-	Sun
+	Sun,
+	Type
 } from 'lucide-react'
+import { useBrushLibraryStore } from '../../../lib/brush/brushLibraryStore'
 import type { DockPanelId } from '../../../lib/dockLayout'
-import { translate, type I18nKey } from '../../../lib/i18n'
+import { translate, type I18nKey, type LocaleId } from '../../../lib/i18n'
 import { useShootStore } from '../../../store/shootStore'
 import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
 import { AiStudioTab } from '../inspector/AiStudioTab'
@@ -31,7 +35,10 @@ import { ColorPanel } from '../panels/ColorPanel'
 import { DarkroomGradingPanel } from '../panels/DarkroomGradingPanel'
 import { HistoryPanel } from '../panels/HistoryPanel'
 import { ModelsBiblePanel } from '../panels/ModelsBiblePanel'
+import { PagesPanel } from '../panels/PagesPanel'
+import { PreflightPanel } from '../panels/PreflightPanel'
 import { ShootSessionPanel } from '../panels/ShootSessionPanel'
+import { TextStylesPanel } from '../panels/TextStylesPanel'
 import { ScopesPanel } from '../ScopesPanel'
 
 const PANEL_LABEL_KEYS: Record<DockPanelId, { full: I18nKey; compact: I18nKey }> = {
@@ -46,13 +53,16 @@ const PANEL_LABEL_KEYS: Record<DockPanelId, { full: I18nKey; compact: I18nKey }>
 	models: { full: 'dockModelsFull', compact: 'dockModelsCompact' },
 	'shoot-session': { full: 'dockSessionFull', compact: 'dockSessionCompact' },
 	grading: { full: 'dockGradingFull', compact: 'dockGradingCompact' },
-	brushes: { full: 'dockBrushes', compact: 'dockBrushesCompact' }
+	brushes: { full: 'dockBrushes', compact: 'dockBrushesCompact' },
+	pages: { full: 'dockPagesFull', compact: 'dockPagesCompact' },
+	'text-styles': { full: 'dockStylesFull', compact: 'dockStylesCompact' },
+	preflight: { full: 'dockPreflightFull', compact: 'dockPreflightCompact' }
 }
 
 export function getDockPanelLabel(
 	panelId: DockPanelId,
 	compact = false,
-	locale?: 'en' | 'fr'
+	locale?: LocaleId
 ): string {
 	const resolved = locale ?? useStudioStore.getState().settings.locale
 	const keys = PANEL_LABEL_KEYS[panelId]
@@ -91,6 +101,12 @@ export function DockPanelIcon({
 			return <Aperture className={className} aria-hidden="true" />
 		case 'brushes':
 			return <Brush className={className} aria-hidden="true" />
+		case 'pages':
+			return <BookOpen className={className} aria-hidden="true" />
+		case 'text-styles':
+			return <Type className={className} aria-hidden="true" />
+		case 'preflight':
+			return <ShieldCheck className={className} aria-hidden="true" />
 	}
 }
 
@@ -108,9 +124,37 @@ export function DockPanelTabLabel({
 	const layerCount = useStudioStore((s) =>
 		panelId === 'layers' ? getActiveDocument(s).layers.length : 0
 	)
+	const pageCount = useStudioStore((s) =>
+		panelId === 'pages' ? (getActiveDocument(s).artboards?.length ?? 1) : 0
+	)
 	const shootCount = useShootStore((s) => (panelId === 'shoot-session' ? s.items.length : 0))
+	const importedBrushCount = useBrushLibraryStore((s) =>
+		panelId === 'brushes'
+			? s.presets.reduce((acc, p) => acc + (p.folder === 'imported' ? 1 : 0), 0)
+			: 0
+	)
 	const base = getDockPanelLabel(panelId, compact, locale)
 	if (panelId === 'refs' && !compact) return <>{`${base} (${refCount}/14)`}</>
+	if (panelId === 'brushes' && importedBrushCount > 0) {
+		return (
+			<span className="inline-flex items-center gap-1.5">
+				<span>{base}</span>
+				<span className="font-mono-num bg-accent-soft text-accent-ink rounded-full px-1.5 py-px text-[9px] leading-none font-semibold">
+					+{importedBrushCount}
+				</span>
+			</span>
+		)
+	}
+	if (panelId === 'pages' && pageCount > 1) {
+		return (
+			<span className="inline-flex items-center gap-1.5">
+				<span>{base}</span>
+				<span className="font-mono-num bg-elevated text-ink-faint rounded-full px-1.5 py-px text-[9px] leading-none">
+					{pageCount}
+				</span>
+			</span>
+		)
+	}
 	if (panelId === 'shoot-session' && shootCount > 0) {
 		return (
 			<span className="inline-flex items-center gap-1.5">
@@ -144,6 +188,15 @@ export function DockPanelBody({ panelId }: { panelId: DockPanelId }) {
 	}
 	if (panelId === 'brushes') {
 		return <BrushesPanel />
+	}
+	if (panelId === 'pages') {
+		return <PagesPanel />
+	}
+	if (panelId === 'text-styles') {
+		return <TextStylesPanel />
+	}
+	if (panelId === 'preflight') {
+		return <PreflightPanel />
 	}
 	if (panelId === 'history') {
 		return <HistoryPanel />

@@ -192,3 +192,95 @@ export function buildExpandedSourceDataUrl(
 	ctx.drawImage(sourceCanvas, 0, 0, sw, sh, ox, oy, sw, sh)
 	return out.toDataURL('image/png')
 }
+
+export interface HighResRoiCropPlan {
+	/** Crop origin & size in full document pixel coordinates (1:1 native resolution). */
+	x: number
+	y: number
+	width: number
+	height: number
+	/** Tight mask bounding box in document coordinates. */
+	maskX: number
+	maskY: number
+	maskWidth: number
+	maskHeight: number
+}
+
+/**
+ * Computes a native 1:1 local Region-Of-Interest (ROI) crop around an active removal mask
+ * on high-resolution photos (`> maxEdge` px, e.g., 24-45 MP RAW camera images).
+ *
+ * Returns `null` when the canvas already fits within `maxEdge` or when the mask covers >= 50%
+ * of the canvas (where full-frame processing is already optimal).
+ */
+export function computeHighResRoiCrop(
+	docWidth: number,
+	docHeight: number,
+	maskAlpha: Uint8Array,
+	maskW: number,
+	maskH: number,
+	maxEdge = 1536
+): HighResRoiCropPlan | null {
+	if (Math.max(docWidth, docHeight) <= maxEdge) return null
+
+	let mx0 = maskW
+	let my0 = maskH
+	let mx1 = -1
+	let my1 = -1
+	for (let y = 0; y < maskH; y++) {
+		const row = y * maskW
+		for (let x = 0; x < maskW; x++) {
+			if (maskAlpha[row + x]! > 0) {
+				if (x < mx0) mx0 = x
+				if (x > mx1) mx1 = x
+				if (y < my0) my0 = y
+				if (y > my1) my1 = y
+			}
+		}
+	}
+	if (mx1 < mx0 || my1 < my0) return null
+
+	const sx = docWidth / Math.max(1, maskW)
+	const sy = docHeight / Math.max(1, maskH)
+	const maskX = Math.floor(mx0 * sx)
+	const maskY = Math.floor(my0 * sy)
+	const maskWidth = Math.max(1, Math.ceil((mx1 + 1) * sx) - maskX)
+	const maskHeight = Math.max(1, Math.ceil((my1 + 1) * sy) - maskY)
+
+	// If selection already covers >= 50% of the document area, full-frame AI edit is preferable
+	if ((maskWidth * maskHeight) / Math.max(1, docWidth * docHeight) >= 0.5) {
+		return null
+	}
+
+	// Pad ~2.2x around the mask (at least 192px context) while clamping within document bounds
+	const cx = maskX + maskWidth * 0.5
+	const cy = maskY + maskHeight * 0.5
+	const targetW = Math.min(docWidth, Math.max(maskWidth + 192, Math.round(maskWidth * 2.2), 512))
+	const targetH = Math.min(docHeight, Math.max(maskHeight + 192, Math.round(maskHeight * 2.2), 512))
+
+	// Prefer native 1:1 crop <= maxEdge when the mask itself fits cleanly inside maxEdge
+	const finalW =
+		maskWidth + 64 <= maxEdge
+			? Math.min(docWidth, Math.min(maxEdge, targetW))
+			: Math.min(docWidth, targetW)
+	const finalH =
+		maskHeight + 64 <= maxEdge
+			? Math.min(docHeight, Math.min(maxEdge, targetH))
+			: Math.min(docHeight, targetH)
+
+	let x = Math.round(cx - finalW * 0.5)
+	let y = Math.round(cy - finalH * 0.5)
+	x = Math.max(0, Math.min(docWidth - finalW, x))
+	y = Math.max(0, Math.min(docHeight - finalH, y))
+
+	return {
+		x,
+		y,
+		width: Math.max(64, finalW),
+		height: Math.max(64, finalH),
+		maskX,
+		maskY,
+		maskWidth,
+		maskHeight
+	}
+}

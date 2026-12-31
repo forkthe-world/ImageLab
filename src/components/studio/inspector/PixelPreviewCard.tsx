@@ -7,8 +7,10 @@ import { Pause, Play, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Layer } from '../../../lib/types'
 import { useStudioStore } from '../../../store/studioStore'
+import { useTr } from '../../../lib/i18n'
 
 export function PixelPreviewCard({ layer }: { layer: Layer | undefined }) {
+	const tr = useTr()
 	const synthesizeLayerIdleStrip = useStudioStore((s) => s.synthesizeLayerIdleStrip)
 
 	const cols = Math.max(1, layer?.pixelSpec?.params.cols ?? 1)
@@ -132,7 +134,8 @@ export function PixelPreviewCard({ layer }: { layer: Layer | undefined }) {
 						onClick={() => setMode('anim')}
 						className="ds-segmented-btn h-5 px-1.5 text-[10px]"
 					>
-						Anim ({totalFrames}f)
+						{tr('Anim (')}
+						{totalFrames}f)
 					</button>
 					<button
 						type="button"
@@ -140,7 +143,7 @@ export function PixelPreviewCard({ layer }: { layer: Layer | undefined }) {
 						onClick={() => setMode('tile')}
 						className="ds-segmented-btn h-5 px-1.5 text-[10px]"
 					>
-						3×3 Tile
+						{tr('3×3 Tile')}
 					</button>
 				</div>
 
@@ -148,7 +151,7 @@ export function PixelPreviewCard({ layer }: { layer: Layer | undefined }) {
 					<div className="flex items-center gap-1">
 						<button
 							type="button"
-							aria-label={playing ? 'Pause animation' : 'Play animation'}
+							aria-label={playing ? tr('Pause animation') : tr('Play animation')}
 							onClick={() => setPlaying((p) => !p)}
 							className="border-border-subtle hover:bg-hover flex h-5 w-5 items-center justify-center rounded border"
 						>
@@ -159,7 +162,7 @@ export function PixelPreviewCard({ layer }: { layer: Layer | undefined }) {
 							)}
 						</button>
 						<select
-							aria-label="Animation FPS"
+							aria-label={tr('Animation FPS')}
 							value={fps}
 							onChange={(e) => setFps(Number(e.target.value) as 4 | 6 | 8 | 12)}
 							className="bg-panel border-border-subtle h-5 rounded border px-1 font-mono text-[9.5px]"
@@ -191,12 +194,14 @@ export function PixelPreviewCard({ layer }: { layer: Layer | undefined }) {
 			<button
 				type="button"
 				disabled={layer.locked}
-				title="Synthesize a deterministic 4-frame idle breathing animation strip from this sprite ($0)"
+				title={tr(
+					'Synthesize a deterministic 4-frame idle breathing animation strip from this sprite ($0)'
+				)}
 				onClick={() => void synthesizeLayerIdleStrip(layer.id)}
 				className="border-border-subtle bg-panel hover:bg-hover flex h-6 w-full items-center justify-center gap-1.5 rounded border font-medium disabled:opacity-45"
 			>
 				<Sparkles className="text-accent h-3 w-3" aria-hidden="true" />
-				<span>Synthesize 4f Idle Strip ($0)</span>
+				<span>{tr('Synthesize 4f Idle Strip ($0)')}</span>
 			</button>
 		</div>
 	)

@@ -3,7 +3,14 @@ import {
 	fitCropRectToAspect,
 	parseCropAspect
 } from '../../lib/canvasCrop'
+import { clearCachedContentBounds, setCachedContentBounds } from '../../lib/contentBounds'
+import { dataUrlToBytes } from '../../lib/container'
 import { makeId } from '../../lib/id'
+import {
+	type LayerClipboardPayload,
+	serializeLayerClipboardPayload,
+	writeLayerClipboardToStorage
+} from '../../lib/layerClipboard'
 import { nextDerivedLayerName } from '../../lib/layerNaming'
 import { buildRasterizedLayerRecord, rasterizeLayerToDataUrl } from '../../lib/layerRasterize'
 import { colorHexToMaskGray, fillMaskSelectionDataUrl } from '../../lib/maskOps'
@@ -15,9 +22,10 @@ import {
 import {
 	buildSelectionMaskDataUrlAsync,
 	clearLayerSelectionPixels,
-	cropDataUrlToLocalRect,
-	extractLayerSelectionCutout,
-	fillLayerSelectionPixels
+	extractMergedSelectionCutout,
+	extractWorkspaceSelectionCutout,
+	fillLayerSelectionPixels,
+	maskDataUrlToWorkspaceSelection
 } from '../../lib/selectionOps'
 import {
 	runGuidedEdgeRefineSelection,
@@ -57,6 +65,9 @@ export type SelectionAndCropSlice = Pick<
 	| 'clearSelectedRegion'
 	| 'fillSelectedRegion'
 	| 'duplicateSelectionToLayer'
+	| 'cutSelectionToLayer'
+	| 'copySelectionToClipboard'
+	| 'cutSelectionToClipboard'
 >
 
 export const createSelectionAndCropSlice: StudioSliceCreator<SelectionAndCropSlice> = (
@@ -465,6 +476,7 @@ export const createSelectionAndCropSlice: StudioSliceCreator<SelectionAndCropSli
 		if (!working.srcDataUrl) return
 		const nextUrl = await clearLayerSelectionPixels(working, sel)
 		if (!nextUrl) return
+		clearCachedContentBounds(target.id)
 		const finalLayer: Layer = { ...working, srcDataUrl: nextUrl }
 		set((cur) => ({
 			...updateActiveDoc(cur, (d) =>
@@ -536,6 +548,7 @@ export const createSelectionAndCropSlice: StudioSliceCreator<SelectionAndCropSli
 		const fillHex = hex ?? st.brushColor
 		const nextUrl = await fillLayerSelectionPixels(working, sel, fillHex, st.brushOpacity)
 		if (!nextUrl) return
+		clearCachedContentBounds(target.id)
 		const finalLayer: Layer = { ...working, srcDataUrl: nextUrl }
 		set((cur) => ({
 			...updateActiveDoc(cur, (d) =>
@@ -579,14 +592,15 @@ export const createSelectionAndCropSlice: StudioSliceCreator<SelectionAndCropSli
 			)
 		}
 		if (!working.srcDataUrl) return
-		const cutout = await extractLayerSelectionCutout(working, sel)
+		const cutout = await extractWorkspaceSelectionCutout(working, sel, doc.width, doc.height)
 		if (!cutout) {
 			st.showToast('Selection does not overlap layer pixels', 'info')
 			return
 		}
-		const { lx0, ly0, cw, ch, lw, lh } = cutout.localCrop
-		const cropOpt = (url?: string) =>
-			url ? cropDataUrlToLocalRect(url, lw, lh, lx0, ly0, cw, ch) : Promise.resolve(undefined)
+		const maskOpt = (url?: string) =>
+			url
+				? maskDataUrlToWorkspaceSelection(url, working, sel, doc.width, doc.height)
+				: Promise.resolve(undefined)
 		const [
 			normalDataUrl,
 			depthDataUrl,
@@ -597,28 +611,36 @@ export const createSelectionAndCropSlice: StudioSliceCreator<SelectionAndCropSli
 			aoDataUrl,
 			emissiveDataUrl
 		] = await Promise.all([
-			cropOpt(target.perception.normalDataUrl),
-			cropOpt(target.perception.depthDataUrl),
-			cropOpt(target.perception.segmentationDataUrl),
-			cropOpt(target.perception.albedoDataUrl),
-			cropOpt(target.perception.roughnessDataUrl),
-			cropOpt(target.perception.metallicDataUrl),
-			cropOpt(target.perception.aoDataUrl),
-			cropOpt(target.perception.emissiveDataUrl)
+			maskOpt(target.perception.normalDataUrl),
+			maskOpt(target.perception.depthDataUrl),
+			maskOpt(target.perception.segmentationDataUrl),
+			maskOpt(target.perception.albedoDataUrl),
+			maskOpt(target.perception.roughnessDataUrl),
+			maskOpt(target.perception.metallicDataUrl),
+			maskOpt(target.perception.aoDataUrl),
+			maskOpt(target.perception.emissiveDataUrl)
 		])
 		const newId = makeId('layer')
 		const newLayer: Layer = {
 			...structuredClone(target),
 			id: newId,
+			kind: 'raster',
 			name: nextDerivedLayerName(target.name, 'Cutout', doc.layers),
 			srcDataUrl: cutout.dataUrl,
-			x: cutout.x,
-			y: cutout.y,
+			x: 0,
+			y: 0,
 			width: cutout.width,
 			height: cutout.height,
 			scaleX: 1,
 			scaleY: 1,
 			rotation: 0,
+			textStyle: undefined,
+			shapeSpec: undefined,
+			svgMarkup: undefined,
+			vectorScene: undefined,
+			storyFrame: undefined,
+			frameSpec: undefined,
+			tableSpec: undefined,
 			maskDataUrl: undefined,
 			maskMode: undefined,
 			maskInverted: false,
@@ -634,21 +656,343 @@ export const createSelectionAndCropSlice: StudioSliceCreator<SelectionAndCropSli
 				...(emissiveDataUrl ? { emissiveDataUrl } : {})
 			}
 		}
+		setCachedContentBounds(newId, cutout.dataUrl, cutout.width, cutout.height, cutout.contentBounds)
+		const targetIdx = doc.layers.findIndex((l) => l.id === target.id)
+		const insertAt = targetIdx >= 0 ? targetIdx + 1 : doc.layers.length
 		set((cur) => ({
-			...updateActiveDoc(cur, (d) =>
-				pushDocHistory(
+			...updateActiveDoc(cur, (d) => {
+				const nextLayers = [...d.layers]
+				nextLayers.splice(insertAt, 0, newLayer)
+				return pushDocHistory(
 					{
 						...d,
-						layers: [...d.layers, newLayer],
+						layers: nextLayers,
 						selectedLayerId: newId
 					},
 					'Layer via Copy',
 					'layer'
 				)
-			),
+			}),
 			selectedLayerIds: [newId],
 			activeSelection: null,
-			toast: { id: Date.now(), message: 'Created layer from selection', tone: 'success' }
+			toast: { id: Date.now(), message: 'Created layer via copy', tone: 'success' }
 		}))
+	},
+
+	cutSelectionToLayer: async () => {
+		const st = get()
+		const sel = st.activeSelection
+		if (!sel) return
+		const doc = getActiveDocument(st)
+		const target = doc.layers.find((l) => l.id === doc.selectedLayerId)
+		if (!target) {
+			st.showToast('Select a layer first', 'info')
+			return
+		}
+		if (target.locked) {
+			st.showToast(`"${target.name}" is locked`, 'info')
+			return
+		}
+		const wasNonRaster = target.kind !== 'raster'
+		let working = target
+		if (wasNonRaster) {
+			const rendered = await rasterizeLayerToDataUrl(target)
+			if (!rendered) return
+			working = buildRasterizedLayerRecord(
+				target,
+				rendered.dataUrl,
+				rendered.width,
+				rendered.height
+			)
+		}
+		if (!working.srcDataUrl) return
+		const cutout = await extractWorkspaceSelectionCutout(working, sel, doc.width, doc.height)
+		if (!cutout) {
+			st.showToast('Selection does not overlap layer pixels', 'info')
+			return
+		}
+		const clearedUrl = await clearLayerSelectionPixels(working, sel)
+		if (!clearedUrl) return
+		const maskOpt = (url?: string) =>
+			url
+				? maskDataUrlToWorkspaceSelection(url, working, sel, doc.width, doc.height)
+				: Promise.resolve(undefined)
+		const [
+			normalDataUrl,
+			depthDataUrl,
+			segmentationDataUrl,
+			albedoDataUrl,
+			roughnessDataUrl,
+			metallicDataUrl,
+			aoDataUrl,
+			emissiveDataUrl
+		] = await Promise.all([
+			maskOpt(target.perception.normalDataUrl),
+			maskOpt(target.perception.depthDataUrl),
+			maskOpt(target.perception.segmentationDataUrl),
+			maskOpt(target.perception.albedoDataUrl),
+			maskOpt(target.perception.roughnessDataUrl),
+			maskOpt(target.perception.metallicDataUrl),
+			maskOpt(target.perception.aoDataUrl),
+			maskOpt(target.perception.emissiveDataUrl)
+		])
+		const newId = makeId('layer')
+		const newLayer: Layer = {
+			...structuredClone(target),
+			id: newId,
+			kind: 'raster',
+			name: nextDerivedLayerName(target.name, 'Cut', doc.layers),
+			srcDataUrl: cutout.dataUrl,
+			x: 0,
+			y: 0,
+			width: cutout.width,
+			height: cutout.height,
+			scaleX: 1,
+			scaleY: 1,
+			rotation: 0,
+			textStyle: undefined,
+			shapeSpec: undefined,
+			svgMarkup: undefined,
+			vectorScene: undefined,
+			storyFrame: undefined,
+			frameSpec: undefined,
+			tableSpec: undefined,
+			maskDataUrl: undefined,
+			maskMode: undefined,
+			maskInverted: false,
+			maskFeather: 0,
+			perception: {
+				...(normalDataUrl ? { normalDataUrl } : {}),
+				...(depthDataUrl ? { depthDataUrl } : {}),
+				...(segmentationDataUrl ? { segmentationDataUrl } : {}),
+				...(albedoDataUrl ? { albedoDataUrl } : {}),
+				...(roughnessDataUrl ? { roughnessDataUrl } : {}),
+				...(metallicDataUrl ? { metallicDataUrl } : {}),
+				...(aoDataUrl ? { aoDataUrl } : {}),
+				...(emissiveDataUrl ? { emissiveDataUrl } : {})
+			}
+		}
+		clearCachedContentBounds(target.id)
+		setCachedContentBounds(newId, cutout.dataUrl, cutout.width, cutout.height, cutout.contentBounds)
+		const updatedSource: Layer = { ...working, srcDataUrl: clearedUrl }
+		set((cur) => ({
+			...updateActiveDoc(cur, (d) => {
+				const mapped = d.layers.map((l) => (l.id === target.id ? updatedSource : l))
+				const idx = mapped.findIndex((l) => l.id === target.id)
+				const insertAt = idx >= 0 ? idx + 1 : mapped.length
+				mapped.splice(insertAt, 0, newLayer)
+				return pushDocHistory(
+					{
+						...d,
+						layers: mapped,
+						selectedLayerId: newId
+					},
+					'Layer via Cut',
+					'layer'
+				)
+			}),
+			selectedLayerIds: [newId],
+			activeSelection: null,
+			toast: { id: Date.now(), message: 'Created layer via cut', tone: 'success' }
+		}))
+	},
+
+	copySelectionToClipboard: async (opts) => {
+		const st = get()
+		const sel = st.activeSelection
+		if (!sel) return null
+		const doc = getActiveDocument(st)
+		const target = doc.layers.find((l) => l.id === doc.selectedLayerId)
+
+		let cutout = null
+		let sourceTemplate: Layer | null = target ?? null
+		if (opts?.merged && opts.compositorDataUrl) {
+			cutout = await extractMergedSelectionCutout(
+				opts.compositorDataUrl,
+				sel,
+				doc.width,
+				doc.height
+			)
+		} else {
+			if (!target) {
+				st.showToast('Select a layer first', 'info')
+				return null
+			}
+			let working = target
+			if (target.kind !== 'raster') {
+				const rendered = await rasterizeLayerToDataUrl(target)
+				if (!rendered) return null
+				working = buildRasterizedLayerRecord(
+					target,
+					rendered.dataUrl,
+					rendered.width,
+					rendered.height
+				)
+			}
+			if (!working.srcDataUrl) {
+				st.showToast('Selection does not overlap layer pixels', 'info')
+				return null
+			}
+			cutout = await extractWorkspaceSelectionCutout(working, sel, doc.width, doc.height)
+			sourceTemplate = working
+		}
+		if (!cutout) {
+			st.showToast('Selection does not overlap layer pixels', 'info')
+			return null
+		}
+
+		const clipLayer: Layer = {
+			...(sourceTemplate
+				? structuredClone(sourceTemplate)
+				: {
+						id: makeId('layer'),
+						name: 'Selection',
+						kind: 'raster' as const,
+						visible: true,
+						locked: false,
+						opacity: 1,
+						blendMode: 'normal' as const,
+						x: 0,
+						y: 0,
+						width: cutout.width,
+						height: cutout.height,
+						scaleX: 1,
+						scaleY: 1,
+						rotation: 0,
+						zDepth: 0.5,
+						maskInverted: false,
+						maskFeather: 0,
+						adjustments: {
+							exposure: 0,
+							contrast: 0,
+							saturation: 0,
+							temperature: 0,
+							tint: 0,
+							vignette: 0
+						},
+						perception: {}
+					}),
+			id: makeId('layer'),
+			kind: 'raster',
+			name: opts?.merged
+				? 'Merged Selection'
+				: nextDerivedLayerName(target?.name ?? 'Layer', 'Selection', doc.layers),
+			srcDataUrl: cutout.dataUrl,
+			x: 0,
+			y: 0,
+			width: cutout.width,
+			height: cutout.height,
+			scaleX: 1,
+			scaleY: 1,
+			rotation: 0,
+			textStyle: undefined,
+			shapeSpec: undefined,
+			svgMarkup: undefined,
+			vectorScene: undefined,
+			storyFrame: undefined,
+			frameSpec: undefined,
+			tableSpec: undefined,
+			maskDataUrl: undefined,
+			maskMode: undefined,
+			maskInverted: false,
+			maskFeather: 0,
+			...(opts?.merged ? { effects: undefined, filters: undefined, perception: {} } : {})
+		}
+
+		const payload: LayerClipboardPayload = {
+			format: 'imagelab-layers',
+			version: 1,
+			sourceDocId: doc.id,
+			copiedAt: Date.now(),
+			selectionCutout: true,
+			layers: [clipLayer]
+		}
+		writeLayerClipboardToStorage(payload)
+		set({
+			copiedLayers: payload,
+			toast: {
+				id: Date.now(),
+				message: opts?.merged ? 'Copied merged selection' : 'Copied selection',
+				tone: 'success'
+			}
+		})
+
+		if (!opts?.skipSystemClipboard && typeof navigator !== 'undefined' && navigator.clipboard) {
+			const serialized = serializeLayerClipboardPayload(payload)
+			try {
+				if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+					const parsed = dataUrlToBytes(cutout.tightDataUrl)
+					const copy = new Uint8Array(parsed.bytes.byteLength)
+					copy.set(parsed.bytes)
+					const pngBlob = new Blob([copy], { type: parsed.mime || 'image/png' })
+					await navigator.clipboard.write([
+						new ClipboardItem({
+							'image/png': pngBlob,
+							'text/plain': new Blob([serialized], { type: 'text/plain' })
+						})
+					])
+				} else if (navigator.clipboard.writeText) {
+					await navigator.clipboard.writeText(serialized)
+				}
+			} catch {
+				// Best effort system clipboard write; internal + localStorage payload already persisted
+			}
+		}
+
+		return { payload, tightDataUrl: cutout.tightDataUrl }
+	},
+
+	cutSelectionToClipboard: async (opts) => {
+		const st = get()
+		const sel = st.activeSelection
+		if (!sel) return null
+		const doc = getActiveDocument(st)
+		const target = doc.layers.find((l) => l.id === doc.selectedLayerId)
+		if (!target) {
+			st.showToast('Select a layer first', 'info')
+			return null
+		}
+		if (target.locked) {
+			st.showToast(`"${target.name}" is locked`, 'info')
+			return null
+		}
+
+		const copied = await st.copySelectionToClipboard({
+			skipSystemClipboard: opts?.skipSystemClipboard
+		})
+		if (!copied) return null
+
+		const wasNonRaster = target.kind !== 'raster'
+		let working = target
+		if (wasNonRaster) {
+			const rendered = await rasterizeLayerToDataUrl(target)
+			if (!rendered) return copied
+			working = buildRasterizedLayerRecord(
+				target,
+				rendered.dataUrl,
+				rendered.width,
+				rendered.height
+			)
+		}
+		if (!working.srcDataUrl) return copied
+		const nextUrl = await clearLayerSelectionPixels(working, sel)
+		if (!nextUrl) return copied
+		clearCachedContentBounds(target.id)
+		const finalLayer: Layer = { ...working, srcDataUrl: nextUrl }
+		set((cur) => ({
+			...updateActiveDoc(cur, (d) =>
+				pushDocHistory(
+					{
+						...d,
+						layers: d.layers.map((l) => (l.id === target.id ? finalLayer : l))
+					},
+					'Cut Selection',
+					'layer'
+				)
+			),
+			activeSelection: null,
+			toast: { id: Date.now(), message: 'Cut selection', tone: 'success' }
+		}))
+		return copied
 	}
 })

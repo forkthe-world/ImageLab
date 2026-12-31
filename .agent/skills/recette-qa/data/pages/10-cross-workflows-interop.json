@@ -1,0 +1,3193 @@
+{
+	"id": "PG-10",
+	"code": "cross-workflows-interop",
+	"title": "Workflows Croisés, Groupes Vectoriels & Matrice Outils × Calques",
+	"plane": "transverse",
+	"description": "Qualification systématique des combinaisons réelles entre outils et types de calques : parité complète entre forme simple et groupe vectoriel (symboles, vectorisation, texte en courbes, graphiques, groupes), cycle de vie sûr des objets dynamiques, passerelles photo ↔ vecteur ↔ effets de calque ↔ éclairage 3D, cohérence de tous les outils visibles en mode Image, et scénarios bout-en-bout multi-disciplines.",
+	"routes": ["/"],
+	"entrypoints": [
+		"src/lib/vector/editableTarget.ts",
+		"src/components/studio/viewport/drawViewportOverlay.ts",
+		"src/components/studio/viewport/viewportPointerDown.ts",
+		"src/components/studio/viewport/viewportPointerMove.ts",
+		"src/components/studio/viewport/viewportPointerUp.ts",
+		"src/lib/vector/vectorSelection.ts",
+		"src/components/studio/options/VectorPathOptions.tsx",
+		"src/lib/vector/liveCorners.ts"
+	],
+	"submodules": [
+		{
+			"id": "SM-10.01",
+			"title": "Édition Profonde des Groupes Vectoriels (Parité Forme Simple ↔ Groupe)",
+			"description": "Vérifie que chaque outil de dessin et de retouche vectorielle fonctionne aussi naturellement sur un sous-tracé à l'intérieur d'un groupe, d'un symbole ou d'un dessin vectorisé que sur une forme autonome.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-10.01.01",
+					"title": "Sélection Directe (A) & Poignées sur Sous-Tracés de Groupe",
+					"kind": "tool",
+					"description": "Accès immédiat aux points d'ancrage, poignées de courbe et coins dynamiques sur toute forme contenue dans un groupe vectoriel.",
+					"sourceFiles": [
+						"src/lib/vector/editableTarget.ts",
+						"src/components/studio/viewport/drawViewportOverlay.ts",
+						"src/components/studio/viewport/viewportPointerDown.ts",
+						"src/components/studio/viewport/viewportPointerMove.ts",
+						"src/components/studio/viewport/viewportPointerUp.ts",
+						"src/lib/vector/vectorSelection.ts",
+						"src/components/studio/options/VectorPathOptions.tsx",
+						"src/lib/vector/liveCorners.ts"
+					],
+					"features": [
+						{
+							"id": "FT-10.01.01.01",
+							"legacyId": "FT-10.1.1.1",
+							"title": "Sélection directe (A) d'une feuille dans un symbole pulvérisé ou un groupe vectoriel",
+							"summary": "Cliquer une feuille ou un élément dans un groupe avec Sélection directe (A) affiche immédiatement ses points d'ancrage et poignées de courbe sans devoir dégrouper.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/vector/editableTarget.ts",
+								"src/components/studio/viewport/drawViewportOverlay.ts",
+								"src/components/studio/viewport/viewportPointerDown.ts",
+								"src/components/studio/viewport/viewportPointerMove.ts",
+								"src/components/studio/viewport/viewportPointerUp.ts",
+								"src/lib/vector/vectorSelection.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.01.01.01",
+									"legacyId": "BES-P10-001",
+									"asA": "illustrateur",
+									"iWant": "pouvoir cliquer n'importe quelle feuille d'un symbole pulvérisé ou d'un groupe avec la flèche blanche (A)",
+									"soThat": "voir et tirer ses poignées de courbe directement, sans casser tout le groupe",
+									"businessValue": "critique",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.01.01.01-01",
+									"given": "un document ouvert dans l'espace de travail Composer",
+									"when": "sélectionner l'outil Sélection directe (touche A) dans la barre d'outils verticale",
+									"then": "cliquer un sous-tracé dans un groupe ou symbole avec Sélection directe (A) affiche tous ses points d'ancrage et les poignées de la courbe sélectionnée"
+								},
+								{
+									"id": "AC-10.01.01.01-02",
+									"given": "un document ouvert dans l'espace de travail Composer",
+									"when": "sélectionner l'outil Sélection directe (touche A) dans la barre d'outils verticale",
+									"then": "tirer une poignée déforme uniquement cette feuille en temps réel, sans déplacer ni altérer les autres feuilles ni la tige"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.01.01.01-01",
+									"legacyId": "TC-P10-001",
+									"title": "Afficher et tirer les poignées de courbe d'une feuille dans un symbole pulvérisé avec Sélection directe (A)",
+									"requirementIds": ["REQ-10.01.01.01"],
+									"type": "interop",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un document ouvert dans l'espace de travail Composer.",
+										"Un rameau botanique placé sur la toile via l'outil Pulvérisateur de symboles (Shift+S)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Sélectionner l'outil Sélection directe (touche A) dans la barre d'outils verticale.",
+											"expected": "La barre d'options supérieure affiche les commandes de points et de tracés."
+										},
+										{
+											"step": 2,
+											"action": "Cliquer directement sur une feuille individuelle du rameau botanique.",
+											"expected": "Le contour de la feuille s'éclaire, ses points d'ancrage apparaissent (carrés/cercles/losanges) et les poignées de courbe s'affichent sur le point cliqué."
+										},
+										{
+											"step": 3,
+											"action": "Faire glisser un point d'ancrage puis une poignée de courbe de cette feuille.",
+											"expected": "Seule la courbe de cette feuille se déforme en direct et reste parfaitement nette ; la tige et les autres feuilles ne bougent pas."
+										},
+										{
+											"step": 4,
+											"action": "Appuyer sur Ctrl+Z puis Ctrl+Shift+Z.",
+											"expected": "La courbe revient exactement à sa forme d'origine puis rétablit la modification sans laisser de poignée orpheline."
+										}
+									],
+									"expectedResult": "Toute forme interne d'un groupe ou symbole est directement sculptable au point près avec Sélection directe (A).",
+									"testData": [
+										"Variante à vérifier : Tester après avoir tourné le groupe parent à 35° et redimensionné à 150 % : les poignées doivent rester parfaitement alignées sur la courbe.",
+										"Variante à vérifier : Tester sur un groupe issu de Ctrl+G, un fichier SVG importé et un résultat de Vectorisation d'image."
+									],
+									"tags": ["cross-workflow", "direct-select", "vector-group", "symbols", "p0"]
+								}
+							],
+							"shortcuts": ["A"],
+							"automatedTests": [
+								"src/lib/__tests__/vector-groups.test.ts",
+								"src/lib/__tests__/cross-workflow-tracks.test.ts"
+							]
+						},
+						{
+							"id": "FT-10.01.01.02",
+							"legacyId": "FT-10.1.1.2",
+							"title": "Enchaînement Perçage (Ctrl+Clic en V) puis bascule instantanée vers Sélection directe (A)",
+							"summary": "Lorsqu'un sous-tracé a déjà été percé et déplacé avec l'outil Déplacer (V), appuyer sur A affiche immédiatement ses ancres et poignées sans avoir à le re-cliquer.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/vector/editableTarget.ts",
+								"src/components/studio/viewport/drawViewportOverlay.ts",
+								"src/components/studio/viewport/viewportPointerDown.ts",
+								"src/lib/vector/vectorSelection.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.01.01.02",
+									"legacyId": "BES-P10-002",
+									"asA": "designer",
+									"iWant": "pouvoir déplacer une forme dans un groupe par Ctrl+Clic en mode Déplacer (V) puis presser A",
+									"soThat": "retoucher aussitôt ses courbes dans le même geste",
+									"businessValue": "critique",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.01.01.02-01",
+									"given": "un groupe vectoriel contenant au moins 3 formes colorées, tourné d'environ 25°",
+									"when": "avec l'outil Déplacer (V), maintenir Ctrl et cliquer une des formes du groupe, puis la faire glisser de 60 px",
+									"then": "après un Ctrl+Clic sur un sous-tracé en mode V, presser A fait apparaître immédiatement les points d'ancrage de ce même sous-tracé"
+								},
+								{
+									"id": "AC-10.01.01.02-02",
+									"given": "un groupe vectoriel contenant au moins 3 formes colorées, tourné d'environ 25°",
+									"when": "avec l'outil Déplacer (V), maintenir Ctrl et cliquer une des formes du groupe, puis la faire glisser de 60 px",
+									"then": "revenir à V conserve la sélection du sous-tracé et permet de le repositionner sans ressaut"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.01.01.02-01",
+									"legacyId": "TC-P10-002",
+									"title": "Aller-retour fluide Perçage (Ctrl+Clic en V) ↔ Courbes (A) sur un groupe tourné",
+									"requirementIds": ["REQ-10.01.01.02"],
+									"type": "interop",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un groupe vectoriel contenant au moins 3 formes colorées, tourné d'environ 25°."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Avec l'outil Déplacer (V), maintenir Ctrl et cliquer une des formes du groupe, puis la faire glisser de 60 px.",
+											"expected": "Seule cette forme se déplace ; le cadre pointillé du groupe s'ajuste sans déplacer les deux autres formes."
+										},
+										{
+											"step": 2,
+											"action": "Sans désélectionner, appuyer sur la touche A (Sélection directe).",
+											"expected": "Les points d'ancrage et poignées de cette exacte forme apparaissent immédiatement, parfaitement superposés au contour."
+										},
+										{
+											"step": 3,
+											"action": "Déplacer une poignée de courbe, puis rappuyer sur V et déplacer de nouveau la forme.",
+											"expected": "La courbe modifiée est conservée et la forme se déplace proprement dans le groupe."
+										}
+									],
+									"expectedResult": "La transition entre positionnement d'objet (V) et sculpture de courbe (A) est continue et sans rupture sur un sous-tracé percé.",
+									"testData": [
+										"Variante à vérifier : Tester également après sélection d'un sous-tracé dans l'arbre déplié (▸) du panneau Calques."
+									],
+									"tags": ["cross-workflow", "direct-pierce", "direct-select", "p0"]
+								}
+							],
+							"shortcuts": ["A"],
+							"automatedTests": ["src/lib/__tests__/cross-workflow-tracks.test.ts"]
+						},
+						{
+							"id": "FT-10.01.01.03",
+							"legacyId": "FT-10.1.1.3",
+							"title": "Coins dynamiques, sélection par cadre d'ancres & conversion Coin/Lisse dans un groupe",
+							"summary": "Les cibles de coins arrondis, le rectangle de sélection de plusieurs points et les boutons Coin/Lisse/Symétrique fonctionnent sur une forme groupée.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/vector/editableTarget.ts",
+								"src/components/studio/viewport/drawViewportOverlay.ts",
+								"src/components/studio/viewport/viewportPointerDown.ts",
+								"src/components/studio/options/VectorPathOptions.tsx",
+								"src/lib/vector/liveCorners.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.01.01.03",
+									"legacyId": "BES-P10-003",
+									"asA": "créateur d'icônes",
+									"iWant": "arrondir les coins d'un rectangle ou convertir plusieurs sommets en courbes douces même lorsqu'il appartient déjà à un groupe",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.01.01.03-01",
+									"given": "un rectangle et une étoile regroupés ensemble via Ctrl+G",
+									"when": "activer Sélection directe (A) et cliquer sur le rectangle à l'intérieur du groupe",
+									"then": "les cibles circulaires de coins dynamiques s'affichent sur les angles vifs d'un sous-tracé sélectionné en mode A et arrondissent en direct au glisser"
+								},
+								{
+									"id": "AC-10.01.01.03-02",
+									"given": "un rectangle et une étoile regroupés ensemble via Ctrl+G",
+									"when": "activer Sélection directe (A) et cliquer sur le rectangle à l'intérieur du groupe",
+									"then": "tracer un cadre de sélection avec A capture plusieurs ancres du sous-tracé et permet de les déplacer ou convertir ensemble"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.01.01.03-01",
+									"legacyId": "TC-P10-003",
+									"title": "Arrondir les coins dynamiques et convertir des sommets sur une forme dans un groupe (Ctrl+G)",
+									"requirementIds": ["REQ-10.01.01.03"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un rectangle et une étoile regroupés ensemble via Ctrl+G."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Activer Sélection directe (A) et cliquer sur le rectangle à l'intérieur du groupe.",
+											"expected": "Les 4 sommets et les 4 petites cibles d'arrondi de coin apparaissent à l'intérieur du rectangle."
+										},
+										{
+											"step": 2,
+											"action": "Tirer une cible d'arrondi vers le centre, puis Alt+Cliquer la cible pour passer en chanfrein.",
+											"expected": "Les angles du rectangle s'arrondissent puis se biseautent en direct sans toucher à l'étoile."
+										},
+										{
+											"step": 3,
+											"action": "Cliquer sur l'étoile, tracer un cadre autour de 3 pointes et cliquer Lisse dans la barre d'options.",
+											"expected": "Les 3 pointes sélectionnées deviennent des courbes douces ; les autres pointes restent vives."
+										}
+									],
+									"expectedResult": "Coins dynamiques et opérations multi-ancres fonctionnent à l'identique dans un groupe vectoriel.",
+									"testData": [
+										"Variante à vérifier : Vérifier que la touche Suppr efface uniquement les ancres sélectionnées du sous-tracé sans supprimer tout le calque groupe."
+									],
+									"tags": ["cross-workflow", "live-corners", "vector-group", "p1"]
+								}
+							],
+							"shortcuts": ["A"],
+							"automatedTests": ["src/lib/__tests__/cross-workflow-tracks.test.ts"]
+						}
+					],
+					"hotkey": "A"
+				},
+				{
+					"id": "TL-10.01.02",
+					"title": "Plume (P), Ciseaux, Lissage, Gomme de Tracé & Joindre sur Groupes",
+					"kind": "tool",
+					"description": "Modification topologique (ajout/suppression d'ancres, découpe, lissage, gommage de segment et raccord) sur des tracés appartenant à un groupe.",
+					"sourceFiles": [
+						"src/lib/vector/editableTarget.ts",
+						"src/components/studio/viewport/viewportPointerDown.ts",
+						"src/components/studio/viewport/viewportPointerMove.ts",
+						"src/lib/vector/vectorSelection.ts",
+						"src/components/studio/viewport/viewportPointerUp.ts",
+						"src/store/slices/layerSlice.ts",
+						"src/lib/vector/pathJoin.ts",
+						"src/lib/vector/pathTools.ts"
+					],
+					"features": [
+						{
+							"id": "FT-10.01.02.01",
+							"legacyId": "FT-10.1.2.1",
+							"title": "Ajouter (+), supprimer (−) et convertir des points d'ancrage à la Plume (P) dans un groupe",
+							"summary": "Les sous-modes de la Plume fonctionnent sur un sous-tracé ciblé dans un groupe au lieu d'afficher « Sélectionnez un calque vectoriel ».",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/vector/editableTarget.ts",
+								"src/components/studio/viewport/viewportPointerDown.ts",
+								"src/components/studio/viewport/viewportPointerMove.ts",
+								"src/lib/vector/vectorSelection.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.01.02.01",
+									"legacyId": "BES-P10-004",
+									"asA": "illustrateur",
+									"iWant": "pouvoir ajouter un point sur une courbe ou supprimer un point superflu d'un tracé déjà groupé",
+									"soThat": "travailler sans devoir extraire la forme du groupe",
+									"businessValue": "critique",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.01.02.01-01",
+									"given": "un groupe vectoriel (Ctrl+G ou symbole rompu) contenant au moins 2 courbes fermées",
+									"when": "choisir l'outil Plume (P) en mode Ajout d'ancre (+) et cliquer au milieu d'un segment d'une forme du groupe",
+									"then": "ajouter une ancre (+) sur le contour d'une feuille d'un groupe insère le point sans déformer la courbe"
+								},
+								{
+									"id": "AC-10.01.02.01-02",
+									"given": "un groupe vectoriel (Ctrl+G ou symbole rompu) contenant au moins 2 courbes fermées",
+									"when": "choisir l'outil Plume (P) en mode Ajout d'ancre (+) et cliquer au milieu d'un segment d'une forme du groupe",
+									"then": "supprimer (−) ou convertir un sommet d'angle en courbe fonctionne sur ce même sous-tracé"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.01.02.01-01",
+									"legacyId": "TC-P10-004",
+									"title": "Plume (+ / − / Convertir) sur un sous-tracé d'un groupe ou SVG importé",
+									"requirementIds": ["REQ-10.01.02.01"],
+									"type": "interop",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un groupe vectoriel (Ctrl+G ou symbole rompu) contenant au moins 2 courbes fermées."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Choisir l'outil Plume (P) en mode Ajout d'ancre (+) et cliquer au milieu d'un segment d'une forme du groupe.",
+											"expected": "Un nouveau point d'ancrage est inséré exactement sur le contour sans message d'erreur et sans briser le profil de la courbe."
+										},
+										{
+											"step": 2,
+											"action": "Passer en mode Convertir l'ancre et tirer des poignées depuis un sommet anguleux de cette forme.",
+											"expected": "Le sommet devient une courbe symétrique lisse modifiable en direct."
+										},
+										{
+											"step": 3,
+											"action": "Passer en mode Suppression d'ancre (−) et cliquer le point ajouté à l'étape 1.",
+											"expected": "Le point disparaît proprement sans effacer les formes voisines du groupe."
+										}
+									],
+									"expectedResult": "Les trois modes d'édition d'ancre de la Plume traitent les sous-tracés de groupe comme des formes natives.",
+									"testData": [
+										"Variante à vérifier : Refuser proprement la suppression si la forme n'a plus que 2 points, avec un message clair."
+									],
+									"tags": ["cross-workflow", "pen-edit", "vector-group", "p0"]
+								}
+							],
+							"shortcuts": ["P"]
+						},
+						{
+							"id": "FT-10.01.02.02",
+							"legacyId": "FT-10.1.2.2",
+							"title": "Ciseaux, Lissage, Gomme de tracé & Joindre au pinceau sur sous-tracés de groupe",
+							"summary": "Découper une tige avec Ciseaux, lisser une courbe tracée, effacer un segment ou raccorder deux traits ouverts fonctionne aussi à l'intérieur d'un groupe vectoriel.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/vector/editableTarget.ts",
+								"src/components/studio/viewport/viewportPointerDown.ts",
+								"src/components/studio/viewport/viewportPointerUp.ts",
+								"src/store/slices/layerSlice.ts",
+								"src/lib/vector/pathJoin.ts",
+								"src/lib/vector/pathTools.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.01.02.02",
+									"legacyId": "BES-P10-005",
+									"asA": "illustrateur",
+									"iWant": "pouvoir couper, lisser, gommer un tronçon ou raccorder des traits même s'ils font partie d'une illustration groupée ou importée",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.01.02.02-01",
+									"given": "un groupe contenant une courbe fermée et deux traits ouverts qui se croisent légèrement",
+									"when": "activer Plume → Ciseaux et cliquer en deux points sur le bord de la courbe fermée du groupe",
+									"then": "ciseaux ouvre ou divise le sous-tracé cliqué dans le groupe en deux segments distincts"
+								},
+								{
+									"id": "AC-10.01.02.02-02",
+									"given": "un groupe contenant une courbe fermée et deux traits ouverts qui se croisent légèrement",
+									"when": "activer Plume → Ciseaux et cliquer en deux points sur le bord de la courbe fermée du groupe",
+									"then": "lissage, Gomme de tracé et Joindre au pinceau opèrent sur le sous-tracé ciblé sans refuser le calque"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.01.02.02-01",
+									"legacyId": "TC-P10-005",
+									"title": "Ciseaux, Lissage, Gomme de tracé et Joindre au pinceau sur les tracés d'un groupe",
+									"requirementIds": ["REQ-10.01.02.02"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un groupe contenant une courbe fermée et deux traits ouverts qui se croisent légèrement."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Activer Plume → Ciseaux et cliquer en deux points sur le bord de la courbe fermée du groupe.",
+											"expected": "Le contour se scinde en deux arcs indépendants sans afficher d'erreur de calque incompatible."
+										},
+										{
+											"step": 2,
+											"action": "Activer Plume → Lissage et frotter le long d'un arc irrégulier du groupe.",
+											"expected": "Le nombre d'irrégularités diminue visiblement tout en conservant la couleur et l'épaisseur du trait."
+										},
+										{
+											"step": 3,
+											"action": "Activer Plume → Joindre au pinceau et frotter sur le croisement des deux traits ouverts du groupe.",
+											"expected": "Les dépassements sont coupés et les deux traits sont soudés en un angle net."
+										}
+									],
+									"expectedResult": "Les outils topologiques libres fonctionnent de façon cohérente sur formes autonomes comme sur groupes.",
+									"testData": [
+										"Variante à vérifier : Vérifier qu'un Couteau (Knife) tracé à travers tout un groupe découpe proprement chaque forme traversée."
+									],
+									"tags": ["cross-workflow", "scissors", "scrub-join", "vector-group", "p1"]
+								}
+							],
+							"shortcuts": ["P"]
+						}
+					],
+					"hotkey": "P"
+				},
+				{
+					"id": "TL-10.01.03",
+					"title": "Largeur Variable, Dégradés, Filets & Décalage sur Groupes",
+					"kind": "tool",
+					"description": "Stylisation avancée (largeur de trait, dégradés interactifs, filets de couleur, décalage et vectorisation de contour) sur les sous-tracés de groupe.",
+					"sourceFiles": [
+						"src/lib/vector/editableTarget.ts",
+						"src/components/studio/viewport/drawViewportOverlay.ts",
+						"src/components/studio/viewport/viewportPointerDown.ts",
+						"src/components/studio/options/VectorToolOptions.tsx",
+						"src/store/slices/layerSlice.ts",
+						"src/lib/vector/strokeExpander.ts",
+						"src/components/studio/viewport/vectorAnnotators.ts",
+						"src/components/studio/options/FillOptions.tsx",
+						"src/lib/vector/gradientMesh.ts",
+						"src/components/studio/OffsetPathPanel.tsx",
+						"src/components/studio/inspector/VectorAppearanceSection.tsx",
+						"src/lib/vector/vectorEffects.ts"
+					],
+					"features": [
+						{
+							"id": "FT-10.01.03.01",
+							"legacyId": "FT-10.1.3.1",
+							"title": "Outil Largeur variable (Shift+W) & Vectorisation de contour sur un trait dans un groupe",
+							"summary": "Affiner ou épaissir localement une tige ou un contour à l'intérieur d'un groupe puis convertir ce trait en forme pleine.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/vector/editableTarget.ts",
+								"src/components/studio/viewport/drawViewportOverlay.ts",
+								"src/components/studio/viewport/viewportPointerDown.ts",
+								"src/components/studio/options/VectorToolOptions.tsx",
+								"src/store/slices/layerSlice.ts",
+								"src/lib/vector/strokeExpander.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.01.03.01",
+									"legacyId": "BES-P10-006",
+									"asA": "illustrateur",
+									"iWant": "pouvoir affiner la pointe d'une tige botanique ou varier l'épaisseur d'un contour à l'intérieur d'un groupe",
+									"soThat": "travailler sans devoir l'extraire",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.01.03.01-01",
+									"given": "un rameau botanique dont le lien symbole a été rompu (ou un groupe contenant un tracé avec contour visible)",
+									"when": "activer l'outil Largeur variable (Shift+W) et survoler la tige centrale du rameau",
+									"then": "l'outil Largeur variable (Shift+W) accroche le contour d'un sous-tracé dans un groupe et affiche les poignées de calibre"
+								},
+								{
+									"id": "AC-10.01.03.01-02",
+									"given": "un rameau botanique dont le lien symbole a été rompu (ou un groupe contenant un tracé avec contour visible)",
+									"when": "activer l'outil Largeur variable (Shift+W) et survoler la tige centrale du rameau",
+									"then": "vectoriser le contour transforme ce trait variable en contour fermé éditable au sein du groupe"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.01.03.01-01",
+									"legacyId": "TC-P10-006",
+									"title": "Sculpter l'épaisseur variable d'une tige dans un symbole rompu puis vectoriser le contour",
+									"requirementIds": ["REQ-10.01.03.01"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un rameau botanique dont le lien symbole a été rompu (ou un groupe contenant un tracé avec contour visible)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Activer l'outil Largeur variable (Shift+W) et survoler la tige centrale du rameau.",
+											"expected": "Un repère de largeur apparaît directement sur la tige."
+										},
+										{
+											"step": 2,
+											"action": "Écarter les poignées à la base de la tige et les resserrer à la pointe.",
+											"expected": "La tige devient effilée de bas en haut en temps réel sans affecter les feuilles."
+										},
+										{
+											"step": 3,
+											"action": "Cliquer sur Vectoriser le contour (Outline Stroke) puis inspecter avec Sélection directe (A).",
+											"expected": "La tige effilée est convertie en forme fermée dont les bords gauche et droit possèdent leurs propres poignées de courbe."
+										}
+									],
+									"expectedResult": "L'outil Largeur variable et la vectorisation de contour s'appliquent proprement aux tracés d'un groupe.",
+									"testData": [
+										"Variante à vérifier : Maintenir Alt pendant le glisser pour n'élargir qu'un seul côté du trait."
+									],
+									"tags": ["cross-workflow", "width-tool", "outline-stroke", "vector-group", "p1"]
+								}
+							],
+							"shortcuts": ["Shift+W / G / Shift+U"],
+							"automatedTests": ["src/lib/__tests__/cross-workflow-tracks.test.ts"]
+						},
+						{
+							"id": "FT-10.01.03.02",
+							"legacyId": "FT-10.1.3.2",
+							"title": "Annotateur de dégradé (G), Dégradé libre & Filet (Shift+U) sur un sous-tracé de groupe",
+							"summary": "Appliquer et ajuster un dégradé linéaire/radial, un dégradé libre ou un filet directement sur une forme précise d'un groupe au lieu de créer un calque pixel parasite.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/vector/editableTarget.ts",
+								"src/components/studio/viewport/viewportPointerDown.ts",
+								"src/components/studio/viewport/vectorAnnotators.ts",
+								"src/components/studio/options/FillOptions.tsx",
+								"src/components/studio/options/VectorToolOptions.tsx",
+								"src/lib/vector/gradientMesh.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.01.03.02",
+									"legacyId": "BES-P10-007",
+									"asA": "illustrateur",
+									"iWant": "pouvoir poser un dégradé orientable ou un filet d'ombrage directement sur une feuille ou un pétale de mon groupe",
+									"soThat": "travailler sans créer de calque image par-dessus tout le document",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.01.03.02-01",
+									"given": "un groupe vectoriel contenant plusieurs formes colorées (ex. feuilles ou emblème Bauhaus)",
+									"when": "percer une forme précise du groupe (Ctrl+Clic) puis activer l'outil Dégradé (G)",
+									"then": "avec un sous-tracé de groupe ciblé, glisser l'outil Dégradé (G) applique un dégradé vectoriel orientable sur ce sous-tracé et affiche sa barre d'arrêts sur la toile"
+								},
+								{
+									"id": "AC-10.01.03.02-02",
+									"given": "un groupe vectoriel contenant plusieurs formes colorées (ex. feuilles ou emblème Bauhaus)",
+									"when": "percer une forme précise du groupe (Ctrl+Clic) puis activer l'outil Dégradé (G)",
+									"then": "cliquer ce sous-tracé avec l'outil Filet (Shift+U) crée un filet de couleur confiné à sa silhouette"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.01.03.02-01",
+									"legacyId": "TC-P10-007",
+									"title": "Dégradé sur toile (G) et Filet de dégradé (Shift+U) sur une feuille dans un groupe",
+									"requirementIds": ["REQ-10.01.03.02"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un groupe vectoriel contenant plusieurs formes colorées (ex. feuilles ou emblème Bauhaus)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Percer une forme précise du groupe (Ctrl+Clic) puis activer l'outil Dégradé (G).",
+											"expected": "L'outil cible la forme sélectionnée dans le groupe."
+										},
+										{
+											"step": 2,
+											"action": "Glisser de haut en bas sur cette forme avec l'outil Dégradé (G).",
+											"expected": "La forme reçoit un dégradé vectoriel orienté avec barre d'arrêts manipulable ; aucun calque dégradé plein cadre n'est créé au-dessus du document."
+										},
+										{
+											"step": 3,
+											"action": "Passer sur l'outil Filet de dégradé (Shift+U), cliquer une autre forme du groupe et changer la couleur d'un sommet.",
+											"expected": "Un maillage d'ombrage doux habille uniquement cette forme à l'intérieur du groupe."
+										}
+									],
+									"expectedResult": "Dégradés interactifs et Filets fonctionnent sans friction sur les formes individuelles d'un groupe.",
+									"testData": [
+										"Variante à vérifier : Vérifier le zoom à 400 % : le dégradé et le filet restent parfaitement découpés par la courbe vectorielle."
+									],
+									"tags": ["cross-workflow", "gradient", "mesh", "vector-group", "p1"]
+								}
+							],
+							"shortcuts": ["Shift+W / G / Shift+U"],
+							"automatedTests": ["src/lib/__tests__/cross-workflow-tracks.test.ts"]
+						},
+						{
+							"id": "FT-10.01.03.03",
+							"legacyId": "FT-10.1.3.3",
+							"title": "Décalage de tracé (Offset Path) & Décomposer l'aspect sur un groupe vectoriel",
+							"summary": "Générer un contour externe (ex. bordure d'autocollant) ou décomposer les fonds/contours multiples d'un groupe entier ou d'un sous-tracé percé.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/vector/editableTarget.ts",
+								"src/components/studio/OffsetPathPanel.tsx",
+								"src/components/studio/inspector/VectorAppearanceSection.tsx",
+								"src/store/slices/layerSlice.ts",
+								"src/lib/vector/vectorEffects.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.01.03.03",
+									"legacyId": "BES-P10-008",
+									"asA": "designer",
+									"iWant": "appliquer un Décalage de tracé ou Décomposer l'aspect sur un logo groupé (et pas seulement sur une forme unique)",
+									"soThat": "produire des découpes et bordures prêtes à imprimer",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.01.03.03-01",
+									"given": "un groupe vectoriel composé d'un cercle et d'un texte vectorisé ou d'une étoile, avec un double contour dans Apparence",
+									"when": "sélectionner le groupe puis ouvrir Décalage de tracé (Offset Path) et régler +12 px avec raccords arrondis",
+									"then": "décalage de tracé (+12 px) fonctionne sur un groupe vectoriel ou un sous-tracé sélectionné sans ignorer le calque"
+								},
+								{
+									"id": "AC-10.01.03.03-02",
+									"given": "un groupe vectoriel composé d'un cercle et d'un texte vectorisé ou d'une étoile, avec un double contour dans Apparence",
+									"when": "sélectionner le groupe puis ouvrir Décalage de tracé (Offset Path) et régler +12 px avec raccords arrondis",
+									"then": "décomposer l'aspect convertit les effets vectoriels et contours empilés du groupe en tracés éditables"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.01.03.03-01",
+									"legacyId": "TC-P10-008",
+									"title": "Décalage de tracé (+12 px) et Décomposer l'aspect sur un logo groupé",
+									"requirementIds": ["REQ-10.01.03.03"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un groupe vectoriel composé d'un cercle et d'un texte vectorisé ou d'une étoile, avec un double contour dans Apparence."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Sélectionner le groupe puis ouvrir Décalage de tracé (Offset Path) et régler +12 px avec raccords arrondis.",
+											"expected": "Un aperçu net du contour dilaté apparaît autour des formes du groupe."
+										},
+										{
+											"step": 2,
+											"action": "Valider la création sur un nouveau calque, puis cliquer Décomposer l'aspect sur le groupe original.",
+											"expected": "Le décalage est créé à la position exacte sans décalage, et les contours multiples deviennent des formes vectorielles indépendantes."
+										}
+									],
+									"expectedResult": "Décalage de tracé et Décomposer l'aspect offrent la même couverture sur les groupes que sur les formes simples.",
+									"testData": [
+										"Variante à vérifier : Tester un décalage négatif (−8 px) : aucun crash si une petite forme interne disparaît."
+									],
+									"tags": [
+										"cross-workflow",
+										"offset-path",
+										"expand-appearance",
+										"vector-group",
+										"p1"
+									]
+								}
+							],
+							"shortcuts": ["Shift+W / G / Shift+U"]
+						}
+					],
+					"hotkey": "Shift+W / G / Shift+U"
+				}
+			]
+		},
+		{
+			"id": "SM-10.02",
+			"title": "Cycle de Vie des Objets Dynamiques (Symboles, Graphiques, Blends, Répétitions, Perspective)",
+			"description": "Vérifie la protection des retouches manuelles sur les conteneurs dynamiques, les passages vers l'édition libre (Rompre le lien / Décomposer) et le chaînage entre générateurs.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-10.02.01",
+					"title": "Symboles Liés ↔ Retouche Manuelle & Détachement Sûr",
+					"kind": "tool",
+					"description": "Garantit qu'aucune modification manuelle d'une feuille ou d'une instance n'est jamais écrasée silencieusement par une action ultérieure sur le jeu de symboles.",
+					"sourceFiles": [
+						"src/lib/vector/editableTarget.ts",
+						"src/lib/vector/symbolEngine.ts",
+						"src/store/slices/layerSlice.ts",
+						"src/components/studio/viewport/viewportPointerUp.ts",
+						"src/components/studio/SymbolsPanel.tsx",
+						"src/lib/vector/planarArrangement.ts",
+						"src/lib/vector/recolorArtwork.ts",
+						"src/components/studio/RecolorArtworkPanel.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-10.02.01.01",
+							"legacyId": "FT-10.2.1.1",
+							"title": "Protection contre l'écrasement silencieux d'un jeu de symboles modifié manuellement",
+							"summary": "Déplacer une feuille ou modifier une courbe dans un jeu de symboles détache proprement le lien (avec message et annulation Ctrl+Z) afin qu'un nouvel essai de pulvérisation ou recoloration maître n'efface jamais le travail.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/vector/editableTarget.ts",
+								"src/lib/vector/symbolEngine.ts",
+								"src/store/slices/layerSlice.ts",
+								"src/components/studio/viewport/viewportPointerUp.ts",
+								"src/components/studio/SymbolsPanel.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.02.01.01",
+									"legacyId": "BES-P10-009",
+									"asA": "créateur, lorsque je déplace une feuille ou retouche une courbe dans un symbole pulvérisé",
+									"iWant": "être certain que ma retouche ne disparaîtra jamais brutalement si je réutilise le Pulvérisateur ou change la couleur du maître",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.02.01.01-01",
+									"given": "un Rameau botanique pulvérisé sur la toile avec l'outil Pulvérisateur de symboles (Shift+S)",
+									"when": "en mode Déplacer (V), faire Ctrl+Clic sur une feuille du rameau et la tirer à 80 px sur la gauche",
+									"then": "déplacer ou retoucher un sous-tracé d'un jeu de symboles lié rompt automatiquement le lien sur ce calque (ou avertit explicitement avant) avec notification claire"
+								},
+								{
+									"id": "AC-10.02.01.01-02",
+									"given": "un Rameau botanique pulvérisé sur la toile avec l'outil Pulvérisateur de symboles (Shift+S)",
+									"when": "en mode Déplacer (V), faire Ctrl+Clic sur une feuille du rameau et la tirer à 80 px sur la gauche",
+									"then": "pulvériser ensuite un nouveau symbole ou recolorer le maître ne remet JAMAIS la feuille déplacée à son ancienne position"
+								},
+								{
+									"id": "AC-10.02.01.01-03",
+									"given": "un Rameau botanique pulvérisé sur la toile avec l'outil Pulvérisateur de symboles (Shift+S)",
+									"when": "en mode Déplacer (V), faire Ctrl+Clic sur une feuille du rameau et la tirer à 80 px sur la gauche",
+									"then": "appuyer sur Ctrl+Z annule la retouche ET restaure le lien symbole intact"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.02.01.01-01",
+									"legacyId": "TC-P10-009",
+									"title": "Déplacer une feuille dans un Symbole pulvérisé puis re-pulvériser / recolorer le maître sans perte",
+									"requirementIds": ["REQ-10.02.01.01"],
+									"type": "undo-redo",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un Rameau botanique pulvérisé sur la toile avec l'outil Pulvérisateur de symboles (Shift+S)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "En mode Déplacer (V), faire Ctrl+Clic sur une feuille du rameau et la tirer à 80 px sur la gauche.",
+											"expected": "La feuille se déplace et une notification précise que le calque est désormais détaché en tracés libres (ou demande confirmation)."
+										},
+										{
+											"step": 2,
+											"action": "Ouvrir le panneau Symboles, changer la teinte du maître Rameau botanique, puis pulvériser un nouveau coup sur la toile.",
+											"expected": "La feuille déplacée reste exactement à sa place sur le premier rameau (aucun retour brutal en arrière), tandis que le nouveau coup pulvérise le maître mis à jour sur un nouveau jeu lié."
+										},
+										{
+											"step": 3,
+											"action": "Annuler (Ctrl+Z) jusqu'avant le déplacement de la feuille.",
+											"expected": "La feuille revient sur la tige et le calque retrouve son état de jeu de symboles lié."
+										}
+									],
+									"expectedResult": "Zéro perte silencieuse de retouche géométrique sur les jeux de symboles.",
+									"testData": [
+										"Variante à vérifier : Vérifier le même comportement lors d'un changement de couleur sur une feuille percée dans le panneau Propriétés."
+									],
+									"tags": ["cross-workflow", "symbols", "data-safety", "p0"]
+								}
+							],
+							"shortcuts": ["Shift+S"],
+							"automatedTests": [
+								"src/lib/__tests__/atelier-craft-elevation.test.ts",
+								"src/lib/__tests__/cross-workflow-tracks.test.ts"
+							]
+						},
+						{
+							"id": "FT-10.02.01.02",
+							"legacyId": "FT-10.2.1.2",
+							"title": "Chaîne Symbole pulvérisé → Rompre le lien → Courbes (A) + Concepteur de Formes + Recoloration",
+							"summary": "Enchaîner un symbole de départ avec toute la boîte à outils vectorielle libre : sculpture de courbes, fusion de feuilles et harmonie chromatique globale.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/vector/symbolEngine.ts",
+								"src/lib/vector/planarArrangement.ts",
+								"src/lib/vector/recolorArtwork.ts",
+								"src/components/studio/RecolorArtworkPanel.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.02.01.02",
+									"legacyId": "BES-P10-010",
+									"asA": "graphiste",
+									"iWant": "partir d'un symbole du catalogue, rompre son lien, retoucher une feuille à la courbe, fusionner deux formes avec le Concepteur de Formes et recolorer l'ensemble en une nouvelle palette",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.02.01.02-01",
+									"given": "un document vierge dans Composer",
+									"when": "pulvériser une Rosace florale (Folia Rosette) ou un Rameau botanique, puis cliquer sur Rompre le lien (Break Link)",
+									"then": "après Rompre le lien, chaque feuille est modifiable avec A et fusionnable avec Concepteur de Formes (Shift+M)"
+								},
+								{
+									"id": "AC-10.02.01.02-02",
+									"given": "un document vierge dans Composer",
+									"when": "pulvériser une Rosace florale (Folia Rosette) ou un Rameau botanique, puis cliquer sur Rompre le lien (Break Link)",
+									"then": "recolorer l'illustration détecte toutes les couleurs du rameau et les remappe en direct sans altérer la géométrie"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.02.01.02-01",
+									"legacyId": "TC-P10-010",
+									"title": "Chaîne complète Symbole → Rompre le lien → A → Concepteur de Formes → Recoloration",
+									"requirementIds": ["REQ-10.02.01.02"],
+									"type": "e2e",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un document vierge dans Composer."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Pulvériser une Rosace florale (Folia Rosette) ou un Rameau botanique, puis cliquer sur Rompre le lien (Break Link).",
+											"expected": "Le symbole devient un groupe vectoriel ordinaire contenant toutes ses feuilles et nervures."
+										},
+										{
+											"step": 2,
+											"action": "Avec Sélection directe (A), allonger la pointe d'une feuille, puis avec Ctrl+Maj+Clic sélectionner deux feuilles qui se chevauchent et les unir au Concepteur de Formes (Shift+M).",
+											"expected": "La courbe s'allonge proprement et les deux feuilles fusionnent en une silhouette propre."
+										},
+										{
+											"step": 3,
+											"action": "Ouvrir Recolorer l'illustration et faire tourner la roue d'harmonie de 40°.",
+											"expected": "Toutes les feuilles et la tige changent de palette harmonieusement en direct, sans couleur résiduelle oubliée."
+										}
+									],
+									"expectedResult": "Un symbole sert de vrai tremplin créatif compatible avec 100 % des outils vectoriels avancés.",
+									"testData": [
+										"Variante à vérifier : Vérifier que les nervures (traits fins) suivent aussi la recoloration sans perdre leur épaisseur."
+									],
+									"tags": ["cross-workflow", "symbols", "shape-builder", "recolor", "p0"]
+								}
+							],
+							"shortcuts": ["Shift+S"]
+						},
+						{
+							"id": "FT-10.02.01.03",
+							"legacyId": "FT-10.2.1.3",
+							"title": "Création d'un Symbole personnalisé depuis un Groupe ou une Vectorisation → Pulvérisation 6 modes → Maître lié",
+							"summary": "Enregistrer sa propre composition multi-formes comme nouveau Symbole, la pulvériser/varier puis mettre à jour toutes les instances d'un coup.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/vector/symbolEngine.ts",
+								"src/components/studio/SymbolsPanel.tsx",
+								"src/store/slices/layerSlice.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.02.01.03",
+									"legacyId": "BES-P10-011",
+									"asA": "designer",
+									"iWant": "transformer mon propre groupe vectoriel en Symbole réutilisable, le semer avec différentes tailles et rotations, puis recolorer le maître",
+									"soThat": "tout mettre à jour",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.02.01.03-01",
+									"given": "un groupe vectoriel personnalisé (ex. 2 cercles + 1 étoile regroupés via Ctrl+G)",
+									"when": "ouvrir le panneau Symboles et cliquer sur Créer depuis la sélection",
+									"then": "« Nouveau depuis la sélection » crée une vignette fidèle dans le panneau Symboles"
+								},
+								{
+									"id": "AC-10.02.01.03-02",
+									"given": "un groupe vectoriel personnalisé (ex. 2 cercles + 1 étoile regroupés via Ctrl+G)",
+									"when": "ouvrir le panneau Symboles et cliquer sur Créer depuis la sélection",
+									"then": "pulvériser, redimensionner (Size), faire pivoter (Spin) et teinter (Stain) puis changer la teinte du maître met à jour toutes les instances liées"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.02.01.03-01",
+									"legacyId": "TC-P10-011",
+									"title": "Groupe personnalisé → Nouveau Symbole → Pulvériser / Size / Spin / Stain → Sync Maître",
+									"requirementIds": ["REQ-10.02.01.03"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un groupe vectoriel personnalisé (ex. 2 cercles + 1 étoile regroupés via Ctrl+G)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir le panneau Symboles et cliquer sur Créer depuis la sélection.",
+											"expected": "Le nouveau symbole personnalisé apparaît dans la grille avec son aperçu fidèle."
+										},
+										{
+											"step": 2,
+											"action": "Activer le Pulvérisateur (Shift+S), semer 5 instances, puis appliquer brièvement Taille (Size), Rotation (Spin) et Teinte (Stain).",
+											"expected": "Les 5 instances varient en taille, angle et teinte de manière fluide."
+										},
+										{
+											"step": 3,
+											"action": "Cliquer sur Sync Marque ou modifier la couleur du maître dans le panneau Symboles.",
+											"expected": "Les 5 instances se mettent à jour instantanément tout en conservant leurs positions, tailles et rotations individuelles."
+										}
+									],
+									"expectedResult": "La chaîne Création → Pulvérisation 6 modes → Mise à jour maître fonctionne de bout en bout.",
+									"testData": [
+										"Variante à vérifier : Vérifier qu'enregistrer et rouvrir le projet .ilb conserve le symbole personnalisé dans la bibliothèque."
+									],
+									"tags": ["cross-workflow", "custom-symbol", "sprayer", "p1"]
+								}
+							],
+							"shortcuts": ["Shift+S"],
+							"automatedTests": ["src/lib/__tests__/vector-m2-tools.test.ts"]
+						}
+					],
+					"hotkey": "Shift+S"
+				},
+				{
+					"id": "TL-10.02.02",
+					"title": "Graphiques Dynamiques ↔ Effets Verre, Marque & Décomposition",
+					"kind": "tool",
+					"description": "Interopérabilité entre l'éditeur de données de graphique, les styles de calque Verre Liquide, le Kit de Marque et la décomposition en tracés libres.",
+					"sourceFiles": [
+						"src/lib/vector/graphEngine.ts",
+						"src/components/studio/GraphDataPanel.tsx",
+						"src/lib/webgl/layerFxRunner.ts",
+						"src/lib/layerFx/fxSchema.ts",
+						"src/store/slices/layerSlice.ts",
+						"src/lib/vector/svgCodec.ts",
+						"src/lib/vector/editableTarget.ts",
+						"src/components/studio/viewport/viewportPointerUp.ts"
+					],
+					"features": [
+						{
+							"id": "FT-10.02.02.01",
+							"legacyId": "FT-10.2.2.1",
+							"title": "Graphique dynamique (J) + Édition données + Sync Marque + Effet Verre Liquide (Backdrop Glass)",
+							"summary": "Un graphique équipé d'une carte en verre dépoli reste parfaitement lisible lorsqu'on modifie ses chiffres ou qu'on bascule de Colonnes à Anneau.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["directeur-editorial"],
+							"sourceFiles": [
+								"src/lib/vector/graphEngine.ts",
+								"src/components/studio/GraphDataPanel.tsx",
+								"src/lib/webgl/layerFxRunner.ts",
+								"src/lib/layerFx/fxSchema.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.02.02.01",
+									"legacyId": "BES-P10-012",
+									"asA": "designer de présentation",
+									"iWant": "poser un graphique sur une photo avec un effet carte Verre Liquide, puis changer les chiffres et basculer en Anneau",
+									"soThat": "travailler sans que le verre n'efface ni ne floute les barres ou légendes",
+									"businessValue": "critique",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.02.02.01-01",
+									"given": "un document contenant une photo en arrière-plan (ex. Nocturne Bar ou SOL)",
+									"when": "l'utilisateur exécute « Graphique dynamique (J) + Édition données + Sync Marque + Effet Verre Liquide (Backdrop Glass) »",
+									"then": "le fond en verre réfracte la photo derrière le graphique tout en gardant barres, chiffres et titres 100 % nets"
+								},
+								{
+									"id": "AC-10.02.02.01-02",
+									"given": "un document contenant une photo en arrière-plan (ex. Nocturne Bar ou SOL)",
+									"when": "l'utilisateur exécute « Graphique dynamique (J) + Édition données + Sync Marque + Effet Verre Liquide (Backdrop Glass) »",
+									"then": "changer de type (Colonne → Anneau) et éditer une cellule met à jour le graphique immédiatement avec le verre intact"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.02.02.01-01",
+									"legacyId": "TC-P10-012",
+									"title": "Graphique sur photo avec Verre Liquide : édition tableur + bascule Colonne → Anneau",
+									"requirementIds": ["REQ-10.02.02.01"],
+									"type": "interop",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un document contenant une photo en arrière-plan (ex. Nocturne Bar ou SOL)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Insérer un graphique Colonnes (J), choisir un thème Verre Sombre ou Verre Écru dans le panneau Données du graphique, et activer l'effet Verre Liquide (Backdrop Glass).",
+											"expected": "La carte réfracte doucement la photo derrière elle tandis que les barres, axes et étiquettes restent parfaitement nets et contrastés."
+										},
+										{
+											"step": 2,
+											"action": "Modifier une valeur dans le tableau (ex. doubler la barre Q4) et cliquer sur Couleurs de marque.",
+											"expected": "La hauteur de la barre Q4, l'échelle et la palette se mettent à jour en direct sans artéfact sur le verre."
+										},
+										{
+											"step": 3,
+											"action": "Basculer le type de graphique vers Secteurs / Anneau (Pie).",
+											"expected": "Le graphique passe automatiquement en anneau lisible avec son total centré, toujours posé nettement sur sa carte en verre."
+										}
+									],
+									"expectedResult": "Les graphiques dynamiques cohabitent impeccablement avec les effets de calque de réfraction et la photo d'arrière-plan.",
+									"testData": [
+										"Variante à vérifier : Tester en mode Clair (Écru) et en mode Sombre (Espresso) : vérifier la lisibilité des étiquettes dans les deux thèmes."
+									],
+									"tags": ["cross-workflow", "graph", "liquid-glass", "brand-kit", "p0"]
+								}
+							],
+							"shortcuts": ["J"],
+							"automatedTests": ["src/lib/__tests__/atelier-craft-elevation.test.ts"]
+						},
+						{
+							"id": "FT-10.02.02.02",
+							"legacyId": "FT-10.2.2.2",
+							"title": "Graphique dynamique → Décomposer (Expand) → Courbes (A) + Recoloration + Export SVG",
+							"summary": "Convertir un graphique de données en tracés vectoriels ordinaires pour personnaliser une barre/tranche précise et l'exporter en SVG éditable.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["designer-vectoriel"],
+							"sourceFiles": [
+								"src/lib/vector/graphEngine.ts",
+								"src/store/slices/layerSlice.ts",
+								"src/lib/vector/svgCodec.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.02.02.02",
+									"legacyId": "BES-P10-013",
+									"asA": "infographiste",
+									"iWant": "pouvoir décomposer un graphique validé",
+									"soThat": "détacher une tranche d'anneau, retoucher une courbe d'aire avec A et livrer un SVG propre",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.02.02.02-01",
+									"given": "un graphique Anneau (Pie) ou Aire (Area) inséré sur la toile",
+									"when": "cliquer sur Décomposer (Expand) dans la barre d'options du graphique",
+									"then": "après Décomposer (Expand), chaque barre, tranche ou courbe du graphique devient un sous-tracé sélectionnable et modifiable avec V et A"
+								},
+								{
+									"id": "AC-10.02.02.02-02",
+									"given": "un graphique Anneau (Pie) ou Aire (Area) inséré sur la toile",
+									"when": "cliquer sur Décomposer (Expand) dans la barre d'options du graphique",
+									"then": "l'export SVG produit des vrais tracés et textes éditables fidèles au rendu écran"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.02.02.02-01",
+									"legacyId": "TC-P10-013",
+									"title": "Décomposer un graphique Anneau/Aire puis écarter une tranche, retoucher une courbe et exporter SVG",
+									"requirementIds": ["REQ-10.02.02.02"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un graphique Anneau (Pie) ou Aire (Area) inséré sur la toile."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Cliquer sur Décomposer (Expand) dans la barre d'options du graphique.",
+											"expected": "Le graphique devient un groupe vectoriel ordinaire sans changement visuel."
+										},
+										{
+											"step": 2,
+											"action": "Avec Déplacer (V) + Ctrl+Clic, écarter légèrement une tranche de l'anneau vers l'extérieur pour la mettre en valeur.",
+											"expected": "La tranche se détache proprement sans bouger les autres tranches ni le titre."
+										},
+										{
+											"step": 3,
+											"action": "Basculer sur Sélection directe (A) sur un tracé du graphique, puis exporter le document en SVG.",
+											"expected": "Les poignées du tracé sont visibles et l'export SVG conserve la tranche écartée et les textes nets."
+										}
+									],
+									"expectedResult": "Un graphique décomposé s'intègre sans couture dans le flux vectoriel libre et l'export SVG.",
+									"testData": [
+										"Variante à vérifier : Vérifier que Ctrl+Z après Décomposer permet de rouvrir le tableur de données d'origine."
+									],
+									"tags": ["cross-workflow", "graph-expand", "svg-export", "p1"]
+								}
+							],
+							"shortcuts": ["J"]
+						},
+						{
+							"id": "FT-10.02.02.03",
+							"legacyId": "FT-10.2.2.3",
+							"title": "Protection des retouches manuelles sur un Graphique dynamique avant ré-édition des données",
+							"summary": "Modifier manuellement une barre/tranche dans un graphique encore lié avertit ou détache proprement afin qu'une saisie ultérieure dans le tableur ne surprenne pas l'utilisateur.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/vector/editableTarget.ts",
+								"src/lib/vector/graphEngine.ts",
+								"src/store/slices/layerSlice.ts",
+								"src/components/studio/viewport/viewportPointerUp.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.02.02.03",
+									"legacyId": "BES-P10-014",
+									"asA": "utilisateur, si je déplace manuellement un élément d'un graphique encore lié au tableur",
+									"iWant": "comprendre clairement si je détache le graphique ou si la prochaine édition de chiffres réinitialisera la mise en page",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "ux-erreur",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.02.02.03-01",
+									"given": "un graphique Colonnes dynamique actif (non décomposé)",
+									"when": "en mode Déplacer (V), faire Ctrl+Clic sur une barre du graphique et la déplacer",
+									"then": "déplacer ou déformer un sous-tracé dans un graphique lié informe clairement l'utilisateur (détachement annulable ou verrouillage guidé vers Décomposer)"
+								},
+								{
+									"id": "AC-10.02.02.03-02",
+									"given": "un graphique Colonnes dynamique actif (non décomposé)",
+									"when": "en mode Déplacer (V), faire Ctrl+Clic sur une barre du graphique et la déplacer",
+									"then": "aucune corruption ni disparition du graphique ne se produit lors de Ctrl+Z"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.02.02.03-01",
+									"legacyId": "TC-P10-014",
+									"title": "Comportement clair lors d'une retouche directe (Ctrl+Clic) sur un graphique encore lié au tableur",
+									"requirementIds": ["REQ-10.02.02.03"],
+									"type": "error",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un graphique Colonnes dynamique actif (non décomposé)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "En mode Déplacer (V), faire Ctrl+Clic sur une barre du graphique et la déplacer.",
+											"expected": "Soit le graphique se détache proprement avec une notification explicite annulable par Ctrl+Z, soit un message clair invite à cliquer Décomposer."
+										},
+										{
+											"step": 2,
+											"action": "Tester ensuite l'édition d'une donnée dans le panneau Données du graphique ou annuler par Ctrl+Z.",
+											"expected": "Aucun comportement silencieux contradictoire : le graphique reste intègre et prévisible."
+										}
+									],
+									"expectedResult": "Le cycle de vie Lié ↔ Décomposé d'un graphique est transparent et sans perte surprise.",
+									"testData": [
+										"Variante à vérifier : Vérifier que changer simplement la couleur via Recoloration ou Couleurs de marque garde le lien tableur intact."
+									],
+									"tags": ["cross-workflow", "graph", "lifecycle", "p1"]
+								}
+							],
+							"shortcuts": ["J"],
+							"automatedTests": ["src/lib/__tests__/cross-workflow-tracks.test.ts"]
+						}
+					],
+					"hotkey": "J"
+				},
+				{
+					"id": "TL-10.02.03",
+					"title": "Chaînes Blend, Répétitions Dynamiques, Entrelacer & Perspective",
+					"kind": "tool",
+					"description": "Combinaison des moteurs procéduraux vectoriels entre eux (dégradé de formes, répétitions, tressage et projection en perspective).",
+					"sourceFiles": [
+						"src/lib/vector/blendEngine.ts",
+						"src/lib/vector/intertwine.ts",
+						"src/lib/vector/recolorArtwork.ts",
+						"src/store/slices/layerSlice.ts",
+						"src/lib/vector/warpAndRepeat.ts",
+						"src/lib/vector/planarArrangement.ts",
+						"src/lib/vector/perspectiveGrid.ts",
+						"src/components/studio/options/VectorToolOptions.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-10.02.03.01",
+							"legacyId": "FT-10.2.3.1",
+							"title": "Chaîne Dégradé de formes (Blend W) → Courber l'axe (A) → Décomposer → Entrelacer / Recolorer",
+							"summary": "Créer une transition entre deux formes, courber son axe en direct, la décomposer en formes libres puis la recolorer ou l'entrelacer.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/vector/blendEngine.ts",
+								"src/lib/vector/intertwine.ts",
+								"src/lib/vector/recolorArtwork.ts",
+								"src/store/slices/layerSlice.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.02.03.01",
+									"legacyId": "BES-P10-015",
+									"asA": "illustrateur",
+									"iWant": "enchaîner un Dégradé de formes sur axe courbe, le décomposer",
+									"soThat": "récupérer chaque étape en vraie forme, puis recolorer ou entrelacer le résultat",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.02.03.01-01",
+									"given": "deux formes vectorielles distinctes (ex. petit cercle cuivre et grande étoile vert sauge)",
+									"when": "activer l'outil Blend (W), cliquer le cercle puis l'étoile, et régler 8 étapes",
+									"then": "courber l'axe avec A ou W répartit immédiatement toutes les étapes intermédiaires le long de la courbe"
+								},
+								{
+									"id": "AC-10.02.03.01-02",
+									"given": "deux formes vectorielles distinctes (ex. petit cercle cuivre et grande étoile vert sauge)",
+									"when": "activer l'outil Blend (W), cliquer le cercle puis l'étoile, et régler 8 étapes",
+									"then": "décomposer transforme chaque étape en forme vectorielle éditable compatible avec Recolorer et Entrelacer"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.02.03.01-01",
+									"legacyId": "TC-P10-015",
+									"title": "Blend A → B → Courber l'axe (A) → Décomposer → Recolorer l'illustration",
+									"requirementIds": ["REQ-10.02.03.01"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Deux formes vectorielles distinctes (ex. petit cercle cuivre et grande étoile vert sauge)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Activer l'outil Blend (W), cliquer le cercle puis l'étoile, et régler 8 étapes.",
+											"expected": "Huit formes intermédiaires morphées en forme et en couleur apparaissent entre les deux."
+										},
+										{
+											"step": 2,
+											"action": "Attraper et courber l'axe central en S avec Sélection directe (A).",
+											"expected": "Toutes les étapes suivent la courbe en S en direct."
+										},
+										{
+											"step": 3,
+											"action": "Cliquer Décomposer (Expand), puis ouvrir Recolorer l'illustration et décaler la teinte.",
+											"expected": "Chaque étape devient une forme sélectionnable dans le groupe et toute la gamme se recolore proprement."
+										}
+									],
+									"expectedResult": "L'enchaînement Blend → Courbe d'axe → Décomposer → Recoloration fonctionne sans perte ni décalage.",
+									"testData": [
+										"Variante à vérifier : Tester « Inverser l'axe » et « Inverser l'ordre » avant de décomposer."
+									],
+									"tags": ["cross-workflow", "blend", "recolor", "p1"]
+								}
+							],
+							"shortcuts": ["W / Shift+P"],
+							"automatedTests": ["src/lib/__tests__/vector-m1-tools.test.ts"]
+						},
+						{
+							"id": "FT-10.02.03.02",
+							"legacyId": "FT-10.2.3.2",
+							"title": "Chaîne Répétition dynamique (Radiale/Grille/Miroir) → Retouche courbe (A) → Décomposer → Pathfinder",
+							"summary": "Modifier une courbe source en Répétition radiale ou miroir met à jour les clones en direct, et Décomposer permet de tout fusionner en un seul logo.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["designer-vectoriel"],
+							"sourceFiles": [
+								"src/lib/vector/warpAndRepeat.ts",
+								"src/lib/vector/planarArrangement.ts",
+								"src/store/slices/layerSlice.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.02.03.02",
+									"legacyId": "BES-P10-016",
+									"asA": "designer de logos",
+									"iWant": "sculpter un seul pétale en Répétition radiale",
+									"soThat": "voir la rosace évoluer en direct, puis la décomposer et la souder en une seule silhouette propre",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.02.03.02-01",
+									"given": "une forme vectorielle simple (ex. ellipse ou pétale dessiné à la Plume)",
+									"when": "appliquer une Répétition Radiale (6 instances) sur la forme et ajuster son rayon avec la poignée sur toile",
+									"then": "déplacer une poignée du pétale source avec A met à jour toutes les instances de la répétition en temps réel"
+								},
+								{
+									"id": "AC-10.02.03.02-02",
+									"given": "une forme vectorielle simple (ex. ellipse ou pétale dessiné à la Plume)",
+									"when": "appliquer une Répétition Radiale (6 instances) sur la forme et ajuster son rayon avec la poignée sur toile",
+									"then": "décomposer la répétition puis appliquer Unir (ou Concepteur de Formes) produit un tracé propre sans couture"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.02.03.02-01",
+									"legacyId": "TC-P10-016",
+									"title": "Répétition radiale (6 copies) → Sculpt courbe source (A) → Décomposer → Concepteur de Formes",
+									"requirementIds": ["REQ-10.02.03.02"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Une forme vectorielle simple (ex. ellipse ou pétale dessiné à la Plume)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Appliquer une Répétition Radiale (6 instances) sur la forme et ajuster son rayon avec la poignée sur toile.",
+											"expected": "Six pétales se disposent en rosace autour du centre."
+										},
+										{
+											"step": 2,
+											"action": "Passer sur Sélection directe (A) et déformer une poignée du pétale source.",
+											"expected": "Les 6 pétales reflètent la modification instantanément."
+										},
+										{
+											"step": 3,
+											"action": "Cliquer Décomposer la répétition puis fusionner deux pétales qui se touchent avec le Concepteur de Formes (Shift+M).",
+											"expected": "La rosace devient un groupe de 6 tracés indépendants et la fusion produit une silhouette continue propre."
+										}
+									],
+									"expectedResult": "La chaîne Répétition dynamique → Édition source → Décomposition → Fusion est fluide.",
+									"testData": [
+										"Variante à vérifier : Vérifier la même chaîne avec Répétition Miroir sur un demi-visage ou un blason."
+									],
+									"tags": ["cross-workflow", "live-repeat", "shape-builder", "p1"]
+								}
+							],
+							"shortcuts": ["W / Shift+P"],
+							"automatedTests": ["src/lib/__tests__/vector-phase4.test.ts"]
+						},
+						{
+							"id": "FT-10.02.03.03",
+							"legacyId": "FT-10.2.3.3",
+							"title": "Grille de Perspective (Shift+P) avec Groupe vectoriel, Symbole rompu & Texte vectorisé",
+							"summary": "Projeter un logo multi-formes ou un titre vectorisé sur un plan gauche/droit/sol, changer de plan, libérer à plat ou décomposer en courbes éditables.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/vector/perspectiveGrid.ts",
+								"src/components/studio/options/VectorToolOptions.tsx",
+								"src/store/slices/layerSlice.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.02.03.03",
+									"legacyId": "BES-P10-017",
+									"asA": "designer packaging",
+									"iWant": "projeter mon logo groupé et mon titre vectorisé sur les faces gauche et droite d'une boîte en perspective 2 points, puis pouvoir ajuster ou revenir à plat",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.02.03.03-01",
+									"given": "un groupe vectoriel (logo 2 formes) et un texte converti en courbes via Ctrl+Shift+O",
+									"when": "activer la Grille de perspective (Shift+P) en mode 2 points, sélectionner le plan Gauche et cliquer Projeter sur le logo groupé",
+									"then": "un groupe vectoriel (Ctrl+G) et un texte vectorisé (Ctrl+Shift+O) se projettent proprement sur les plans Gauche, Droit et Sol"
+								},
+								{
+									"id": "AC-10.02.03.03-02",
+									"given": "un groupe vectoriel (logo 2 formes) et un texte converti en courbes via Ctrl+Shift+O",
+									"when": "activer la Grille de perspective (Shift+P) en mode 2 points, sélectionner le plan Gauche et cliquer Projeter sur le logo groupé",
+									"then": "libérer (Release) restaure exactement la forme plane d'origine ; Décomposer (Expand) fige des courbes éditables avec A"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.02.03.03-01",
+									"legacyId": "TC-P10-017",
+									"title": "Projeter un groupe logo + un texte vectorisé sur une Grille 2 points, changer de plan, Libérer puis Décomposer",
+									"requirementIds": ["REQ-10.02.03.03"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un groupe vectoriel (logo 2 formes) et un texte converti en courbes via Ctrl+Shift+O."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Activer la Grille de perspective (Shift+P) en mode 2 points, sélectionner le plan Gauche et cliquer Projeter sur le logo groupé.",
+											"expected": "Toutes les formes du groupe se plaquent en perspective fuyante sur la face gauche."
+										},
+										{
+											"step": 2,
+											"action": "Sélectionner le plan Droit, cliquer Projeter sur le texte vectorisé, puis déplacer un point de fuite sur la toile.",
+											"expected": "Le texte se plaque sur la face droite et les deux objets projetés suivent la perspective."
+										},
+										{
+											"step": 3,
+											"action": "Tester Libérer (Release) sur le logo puis annuler (Ctrl+Z) et cliquer Décomposer (Expand).",
+											"expected": "Libérer retrouve le logo à plat ; après annulation et Décomposer, les courbes projetées sont éditables."
+										}
+									],
+									"expectedResult": "La projection perspective fonctionne sur groupes et textes vectorisés avec réversibilité complète.",
+									"testData": [
+										"Variante à vérifier : Si l'utilisateur clique Projeter sur un texte encore vivant (non vectorisé) ou une photo, un message clair doit expliquer l'étape nécessaire au lieu d'échouer en silence."
+									],
+									"tags": ["cross-workflow", "perspective-grid", "text-outlines", "p1"]
+								}
+							],
+							"shortcuts": ["W / Shift+P"],
+							"automatedTests": ["src/lib/__tests__/vector-m3-tools.test.ts"]
+						}
+					],
+					"hotkey": "W / Shift+P"
+				}
+			]
+		},
+		{
+			"id": "SM-10.03",
+			"title": "Passerelles Typographie ↔ Vecteur ↔ Effets",
+			"description": "Chaînage complet des outils typographiques (Texte, Retouche de lettre, Texte sur tracé, Vectorisation) avec les outils vectoriels et les styles de calque.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-10.03.01",
+					"title": "Chaînes Typographiques Complètes",
+					"kind": "tool",
+					"description": "Du texte vivant aux courbes sculptées, ligatures fusionnées, texte sur tracé et entrelacements.",
+					"sourceFiles": [
+						"src/lib/vector/touchType.ts",
+						"src/lib/vector/fontOutlines.ts",
+						"src/lib/vector/planarArrangement.ts",
+						"src/store/slices/layerSlice.ts",
+						"src/lib/vector/editableTarget.ts",
+						"src/components/studio/options/TextLightOptions.tsx",
+						"src/lib/vector/intertwine.ts",
+						"src/lib/webgl/layerFxRunner.ts"
+					],
+					"features": [
+						{
+							"id": "FT-10.03.01.01",
+							"legacyId": "FT-10.3.1.1",
+							"title": "Texte → Retouche lettre (Shift+T) → Vectoriser (Ctrl+Shift+O) → Courbes (A) & Concepteur de Formes",
+							"summary": "Décaler et incliner des lettres individuellement, figer leurs vraies courbes puis modifier un empattement avec A et souder deux lettres en ligature.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["designer-vectoriel"],
+							"sourceFiles": [
+								"src/lib/vector/touchType.ts",
+								"src/lib/vector/fontOutlines.ts",
+								"src/lib/vector/planarArrangement.ts",
+								"src/store/slices/layerSlice.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.03.01.01",
+									"legacyId": "BES-P10-018",
+									"asA": "designer de logotypes",
+									"iWant": "incliner une lettre avec Retouche lettre (Shift+T), vectoriser le mot (Ctrl+Shift+O), puis aussitôt sculpter les courbes d'une lettre avec A et souder deux lettres qui se touchent",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.03.01.01-01",
+									"given": "un calque texte contenant un mot court (ex. « ATELIER ») en grande taille (96 px)",
+									"when": "activer Retouche lettre (Shift+T), agrandir la lettre « A » à 130 % et la rapprocher pour qu'elle chevauche le « T »",
+									"then": "ctrl+Shift+O conserve exactement les décalages, rotations et échelles faits avec Retouche lettre"
+								},
+								{
+									"id": "AC-10.03.01.01-02",
+									"given": "un calque texte contenant un mot court (ex. « ATELIER ») en grande taille (96 px)",
+									"when": "activer Retouche lettre (Shift+T), agrandir la lettre « A » à 130 % et la rapprocher pour qu'elle chevauche le « T »",
+									"then": "chaque lettre vectorisée est immédiatement modifiable au point près avec A et fusionnable avec Concepteur de Formes (Shift+M)"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.03.01.01-01",
+									"legacyId": "TC-P10-018",
+									"title": "Chaîne Texte → Retouche lettre (Shift+T) → Ctrl+Shift+O → Courbes (A) + Ligature au Concepteur de Formes",
+									"requirementIds": ["REQ-10.03.01.01"],
+									"type": "e2e",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un calque texte contenant un mot court (ex. « ATELIER ») en grande taille (96 px)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Activer Retouche lettre (Shift+T), agrandir la lettre « A » à 130 % et la rapprocher pour qu'elle chevauche le « T ».",
+											"expected": "Seul le « A » change de taille et se rapproche tandis que le mot reste éditable."
+										},
+										{
+											"step": 2,
+											"action": "Appuyer sur Ctrl+Shift+O (Vectoriser le texte).",
+											"expected": "Un calque groupe vectoriel fidèle est créé en conservant exactement la taille et le chevauchement du « A » et du « T »."
+										},
+										{
+											"step": 3,
+											"action": "Avec Sélection directe (A), étirer une barre du « T », puis avec Ctrl+Maj+Clic sélectionner « A » et « T » et les unir au Concepteur de Formes (Shift+M).",
+											"expected": "Les poignées du « T » s'affichent et se tirent sans blocage, et « A » + « T » fusionnent en une ligature continue sans trait intérieur."
+										}
+									],
+									"expectedResult": "Le flux logotype complet (Texte → Touch Type → Courbes → Sculpture → Ligature) fonctionne de bout en bout.",
+									"testData": [
+										"Variante à vérifier : Vérifier que les lettres à contreformes (O, A, R, B) gardent leurs trous transparents après vectorisation et fusion."
+									],
+									"tags": ["cross-workflow", "touch-type", "text-outlines", "direct-select", "p0"]
+								}
+							],
+							"shortcuts": ["T / Shift+T / Ctrl+Shift+O"],
+							"automatedTests": ["src/lib/__tests__/vector-m2-tools.test.ts"]
+						},
+						{
+							"id": "FT-10.03.01.02",
+							"legacyId": "FT-10.3.1.2",
+							"title": "Texte sur tracé depuis une forme simple OU un sous-tracé de groupe + Retouche de police",
+							"summary": "Enrouler un texte vivant sur un cercle, un arc tracé à la Plume ou une courbe issue d'un groupe, tout en gardant la saisie et le choix de police actifs.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/vector/editableTarget.ts",
+								"src/store/slices/layerSlice.ts",
+								"src/components/studio/options/TextLightOptions.tsx",
+								"src/lib/vector/touchType.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.03.01.02",
+									"legacyId": "BES-P10-019",
+									"asA": "designer",
+									"iWant": "attacher un texte courbe sur n'importe quel cercle ou courbe (même issu d'un groupe), ajuster son point de départ et changer sa police librement",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.03.01.02-01",
+									"given": "un cercle vectoriel ou un arc dessiné à la Plume sur la toile",
+									"when": "sélectionner le cercle, puis cliquer sur Texte sur tracé dans le menu de l'outil Texte (T)",
+									"then": "texte sur tracé fonctionne sur un cercle autonome, un arc Plume ouvert et un sous-tracé percé dans un groupe"
+								},
+								{
+									"id": "AC-10.03.01.02-02",
+									"given": "un cercle vectoriel ou un arc dessiné à la Plume sur la toile",
+									"when": "sélectionner le cercle, puis cliquer sur Texte sur tracé dans le menu de l'outil Texte (T)",
+									"then": "changer le texte, la taille, l'inversion de côté et le décalage de départ met à jour le rendu en direct"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.03.01.02-01",
+									"legacyId": "TC-P10-019",
+									"title": "Créer un sceau circulaire avec Texte sur tracé, inverser le côté puis modifier le texte et la police",
+									"requirementIds": ["REQ-10.03.01.02"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un cercle vectoriel ou un arc dessiné à la Plume sur la toile."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Sélectionner le cercle, puis cliquer sur Texte sur tracé dans le menu de l'outil Texte (T).",
+											"expected": "Un texte vivant s'enroule proprement autour du cercle."
+										},
+										{
+											"step": 2,
+											"action": "Modifier le décalage de départ, basculer l'inversion (intérieur/extérieur) et changer la police.",
+											"expected": "Les lettres glissent le long du cercle sans écrasement ni lettre retournée de travers."
+										},
+										{
+											"step": 3,
+											"action": "Vectoriser ensuite ce texte sur tracé (Ctrl+Shift+O) ou lui appliquer un effet Ombre portée.",
+											"expected": "Le résultat conserve fidèlement la courbure circulaire des lettres."
+										}
+									],
+									"expectedResult": "Texte sur tracé reste éditable, stylisable et convertible en courbes.",
+									"testData": [
+										"Variante à vérifier : Tester sur un tracé issu d'un groupe vectoriel (ne doit pas bloquer silencieusement)."
+									],
+									"tags": ["cross-workflow", "type-on-path", "typography", "p1"]
+								}
+							],
+							"shortcuts": ["T / Shift+T / Ctrl+Shift+O"]
+						},
+						{
+							"id": "FT-10.03.01.03",
+							"legacyId": "FT-10.3.1.3",
+							"title": "Texte vectorisé → Entrelacer (Intertwine) avec un anneau ou rameau + Styles de calque",
+							"summary": "Tresser des lettres vectorisées dessus/dessous un symbole ou un anneau de façon non destructive, puis habiller l'ensemble d'effets de calque.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/vector/intertwine.ts",
+								"src/lib/webgl/layerFxRunner.ts",
+								"src/store/slices/layerSlice.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.03.01.03",
+									"legacyId": "BES-P10-020",
+									"asA": "directeur artistique",
+									"iWant": "faire passer une tige botanique ou un anneau tantôt devant, tantôt derrière mes lettres d'affiche, tout en ajoutant une ombre portée et une bordure autocollant par-dessus",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.03.01.03-01",
+									"given": "un mot vectorisé (Ctrl+Shift+O) traversé par un grand anneau vectoriel",
+									"when": "sélectionner le mot vectorisé et l'anneau, activer Entrelacer et cliquer deux croisements pour alterner dessus/dessous",
+									"then": "entrelacer permet d'inverser les croisements entre lettres vectorisées et anneau/symbole sans couper les courbes"
+								},
+								{
+									"id": "AC-10.03.01.03-02",
+									"given": "un mot vectorisé (Ctrl+Shift+O) traversé par un grand anneau vectoriel",
+									"when": "sélectionner le mot vectorisé et l'anneau, activer Entrelacer et cliquer deux croisements pour alterner dessus/dessous",
+									"then": "appliquer Ombre portée ou Découpe Autocollant suit la silhouette finale entrelacée sans artefact"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.03.01.03-01",
+									"legacyId": "TC-P10-020",
+									"title": "Entrelacer un texte vectorisé avec un anneau puis appliquer un Style de calque (Ombre + Autocollant)",
+									"requirementIds": ["REQ-10.03.01.03"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un mot vectorisé (Ctrl+Shift+O) traversé par un grand anneau vectoriel."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Sélectionner le mot vectorisé et l'anneau, activer Entrelacer et cliquer deux croisements pour alterner dessus/dessous.",
+											"expected": "L'anneau passe visuellement devant une lettre puis derrière la suivante sans couper les tracés."
+										},
+										{
+											"step": 2,
+											"action": "Ouvrir Styles de calque (clic droit → FX) sur le groupe entrelacé et activer Découpe Autocollant + Ombre portée.",
+											"expected": "Le contour blanc d'autocollant et l'ombre enveloppent proprement l'ensemble entrelacé."
+										}
+									],
+									"expectedResult": "Typographie vectorisée, Entrelacer et Styles de calque se composent harmonieusement.",
+									"testData": [
+										"Variante à vérifier : Cliquer Libérer Entrelacer remet l'ordre de empilement initial tout en gardant les Styles de calque intacts."
+									],
+									"tags": ["cross-workflow", "intertwine", "layer-fx", "typography", "p1"]
+								}
+							],
+							"shortcuts": ["T / Shift+T / Ctrl+Shift+O"],
+							"automatedTests": ["src/lib/__tests__/vector-m1-tools.test.ts"]
+						}
+					],
+					"hotkey": "T / Shift+T / Ctrl+Shift+O"
+				}
+			]
+		},
+		{
+			"id": "SM-10.04",
+			"title": "Passerelles Photo / Image ↔ Vecteur ↔ Styles de Calque ↔ Éclairage 3D",
+			"description": "Le cœur hybride d'ImageLab : transformer une photo en vecteurs éditables, appliquer des styles de calque et masques sur des groupes, et intégrer des vecteurs dans une scène éclairée en 3D.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-10.04.01",
+					"title": "Photo → Vectorisation d'Image → Édition Vectorielle Complète",
+					"kind": "engine",
+					"description": "Transformer une image matricielle en groupe vectoriel propre immédiatement exploitable par tous les outils vectoriels.",
+					"sourceFiles": [
+						"src/components/studio/ImageTracePanel.tsx",
+						"src/lib/vectorTrace.ts",
+						"src/lib/vector/recolorArtwork.ts",
+						"src/lib/vector/svgCodec.ts"
+					],
+					"features": [
+						{
+							"id": "FT-10.04.01.01",
+							"legacyId": "FT-10.4.1.1",
+							"title": "Photo / Croquis → Vectorisation d'image → Courbes (A) + Concepteur de Formes + Recoloration + Export SVG",
+							"summary": "Vectoriser une silhouette ou un croquis, supprimer le fond, lisser une courbe avec A, recolorer aux couleurs de marque et exporter un SVG propre.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/components/studio/ImageTracePanel.tsx",
+								"src/lib/vectorTrace.ts",
+								"src/lib/vector/recolorArtwork.ts",
+								"src/lib/vector/svgCodec.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.04.01.01",
+									"legacyId": "BES-P10-021",
+									"asA": "designer",
+									"iWant": "vectoriser un croquis scanné ou une photo détourée, puis tout de suite retoucher ses courbes avec A, supprimer une tache et le recolorer à la charte avant export SVG",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.04.01.01-01",
+									"given": "un document contenant un calque image détouré (ex. Cactus dans la scène SOL)",
+									"when": "ouvrir Vectorisation d'image (Image Trace), régler 4 couleurs avec « Ignorer le blanc », puis cliquer Vectoriser",
+									"then": "le résultat de Vectorisation d'image est un groupe vectoriel dont chaque forme est retouchable au point près avec A"
+								},
+								{
+									"id": "AC-10.04.01.01-02",
+									"given": "un document contenant un calque image détouré (ex. Cactus dans la scène SOL)",
+									"when": "ouvrir Vectorisation d'image (Image Trace), régler 4 couleurs avec « Ignorer le blanc », puis cliquer Vectoriser",
+									"then": "supprimer un îlot indésirable par Ctrl+Clic + Suppr, recolorer à la marque et exporter en SVG fonctionnent sans rupture"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.04.01.01-01",
+									"legacyId": "TC-P10-021",
+									"title": "Vectoriser une image (ex. Cactus ou Logo) → Courbes (A) → Supprimer un îlot → Recolorer → Export SVG",
+									"requirementIds": ["REQ-10.04.01.01"],
+									"type": "e2e",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un document contenant un calque image détouré (ex. Cactus dans la scène SOL)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir Vectorisation d'image (Image Trace), régler 4 couleurs avec « Ignorer le blanc », puis cliquer Vectoriser.",
+											"expected": "Un nouveau groupe vectoriel net remplace ou se superpose à l'image avec 4 aplats propres."
+										},
+										{
+											"step": 2,
+											"action": "Zoomer à 400 %, activer Sélection directe (A) et cliquer sur une des formes vectorisées pour tirer une poignée de courbe.",
+											"expected": "Les points d'ancrage et poignées apparaissent sur la forme vectorisée et permettent de corriger la courbe en direct."
+										},
+										{
+											"step": 3,
+											"action": "Ouvrir Recolorer l'illustration, mapper vers une palette Atelier, puis exporter en SVG.",
+											"expected": "Toutes les formes vectorisées changent de couleur et le fichier SVG exporté s'ouvre net et éditable."
+										}
+									],
+									"expectedResult": "Le pont Image → Vectorisation → Édition courbe → Export SVG est 100 % exploitable en production.",
+									"testData": [
+										"Variante à vérifier : Tester le mode « Trait central (Centerline) » sur un dessin au trait et vérifier que l'outil Largeur variable fonctionne dessus."
+									],
+									"tags": ["cross-workflow", "image-trace", "direct-select", "svg-export", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/vector-m2-tools.test.ts"]
+						}
+					]
+				},
+				{
+					"id": "TL-10.04.02",
+					"title": "Vecteur + Styles de Calque + Masques + Éclairage 3D",
+					"kind": "canvas",
+					"description": "Combinaison non destructive des calques vectoriels/groupes avec les Styles de calque, les masques vectoriels/écrêtage et l'éclairage 3D de scène.",
+					"sourceFiles": [
+						"src/components/studio/LayerStyleDialog.tsx",
+						"src/lib/webgl/layerFxRunner.ts",
+						"src/lib/webgl/compositor.ts",
+						"src/lib/vector/vectorSelection.ts",
+						"src/components/studio/viewport/viewportPointerDown.ts",
+						"src/components/studio/viewport/viewportPointerMove.ts",
+						"src/store/slices/layerSlice.ts",
+						"src/lib/webgl/shaders.ts",
+						"src/components/studio/inspector/RelightInspectorTab.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-10.04.02.01",
+							"legacyId": "FT-10.4.2.1",
+							"title": "Groupe vectoriel / Symbole + Styles de calque (Ombre, Verre Liquide, Biseau, Autocollant) mis à jour en direct",
+							"summary": "Modifier ou déplacer une feuille dans un groupe équipé de Styles de calque recalcule immédiatement l'ombre, le contour autocollant et la réfraction sans décalage.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/components/studio/LayerStyleDialog.tsx",
+								"src/lib/webgl/layerFxRunner.ts",
+								"src/lib/webgl/compositor.ts",
+								"src/lib/vector/vectorSelection.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.04.02.01",
+									"legacyId": "BES-P10-022",
+									"asA": "graphiste",
+									"iWant": "appliquer une Ombre portée, un Biseau ou un effet Autocollant sur un groupe vectoriel et voir l'effet suivre instantanément quand je déplace ou déforme une forme à l'intérieur",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.04.02.01-01",
+									"given": "un groupe vectoriel ou Rameau botanique sur un fond coloré ou photo",
+									"when": "clic droit sur le calque groupe → Styles de calque → activer Découpe Autocollant (12 px blanc) et Ombre portée",
+									"then": "les Styles de calque s'appliquent proprement sur tout groupe vectoriel ou symbole sans rognage sur les bords"
+								},
+								{
+									"id": "AC-10.04.02.01-02",
+									"given": "un groupe vectoriel ou Rameau botanique sur un fond coloré ou photo",
+									"when": "clic droit sur le calque groupe → Styles de calque → activer Découpe Autocollant (12 px blanc) et Ombre portée",
+									"then": "déplacer une feuille hors de l'ancien cadre agrandit automatiquement l'ombre et le contour autocollant sans coupure"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.04.02.01-01",
+									"legacyId": "TC-P10-022",
+									"title": "Symbole ou Groupe vectoriel + Découpe Autocollant & Ombre portée → Déplacer une feuille en direct",
+									"requirementIds": ["REQ-10.04.02.01"],
+									"type": "interop",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un groupe vectoriel ou Rameau botanique sur un fond coloré ou photo."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Clic droit sur le calque groupe → Styles de calque → activer Découpe Autocollant (12 px blanc) et Ombre portée.",
+											"expected": "Un contour blanc uniforme et une ombre douce enveloppent exactement chaque feuille et la tige."
+										},
+										{
+											"step": 2,
+											"action": "Avec Déplacer (V) + Ctrl+Clic, éloigner une feuille de 80 px vers la gauche.",
+											"expected": "Le contour autocollant et l'ombre portée suivent la feuille déplacée en direct, sans être coupés par l'ancien cadre."
+										},
+										{
+											"step": 3,
+											"action": "Changer le mode de fusion du calque groupe (ex. Produit ou Incrustation).",
+											"expected": "Le mode de fusion et les styles de calque se composent correctement avec le fond."
+										}
+									],
+									"expectedResult": "Les Styles de calque restent dynamiques et non destructifs sur les groupes vectoriels en mouvement.",
+									"testData": [
+										"Variante à vérifier : Vérifier également avec le style Verre Liquide sur un groupe multi-formes."
+									],
+									"tags": ["cross-workflow", "layer-fx", "vector-group", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/layer-styles-studio.test.ts"]
+						},
+						{
+							"id": "FT-10.04.02.02",
+							"legacyId": "FT-10.4.2.2",
+							"title": "Masque d'écrêtage (Ctrl+7) & Masque vectoriel sur Photo / Scène 3D avec retouche live (A)",
+							"summary": "Découper une photo ou un objet 3D dans une forme courbe et ajuster les poignées du masque en voyant la photo se révéler en temps réel.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/components/studio/viewport/viewportPointerDown.ts",
+								"src/components/studio/viewport/viewportPointerMove.ts",
+								"src/lib/webgl/compositor.ts",
+								"src/store/slices/layerSlice.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.04.02.02",
+									"legacyId": "BES-P10-023",
+									"asA": "directeur artistique",
+									"iWant": "découper une photo dans une forme organique vectorielle et retoucher ensuite les courbes de la fenêtre de découpe",
+									"soThat": "travailler sans jamais détruire les pixels de la photo",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.04.02.02-01",
+									"given": "un document contenant une photo (ex. scène SOL ou Mug 3D)",
+									"when": "ajouter un Masque vectoriel sur le calque photo (ou dessiner une forme au-dessus et utiliser Ctrl+7)",
+									"then": "le masque vectoriel (ou Ctrl+7) découpe proprement la photo avec bords nets à tout zoom"
+								},
+								{
+									"id": "AC-10.04.02.02-02",
+									"given": "un document contenant une photo (ex. scène SOL ou Mug 3D)",
+									"when": "ajouter un Masque vectoriel sur le calque photo (ou dessiner une forme au-dessus et utiliser Ctrl+7)",
+									"then": "déplacer une ancre ou une poignée du masque avec A révèle ou masque la photo en direct ; supprimer le masque rend 100 % de la photo"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.04.02.02-01",
+									"legacyId": "TC-P10-023",
+									"title": "Masque vectoriel sur une photo (ex. SOL ou Mug) puis sculpture de la courbe de découpe avec A",
+									"requirementIds": ["REQ-10.04.02.02"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un document contenant une photo (ex. scène SOL ou Mug 3D)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ajouter un Masque vectoriel sur le calque photo (ou dessiner une forme au-dessus et utiliser Ctrl+7).",
+											"expected": "La photo est proprement découpée à l'intérieur de la silhouette vectorielle."
+										},
+										{
+											"step": 2,
+											"action": "Cliquer la vignette du masque vectoriel, activer Sélection directe (A) et tirer une poignée de courbe.",
+											"expected": "La fenêtre de découpe s'agrandit ou se courbe en temps réel, révélant les pixels jusque-là cachés."
+										},
+										{
+											"step": 3,
+											"action": "Régler le contour progressif (Feather) du masque puis inverser le masque.",
+											"expected": "Les bords s'adoucissent puis la découpe s'inverse proprement sans altérer l'image source."
+										}
+									],
+									"expectedResult": "Les masques vectoriels sur photos offrent une découpe non destructive, nette et éditable à tout moment.",
+									"testData": [
+										"Variante à vérifier : Tester un masque pixel ET un masque vectoriel combinés sur le même calque photo."
+									],
+									"tags": ["cross-workflow", "vector-mask", "clipping-mask", "photo", "p1"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/vector-phase2.test.ts"]
+						},
+						{
+							"id": "FT-10.04.02.03",
+							"legacyId": "FT-10.4.2.3",
+							"title": "Vecteur & Typographie intégrés dans une scène Éclairage 3D (Profondeur Z, Ombres & Flou)",
+							"summary": "Combiner des graphismes vectoriels ou titres avec un sujet photo doté de cartes de profondeur/normales et vérifier le placement en Z, les ombres portées et le flou optique.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/webgl/compositor.ts",
+								"src/lib/webgl/shaders.ts",
+								"src/components/studio/inspector/RelightInspectorTab.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.04.02.03",
+									"legacyId": "BES-P10-024",
+									"asA": "créateur d'affiches",
+									"iWant": "glisser un titre ou un sceau vectoriel derrière ou devant mon sujet éclairé en 3D et profiter du flou de mise au point et de la lumière de la scène",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.04.02.03-01",
+									"given": "la scène de démonstration Mug 3D (ou SOL) ouverte avec Éclairage 3D actif",
+									"when": "placer un symbole Atelier Seal ou un grand titre derrière le sujet principal dans la pile de calques",
+									"then": "un groupe vectoriel ou titre placé dans une scène 3D respecte son ordre de calque et sa profondeur Z"
+								},
+								{
+									"id": "AC-10.04.02.03-02",
+									"given": "la scène de démonstration Mug 3D (ou SOL) ouverte avec Éclairage 3D actif",
+									"when": "placer un symbole Atelier Seal ou un grand titre derrière le sujet principal dans la pile de calques",
+									"then": "activer la mise au point optique (Bokeh) ou déplacer une lampe 3D (K) se compose proprement avec le calque vectoriel sans scintillement ni décalage"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.04.02.03-01",
+									"legacyId": "TC-P10-024",
+									"title": "Placer un sceau vectoriel et un titre dans la scène Mug 3D ou SOL avec Éclairage 3D & Flou de mise au point",
+									"requirementIds": ["REQ-10.04.02.03"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"La scène de démonstration Mug 3D (ou SOL) ouverte avec Éclairage 3D actif."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Placer un symbole Atelier Seal ou un grand titre derrière le sujet principal dans la pile de calques.",
+											"expected": "Le sujet détouré passe proprement devant le graphique vectoriel."
+										},
+										{
+											"step": 2,
+											"action": "Avec l'outil Lumière 3D (K), déplacer la source lumineuse autour du sujet et régler la profondeur Z du calque vectoriel.",
+											"expected": "L'éclairage et les ombres portées sur l'arrière-plan se mettent à jour en direct sans corrompre la netteté du vecteur."
+										},
+										{
+											"step": 3,
+											"action": "Activer le flou de profondeur de champ en mettant au point sur le sujet principal.",
+											"expected": "Le sujet reste net tandis que l'arrière-plan et le graphique lointain réagissent de façon cohérente."
+										}
+									],
+									"expectedResult": "Vecteurs, typographie et Éclairage 3D coexistent dans un même espace cohérent.",
+									"testData": [
+										"Variante à vérifier : Vérifier qu'un filtre d'optique appliqué à un calque ne fait pas disparaître le calque vectoriel voisin."
+									],
+									"tags": ["cross-workflow", "relight-3d", "vector-group", "p1"]
+								}
+							]
+						}
+					]
+				},
+				{
+					"id": "TL-10.04.03",
+					"title": "Sélections Photo ↔ Vecteur & Copie Inter-Documents",
+					"kind": "tool",
+					"description": "Conversions entre sélections de pixels, tracés vectoriels, masques et copie/collage fidèle entre deux fichiers ouverts.",
+					"sourceFiles": [
+						"src/components/studio/options/VectorPathOptions.tsx",
+						"src/components/studio/options/SelectionActionsStrip.tsx",
+						"src/store/slices/layerSlice.ts",
+						"src/lib/layerClipboard.ts",
+						"src/components/studio/StudioRoot.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-10.04.03.01",
+							"legacyId": "FT-10.4.3.1",
+							"title": "Tracé Plume → Masque sur photo dessous & Sélection photo → Masque sur Groupe vectoriel",
+							"summary": "Passer sans couture d'un détourage précis à la Plume vers un masque de photo, et inversement masquer un groupe vectoriel depuis une sélection rectangulaire ou intelligente.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/components/studio/options/VectorPathOptions.tsx",
+								"src/components/studio/options/SelectionActionsStrip.tsx",
+								"src/store/slices/layerSlice.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.04.03.01",
+									"legacyId": "BES-P10-025",
+									"asA": "retoucheur",
+									"iWant": "convertir un tracé Plume en masque sur la photo en dessous, ou masquer partiellement un groupe vectoriel à partir d'une sélection lasso/rectangle",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.04.03.01-01",
+									"given": "un document contenant une photo et un groupe vectoriel",
+									"when": "tracer une silhouette fermée à la Plume (P) au-dessus de la photo et cliquer « Masquer le calque dessous »",
+									"then": "le bouton « Masquer le calque dessous » convertit un tracé fermé en masque propre sur la photo inférieure"
+								},
+								{
+									"id": "AC-10.04.03.01-02",
+									"given": "un document contenant une photo et un groupe vectoriel",
+									"when": "tracer une silhouette fermée à la Plume (P) au-dessus de la photo et cliquer « Masquer le calque dessous »",
+									"then": "créer un masque depuis une sélection active sur un groupe vectoriel masque proprement le groupe sans le rastériser"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.04.03.01-01",
+									"legacyId": "TC-P10-025",
+									"title": "Détourage Plume → Masque photo & Sélection Marquee/Lasso → Masque sur Groupe vectoriel",
+									"requirementIds": ["REQ-10.04.03.01"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un document contenant une photo et un groupe vectoriel."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Tracer une silhouette fermée à la Plume (P) au-dessus de la photo et cliquer « Masquer le calque dessous ».",
+											"expected": "La photo est masquée exactement selon la forme du tracé Plume."
+										},
+										{
+											"step": 2,
+											"action": "Sélectionner le groupe vectoriel, tracer une sélection elliptique (M) et cliquer sur le bouton Ajouter un masque.",
+											"expected": "Le groupe vectoriel est masqué selon l'ellipse tout en conservant tous ses sous-tracés modifiables dans l'arbre."
+										}
+									],
+									"expectedResult": "Les ponts entre sélections matricielles et tracés vectoriels préservent la non-destructivité.",
+									"testData": [
+										"Variante à vérifier : Peindre ensuite au pinceau blanc/noir sur la vignette du masque du groupe vectoriel doit révéler/cacher le groupe sans le rastériser."
+									],
+									"tags": ["cross-workflow", "pen-to-mask", "selection-mask", "p1"]
+								}
+							]
+						},
+						{
+							"id": "FT-10.04.03.02",
+							"legacyId": "FT-10.4.3.2",
+							"title": "Copier-coller d'un Groupe vectoriel / Symbole / Graphique entre deux documents ouverts",
+							"summary": "Transférer un calque vectoriel complexe (avec ses effets de calque et son apparence) d'un onglet document à un autre sans perdre son édition.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/layerClipboard.ts",
+								"src/store/slices/layerSlice.ts",
+								"src/components/studio/StudioRoot.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.04.03.02",
+									"legacyId": "BES-P10-026",
+									"asA": "directeur artistique",
+									"iWant": "copier un logo groupé ou un graphique stylisé d'un document A et le coller dans un document B en gardant tous ses sous-tracés, couleurs et effets modifiables",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.04.03.02-01",
+									"given": "deux documents ouverts dans la barre d'onglets : Document A contenant un groupe vectoriel avec Ombre portée et un graphique dynamique ; Document B vierge",
+									"when": "dans le Document A, sélectionner le groupe vectoriel stylisé et appuyer sur Ctrl+C",
+									"then": "ctrl+C dans le document A puis Ctrl+V dans le document B colle le groupe vectoriel intact (non aplati en pixels)"
+								},
+								{
+									"id": "AC-10.04.03.02-02",
+									"given": "deux documents ouverts dans la barre d'onglets : Document A contenant un groupe vectoriel avec Ombre portée et un graphique dynamique ; Document B vierge",
+									"when": "dans le Document A, sélectionner le groupe vectoriel stylisé et appuyer sur Ctrl+C",
+									"then": "ses Styles de calque, son arbre de sous-tracés et sa netteté à 400 % sont préservés dans le document B"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.04.03.02-01",
+									"legacyId": "TC-P10-026",
+									"title": "Copier-coller (Ctrl+C → Ctrl+V) d'un Groupe vectoriel avec FX et d'un Graphique entre 2 onglets",
+									"requirementIds": ["REQ-10.04.03.02"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Deux documents ouverts dans la barre d'onglets : Document A contenant un groupe vectoriel avec Ombre portée et un graphique dynamique ; Document B vierge."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Dans le Document A, sélectionner le groupe vectoriel stylisé et appuyer sur Ctrl+C.",
+											"expected": "Une confirmation indique que le calque est copié."
+										},
+										{
+											"step": 2,
+											"action": "Basculer sur l'onglet Document B et appuyer sur Ctrl+V.",
+											"expected": "Le groupe apparaît avec son ombre portée, son arbre dépliable (▸) et ses courbes parfaitement nettes à 400 %."
+										},
+										{
+											"step": 3,
+											"action": "Répéter Ctrl+C → Ctrl+V avec le graphique dynamique et ouvrir le panneau Données dans Document B.",
+											"expected": "Le graphique collé dans Document B reste éditable via son tableau de données."
+										}
+									],
+									"expectedResult": "Le presse-papiers interne transfère les objets vectoriels riches sans perte entre documents.",
+									"testData": [
+										"Variante à vérifier : Tester le collage d'un fichier image ou SVG copié directement depuis l'explorateur de fichiers du système."
+									],
+									"tags": ["cross-workflow", "clipboard", "multi-doc", "p1"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/layer-clipboard.test.ts"]
+						}
+					]
+				}
+			]
+		},
+		{
+			"id": "SM-10.05",
+			"title": "Matrice Outils × Types de Calques (Zéro Silence, Zéro Piège Destructif)",
+			"description": "Audit complet des outils disponibles en mode Composer / Image lorsqu'on les utilise sur différents types de calques : aucun clic mort, aucune création parasite, aucune destruction involontaire et aucun conflit de raccourci.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-10.05.01",
+					"title": "Cohérence Universelle des Outils sur Calques Photo, Vecteur, Groupe & Texte",
+					"kind": "panel",
+					"description": "Garantit un comportement intuitif, prévisible et réversible pour chaque outil de la barre verticale quel que soit le calque actif.",
+					"sourceFiles": [
+						"src/lib/vector/editableTarget.ts",
+						"src/store/slices/filterAndFillSlice.ts",
+						"src/components/studio/viewport/viewportPointerDown.ts",
+						"src/components/studio/options/FillOptions.tsx",
+						"src/components/studio/options/TextLightOptions.tsx",
+						"src/components/studio/ToolRail.tsx",
+						"src/store/slices/layerSlice.ts",
+						"src/lib/layerRasterize.ts",
+						"src/components/studio/options/VectorToolOptions.tsx",
+						"src/lib/toolRegistry.ts",
+						"src/components/studio/toolVariants.ts",
+						"src/components/studio/StudioRoot.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-10.05.01.01",
+							"legacyId": "FT-10.5.1.1",
+							"title": "Pot de peinture & Dégradé (G) sur Calque Photo vs Forme Simple vs Groupe Vectoriel",
+							"summary": "Utiliser le Pot de peinture ou le Dégradé sur un calque vectoriel remplit la forme visée au lieu de poser silencieusement un calque pixel opaque sur toute la toile.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/vector/editableTarget.ts",
+								"src/store/slices/filterAndFillSlice.ts",
+								"src/components/studio/viewport/viewportPointerDown.ts",
+								"src/components/studio/options/FillOptions.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.05.01.01",
+									"legacyId": "BES-P10-027",
+									"asA": "utilisateur, quand je clique une forme vectorielle ou une feuille avec le Pot de peinture ou tire un Dégradé (G)",
+									"iWant": "recolorer cette forme — et non voir apparaître un rectangle opaque qui recouvre toute ma toile",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.05.01.01-01",
+									"given": "un document contenant un fond photo, un rectangle vectoriel et un groupe vectoriel",
+									"when": "l'utilisateur exécute « Pot de peinture & Dégradé (G) sur Calque Photo vs Forme Simple vs Groupe Vectoriel »",
+									"then": "sur un calque photo, le Pot de peinture remplit la zone de pixels contiguë selon la tolérance"
+								},
+								{
+									"id": "AC-10.05.01.01-02",
+									"given": "un document contenant un fond photo, un rectangle vectoriel et un groupe vectoriel",
+									"when": "l'utilisateur exécute « Pot de peinture & Dégradé (G) sur Calque Photo vs Forme Simple vs Groupe Vectoriel »",
+									"then": "sur une forme vectorielle ou un sous-tracé de groupe, le Pot de peinture et le Dégradé (G) appliquent la couleur/le dégradé au fond vectoriel de cette forme sans créer de calque image parasite"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.05.01.01-01",
+									"legacyId": "TC-P10-027",
+									"title": "Pot de peinture et Dégradé (G) testés sur Photo, sur Forme simple et sur Feuille de Groupe",
+									"requirementIds": ["REQ-10.05.01.01"],
+									"type": "interop",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un document contenant un fond photo, un rectangle vectoriel et un groupe vectoriel."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Sélectionner le rectangle vectoriel, activer l'outil Remplissage (G) en mode Pot de peinture, choisir une couleur vive et cliquer dans le rectangle.",
+											"expected": "Le fond vectoriel du rectangle prend la couleur choisie ; aucun calque image plein cadre n'est créé au-dessus du document."
+										},
+										{
+											"step": 2,
+											"action": "Sélectionner une feuille dans le groupe vectoriel (Ctrl+Clic) et cliquer avec le Pot de peinture puis tirer un Dégradé linéaire (G).",
+											"expected": "Seule la feuille ciblée change de fond puis reçoit un dégradé vectoriel orientable."
+										},
+										{
+											"step": 3,
+											"action": "Sélectionner le calque photo de fond et cliquer une zone unie avec le Pot de peinture.",
+											"expected": "Le remplissage par tolérance colore la zone de pixels attendue sur le calque photo."
+										}
+									],
+									"expectedResult": "L'outil Remplissage (G) s'adapte intelligemment aux pixels comme aux vecteurs et groupes.",
+									"testData": [
+										"Variante à vérifier : Tester le mode « Calque » vs « Pixels » du Dégradé sur un fond photo."
+									],
+									"tags": ["cross-workflow", "paint-bucket", "gradient", "tool-matrix", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/cross-workflow-tracks.test.ts"]
+						},
+						{
+							"id": "FT-10.05.01.02",
+							"legacyId": "FT-10.5.1.2",
+							"title": "Pipette (I) universelle sur Photo, Pinceau, Forme Simple et Sous-tracé de Groupe",
+							"summary": "Prélever une couleur sur la toile met à jour la couleur active du pinceau ET permet d'appliquer directement la teinte au fond de la forme ou du sous-tracé sélectionné.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/vector/editableTarget.ts",
+								"src/components/studio/viewport/viewportPointerDown.ts",
+								"src/components/studio/options/TextLightOptions.tsx",
+								"src/components/studio/ToolRail.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.05.01.02",
+									"legacyId": "BES-P10-028",
+									"asA": "créateur, quand j'ai une forme ou une feuille sélectionnée et que je clique une couleur de ma photo avec la Pipette (I)",
+									"iWant": "pouvoir transférer cette couleur directement sur ma forme ou mon pinceau",
+									"soThat": "travailler sans étapes inutiles",
+									"businessValue": "critique",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.05.01.02-01",
+									"given": "un document contenant une photo colorée, un cercle vectoriel et un rameau botanique",
+									"when": "activer la Pipette (I) et cliquer sur une zone verte de la photo",
+									"then": "cliquer avec I échantillonne le pixel exact sous le curseur, met à jour la pastille de premier plan et affiche le code couleur"
+								},
+								{
+									"id": "AC-10.05.01.02-02",
+									"given": "un document contenant une photo colorée, un cercle vectoriel et un rameau botanique",
+									"when": "activer la Pipette (I) et cliquer sur une zone verte de la photo",
+									"then": "lorsque le calque sélectionné est une forme vectorielle ou un sous-tracé percé, la Pipette met à jour sa couleur de fond (ou offre un raccourci/option directe sans clic mort)"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.05.01.02-01",
+									"legacyId": "TC-P10-028",
+									"title": "Pipette (I) sur photo vers pinceau, vers forme simple et vers feuille de groupe",
+									"requirementIds": ["REQ-10.05.01.02"],
+									"type": "interop",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un document contenant une photo colorée, un cercle vectoriel et un rameau botanique."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Activer la Pipette (I) et cliquer sur une zone verte de la photo.",
+											"expected": "La pastille de premier plan en bas de la barre d'outils et la barre d'options affichent immédiatement la couleur verte prélevée."
+										},
+										{
+											"step": 2,
+											"action": "Sélectionner le cercle vectoriel (puis une feuille percée du rameau) et prélever une teinte ocre de la photo avec la Pipette (I).",
+											"expected": "La teinte ocre s'applique proprement à la couleur active de forme et/ou au fond de la forme sélectionnée, avec annulation Ctrl+Z propre."
+										}
+									],
+									"expectedResult": "La Pipette relie naturellement les couleurs de la photo aux pinceaux comme aux formes et groupes vectoriels.",
+									"testData": [
+										"Variante à vérifier : Vérifier Alt+Clic en mode Pinceau (B) et en mode Forme (U) : chacun prélève directement dans sa propre couleur active."
+									],
+									"tags": ["cross-workflow", "eyedropper", "tool-matrix", "p0"]
+								}
+							]
+						},
+						{
+							"id": "FT-10.05.01.03",
+							"legacyId": "FT-10.5.1.3",
+							"title": "Pinceau (B), Gomme (E), Correcteur (J) & Densité (O) sur Calque Vectoriel, Graphique ou Texte",
+							"summary": "Un clic accidentel ou volontaire avec un outil pixel sur un calque vectoriel, un graphique ou un texte ne détruit jamais irréversiblement le calque : notification claire et annulation Ctrl+Z complète à 100 %.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/components/studio/viewport/viewportPointerDown.ts",
+								"src/store/slices/layerSlice.ts",
+								"src/lib/layerRasterize.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.05.01.03",
+									"legacyId": "BES-P10-029",
+									"asA": "utilisateur travaillant en mode mixte, si je clique par mégarde avec le Pinceau, le Correcteur ou la Gomme sur un logo vectoriel, un graphique ou un texte",
+									"iWant": "être clairement averti (ou peindre sur un calque séparé) et retrouver 100 % de mon objet éditable avec Ctrl+Z",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.05.01.03-01",
+									"given": "un document contenant un groupe vectoriel, un graphique dynamique et un calque texte vivant",
+									"when": "sélectionner le groupe vectoriel et tracer un trait avec le Pinceau (B), puis appuyer sur Ctrl+Z",
+									"then": "cliquer un calque vectoriel, un groupe, un graphique ou un texte avec B, E, J ou O informe clairement de la conversion (ou crée un calque de peinture au-dessus sans détruire le vecteur)"
+								},
+								{
+									"id": "AC-10.05.01.03-02",
+									"given": "un document contenant un groupe vectoriel, un graphique dynamique et un calque texte vivant",
+									"when": "sélectionner le groupe vectoriel et tracer un trait avec le Pinceau (B), puis appuyer sur Ctrl+Z",
+									"then": "appuyer sur Ctrl+Z restaure intégralement le calque vectoriel, son arbre de sous-tracés, ses données de graphique ou la saisie du texte"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.05.01.03-01",
+									"legacyId": "TC-P10-029",
+									"title": "Tester Pinceau (B), Gomme (E), Correcteur (J) et Densité (O) sur Groupe vectoriel, Graphique et Texte + Ctrl+Z",
+									"requirementIds": ["REQ-10.05.01.03"],
+									"type": "undo-redo",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un document contenant un groupe vectoriel, un graphique dynamique et un calque texte vivant."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Sélectionner le groupe vectoriel et tracer un trait avec le Pinceau (B), puis appuyer sur Ctrl+Z.",
+											"expected": "Un message clair signale la rastérisation (ou peint sur un calque séparé) ; après Ctrl+Z, l'arbre dépliable (▸) et toutes les courbes du groupe sont 100 % restaurés."
+										},
+										{
+											"step": 2,
+											"action": "Répéter l'opération avec le Correcteur localisé (J) sur le graphique dynamique, puis appuyer sur Ctrl+Z.",
+											"expected": "Après Ctrl+Z, le graphique est intact et son tableau de données reste ouvrable et modifiable."
+										},
+										{
+											"step": 3,
+											"action": "Répéter avec la Gomme pixel (E) sur le calque texte vivant, puis appuyer sur Ctrl+Z.",
+											"expected": "Après Ctrl+Z, double-cliquer le texte ouvre toujours l'édition de texte vivante."
+										}
+									],
+									"expectedResult": "Aucune retouche pixel accidentelle ne peut corrompre ou faire perdre définitivement un calque vectoriel, graphique ou texte.",
+									"testData": [
+										"Variante à vérifier : Tester la Gomme en mode Masque (E → Masque) sur un groupe vectoriel : doit ajouter un masque non destructif SANS rastériser le groupe."
+									],
+									"tags": ["cross-workflow", "rasterize-safety", "undo-redo", "tool-matrix", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/cross-workflow-tracks.test.ts"]
+						},
+						{
+							"id": "FT-10.05.01.04",
+							"legacyId": "FT-10.5.1.4",
+							"title": "Outil Lumière 3D (K) sur un document sans cartes 3D ou sans éclairage activé",
+							"summary": "Cliquer sur la toile avec l'outil Lumière 3D ne doit jamais rester un clic mort : il place ou sélectionne une lampe, ou guide clairement vers l'activation de l'éclairage.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/components/studio/viewport/viewportPointerDown.ts",
+								"src/components/studio/options/TextLightOptions.tsx",
+								"src/components/studio/ToolRail.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.05.01.04",
+									"legacyId": "BES-P10-030",
+									"asA": "utilisateur, si je sélectionne l'ampoule Lumière 3D (K) et clique sur mon image",
+									"iWant": "voir un résultat immédiat (une lampe qui apparaît ou une aide claire) au lieu d'un outil qui ne réagit pas",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "ux-erreur",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.05.01.04-01",
+									"given": "un document neuf contenant une simple photo ou forme, sans éclairage 3D activé au préalable",
+									"when": "sélectionner l'outil Lumière 3D (K) dans la barre d'outils",
+									"then": "sur un document sans lampe visible ou éclairage éteint, cliquer la toile avec K active/place une lampe à l'endroit cliqué ou affiche un message guidé immédiat"
+								},
+								{
+									"id": "AC-10.05.01.04-02",
+									"given": "un document neuf contenant une simple photo ou forme, sans éclairage 3D activé au préalable",
+									"when": "sélectionner l'outil Lumière 3D (K) dans la barre d'outils",
+									"then": "aucun clic silencieux sans retour visuel"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.05.01.04-01",
+									"legacyId": "TC-P10-030",
+									"title": "Cliquer la toile avec Lumière 3D (K) sur un nouveau document vierge ou une photo simple sans cartes 3D",
+									"requirementIds": ["REQ-10.05.01.04"],
+									"type": "error",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un document neuf contenant une simple photo ou forme, sans éclairage 3D activé au préalable."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Sélectionner l'outil Lumière 3D (K) dans la barre d'outils.",
+											"expected": "Le panneau Éclairage s'affiche à droite et la barre d'options présente les contrôles de lampe."
+										},
+										{
+											"step": 2,
+											"action": "Cliquer directement au centre de la toile.",
+											"expected": "Un comportement clair se produit : soit une lampe est ajoutée/activée à l'endroit cliqué avec son repère déplaçable, soit une notification explicite indique comment activer l'éclairage ou générer les cartes de relief."
+										}
+									],
+									"expectedResult": "L'outil Lumière 3D réagit de manière intelligible sur tout type de document.",
+									"testData": [
+										"Variante à vérifier : Tester ensuite le glisser d'une lampe existante + Maj+Glisser pour sa hauteur Z."
+									],
+									"tags": ["cross-workflow", "light-tool", "no-dead-click", "tool-matrix", "p1"]
+								}
+							]
+						},
+						{
+							"id": "FT-10.05.01.05",
+							"legacyId": "FT-10.5.1.5",
+							"title": "Outils vectoriels/typo (A, Largeur, Filet, Perspective, Entrelacer, Retouche lettre) sur un calque Photo",
+							"summary": "Cliquer un calque photo avec un outil réservé aux vecteurs ou au texte donne un retour explicite et utile, sans erreur console ni clic muet.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["testeur-qualite"],
+							"sourceFiles": [
+								"src/components/studio/viewport/viewportPointerDown.ts",
+								"src/components/studio/options/VectorToolOptions.tsx",
+								"src/components/studio/options/TextLightOptions.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.05.01.05",
+									"legacyId": "BES-P10-031",
+									"asA": "utilisateur, si j'essaie d'utiliser un outil vectoriel ou typographique sur une photo",
+									"iWant": "comprendre en une seconde pourquoi il ne s'applique pas (ou qu'il sélectionne un calque compatible sous le curseur) plutôt que de croire que le logiciel est cassé",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "ux-erreur",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.05.01.05-01",
+									"given": "un document contenant uniquement un calque photo (aucun calque vectoriel ni texte)",
+									"when": "l'utilisateur exécute « Outils vectoriels/typo (A, Largeur, Filet, Perspective, Entrelacer, Retouche lettre) sur un calque Photo »",
+									"then": "aucun des outils A, Largeur, Filet, Concepteur de Formes, Entrelacer, Grille de Perspective ou Retouche lettre ne provoque de clic totalement muet sur une photo seule"
+								},
+								{
+									"id": "AC-10.05.01.05-02",
+									"given": "un document contenant uniquement un calque photo (aucun calque vectoriel ni texte)",
+									"when": "l'utilisateur exécute « Outils vectoriels/typo (A, Largeur, Filet, Perspective, Entrelacer, Retouche lettre) sur un calque Photo »",
+									"then": "aucune erreur JavaScript et aucune modification indésirable de la photo"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.05.01.05-01",
+									"legacyId": "TC-P10-031",
+									"title": "Test de réponse claire des 7 outils vectoriels/typo cliqués sur une photo seule",
+									"requirementIds": ["REQ-10.05.01.05"],
+									"type": "error",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un document contenant uniquement un calque photo (aucun calque vectoriel ni texte)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Activer tour à tour Sélection directe (A), Largeur (Shift+W), Filet (Shift+U), Peinture dynamique (Shift+K), Entrelacer, Grille de perspective (Shift+P) et Retouche lettre (Shift+T).",
+											"expected": "Pour chaque outil, la barre d'options affiche un libellé clair ou un état explicite."
+										},
+										{
+											"step": 2,
+											"action": "Cliquer au centre de la photo avec chacun de ces outils.",
+											"expected": "Chaque outil informe clairement l'utilisateur qu'un tracé vectoriel ou texte est attendu (aucun clic mort silencieux, aucune altération de la photo, zéro erreur)."
+										}
+									],
+									"expectedResult": "Chaque outil spécialisé communique honnêtement son contexte d'usage sur un calque incompatible.",
+									"testData": [
+										"Variante à vérifier : Si le calque photo possède un Masque vectoriel actif, Sélection directe (A) DOIT éditer les courbes de ce masque."
+									],
+									"tags": ["cross-workflow", "tool-matrix", "feedback", "p1"]
+								}
+							]
+						},
+						{
+							"id": "FT-10.05.01.06",
+							"legacyId": "FT-10.5.1.6",
+							"title": "Raccourcis Maj + Lettre & Rail Adaptatif (Auto / Photo / Vecteur) sans collision ni libellé trompeur",
+							"summary": "Chaque raccourci affiché dans les menus déroulants et infobulles d'outils correspond exactement à l'outil réellement activé au clavier, sans conflit caché entre cycle de variante et outil vectoriel.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/toolRegistry.ts",
+								"src/components/studio/toolVariants.ts",
+								"src/components/studio/ToolRail.tsx",
+								"src/components/studio/StudioRoot.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.05.01.06",
+									"legacyId": "BES-P10-032",
+									"asA": "utilisateur habitué aux raccourcis clavier",
+									"iWant": "que presser Maj+M, Maj+W, Maj+O, Maj+P ou Maj+G déclenche exactement ce qui est annoncé dans le menu de l'outil,",
+									"soThat": "travailler sans surprise ni raccourci mort",
+									"businessValue": "elevee",
+									"category": "ergonomie",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.05.01.06-01",
+									"given": "un document contenant un calque photo et une forme vectorielle dans Composer",
+									"when": "l'utilisateur exécute « Raccourcis Maj + Lettre & Rail Adaptatif (Auto / Photo / Vecteur) sans collision ni libellé trompeur »",
+									"then": "chaque raccourci imprimé à droite d'une entrée dans les menus clic droit de la barre d'outils active bien cette entrée exacte"
+								},
+								{
+									"id": "AC-10.05.01.06-02",
+									"given": "un document contenant un calque photo et une forme vectorielle dans Composer",
+									"when": "l'utilisateur exécute « Raccourcis Maj + Lettre & Rail Adaptatif (Auto / Photo / Vecteur) sans collision ni libellé trompeur »",
+									"then": "basculer le sélecteur Auto / Photo / Vecteur en haut du rail met à jour de façon cohérente les icônes et les raccourcis simples (M, W, J, O, K)"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.05.01.06-01",
+									"legacyId": "TC-P10-032",
+									"title": "Audit des raccourcis Maj+Lettre et des mentions de menu clic droit en modes Auto, Photo et Vecteur",
+									"requirementIds": ["REQ-10.05.01.06"],
+									"type": "ux-a11y",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un document contenant un calque photo et une forme vectorielle dans Composer."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "En mode Auto avec la photo sélectionnée, ouvrir par clic droit les menus des outils Sélection (M), Sélection intelligente (W), Correcteur (J), Densité (O) et Plume (P), noter les raccourcis affichés et les tester au clavier.",
+											"expected": "Chaque raccourci affiché dans le menu (ex. Maj+P, Maj+O, Maj+W, Maj+M) correspond fidèlement à l'action déclenchée au clavier, sans collision ni libellé mensonger."
+										},
+										{
+											"step": 2,
+											"action": "Cliquer la forme vectorielle (le rail bascule en Vecteur) puis tester M, W, J, O, K au clavier.",
+											"expected": "Les touches simples activent exactement les icônes visibles dans le rail (Concepteur de Formes, Blend, Graphique, Largeur, Peinture dynamique)."
+										}
+									],
+									"expectedResult": "Raccourcis clavier, icônes visibles et libellés de menus sont 100 % synchronisés.",
+									"testData": [
+										"Variante à vérifier : Tester le mode de raccourcis Photoshop pur et Illustrator pur dans Réglages."
+									],
+									"tags": ["cross-workflow", "shortcuts", "adaptive-rail", "p1"]
+								}
+							],
+							"automatedTests": [
+								"src/lib/__tests__/toolrail-vector.test.ts",
+								"src/lib/__tests__/cross-workflow-tracks.test.ts"
+							]
+						},
+						{
+							"id": "FT-10.05.01.07",
+							"legacyId": "FT-10.5.1.7",
+							"title": "Clarté du Rail d'Outils en mode Image : vrais outils de toile vs commandes/dialogues",
+							"summary": "Chaque icône présente dans la barre d'outils verticale en mode Image correspond à un véritable outil interactif sur la toile ; les fenêtres de création et commandes ponctuelles sont clairement distinguées.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/toolRegistry.ts",
+								"src/components/studio/ToolRail.tsx",
+								"src/components/studio/toolVariants.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.05.01.07",
+									"legacyId": "BES-P10-033",
+									"asA": "Photographe / Utilisateur Photo",
+									"iWant": "En tant qu'utilisateur en mode Image, je ne veux pas voir la barre d'outils encombrée d'outils purement vectoriels inutilisables sur photo ni de fenêtres de réglage déguisées en outils de dessin",
+									"soThat": "obtenir un résultat fidèle et reproductible",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.05.01.07-01",
+									"given": "un document photo ouvert dans Composer avec le rail en mode Image (Photo)",
+									"when": "parcourir de haut en bas chaque icône visible dans la barre d'outils verticale et tester un clic ou glisser sur la toile",
+									"then": "en mode Photo/Image, chaque icône principale du rail vertical répond directement à un clic ou glisser sur la toile"
+								},
+								{
+									"id": "AC-10.05.01.07-02",
+									"given": "un document photo ouvert dans Composer avec le rail en mode Image (Photo)",
+									"when": "parcourir de haut en bas chaque icône visible dans la barre d'outils verticale et tester un clic ou glisser sur la toile",
+									"then": "les menus clic droit ne mélangent pas d'outils sans rapport (ex. 6 types de graphiques cachés sous le Correcteur photo) et indiquent clairement par « … » toute commande ouvrant un panneau"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.05.01.07-01",
+									"legacyId": "TC-P10-033",
+									"title": "Revue ergonomique de chaque icône et menu clic droit du rail d'outils en mode Image",
+									"requirementIds": ["REQ-10.05.01.07"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un document photo ouvert dans Composer avec le rail en mode Image (Photo)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Parcourir de haut en bas chaque icône visible dans la barre d'outils verticale et tester un clic ou glisser sur la toile.",
+											"expected": "Chaque outil affiché sur le rail en mode Image a un rôle concret sur la toile et réagit de manière cohérente."
+										},
+										{
+											"step": 2,
+											"action": "Faire un clic droit sur chaque outil pour inspecter son sous-menu.",
+											"expected": "Les sous-menus regroupent des variantes d'outils cohérentes entre elles, sans surcharge de commandes sans rapport ni de fenêtres déguisées en outils."
+										}
+									],
+									"expectedResult": "Le rail d'outils reste épuré, lisible et honnête vis-à-vis de la discipline active.",
+									"testData": [
+										"Variante à vérifier : Vérifier aussi le mode 1 colonne vs 2 colonnes et le défilement sur écran de hauteur réduite (768 px)."
+									],
+									"tags": ["cross-workflow", "tool-rail", "ux-audit", "p1"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/cross-workflow-tracks.test.ts"]
+						}
+					]
+				}
+			]
+		},
+		{
+			"id": "SM-10.06",
+			"title": "Scénarios Bout-en-Bout Multi-Disciplines, Sauvegarde & Export",
+			"description": "Tests complets reproduisant de vraies productions créatives combinant photo, vecteurs, symboles, graphiques, typographie, styles de calque, sauvegarde .ilb et export final.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-10.06.01",
+					"title": "Chaînes de Production Hybrides Complètes",
+					"kind": "tool",
+					"description": "Valide la robustesse globale d'ImageLab sur des sessions réalistes mêlant 4 à 6 domaines en continu.",
+					"sourceFiles": [
+						"src/lib/container.ts",
+						"src/lib/exportUtils.ts",
+						"src/lib/vector/svgCodec.ts",
+						"src/lib/vector/symbolEngine.ts",
+						"src/lib/webgl/layerFxRunner.ts",
+						"src/lib/artboards.ts",
+						"src/lib/vector/graphEngine.ts",
+						"src/components/studio/ExportDialog.tsx",
+						"src/store/slices/layerSlice.ts",
+						"src/lib/historyCoalesce.ts",
+						"src/lib/proceduralTimeline.ts"
+					],
+					"features": [
+						{
+							"id": "FT-10.06.01.01",
+							"legacyId": "FT-10.6.1.1",
+							"title": "E2E Affiche Hybride (Photo + Symbole retouché A + Texte sur tracé + Verre Liquide + .ilb + PNG/SVG/PDF)",
+							"summary": "Créer une affiche complète mêlant photo, symbole retouché au point près, texte courbe et carte en verre, sauvegarder en .ilb, rouvrir et exporter proprement.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/container.ts",
+								"src/lib/exportUtils.ts",
+								"src/lib/vector/svgCodec.ts",
+								"src/lib/vector/symbolEngine.ts",
+								"src/lib/webgl/layerFxRunner.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.06.01.01",
+									"legacyId": "BES-P10-034",
+									"asA": "directeur artistique",
+									"iWant": "composer une affiche mêlant photo, illustration botanique retouchée, titre courbe et effet verre, la sauvegarder, la rouvrir le lendemain intacte et livrer PNG, SVG et PDF",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.06.01.01-01",
+									"given": "une scène photo ouverte (ex. SOL ou Nocturne Bar)",
+									"when": "pulvériser un Rameau botanique, déplacer une feuille, retoucher une courbe avec A et appliquer une Ombre portée",
+									"then": "après sauvegarde .ilb puis fermeture et réouverture, tous les calques (photo, groupe retouché, texte sur tracé, Verre Liquide) sont identiques et 100 % éditables"
+								},
+								{
+									"id": "AC-10.06.01.01-02",
+									"given": "une scène photo ouverte (ex. SOL ou Nocturne Bar)",
+									"when": "pulvériser un Rameau botanique, déplacer une feuille, retoucher une courbe avec A et appliquer une Ombre portée",
+									"then": "les exports PNG, SVG et PDF reflètent fidèlement l'affiche sans élément manquant ni décalage"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.06.01.01-01",
+									"legacyId": "TC-P10-034",
+									"title": "E2E Affiche Hybride complète + Enregistrement .ilb + Réouverture + Exports PNG / SVG / PDF",
+									"requirementIds": ["REQ-10.06.01.01"],
+									"type": "e2e",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Une scène photo ouverte (ex. SOL ou Nocturne Bar)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Pulvériser un Rameau botanique, déplacer une feuille, retoucher une courbe avec A et appliquer une Ombre portée.",
+											"expected": "L'illustration botanique personnalisée se compose nettement par-dessus la photo."
+										},
+										{
+											"step": 2,
+											"action": "Ajouter un cercle avec Texte sur tracé et une carte vectorielle équipée de Verre Liquide.",
+											"expected": "Tous les éléments cohabitent en temps réel sans clignotement ni erreur."
+										},
+										{
+											"step": 3,
+											"action": "Sauvegarder le projet en .ilb, fermer le document, puis rouvrir le fichier .ilb enregistré.",
+											"expected": "Le rendu est identique au pixel près ; le groupe botanique, le texte sur tracé et les effets de calque restent modifiables."
+										},
+										{
+											"step": 4,
+											"action": "Exporter successivement en PNG, en SVG et en PDF depuis la fenêtre d'export.",
+											"expected": "Les trois fichiers s'exportent sans erreur et restituent fidèlement la composition."
+										}
+									],
+									"expectedResult": "Le cycle complet création hybride → persistance .ilb → réouverture → exports multi-formats est sans faille.",
+									"testData": [
+										"Variante à vérifier : Vérifier le poids et la validité du fichier .ilb (aucun calque perdu)."
+									],
+									"tags": ["e2e", "cross-workflow", "persistence", "export", "p0"]
+								}
+							]
+						},
+						{
+							"id": "FT-10.06.01.02",
+							"legacyId": "FT-10.6.1.2",
+							"title": "E2E Infographie Multi-Plans (2 Plans de travail + Graphique + Vectorisation + Kit de Marque + Export par lot)",
+							"summary": "Concevoir deux plans de travail cohérents mêlant graphique dynamique, icône vectorisée et symbole aux couleurs de marque, puis exporter les 2 plans en un clic.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/artboards.ts",
+								"src/lib/vector/graphEngine.ts",
+								"src/lib/vector/symbolEngine.ts",
+								"src/components/studio/ExportDialog.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.06.01.02",
+									"legacyId": "BES-P10-035",
+									"asA": "designer de marque",
+									"iWant": "préparer 2 planches côte à côte (couverture + slide données) harmonisées au Kit de Marque et les exporter ensemble en lot PNG et PDF multi-pages",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.06.01.02-01",
+									"given": "un document neuf avec une palette définie dans le Kit de Marque",
+									"when": "avec l'outil Plans de travail (Shift+O), ajouter un second plan de travail côte à côte",
+									"then": "déplacer un plan de travail avec « Déplacer le contenu » transporte proprement son graphique et ses groupes vectoriels"
+								},
+								{
+									"id": "AC-10.06.01.02-02",
+									"given": "un document neuf avec une palette définie dans le Kit de Marque",
+									"when": "avec l'outil Plans de travail (Shift+O), ajouter un second plan de travail côte à côte",
+									"then": "l'export par lot génère exactement 2 planches propres (1 fichier PNG par plan ou 1 PDF de 2 pages)"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.06.01.02-01",
+									"legacyId": "TC-P10-035",
+									"title": "E2E 2 Plans de travail + Graphique Anneau + Symbole Marque + Déplacement + Export multi-planches",
+									"requirementIds": ["REQ-10.06.01.02"],
+									"type": "e2e",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un document neuf avec une palette définie dans le Kit de Marque."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Avec l'outil Plans de travail (Shift+O), ajouter un second plan de travail côte à côte.",
+											"expected": "Deux plans numérotés s'affichent proprement sur le bureau."
+										},
+										{
+											"step": 2,
+											"action": "Sur le Plan 1, placer un Symbole synchronisé au Kit de Marque + titre ; sur le Plan 2, insérer un Graphique Anneau synchronisé au Kit de Marque.",
+											"expected": "Les deux planches partagent exactement la même identité colorimétrique."
+										},
+										{
+											"step": 3,
+											"action": "Déplacer le Plan 2 avec l'option « Déplacer le contenu » cochée, puis ouvrir Exporter → Export multi-planches (PNG / PDF).",
+											"expected": "Le graphique suit son plan de travail sans décalage et l'export produit 2 planches nettes et bien cadrées."
+										}
+									],
+									"expectedResult": "Les flux multi-plans de travail avec graphiques et symboles sont fluides jusqu'à l'export final.",
+									"testData": [
+										"Variante à vérifier : Vérifier que les éléments du Plan 1 ne débordent pas dans l'export du Plan 2."
+									],
+									"tags": ["e2e", "cross-workflow", "artboards", "graph", "export", "p1"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/vector-m2-tools.test.ts"]
+						},
+						{
+							"id": "FT-10.06.01.03",
+							"legacyId": "FT-10.6.1.3",
+							"title": "E2E Chaîne Annuler / Rétablir (Ctrl+Z / Ctrl+Shift+Z) sur 8 opérations croisées successives",
+							"summary": "Enchaîner 8 opérations hétérogènes (symbole, courbes, fusion, style de calque, perspective, peinture, recoloration, masque) puis tout rembobiner et rejouer sans erreur.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/store/slices/layerSlice.ts",
+								"src/lib/historyCoalesce.ts",
+								"src/lib/proceduralTimeline.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-10.06.01.03",
+									"legacyId": "BES-P10-036",
+									"asA": "créateur, lorsque j'enchaîne des outils photo, vectoriels, symboles et effets sur un même fichier",
+									"iWant": "pouvoir remonter toute ma chronologie avec Ctrl+Z puis la rejouer avec Ctrl+Shift+Z",
+									"soThat": "travailler sans jamais casser l'état du document",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-10.06.01.03-01",
+									"given": "un document contenant une photo de fond",
+									"when": "l'utilisateur exécute « E2E Chaîne Annuler / Rétablir (Ctrl+Z / Ctrl+Shift+Z) sur 8 opérations croisées successives »",
+									"then": "rembobiner 8 opérations mixtes ramène exactement à l'état initial sans sélection fantôme ni poignée bloquée"
+								},
+								{
+									"id": "AC-10.06.01.03-02",
+									"given": "un document contenant une photo de fond",
+									"when": "l'utilisateur exécute « E2E Chaîne Annuler / Rétablir (Ctrl+Z / Ctrl+Shift+Z) sur 8 opérations croisées successives »",
+									"then": "rétablir les 8 étapes restaure exactement le rendu final et toutes les propriétés éditables"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-10.06.01.03-01",
+									"legacyId": "TC-P10-036",
+									"title": "Rembobinage et rétablissement complet (8× Ctrl+Z puis 8× Ctrl+Shift+Z) sur une session hybride",
+									"requirementIds": ["REQ-10.06.01.03"],
+									"type": "undo-redo",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un document contenant une photo de fond."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Exécuter 8 actions différentes à la suite : (1) Pulvériser un symbole, (2) Rompre le lien, (3) Déplacer une feuille, (4) Appliquer Ombre portée, (5) Ajouter un calque texte, (6) Vectoriser le texte, (7) Projeter en perspective, (8) Peindre un coup de pinceau sur la photo.",
+											"expected": "Chaque étape apparaît proprement dans l'historique et la chronologie inférieure."
+										},
+										{
+											"step": 2,
+											"action": "Appuyer 8 fois sur Ctrl+Z en observant la toile à chaque étape.",
+											"expected": "Chaque opération s'annule dans l'ordre exact inverse sans gel, sans cadre de sélection orphelin et sans erreur."
+										},
+										{
+											"step": 3,
+											"action": "Appuyer 8 fois sur Ctrl+Shift+Z.",
+											"expected": "Toutes les 8 étapes réapparaissent à l'identique, prêtes à continuer l'édition."
+										}
+									],
+									"expectedResult": "L'historique unifié traverse toutes les frontières entre photo, vecteur, symboles, texte et effets sans faille.",
+									"testData": [
+										"Variante à vérifier : Cliquer directement sur une vignette au milieu de la chronologie inférieure pour sauter directement à l'étape 4."
+									],
+									"tags": ["e2e", "cross-workflow", "undo-redo", "timeline", "p1"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/dual-history-procedural.test.ts"]
+						}
+					]
+				}
+			]
+		}
+	]
+}

@@ -11,6 +11,7 @@ import {
 	type ContourPresetId,
 	type ContourSpec
 } from '../../../lib/layerFx/contourPresets'
+import { useTr } from '../../../lib/i18n'
 
 const W = 136
 const H = 68
@@ -24,6 +25,7 @@ export function ContourEditor({
 	value?: ContourSpec
 	onChange: (next: ContourSpec) => void
 }) {
+	const tr = useTr()
 	const spec = value ?? createContourSpec('linear')
 	const svgRef = useRef<SVGSVGElement>(null)
 	const [dragIdx, setDragIdx] = useState<number | null>(null)
@@ -56,13 +58,15 @@ export function ContourEditor({
 		onChange({ ...spec, presetId: 'custom', points: nextPts })
 	}
 
+	const displayLabel = tr(label)
+
 	return (
 		<div className="space-y-1.5">
 			<div className="flex items-center justify-between gap-2">
-				<span className="text-ink-muted shrink-0 text-[10.5px]">{label}</span>
+				<span className="text-ink-muted shrink-0 text-[10.5px]">{displayLabel}</span>
 				<div className="flex min-w-0 flex-1 items-center gap-1">
 					<select
-						aria-label={`${label} preset`}
+						aria-label={`${displayLabel} ${tr('preset')}`}
 						value={spec.presetId}
 						onChange={(e) => {
 							const id = e.target.value as ContourPresetId
@@ -72,16 +76,16 @@ export function ContourEditor({
 					>
 						{CONTOUR_PRESETS.map((p) => (
 							<option key={p.id} value={p.id}>
-								{p.label}
+								{tr(p.label)}
 							</option>
 						))}
-						{spec.presetId === 'custom' && <option value="custom">Custom</option>}
+						{spec.presetId === 'custom' && <option value="custom">{tr('Custom')}</option>}
 					</select>
 					<button
 						type="button"
 						aria-expanded={expanded}
 						onClick={() => setExpanded((v) => !v)}
-						title="Edit curve points"
+						title={tr('Edit curve points')}
 						className="border-border-subtle bg-well hover:bg-hover h-6 w-12 shrink-0 overflow-hidden rounded border p-0.5"
 					>
 						<svg viewBox={`0 0 ${W} ${H}`} className="h-full w-full">
@@ -156,14 +160,14 @@ export function ContourEditor({
 								checked={Boolean(spec.invert)}
 								onChange={(e) => onChange({ ...spec, invert: e.target.checked })}
 							/>
-							<span>Invert</span>
+							<span>{tr('Invert')}</span>
 						</label>
 						<button
 							type="button"
 							onClick={() => onChange(createContourSpec('linear'))}
 							className="text-ink-muted hover:text-ink"
 						>
-							Reset
+							{tr('Reset')}
 						</button>
 					</div>
 				</div>
@@ -171,4 +175,3 @@ export function ContourEditor({
 		</div>
 	)
 }
-

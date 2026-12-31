@@ -22,7 +22,7 @@ import {
 	X
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useT } from '../../lib/i18n'
+import { useT, useTr } from '../../lib/i18n'
 import { makeId } from '../../lib/id'
 import { buildStarterProceduralSwatches, importPatternFromFile } from '../../lib/patternLibrary'
 import { createDefaultPatternSpec, renderPatternSpecToCanvas } from '../../lib/patternMaker'
@@ -57,6 +57,7 @@ const AI_PATTERN_PRESETS = [
 ] as const
 
 export function PatternDialog() {
+	const tr = useTr()
 	const t = useT()
 	const open = useStudioStore((s) => s.patternDialogOpen)
 	const setPatternDialogOpen = useStudioStore((s) => s.setPatternDialogOpen)
@@ -474,7 +475,7 @@ export function PatternDialog() {
 						<span>{t('patternMakerTitle')}</span>
 					</h1>
 
-					<div role="tablist" aria-label="Pattern source" className="flex gap-1">
+					<div role="tablist" aria-label={tr('Pattern source')} className="flex gap-1">
 						{(
 							[
 								{ id: 'library', label: t('customPatternLib'), Icon: Layers },
@@ -490,7 +491,7 @@ export function PatternDialog() {
 								onClick={() => setTab(id)}
 								className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${
 									tab === id
-										? 'bg-accent-soft border-transparent text-accent'
+										? 'bg-accent-soft text-accent border-transparent'
 										: 'bg-surface border-border-subtle text-ink-muted hover:text-ink'
 								}`}
 							>
@@ -520,7 +521,7 @@ export function PatternDialog() {
 							{/* Motif Capture Bar */}
 							<div className="bg-surface/60 border-border-subtle space-y-1.5 rounded-md border p-2.5">
 								<span className="text-ink-muted block text-[10px] font-semibold tracking-wider uppercase">
-									Capture or Import Custom Motif
+									{tr('Capture or Import Custom Motif')}
 								</span>
 								<div className="flex flex-wrap gap-1.5">
 									<button
@@ -539,7 +540,7 @@ export function PatternDialog() {
 										className="ds-btn ds-btn-secondary h-7 px-2 text-[11px]"
 									>
 										<Scissors className="h-3.5 w-3.5" aria-hidden="true" />
-										<span>From Selection</span>
+										<span>{tr('From Selection')}</span>
 									</button>
 									<button
 										type="button"
@@ -547,7 +548,7 @@ export function PatternDialog() {
 										className="ds-btn ds-btn-secondary h-7 px-2 text-[11px]"
 									>
 										<ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
-										<span>From Canvas</span>
+										<span>{tr('From Canvas')}</span>
 									</button>
 									<button
 										type="button"
@@ -555,7 +556,7 @@ export function PatternDialog() {
 										className="ds-btn ds-btn-secondary h-7 px-2 text-[11px]"
 									>
 										<Upload className="h-3.5 w-3.5" aria-hidden="true" />
-										<span>Import…</span>
+										<span>{tr('Import…')}</span>
 									</button>
 									<input
 										ref={fileInputRef}
@@ -574,7 +575,10 @@ export function PatternDialog() {
 							<div className="space-y-1.5">
 								<div className="flex items-center justify-between text-[11px]">
 									<span className="text-ink-muted font-medium">
-										Saved ({customPatterns.length}) & Atelier Starters ({starterSwatches.length})
+										{tr('Saved (')}
+										{customPatterns.length}
+										{tr(') & Atelier Starters (')}
+										{starterSwatches.length})
 									</span>
 									<span className="text-ink-muted truncate">{activeTileName}</span>
 								</div>
@@ -637,7 +641,7 @@ export function PatternDialog() {
 						<div className="space-y-3">
 							<div className="bg-surface/60 border-border-subtle flex items-center justify-between rounded-md border px-2.5 py-2 text-[11px]">
 								<span className="text-ink-muted">
-									Live vector motif generated via <strong>blob-creator</strong>
+									{tr('Live vector motif generated via')} <strong>{tr('blob-creator')}</strong>
 								</span>
 								<button
 									type="button"
@@ -645,7 +649,7 @@ export function PatternDialog() {
 									className="ds-btn ds-btn-secondary h-6 px-2 text-[10.5px]"
 								>
 									<Save className="h-3 w-3" aria-hidden="true" />
-									<span>Save Motif</span>
+									<span>{tr('Save Motif')}</span>
 								</button>
 							</div>
 							<ProceduralControls
@@ -669,14 +673,16 @@ export function PatternDialog() {
 						<div className="space-y-3 text-xs">
 							<div className="space-y-1.5">
 								<label htmlFor="ai-pattern-prompt" className="text-ink-muted block font-medium">
-									Seamless Material / Pattern Prompt (Nano Banana 3)
+									{tr('Seamless Material / Pattern Prompt (Nano Banana 3)')}
 								</label>
 								<textarea
 									id="ai-pattern-prompt"
 									rows={3}
 									value={aiPrompt}
 									onChange={(e) => setAiPrompt(e.target.value)}
-									placeholder="Describe a seamless top-down textile, wallpaper, ceramic, or stone texture…"
+									placeholder={tr(
+										'Describe a seamless top-down textile, wallpaper, ceramic, or stone texture…'
+									)}
 									className="bg-surface border-border-subtle focus:border-border-strong w-full resize-none rounded-md border p-2 text-xs outline-none"
 								/>
 								<div className="flex flex-wrap gap-1">
@@ -695,7 +701,7 @@ export function PatternDialog() {
 
 							<div className="bg-surface/60 border-border-subtle space-y-2 rounded-md border p-2.5 text-[11px]">
 								<div className="flex items-center justify-between gap-2">
-									<span className="text-ink-muted font-medium">Tile Resolution</span>
+									<span className="text-ink-muted font-medium">{tr('Tile Resolution')}</span>
 									<div className="flex gap-1">
 										{(['1K', '2K'] as const).map((tier) => (
 											<button
@@ -704,7 +710,7 @@ export function PatternDialog() {
 												onClick={() => setAiResolution(tier)}
 												className={`rounded border px-2.5 py-0.5 text-[10.5px] font-medium ${
 													aiResolution === tier
-														? 'bg-accent-soft border-transparent text-accent'
+														? 'bg-accent-soft text-accent border-transparent'
 														: 'bg-panel border-border-subtle hover:bg-hover'
 												}`}
 											>
@@ -716,7 +722,7 @@ export function PatternDialog() {
 
 								<label className="flex cursor-pointer items-center justify-between gap-2">
 									<span className="text-ink-muted">
-										Auto 50% Cross-Seam Inpaint Heal (recommended)
+										{tr('Auto 50% Cross-Seam Inpaint Heal (recommended)')}
 									</span>
 									<input
 										type="checkbox"
@@ -728,7 +734,9 @@ export function PatternDialog() {
 								</label>
 
 								<label className="flex cursor-pointer items-center justify-between gap-2">
-									<span className="text-ink-muted">Transparent Isolated Motif (RGBA PNG)</span>
+									<span className="text-ink-muted">
+										{tr('Transparent Isolated Motif (RGBA PNG)')}
+									</span>
 									<input
 										type="checkbox"
 										checked={aiTransparent}
@@ -738,7 +746,9 @@ export function PatternDialog() {
 								</label>
 
 								<label className="flex cursor-pointer items-center justify-between gap-2">
-									<span className="text-ink-muted">Use Active Layer as Style Reference</span>
+									<span className="text-ink-muted">
+										{tr('Use Active Layer as Style Reference')}
+									</span>
 									<input
 										type="checkbox"
 										disabled={!selectedLayer?.srcDataUrl}
@@ -757,7 +767,7 @@ export function PatternDialog() {
 
 							<div className="flex flex-wrap items-center justify-between gap-2">
 								<span className="text-ink-muted font-mono-num text-[11px]">
-									Est. cost: <strong>{formatUsd(estCost)}</strong>
+									{tr('Est. cost:')} <strong>{formatUsd(estCost)}</strong>
 								</span>
 								<div className="flex flex-wrap gap-1.5">
 									<button
@@ -767,7 +777,7 @@ export function PatternDialog() {
 										className="ds-btn ds-btn-secondary h-8 px-2.5 text-[11px]"
 									>
 										<Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
-										<span>Heal Selected Seams</span>
+										<span>{tr('Heal Selected Seams')}</span>
 									</button>
 									<button
 										type="button"
@@ -780,7 +790,7 @@ export function PatternDialog() {
 										) : (
 											<Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
 										)}
-										<span>{aiBusyLabel ?? 'Forge Seamless Tile'}</span>
+										<span>{aiBusyLabel ?? tr('Forge Seamless Tile')}</span>
 									</button>
 								</div>
 							</div>
@@ -798,12 +808,12 @@ export function PatternDialog() {
 								onClick={() => setSeamCheck((v) => !v)}
 								className={`flex items-center gap-1 rounded border px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
 									seamCheck
-										? 'bg-accent-soft border-transparent text-accent'
+										? 'bg-accent-soft text-accent border-transparent'
 										: 'bg-surface border-border-subtle text-ink-muted hover:text-ink'
 								}`}
 							>
 								<Crosshair className="h-3 w-3" aria-hidden="true" />
-								<span>50% Seam Check</span>
+								<span>{tr('50% Seam Check')}</span>
 							</button>
 
 							<div className="flex items-center gap-1">
@@ -850,29 +860,33 @@ export function PatternDialog() {
 						className="ds-btn ds-btn-secondary h-8 px-3 text-xs disabled:opacity-40"
 					>
 						<PaintBucket className="h-3.5 w-3.5" aria-hidden="true" />
-						<span>Use as Shape Fill</span>
+						<span>{tr('Use as Shape Fill')}</span>
 					</button>
 					{canProceduralRelight && (
 						<button
 							type="button"
-							title="Insert live pattern layer + synthesize $0 instant 3D Normals & Depth maps from blob-creator heightmap"
+							title={tr(
+								'Insert live pattern layer + synthesize $0 instant 3D Normals & Depth maps from blob-creator heightmap'
+							)}
 							onClick={() => void handleInsertAndProceduralRelight()}
 							className="ds-btn ds-btn-secondary h-8 px-3 text-xs"
 						>
 							<Sparkles className="text-accent h-3.5 w-3.5" aria-hidden="true" />
-							<span>Insert + $0 3D Relight</span>
+							<span>{tr('Insert + $0 3D Relight')}</span>
 						</button>
 					)}
 					{hasApiKey && canHealRaster && (
 						<button
 							type="button"
 							disabled={Boolean(aiBusyLabel)}
-							title="Insert pattern layer and generate 3D Normals + Depth maps for live relighting"
+							title={tr(
+								'Insert pattern layer and generate 3D Normals + Depth maps for live relighting'
+							)}
 							onClick={() => void handleInsertAndRelight()}
 							className="ds-btn ds-btn-secondary h-8 px-3 text-xs disabled:opacity-40"
 						>
 							<Sparkles className="text-accent h-3.5 w-3.5" aria-hidden="true" />
-							<span>Insert + 3D Relight Maps</span>
+							<span>{tr('Insert + 3D Relight Maps')}</span>
 						</button>
 					)}
 				</div>

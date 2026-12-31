@@ -4,7 +4,13 @@
 // with split drag handles, horizontal width resizing, and collapse-to-34px-icon-rail flyouts.
 
 import { ChevronsLeft, ChevronsRight, Maximize2, X } from 'lucide-react'
-import { Fragment, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
+import {
+	Fragment,
+	useEffect,
+	useRef,
+	useState,
+	type PointerEvent as ReactPointerEvent
+} from 'react'
 import {
 	DOCK_ICON_RAIL_WIDTH,
 	DOCK_MIN_WIDTH,
@@ -19,8 +25,10 @@ import { useStudioStore } from '../../../store/studioStore'
 import { useDockDrag } from './dockDragContext'
 import { DockGroupView } from './DockGroupView'
 import { DockPanelBody, DockPanelIcon, getDockPanelLabel } from './DockPanelContent'
+import { useTr } from '../../../lib/i18n'
 
 export function DockColumnView({ side }: { side: DockSide }) {
+	const tr = useTr()
 	const locale = useStudioStore((s) => s.settings.locale)
 	const dockLayout = useStudioStore((s) => s.dockLayout)
 	const setDockColumnMode = useStudioStore((s) => s.setDockColumnMode)
@@ -31,6 +39,7 @@ export function DockColumnView({ side }: { side: DockSide }) {
 
 	const colRef = useRef<HTMLElement>(null)
 	const flyoutRef = useRef<HTMLDivElement>(null)
+	const [resizingCol, setResizingCol] = useState(false)
 
 	const col = dockLayout[side]
 	const hidden =
@@ -69,6 +78,7 @@ export function DockColumnView({ side }: { side: DockSide }) {
 		let collapsedInDrag = fromIconsRail
 		const prevCursor = document.body.style.cursor
 		document.body.style.cursor = 'col-resize'
+		setResizingCol(true)
 
 		const onMove = (ev: PointerEvent) => {
 			const rawWidth = startWidth + (ev.clientX - startX) * sign
@@ -91,6 +101,7 @@ export function DockColumnView({ side }: { side: DockSide }) {
 		}
 		const onUp = () => {
 			document.body.style.cursor = prevCursor
+			setResizingCol(false)
 			window.removeEventListener('pointermove', onMove)
 			window.removeEventListener('pointerup', onUp)
 			window.removeEventListener('pointercancel', onUp)
@@ -110,15 +121,15 @@ export function DockColumnView({ side }: { side: DockSide }) {
 			<aside
 				ref={colRef}
 				data-dock-rail={side}
-				aria-label={side === 'left' ? 'Left dock icon rail' : 'Right dock icon rail'}
+				aria-label={side === 'left' ? tr('Left dock icon rail') : tr('Right dock icon rail')}
 				style={{ width: DOCK_ICON_RAIL_WIDTH }}
-				className="floating-panel relative flex shrink-0 flex-col items-center gap-1 py-1.5 select-none"
+				className="ds-dock-panel relative flex shrink-0 flex-col items-center gap-1 py-1.5 select-none"
 			>
 				{/* Expand Back to Full Column */}
 				<button
 					type="button"
-					title="Expand dock"
-					aria-label="Expand dock"
+					title={tr('Expand dock')}
+					aria-label={tr('Expand dock')}
 					onClick={() => setDockColumnMode(side, 'expanded')}
 					className="hover:bg-hover text-ink-muted hover:text-ink mb-0.5 flex h-6 w-6 items-center justify-center rounded"
 				>
@@ -180,8 +191,8 @@ export function DockColumnView({ side }: { side: DockSide }) {
 							<div className="flex items-center gap-0.5">
 								<button
 									type="button"
-									title="Expand full dock"
-									aria-label="Expand full dock"
+									title={tr('Expand full dock')}
+									aria-label={tr('Expand full dock')}
 									onClick={() => setDockColumnMode(side, 'expanded')}
 									className="hover:bg-hover text-ink-muted hover:text-ink rounded p-0.5"
 								>
@@ -189,8 +200,8 @@ export function DockColumnView({ side }: { side: DockSide }) {
 								</button>
 								<button
 									type="button"
-									title="Close flyout"
-									aria-label="Close flyout"
+									title={tr('Close flyout')}
+									aria-label={tr('Close flyout')}
 									onClick={() => toggleDockIconFlyout(side, validFlyout)}
 									className="hover:bg-hover text-ink-muted hover:text-ink rounded p-0.5"
 								>
@@ -204,17 +215,26 @@ export function DockColumnView({ side }: { side: DockSide }) {
 					</div>
 				)}
 
-				{/* Inward Edge Drag-to-Expand Handle */}
+				{/* Gutter Drag-to-Expand Handle (lives cleanly in the 8px gap between rail & viewport) */}
 				<div
 					role="separator"
 					aria-orientation="vertical"
-					aria-label={side === 'left' ? 'Drag to expand left dock' : 'Drag to expand right dock'}
-					title="Drag outward to expand dock"
+					aria-label={
+						side === 'left' ? tr('Drag to expand left dock') : tr('Drag to expand right dock')
+					}
+					title={tr('Drag outward to expand dock')}
 					onPointerDown={(e) => startColumnResize(e, true)}
-					className={`hover:bg-accent/55 absolute top-0 bottom-0 z-20 w-[5px] cursor-col-resize transition-colors ${
-						side === 'left' ? 'right-0' : 'left-0'
+					className={`group/colresize absolute top-0 bottom-0 z-20 flex w-2 cursor-col-resize items-stretch justify-center ${
+						side === 'left' ? '-right-2' : '-left-2'
 					}`}
-				/>
+				>
+					<span
+						aria-hidden="true"
+						className={`my-1 w-[2px] rounded-full transition-colors ${
+							resizingCol ? 'bg-accent/80' : 'group-hover/colresize:bg-accent/65 bg-transparent'
+						}`}
+					/>
+				</div>
 			</aside>
 		)
 	}
@@ -243,52 +263,61 @@ export function DockColumnView({ side }: { side: DockSide }) {
 	}
 
 	return (
-		<aside
-			ref={colRef}
-			data-dock-column={side}
-			aria-label={side === 'left' ? 'Left studio dock' : 'Right studio dock'}
-			style={{ width: col.width }}
-			className="floating-panel relative flex shrink-0 flex-col overflow-hidden select-none"
-		>
-			{/* Vertically Stacked Tab Groups (collapse-to-icons control lives cleanly in the first group's tab bar) */}
-			<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-				{col.groups.map((grp, idx) => (
-					<Fragment key={grp.id}>
-						{idx > 0 && (
-							<div
-								role="separator"
-								aria-orientation="horizontal"
-								aria-label="Resize panel split"
-								onPointerDown={(e) => startSplitResize(idx - 1, e)}
-								className="bg-well/90 hover:bg-accent/55 group/split flex h-[5px] shrink-0 cursor-row-resize items-center justify-center transition-colors"
-							>
-								<span
-									className="bg-border-strong group-hover/split:bg-accent h-[2px] w-7 rounded-full opacity-55 transition-opacity group-hover/split:opacity-100"
-									aria-hidden="true"
-								/>
-							</div>
-						)}
-						<DockGroupView
-							side={side}
-							group={grp}
-							isFirstGroup={idx === 0}
-							style={grp.collapsed ? undefined : { flexGrow: grp.heightWeight, flexBasis: 0 }}
-						/>
-					</Fragment>
-				))}
-			</div>
+		<div className="relative flex shrink-0 items-stretch">
+			<aside
+				ref={colRef}
+				data-dock-column={side}
+				aria-label={side === 'left' ? tr('Left studio dock') : tr('Right studio dock')}
+				style={{ width: col.width }}
+				className="ds-dock-panel relative flex shrink-0 flex-col overflow-hidden select-none"
+			>
+				{/* Vertically Stacked Tab Groups (collapse-to-icons control lives cleanly in the first group's tab bar) */}
+				<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+					{col.groups.map((grp, idx) => (
+						<Fragment key={grp.id}>
+							{idx > 0 && (
+								<div
+									role="separator"
+									aria-orientation="horizontal"
+									aria-label={tr('Resize panel split')}
+									onPointerDown={(e) => startSplitResize(idx - 1, e)}
+									className="bg-well/90 hover:bg-accent/55 group/split flex h-[5px] shrink-0 cursor-row-resize items-center justify-center transition-colors"
+								>
+									<span
+										className="bg-border-strong group-hover/split:bg-accent h-[2px] w-7 rounded-full opacity-55 transition-opacity group-hover/split:opacity-100"
+										aria-hidden="true"
+									/>
+								</div>
+							)}
+							<DockGroupView
+								side={side}
+								group={grp}
+								isFirstGroup={idx === 0}
+								style={grp.collapsed ? undefined : { flexGrow: grp.heightWeight, flexBasis: 0 }}
+							/>
+						</Fragment>
+					))}
+				</div>
+			</aside>
 
-			{/* Inward Edge Horizontal Resize Handle (drag past edge to collapse to icon rail) */}
+			{/* Gutter Horizontal Resize Handle (sits in the 8px gap between dock & viewport, never overlapping scrollbars) */}
 			<div
 				role="separator"
 				aria-orientation="vertical"
-				aria-label={side === 'left' ? 'Resize left dock' : 'Resize right dock'}
-				title="Drag to resize · drag past edge to collapse"
+				aria-label={side === 'left' ? tr('Resize left dock') : tr('Resize right dock')}
+				title={tr('Drag to resize · drag past edge to collapse')}
 				onPointerDown={(e) => startColumnResize(e, false)}
-				className={`hover:bg-accent/55 absolute top-0 bottom-0 z-20 w-[5px] cursor-col-resize transition-colors ${
-					side === 'left' ? 'right-0' : 'left-0'
+				className={`group/colresize absolute top-0 bottom-0 z-20 flex w-2 cursor-col-resize items-stretch justify-center ${
+					side === 'left' ? '-right-2' : '-left-2'
 				}`}
-			/>
-		</aside>
+			>
+				<span
+					aria-hidden="true"
+					className={`my-1 w-[2px] rounded-full transition-colors ${
+						resizingCol ? 'bg-accent/80' : 'group-hover/colresize:bg-accent/65 bg-transparent'
+					}`}
+				/>
+			</div>
+		</div>
 	)
 }

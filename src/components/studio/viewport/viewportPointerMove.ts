@@ -1,4 +1,11 @@
 import type React from 'react'
+import {
+	computeTableDimensions,
+	resizeFramePreservingContent,
+	resizeTableColumn,
+	resizeTableRow
+} from '../../../lib/editorial'
+import { hitTestTableDivider } from './editorialOverlay'
 import { useBrushLibraryStore } from '../../../lib/brush/brushLibraryStore'
 import {
 	getActiveBrushTether,
@@ -15,7 +22,14 @@ import {
 	filterLCornerPixelPerfect,
 	stampPixelBrush
 } from '../../../lib/pixelPipeline'
-import { applyCloneStampDab, applySpotHealDab, applyToneBrushDab } from '../../../lib/retouchEngine'
+import {
+	applyCloneStampDabRect,
+	applyHealingBrushDab,
+	applySpotHealDabRect,
+	applyToneBrushDabRect,
+	mergeDirtyRect,
+	type RetouchDirtyRect
+} from '../../../lib/retouchEngine'
 import { buildRasterSelectionFromAlpha } from '../../../lib/selectionMask'
 import { normalizeSelectionRect, snapSegmentAngle45 } from '../../../lib/selectionOps'
 import { decodeSmartObjectInWorker } from '../../../lib/smartSelect/neuralClient'
@@ -24,30 +38,39 @@ import {
 	applyAnchorHandleDrag,
 	bendCubicSegment,
 	collectVisibleHandleNodeIds,
-	convertShapeSpecToPath,
 	hitTestVectorPath
 } from '../../../lib/vectorPath'
 import { buildVectorShapeSvgDataUrl } from '../../../lib/vectorShapes'
 import {
 	applyCornerRadiiToPath,
+	artToTargetLocal,
+	buildEditableTargetAppearancePatch,
+	buildEditableTargetCornerRadiiPatch,
+	buildEditableTargetFillPaintPatch,
+	buildEditableTargetMeshPatch,
+	buildEditableTargetPathPatch,
 	computeCornerWidgets,
 	computeDraggedCornerRadius,
+	detachLiveContainerLink,
 	ensureShapeSpecAppearance,
 	evaluateWidthAtT,
 	hitTestArrangementCell,
 	hitTestIntertwineCrossing,
 	hitTestLivePaintFace,
+	hitToleranceForTarget,
 	invertMatrix,
 	isVectorCapableLayer,
 	moveMeshVertex,
 	moveMeshVertexTangent,
 	projectPointOntoPath,
 	reframeVectorSceneLayer,
+	resolveActiveEditableVectorTarget,
 	resolveLayerVectorScene,
 	sceneToArtboardMatrix,
 	snapArtPointToPerspectiveGrid,
 	snapVectorArtPoint,
 	syncShapeSpecFromAppearance,
+	targetLocalToArt,
 	translateVectorNodeByArtDelta,
 	updateCornerRadiusList,
 	upsertWidthStop
@@ -133,10 +156,14 @@ export function handleViewportPointerMove(
 		pixelPencilSize,
 		pixelPerfectMode,
 		pixelMirrorX,
-		healMode,
+		retouchSampleMode,
+		retouchBlendMode,
+		healDiffusion,
+		cloneTransform,
 		toneBrushMode,
 		toneBrushRange,
 		toneBrushStrength,
+		toneProtectTones,
 		spongeSaturate,
 		setCursorPos,
 		setSmartSelectOptions,
@@ -199,6 +226,7 @@ export function handleViewportPointerMove(
 			activeTool === 'eraser' ||
 			activeTool === 'pixel-pencil' ||
 			activeTool === 'heal' ||
+			activeTool === 'clone' ||
 			activeTool === 'tone-brush'
 		if (!isPaintingHover && isLightsVisible(useStudioStore.getState(), activeDoc)) {
 			for (const l of activeDoc.relight.lights) {
@@ -213,6 +241,7 @@ export function handleViewportPointerMove(
 		}
 
 		d.hoverGuideAxis = null
+		d.hoverTableDivider = null
 		if (activeTool === 'select') {
 			for (const g of activeDoc.guides ?? []) {
 				const sp =
@@ -223,6 +252,13 @@ export function handleViewportPointerMove(
 				if (dist <= 5) {
 					d.hoverGuideAxis = g.axis
 					break
+				}
+			}
+			const selTbl = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId)
+			if (selTbl?.tableSpec && !selTbl.locked) {
+				const divHit = hitTestTableDivider(selTbl, sx, sy, camRef.current)
+				if (divHit) {
+					d.hoverTableDivider = { layerId: selTbl.id, ...divHit }
 				}
 			}
 		}
@@ -351,22 +387,32 @@ export function handleViewportPointerMove(
 			d.hudText = null
 		}
 		if (isWidthActive) {
-			const vecSel = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId)
-			if (vecSel?.shapeSpec && !vecSel.locked) {
-				const wPath = vecSel.shapeSpec.path ?? convertShapeSpecToPath(vecSel.shapeSpec)
-				const { lx, ly } = artToLayerPx(vecSel, ax, ay)
-				const proj = projectPointOntoPath(wPath, lx, ly)
-				const tol = Math.max(18, 28 / Math.max(0.25, camRef.current.zoom))
+			const wTarget = resolveActiveEditableVectorTarget(
+				activeDoc,
+				__store.selectedVectorTargets,
+				__store.vectorIsolation
+			)
+			if (wTarget && !wTarget.layer.locked) {
+				const { lx, ly } = artToTargetLocal(wTarget, ax, ay)
+				const proj = projectPointOntoPath(wTarget.path, lx, ly)
+				const tol = hitToleranceForTarget(wTarget, camRef.current.zoom, 24)
 				if (proj && proj.dist <= tol) {
-					const app = ensureShapeSpecAppearance(vecSel.shapeSpec)
-					const s0 = app.strokes[0]
-					const bw = Math.max(2, s0?.width ?? vecSel.shapeSpec.strokeWidth ?? 6)
+					const s0 = wTarget.appearance.strokes[0]
+					const bw = Math.max(2, s0?.width ?? wTarget.layer.shapeSpec?.strokeWidth ?? 6)
 					const w = evaluateWidthAtT(proj.t, bw, s0?.widthProfile)
-					const cArt = layerPxToArt(vecSel, proj.x, proj.y)
-					const lArt = layerPxToArt(vecSel, proj.x + proj.nx * w.left, proj.y + proj.ny * w.left)
-					const rArt = layerPxToArt(vecSel, proj.x - proj.nx * w.right, proj.y - proj.ny * w.right)
+					const cArt = targetLocalToArt(wTarget, proj.x, proj.y)
+					const lArt = targetLocalToArt(
+						wTarget,
+						proj.x + proj.nx * w.left,
+						proj.y + proj.ny * w.left
+					)
+					const rArt = targetLocalToArt(
+						wTarget,
+						proj.x - proj.nx * w.right,
+						proj.y - proj.ny * w.right
+					)
 					d.widthToolHover = {
-						layerId: vecSel.id,
+						layerId: wTarget.layer.id,
 						t: proj.t,
 						ax: cArt.ax,
 						ay: cArt.ay,
@@ -417,43 +463,72 @@ export function handleViewportPointerMove(
 						d.vectorSegmentHover = { ax: art.ax, ay: art.ay, kind: 'segment' }
 					}
 				}
-			} else if (vecSel && vecSel.kind === 'svg' && vecSel.shapeSpec && !vecSel.locked) {
-				if (activeTool === 'direct-select') {
-					const cornerBase =
-						vecSel.shapeSpec.cornerBasePath ?? convertShapeSpecToPath(vecSel.shapeSpec)
-					const widgets = computeCornerWidgets(
-						cornerBase,
-						vecSel.shapeSpec.cornerRadii,
-						selectedNodeIds,
-						16 / Math.max(0.25, camRef.current.zoom)
-					)
-					for (const wgt of widgets) {
-						const artW = layerPxToArt(vecSel, wgt.widgetX, wgt.widgetY)
-						const wsx = camRef.current.panX + artW.ax * camRef.current.zoom
-						const wsy = camRef.current.panY + artW.ay * camRef.current.zoom
-						if (Math.hypot(sx - wsx, sy - wsy) <= 9.5) {
-							d.hoverCornerWidget = {
-								layerId: vecSel.id,
-								nodeId: wgt.nodeId,
-								x: artW.ax,
-								y: artW.ay
+			} else {
+				const editHoverTarget = resolveActiveEditableVectorTarget(
+					activeDoc,
+					__store.selectedVectorTargets,
+					__store.vectorIsolation
+				)
+				if (editHoverTarget && !editHoverTarget.layer.locked) {
+					if (activeTool === 'direct-select') {
+						const cornerBase = editHoverTarget.cornerBasePath ?? editHoverTarget.path
+						const widgetInsetLocal =
+							(16 / Math.max(0.25, camRef.current.zoom)) * editHoverTarget.localUnitsPerArtPx
+						const widgets = computeCornerWidgets(
+							cornerBase,
+							editHoverTarget.cornerRadii,
+							selectedNodeIds,
+							widgetInsetLocal
+						)
+						for (const wgt of widgets) {
+							const artW = targetLocalToArt(editHoverTarget, wgt.widgetX, wgt.widgetY)
+							const wsx = camRef.current.panX + artW.ax * camRef.current.zoom
+							const wsy = camRef.current.panY + artW.ay * camRef.current.zoom
+							if (Math.hypot(sx - wsx, sy - wsy) <= 9.5) {
+								d.hoverCornerWidget = {
+									layerId: editHoverTarget.layer.id,
+									nodeId: wgt.nodeId,
+									x: artW.ax,
+									y: artW.ay
+								}
+								break
 							}
-							break
 						}
 					}
-				}
-				const basePath = vecSel.shapeSpec.path ?? convertShapeSpecToPath(vecSel.shapeSpec)
-				const { lx, ly } = artToLayerPx(vecSel, ax, ay)
-				const minScale = Math.max(
-					0.1,
-					Math.min(Math.abs(vecSel.scaleX || 1), Math.abs(vecSel.scaleY || 1))
-				)
-				const tol = 10 / Math.max(0.1, camRef.current.zoom * minScale)
-				const visHandles = collectVisibleHandleNodeIds(basePath, selectedNodeIds)
-				const hit = hitTestVectorPath(basePath, lx, ly, tol, visHandles)
-				if (hit) {
-					if (activeTool === 'direct-select') {
-						if (hit.kind === 'handle' || hit.kind === 'anchor') {
+					const basePath = editHoverTarget.path
+					const { lx, ly } = artToTargetLocal(editHoverTarget, ax, ay)
+					const tol = hitToleranceForTarget(editHoverTarget, camRef.current.zoom, 10)
+					const visHandles = collectVisibleHandleNodeIds(basePath, selectedNodeIds)
+					const hit = hitTestVectorPath(basePath, lx, ly, tol, visHandles)
+					if (hit) {
+						if (activeTool === 'direct-select') {
+							if (hit.kind === 'handle' || hit.kind === 'anchor') {
+								const node = basePath.subPaths
+									.find((s) => s.id === hit.subPathId)
+									?.nodes.find((n) => n.id === hit.nodeId)
+								if (node) {
+									const ptX =
+										hit.kind === 'handle'
+											? node.x + (hit.which === 'out' ? node.outX : node.inX)
+											: node.x
+									const ptY =
+										hit.kind === 'handle'
+											? node.y + (hit.which === 'out' ? node.outY : node.inY)
+											: node.y
+									const art = targetLocalToArt(editHoverTarget, ptX, ptY)
+									d.vectorSegmentHover = { ax: art.ax, ay: art.ay, kind: hit.kind }
+								}
+							} else if (hit.kind === 'segment') {
+								const art = targetLocalToArt(editHoverTarget, hit.x, hit.y)
+								d.vectorSegmentHover = { ax: art.ax, ay: art.ay, kind: 'segment' }
+							}
+						} else if (penMode === 'add-anchor' && hit.kind === 'segment') {
+							const art = targetLocalToArt(editHoverTarget, hit.x, hit.y)
+							d.vectorSegmentHover = { ax: art.ax, ay: art.ay, kind: 'add' }
+						} else if (
+							(penMode === 'delete-anchor' || penMode === 'convert-anchor') &&
+							(hit.kind === 'anchor' || (penMode === 'convert-anchor' && hit.kind === 'handle'))
+						) {
 							const node = basePath.subPaths
 								.find((s) => s.id === hit.subPathId)
 								?.nodes.find((n) => n.id === hit.nodeId)
@@ -466,66 +541,41 @@ export function handleViewportPointerMove(
 									hit.kind === 'handle'
 										? node.y + (hit.which === 'out' ? node.outY : node.inY)
 										: node.y
-								const art = layerPxToArt(vecSel, ptX, ptY)
+								const art = targetLocalToArt(editHoverTarget, ptX, ptY)
+								d.vectorSegmentHover = {
+									ax: art.ax,
+									ay: art.ay,
+									kind:
+										penMode === 'delete-anchor'
+											? 'delete'
+											: hit.kind === 'handle'
+												? 'handle'
+												: 'convert'
+								}
+							}
+						} else if (hit.kind === 'handle' || hit.kind === 'anchor') {
+							const node = basePath.subPaths
+								.find((s) => s.id === hit.subPathId)
+								?.nodes.find((n) => n.id === hit.nodeId)
+							if (node) {
+								const ptX =
+									hit.kind === 'handle'
+										? node.x + (hit.which === 'out' ? node.outX : node.inX)
+										: node.x
+								const ptY =
+									hit.kind === 'handle'
+										? node.y + (hit.which === 'out' ? node.outY : node.inY)
+										: node.y
+								const art = targetLocalToArt(editHoverTarget, ptX, ptY)
 								d.vectorSegmentHover = { ax: art.ax, ay: art.ay, kind: hit.kind }
 							}
-						} else if (hit.kind === 'segment') {
-							const art = layerPxToArt(vecSel, hit.x, hit.y)
-							d.vectorSegmentHover = { ax: art.ax, ay: art.ay, kind: 'segment' }
-						}
-					} else if (penMode === 'add-anchor' && hit.kind === 'segment') {
-						const art = layerPxToArt(vecSel, hit.x, hit.y)
-						d.vectorSegmentHover = { ax: art.ax, ay: art.ay, kind: 'add' }
-					} else if (
-						(penMode === 'delete-anchor' || penMode === 'convert-anchor') &&
-						(hit.kind === 'anchor' || (penMode === 'convert-anchor' && hit.kind === 'handle'))
-					) {
-						const node = basePath.subPaths
-							.find((s) => s.id === hit.subPathId)
-							?.nodes.find((n) => n.id === hit.nodeId)
-						if (node) {
-							const ptX =
-								hit.kind === 'handle'
-									? node.x + (hit.which === 'out' ? node.outX : node.inX)
-									: node.x
-							const ptY =
-								hit.kind === 'handle'
-									? node.y + (hit.which === 'out' ? node.outY : node.inY)
-									: node.y
-							const art = layerPxToArt(vecSel, ptX, ptY)
+						} else if (hit.kind === 'segment' && (e.altKey || e.ctrlKey || e.metaKey)) {
+							const art = targetLocalToArt(editHoverTarget, hit.x, hit.y)
 							d.vectorSegmentHover = {
 								ax: art.ax,
 								ay: art.ay,
-								kind:
-									penMode === 'delete-anchor'
-										? 'delete'
-										: hit.kind === 'handle'
-											? 'handle'
-											: 'convert'
+								kind: e.altKey ? 'add' : 'segment'
 							}
-						}
-					} else if (hit.kind === 'handle' || hit.kind === 'anchor') {
-						const node = basePath.subPaths
-							.find((s) => s.id === hit.subPathId)
-							?.nodes.find((n) => n.id === hit.nodeId)
-						if (node) {
-							const ptX =
-								hit.kind === 'handle'
-									? node.x + (hit.which === 'out' ? node.outX : node.inX)
-									: node.x
-							const ptY =
-								hit.kind === 'handle'
-									? node.y + (hit.which === 'out' ? node.outY : node.inY)
-									: node.y
-							const art = layerPxToArt(vecSel, ptX, ptY)
-							d.vectorSegmentHover = { ax: art.ax, ay: art.ay, kind: hit.kind }
-						}
-					} else if (hit.kind === 'segment' && (e.altKey || e.ctrlKey || e.metaKey)) {
-						const art = layerPxToArt(vecSel, hit.x, hit.y)
-						d.vectorSegmentHover = {
-							ax: art.ax,
-							ay: art.ay,
-							kind: e.altKey ? 'add' : 'segment'
 						}
 					}
 				}
@@ -733,7 +783,9 @@ export function handleViewportPointerMove(
 			for (const nid of nids) {
 				nextScene = translateVectorNodeByArtDelta(orig, nextScene, nid, dx, dy)
 			}
-			const reframed = reframeVectorSceneLayer(orig, nextScene)
+			const detached = detachLiveContainerLink(nextScene)
+			if (detached.detachedKind) drag.detachedKind = detached.detachedKind
+			const reframed = reframeVectorSceneLayer(orig, detached.scene)
 			d.layerPatch[layerId] = {
 				x: reframed.x,
 				y: reframed.y,
@@ -906,9 +958,11 @@ export function handleViewportPointerMove(
 	}
 
 	if (drag.kind === 'vector-gradient-annotator') {
-		const layer = activeDoc.layers.find((l) => l.id === drag.layerId)
-		if (!layer?.shapeSpec) return
-		const { lx, ly } = artToLayerPx(layer, ax, ay)
+		const layer = drag.origLayer ?? activeDoc.layers.find((l) => l.id === drag.layerId)
+		if (!layer || (!layer.shapeSpec && !drag.sceneNodeId)) return
+		const { lx, ly } = drag.artToLocal
+			? artToTargetLocal({ artToLocal: drag.artToLocal }, ax, ay)
+			: artToLayerPx(layer, ax, ay)
 		const b = drag.bounds
 		const bw = Math.max(1e-3, b.maxX - b.minX)
 		const bh = Math.max(1e-3, b.maxY - b.minY)
@@ -1007,19 +1061,32 @@ export function handleViewportPointerMove(
 		drag.nextPaint = nextPaint
 		const previewApp = structuredClone(drag.baseAppearance)
 		if (previewApp.fills[0]) previewApp.fills[0] = { ...previewApp.fills[0], paint: nextPaint }
-		d.layerPatch[layer.id] = { shapeSpec: syncShapeSpecFromAppearance(layer.shapeSpec, previewApp) }
+		if (drag.sceneNodeId) {
+			const built = buildEditableTargetFillPaintPatch(
+				layer,
+				{ kind: 'scene-node', nodeId: drag.sceneNodeId, appearance: drag.baseAppearance },
+				nextPaint
+			)
+			if (built) d.layerPatch[layer.id] = built.patch
+		} else if (layer.shapeSpec) {
+			d.layerPatch[layer.id] = {
+				shapeSpec: syncShapeSpecFromAppearance(layer.shapeSpec, previewApp)
+			}
+		}
 		pushSceneToCompositor()
 		drawOverlay()
 		return
 	}
 
 	if (drag.kind === 'vector-freeform-drag') {
-		const layer = activeDoc.layers.find((l) => l.id === drag.layerId)
-		if (!layer?.shapeSpec) return
-		const { lx, ly } = artToLayerPx(layer, ax, ay)
+		const layer = drag.origLayer ?? activeDoc.layers.find((l) => l.id === drag.layerId)
+		if (!layer || (!layer.shapeSpec && !drag.sceneNodeId)) return
+		const { lx, ly } = drag.artToLocal
+			? artToTargetLocal({ artToLocal: drag.artToLocal }, ax, ay)
+			: artToLayerPx(layer, ax, ay)
 		const b = drag.bounds
-		const bw = Math.max(1, b.maxX - b.minX)
-		const bh = Math.max(1, b.maxY - b.minY)
+		const bw = Math.max(1e-3, b.maxX - b.minX)
+		const bh = Math.max(1e-3, b.maxY - b.minY)
 		const nextPaint = structuredClone(drag.nextPaint)
 		drag.moved = true
 
@@ -1044,16 +1111,29 @@ export function handleViewportPointerMove(
 		drag.nextPaint = nextPaint
 		const previewApp = structuredClone(drag.baseAppearance)
 		if (previewApp.fills[0]) previewApp.fills[0] = { ...previewApp.fills[0], paint: nextPaint }
-		d.layerPatch[layer.id] = { shapeSpec: syncShapeSpecFromAppearance(layer.shapeSpec, previewApp) }
+		if (drag.sceneNodeId) {
+			const built = buildEditableTargetFillPaintPatch(
+				layer,
+				{ kind: 'scene-node', nodeId: drag.sceneNodeId, appearance: drag.baseAppearance },
+				nextPaint
+			)
+			if (built) d.layerPatch[layer.id] = built.patch
+		} else if (layer.shapeSpec) {
+			d.layerPatch[layer.id] = {
+				shapeSpec: syncShapeSpecFromAppearance(layer.shapeSpec, previewApp)
+			}
+		}
 		pushSceneToCompositor()
 		drawOverlay()
 		return
 	}
 
 	if (drag.kind === 'vector-mesh-drag') {
-		const layer = activeDoc.layers.find((l) => l.id === drag.layerId)
-		if (!layer?.shapeSpec) return
-		const { lx, ly } = artToLayerPx(layer, ax, ay)
+		const layer = drag.origLayer ?? activeDoc.layers.find((l) => l.id === drag.layerId)
+		if (!layer || (!layer.shapeSpec && !drag.sceneNodeId)) return
+		const { lx, ly } = drag.artToLocal
+			? artToTargetLocal({ artToLocal: drag.artToLocal }, ax, ay)
+			: artToLayerPx(layer, ax, ay)
 		drag.moved = true
 		if (drag.part === 'vertex') {
 			drag.nextMesh = moveMeshVertex(drag.baseMesh, drag.vertexId, lx, ly)
@@ -1072,7 +1152,20 @@ export function handleViewportPointerMove(
 				d.hudText = `Mesh Tangent (${Math.round(lx - v.x)}, ${Math.round(ly - v.y)})`
 			}
 		}
-		d.layerPatch[layer.id] = { shapeSpec: { ...layer.shapeSpec, mesh: drag.nextMesh } }
+		if (drag.sceneNodeId) {
+			const built = buildEditableTargetMeshPatch(
+				layer,
+				{
+					kind: 'scene-node',
+					nodeId: drag.sceneNodeId,
+					path: { subPaths: [], fillRule: 'nonzero' }
+				},
+				drag.nextMesh
+			)
+			if (built) d.layerPatch[layer.id] = built.patch
+		} else if (layer.shapeSpec) {
+			d.layerPatch[layer.id] = { shapeSpec: { ...layer.shapeSpec, mesh: drag.nextMesh } }
+		}
 		pushSceneToCompositor()
 		drawOverlay()
 		return
@@ -1139,16 +1232,17 @@ export function handleViewportPointerMove(
 	}
 
 	if (drag.kind === 'width-tool-drag') {
-		const layer = activeDoc.layers.find((l) => l.id === drag.layerId)
-		if (!layer?.shapeSpec) return
-		const { lx, ly } = artToLayerPx(layer, ax, ay)
+		const layer = drag.origLayer ?? activeDoc.layers.find((l) => l.id === drag.layerId)
+		if (!layer || (!layer.shapeSpec && !drag.sceneNodeId)) return
+		const { lx, ly } = drag.artToLocal
+			? artToTargetLocal({ artToLocal: drag.artToLocal }, ax, ay)
+			: artToLayerPx(layer, ax, ay)
 		const dx = lx - drag.originLx
 		const dy = ly - drag.originLy
 		const signedPerp = dx * drag.nx + dy * drag.ny
 		let nextLeft: number
 		let nextRight: number
 		if (e.altKey) {
-			// Asymmetric sculpt: Alt drags ONLY the pulled side while opposite side stays anchored!
 			if (signedPerp >= 0) {
 				nextLeft = Math.max(0.4, Math.min(200, Math.abs(signedPerp)))
 				nextRight = drag.startRight
@@ -1174,19 +1268,24 @@ export function handleViewportPointerMove(
 			)
 		}
 		drag.nextAppearance = nextApp
-		const nextSpec = syncShapeSpecFromAppearance(layer.shapeSpec, nextApp)
-		d.layerPatch[layer.id] = { shapeSpec: nextSpec }
-		const cArt = layerPxToArt(layer, drag.originLx, drag.originLy)
-		const lArt = layerPxToArt(
-			layer,
-			drag.originLx + drag.nx * nextLeft,
-			drag.originLy + drag.ny * nextLeft
-		)
-		const rArt = layerPxToArt(
-			layer,
-			drag.originLx - drag.nx * nextRight,
-			drag.originLy - drag.ny * nextRight
-		)
+		if (drag.sceneNodeId) {
+			const built = buildEditableTargetAppearancePatch(
+				layer,
+				{ kind: 'scene-node', nodeId: drag.sceneNodeId },
+				nextApp
+			)
+			if (built) d.layerPatch[layer.id] = built.patch
+		} else if (layer.shapeSpec) {
+			const nextSpec = syncShapeSpecFromAppearance(layer.shapeSpec, nextApp)
+			d.layerPatch[layer.id] = { shapeSpec: nextSpec }
+		}
+		const toArt = (tx: number, ty: number) =>
+			drag.localToArt
+				? targetLocalToArt({ localToArt: drag.localToArt }, tx, ty)
+				: layerPxToArt(layer, tx, ty)
+		const cArt = toArt(drag.originLx, drag.originLy)
+		const lArt = toArt(drag.originLx + drag.nx * nextLeft, drag.originLy + drag.ny * nextLeft)
+		const rArt = toArt(drag.originLx - drag.nx * nextRight, drag.originLy - drag.ny * nextRight)
 		d.widthToolHover = {
 			layerId: layer.id,
 			t: drag.t,
@@ -1207,28 +1306,40 @@ export function handleViewportPointerMove(
 	}
 
 	if (drag.kind === 'live-corner-drag') {
-		const layer = activeDoc.layers.find((l) => l.id === drag.layerId)
-		if (!layer?.shapeSpec) return
-		const { lx, ly } = artToLayerPx(layer, ax, ay)
-		const nextR = computeDraggedCornerRadius(
-			drag.widget,
-			lx,
-			ly,
-			16 / Math.max(0.25, camRef.current.zoom)
-		)
+		const layer = drag.origLayer ?? activeDoc.layers.find((l) => l.id === drag.layerId)
+		if (!layer || (!layer.shapeSpec && !drag.sceneNodeId)) return
+		const { lx, ly } = drag.artToLocal
+			? artToTargetLocal({ artToLocal: drag.artToLocal }, ax, ay)
+			: artToLayerPx(layer, ax, ay)
+		const insetLocal = (16 / Math.max(0.25, camRef.current.zoom)) * (drag.localUnitsPerArtPx ?? 1)
+		const nextR = computeDraggedCornerRadius(drag.widget, lx, ly, insetLocal)
 		drag.moved = true
 		drag.nextRadii = updateCornerRadiusList(drag.baseRadii, drag.targetNodeIds, nextR)
-		const filleted = applyCornerRadiiToPath(drag.basePath, drag.nextRadii)
-		const nextSpec = {
-			...layer.shapeSpec,
-			kind: 'path' as const,
-			path: filleted,
-			cornerBasePath: drag.basePath,
-			cornerRadii: drag.nextRadii
-		}
-		d.layerPatch[layer.id] = {
-			shapeSpec: nextSpec,
-			srcDataUrl: buildVectorShapeSvgDataUrl(nextSpec)
+		if (drag.sceneNodeId) {
+			const built = buildEditableTargetCornerRadiiPatch(
+				layer,
+				{
+					kind: 'scene-node',
+					nodeId: drag.sceneNodeId,
+					path: drag.basePath,
+					cornerBasePath: drag.basePath
+				},
+				drag.nextRadii
+			)
+			if (built) d.layerPatch[layer.id] = built.patch
+		} else if (layer.shapeSpec) {
+			const filleted = applyCornerRadiiToPath(drag.basePath, drag.nextRadii)
+			const nextSpec = {
+				...layer.shapeSpec,
+				kind: 'path' as const,
+				path: filleted,
+				cornerBasePath: drag.basePath,
+				cornerRadii: drag.nextRadii
+			}
+			d.layerPatch[layer.id] = {
+				shapeSpec: nextSpec,
+				srcDataUrl: buildVectorShapeSvgDataUrl(nextSpec)
+			}
 		}
 		d.hudText = `R: ${nextR} px · ${drag.widget.style}`
 		pushSceneToCompositor()
@@ -1362,8 +1473,12 @@ export function handleViewportPointerMove(
 			} else {
 				const curDist = Math.max(4, Math.hypot(lx - drag.centerLx, ly - drag.centerLy))
 				const ratio = Math.max(0.2, Math.min(6, curDist / drag.startDist))
-				const nextSx = Number(Math.max(0.2, Math.min(6, drag.baseTransform.scaleX * ratio)).toFixed(3))
-				const nextSy = Number(Math.max(0.2, Math.min(6, drag.baseTransform.scaleY * ratio)).toFixed(3))
+				const nextSx = Number(
+					Math.max(0.2, Math.min(6, drag.baseTransform.scaleX * ratio)).toFixed(3)
+				)
+				const nextSy = Number(
+					Math.max(0.2, Math.min(6, drag.baseTransform.scaleY * ratio)).toFixed(3)
+				)
 				__store.updateTextGlyphTransform(
 					target.id,
 					drag.glyphIndex,
@@ -1478,9 +1593,11 @@ export function handleViewportPointerMove(
 	}
 
 	if (drag.kind === 'vector-node-move') {
-		const layer = activeDoc.layers.find((l) => l.id === drag.layerId)
-		if (!layer || (!drag.isVectorMask && !layer.shapeSpec)) return
-		const { lx, ly } = artToLayerPx(layer, ax, ay)
+		const layer = drag.origLayer ?? activeDoc.layers.find((l) => l.id === drag.layerId)
+		if (!layer || (!drag.isVectorMask && !layer.shapeSpec && !drag.sceneNodeId)) return
+		const { lx, ly } = drag.artToLocal
+			? artToTargetLocal({ artToLocal: drag.artToLocal }, ax, ay)
+			: artToLayerPx(layer, ax, ay)
 		let dlx = lx - drag.startLx
 		let dly = ly - drag.startLy
 		if (e.shiftKey) {
@@ -1493,13 +1610,21 @@ export function handleViewportPointerMove(
 			const primaryId = movedIds[0]
 			const origPrimary = primaryId ? drag.origPositions[primaryId] : null
 			if (origPrimary) {
-				const candArt = layerPxToArt(layer, origPrimary.x + dlx, origPrimary.y + dly)
+				const candArt = drag.localToArt
+					? targetLocalToArt(
+							{ localToArt: drag.localToArt },
+							origPrimary.x + dlx,
+							origPrimary.y + dly
+						)
+					: layerPxToArt(layer, origPrimary.x + dlx, origPrimary.y + dly)
 				const snap = snapVectorArtPoint(activeDoc, candArt.ax, candArt.ay, {
 					excludeNodeIds: new Set(movedIds),
 					toleranceArtPx: 8 / Math.max(0.25, camRef.current.zoom)
 				})
 				if (snap) {
-					const snappedLocal = artToLayerPx(layer, snap.x, snap.y)
+					const snappedLocal = drag.artToLocal
+						? artToTargetLocal({ artToLocal: drag.artToLocal }, snap.x, snap.y)
+						: artToLayerPx(layer, snap.x, snap.y)
 					dlx = snappedLocal.lx - origPrimary.x
 					dly = snappedLocal.ly - origPrimary.y
 					d.vectorSnap = snap
@@ -1520,8 +1645,16 @@ export function handleViewportPointerMove(
 		}
 		if (drag.isVectorMask) {
 			d.layerPatch[layer.id] = { vectorMask: nextPath }
-		} else {
-			const nextSpec = { ...layer.shapeSpec!, kind: 'path' as const, path: nextPath }
+		} else if (drag.sceneNodeId) {
+			const built = buildEditableTargetPathPatch(
+				layer,
+				{ kind: 'scene-node', nodeId: drag.sceneNodeId },
+				nextPath,
+				{ reframe: true }
+			)
+			if (built) d.layerPatch[layer.id] = built.patch
+		} else if (layer.shapeSpec) {
+			const nextSpec = { ...layer.shapeSpec, kind: 'path' as const, path: nextPath }
 			d.layerPatch[layer.id] = {
 				shapeSpec: nextSpec,
 				srcDataUrl: buildVectorShapeSvgDataUrl(nextSpec)
@@ -1536,9 +1669,11 @@ export function handleViewportPointerMove(
 	}
 
 	if (drag.kind === 'vector-handle-drag') {
-		const layer = activeDoc.layers.find((l) => l.id === drag.layerId)
-		if (!layer || (!drag.isVectorMask && !layer.shapeSpec)) return
-		const { lx, ly } = artToLayerPx(layer, ax, ay)
+		const layer = drag.origLayer ?? activeDoc.layers.find((l) => l.id === drag.layerId)
+		if (!layer || (!drag.isVectorMask && !layer.shapeSpec && !drag.sceneNodeId)) return
+		const { lx, ly } = drag.artToLocal
+			? artToTargetLocal({ artToLocal: drag.artToLocal }, ax, ay)
+			: artToLayerPx(layer, ax, ay)
 		let handleLen = 0
 		let handleDeg = 0
 		const nextPath: VectorPathSpec = {
@@ -1582,8 +1717,16 @@ export function handleViewportPointerMove(
 		}
 		if (drag.isVectorMask) {
 			d.layerPatch[layer.id] = { vectorMask: nextPath }
-		} else {
-			const nextSpec = { ...layer.shapeSpec!, kind: 'path' as const, path: nextPath }
+		} else if (drag.sceneNodeId) {
+			const built = buildEditableTargetPathPatch(
+				layer,
+				{ kind: 'scene-node', nodeId: drag.sceneNodeId },
+				nextPath,
+				{ reframe: true }
+			)
+			if (built) d.layerPatch[layer.id] = built.patch
+		} else if (layer.shapeSpec) {
+			const nextSpec = { ...layer.shapeSpec, kind: 'path' as const, path: nextPath }
 			d.layerPatch[layer.id] = {
 				shapeSpec: nextSpec,
 				srcDataUrl: buildVectorShapeSvgDataUrl(nextSpec)
@@ -1596,9 +1739,11 @@ export function handleViewportPointerMove(
 	}
 
 	if (drag.kind === 'vector-segment-bend') {
-		const layer = activeDoc.layers.find((l) => l.id === drag.layerId)
-		if (!layer || (!drag.isVectorMask && !layer.shapeSpec)) return
-		const { lx, ly } = artToLayerPx(layer, ax, ay)
+		const layer = drag.origLayer ?? activeDoc.layers.find((l) => l.id === drag.layerId)
+		if (!layer || (!drag.isVectorMask && !layer.shapeSpec && !drag.sceneNodeId)) return
+		const { lx, ly } = drag.artToLocal
+			? artToTargetLocal({ artToLocal: drag.artToLocal }, ax, ay)
+			: artToLayerPx(layer, ax, ay)
 		const dlx = lx - drag.startLx
 		const dly = ly - drag.startLy
 		if (Math.hypot(dlx, dly) >= 0.6) drag.moved = true
@@ -1618,8 +1763,16 @@ export function handleViewportPointerMove(
 		}
 		if (drag.isVectorMask) {
 			d.layerPatch[layer.id] = { vectorMask: nextPath }
-		} else {
-			const nextSpec = { ...layer.shapeSpec!, kind: 'path' as const, path: nextPath }
+		} else if (drag.sceneNodeId) {
+			const built = buildEditableTargetPathPatch(
+				layer,
+				{ kind: 'scene-node', nodeId: drag.sceneNodeId },
+				nextPath,
+				{ reframe: true }
+			)
+			if (built) d.layerPatch[layer.id] = built.patch
+		} else if (layer.shapeSpec) {
+			const nextSpec = { ...layer.shapeSpec, kind: 'path' as const, path: nextPath }
 			d.layerPatch[layer.id] = {
 				shapeSpec: nextSpec,
 				srcDataUrl: buildVectorShapeSvgDataUrl(nextSpec)
@@ -1699,6 +1852,63 @@ export function handleViewportPointerMove(
 		return
 	}
 
+	if (drag.kind === 'picture-frame-pan') {
+		const layer = activeDoc.layers.find((l) => l.id === drag.layerId)
+		if (!layer?.frameSpec) return
+		const dx = Math.round(ax - drag.startAx)
+		const dy = Math.round(ay - drag.startAy)
+		if (Math.hypot(dx, dy) > 1.5) drag.moved = true
+		d.layerPatch[drag.layerId] = {
+			frameSpec: {
+				...layer.frameSpec,
+				fitMode: 'manual',
+				contentOffsetX: drag.origOffsetX + dx,
+				contentOffsetY: drag.origOffsetY + dy,
+				contentScaleX: drag.origScaleX,
+				contentScaleY: drag.origScaleY
+			}
+		}
+		d.hudText = `Pan Photo · ΔX:${dx} ΔY:${dy}`
+		pushSceneToCompositor()
+		drawOverlay()
+		return
+	}
+
+	if (drag.kind === 'story-thread-draw') {
+		if (Math.hypot(ax - drag.startAx, ay - drag.startAy) >= 8) drag.moved = true
+		d.draftStoryFrameBox = { x0: drag.startAx, y0: drag.startAy, x1: ax, y1: ay }
+		d.hudText = `Threaded Frame · ${Math.round(Math.abs(ax - drag.startAx))} × ${Math.round(Math.abs(ay - drag.startAy))} px`
+		drawOverlay()
+		return
+	}
+
+	if (drag.kind === 'table-divider') {
+		const layer = activeDoc.layers.find((l) => l.id === drag.layerId)
+		if (!layer?.tableSpec) return
+		const absSx = Math.max(0.01, Math.abs(layer.scaleX || 1))
+		const absSy = Math.max(0.01, Math.abs(layer.scaleY || 1))
+		const delta = drag.axis === 'col' ? (ax - drag.startAx) / absSx : (ay - drag.startAy) / absSy
+		if (Math.abs(delta) > 1) drag.moved = true
+		const nextSpec =
+			drag.axis === 'col'
+				? resizeTableColumn(drag.origSpec, drag.index, drag.origSize + delta)
+				: resizeTableRow(drag.origSpec, drag.index, drag.origSize + delta)
+		const dims = computeTableDimensions(nextSpec)
+		d.layerPatch[drag.layerId] = {
+			tableSpec: nextSpec,
+			width: dims.width,
+			height: dims.height
+		}
+		d.hoverTableDivider = { layerId: drag.layerId, axis: drag.axis, index: drag.index }
+		d.hudText =
+			drag.axis === 'col'
+				? `Col ${drag.index + 1}: ${nextSpec.colWidths[drag.index]} px`
+				: `Row ${drag.index + 1}: ${nextSpec.rowHeights[drag.index]} px`
+		pushSceneToCompositor()
+		drawOverlay()
+		return
+	}
+
 	if (drag.kind === 'resize') {
 		const res = computeLayerResizeDrag({
 			origLayer: drag.origLayer,
@@ -1716,10 +1926,51 @@ export function handleViewportPointerMove(
 			altKey: e.altKey,
 			snapEnabled: useStudioStore.getState().snapEnabled
 		})
-		d.layerPatch[drag.layerId] = res.patch
+		if (drag.origLayer.storyFrame) {
+			const nextX = res.patch.x ?? drag.origLayer.x
+			const nextY = res.patch.y ?? drag.origLayer.y
+			const nextW = Math.max(
+				48,
+				Math.round(drag.origLayer.width * Math.abs(res.patch.scaleX ?? drag.origLayer.scaleX))
+			)
+			const nextH = Math.max(
+				36,
+				Math.round(drag.origLayer.height * Math.abs(res.patch.scaleY ?? drag.origLayer.scaleY))
+			)
+			d.layerPatch[drag.layerId] = {
+				x: Math.round(nextX),
+				y: Math.round(nextY),
+				width: nextW,
+				height: nextH,
+				scaleX: 1,
+				scaleY: 1
+			}
+			d.hudText = `Story Frame · ${nextW} × ${nextH} px`
+		} else if (drag.origLayer.frameSpec) {
+			const nextX = Math.round(res.patch.x ?? drag.origLayer.x)
+			const nextY = Math.round(res.patch.y ?? drag.origLayer.y)
+			const nextW = Math.max(
+				24,
+				Math.round(drag.origLayer.width * Math.abs(res.patch.scaleX ?? drag.origLayer.scaleX))
+			)
+			const nextH = Math.max(
+				24,
+				Math.round(drag.origLayer.height * Math.abs(res.patch.scaleY ?? drag.origLayer.scaleY))
+			)
+			const cropped = resizeFramePreservingContent(drag.origLayer, {
+				x: nextX,
+				y: nextY,
+				width: nextW,
+				height: nextH
+			})
+			d.layerPatch[drag.layerId] = cropped
+			d.hudText = `Crop Frame · ${cropped.width} × ${cropped.height} px`
+		} else {
+			d.layerPatch[drag.layerId] = res.patch
+			d.hudText = res.hudText
+		}
 		d.smartGuides = res.smartGuides
 		d.spacingGuides = []
-		d.hudText = res.hudText
 		pushSceneToCompositor()
 		drawOverlay()
 		return
@@ -1733,9 +1984,15 @@ export function handleViewportPointerMove(
 			startAngle: drag.startAngle,
 			ax,
 			ay,
-			shiftKey: e.shiftKey
+			shiftKey: e.shiftKey,
+			origLayer: drag.origLayer,
+			pivotLocal: drag.pivotLocal
 		})
-		d.layerPatch[drag.layerId] = { rotation: res.rotation }
+		d.layerPatch[drag.layerId] = {
+			...(res.x !== undefined ? { x: res.x } : {}),
+			...(res.y !== undefined ? { y: res.y } : {}),
+			rotation: res.rotation
+		}
 		d.hudText = res.hudText
 		pushSceneToCompositor()
 		drawOverlay()
@@ -1897,6 +2154,72 @@ export function handleViewportPointerMove(
 		return
 	}
 
+	if (drag.kind === 'retouch-pin-drag') {
+		const layer = activeDoc.layers.find((l) => l.id === drag.layerId)
+		if (!layer) return
+		const { lx, ly } = artToLayerPx(layer, ax, ay)
+		const dLx = lx - drag.startLx
+		const dLy = ly - drag.startLy
+		if (drag.part === 'source') {
+			useStudioStore.getState().updateRetouchPin(
+				drag.layerId,
+				drag.pinId,
+				{
+					sourceOffset: {
+						dx: drag.origOffset.dx + dLx,
+						dy: drag.origOffset.dy + dLy
+					}
+				},
+				false
+			)
+		} else {
+			useStudioStore.getState().updateRetouchPin(
+				drag.layerId,
+				drag.pinId,
+				{
+					points: drag.origPoints.map((pt) => ({ x: pt.x + dLx, y: pt.y + dLy }))
+				},
+				false
+			)
+		}
+		pushSceneToCompositor()
+		drawOverlay()
+		return
+	}
+
+	if (drag.kind === 'retouch-mask-stroke') {
+		const stroke = d.retouchMaskStrokes[drag.strokeIndex]
+		if (stroke) {
+			const last = stroke.points[stroke.points.length - 1]
+			if (!last || Math.hypot(ax - last.x, ay - last.y) >= Math.max(1.5, stroke.radiusArt * 0.25)) {
+				stroke.points.push({ x: ax, y: ay })
+				drawOverlay()
+			}
+		}
+		return
+	}
+
+	if (drag.kind === 'patch-lasso') {
+		const last = drag.points[drag.points.length - 1]
+		if (!last || Math.hypot(ax - last.x, ay - last.y) >= 2.5) {
+			drag.points.push({ x: ax, y: ay })
+			if (d.patchDraft) d.patchDraft.points = drag.points
+			drawOverlay()
+		}
+		return
+	}
+
+	if (drag.kind === 'patch-drag') {
+		drag.offsetX = ax - drag.startAx
+		drag.offsetY = ay - drag.startAy
+		if (d.patchDraft) {
+			d.patchDraft.offsetX = drag.offsetX
+			d.patchDraft.offsetY = drag.offsetY
+		}
+		drawOverlay()
+		return
+	}
+
 	if (drag.kind === 'retouch') {
 		const layer = activeDoc.layers.find((l) => l.id === drag.layerId)
 		if (!layer) return
@@ -1909,10 +2232,21 @@ export function handleViewportPointerMove(
 			1.5,
 			compensateLayerBrushSize(brushSize, layer.scaleX, layer.scaleY) * 0.5
 		)
-		const stepDist = Math.max(1.5, compRadius * (drag.tool === 'heal' ? 0.42 : 0.28))
-		let touched = false
+		const stepDist = Math.max(
+			1.5,
+			compRadius *
+				(drag.tool === 'clone' || (drag.tool === 'heal' && drag.healMode === 'heal-brush')
+					? 0.34
+					: drag.tool === 'heal'
+						? 0.42
+						: 0.28)
+		)
+		let dirtyRect: RetouchDirtyRect | null = null
 		for (const ev of events) {
 			const pt = screenToArt(ev.clientX, ev.clientY)
+			if (drag.hasCloneSource) {
+				d.cloneActiveSrcArt = { x: pt.ax + drag.artOffX, y: pt.ay + drag.artOffY }
+			}
 			const { lx, ly } = artToLayerPx(layer, pt.ax, pt.ay)
 			const dist = Math.hypot(lx - drag.lastLx, ly - drag.lastLy)
 			if (dist < stepDist) continue
@@ -1921,9 +2255,27 @@ export function handleViewportPointerMove(
 				const tFrac = s / steps
 				const sxPt = drag.lastLx + (lx - drag.lastLx) * tFrac
 				const syPt = drag.lastLy + (ly - drag.lastLy) * tFrac
-				if (drag.tool === 'heal') {
-					if (healMode === 'clone') {
-						applyCloneStampDab(
+				let res: import('../../../lib/retouchEngine').RetouchDabResult
+				if (drag.tool === 'clone') {
+					res = applyCloneStampDabRect(
+						drag.buf,
+						drag.sourceSnapshot,
+						sxPt,
+						syPt,
+						sxPt + drag.cloneOffX,
+						syPt + drag.cloneOffY,
+						compRadius,
+						{
+							hardness: brushHardness,
+							opacity: brushOpacity,
+							blendMode: retouchBlendMode,
+							transform: cloneTransform,
+							referenceBg: drag.referenceBg
+						}
+					)
+				} else if (drag.tool === 'heal') {
+					if (drag.healMode === 'heal-brush') {
+						res = applyHealingBrushDab(
 							drag.buf,
 							drag.sourceSnapshot,
 							sxPt,
@@ -1931,14 +2283,25 @@ export function handleViewportPointerMove(
 							sxPt + drag.cloneOffX,
 							syPt + drag.cloneOffY,
 							compRadius,
-							brushHardness,
-							brushOpacity
+							{
+								hardness: brushHardness,
+								opacity: brushOpacity,
+								diffusion: healDiffusion,
+								blendMode: retouchBlendMode,
+								transform: cloneTransform,
+								referenceBg: drag.referenceBg
+							}
 						)
 					} else {
-						applySpotHealDab(drag.buf, sxPt, syPt, compRadius, brushHardness)
+						res = applySpotHealDabRect(drag.buf, sxPt, syPt, compRadius, {
+							hardness: brushHardness,
+							opacity: brushOpacity,
+							blendMode: retouchBlendMode,
+							sourceSnapshot: retouchSampleMode === 'current' ? undefined : drag.sourceSnapshot
+						})
 					}
 				} else {
-					applyToneBrushDab(
+					res = applyToneBrushDabRect(
 						drag.buf,
 						sxPt,
 						syPt,
@@ -1947,23 +2310,23 @@ export function handleViewportPointerMove(
 						toneBrushRange,
 						toneBrushStrength,
 						brushHardness,
-						spongeSaturate
+						spongeSaturate,
+						toneProtectTones
 					)
 				}
-				touched = true
+				dirtyRect = mergeDirtyRect(dirtyRect, res.dirtyRect)
 			}
 			drag.lastLx = lx
 			drag.lastLy = ly
 		}
-		if (touched) {
+		if (dirtyRect) {
 			const rCtx = drag.canvas.getContext('2d')
 			if (rCtx) {
-				const flushCopy = new Uint8ClampedArray(drag.buf.data.length)
-				flushCopy.set(drag.buf.data)
-				rCtx.putImageData(new ImageData(flushCopy, drag.buf.width, drag.buf.height), 0, 0)
+				rCtx.putImageData(drag.imgData, 0, 0, dirtyRect.x, dirtyRect.y, dirtyRect.w, dirtyRect.h)
 			}
 			schedulePaintFlush(true)
 		}
+		if (drag.hasCloneSource) drawOverlay()
 		return
 	}
 

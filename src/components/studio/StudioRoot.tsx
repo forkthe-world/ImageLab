@@ -5,22 +5,29 @@
 
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { sweepUnusedAssets } from '../../lib/assetStore'
+import { importBrushEntriesToLibrary, isBrushPackFileName } from '../../lib/brush/brushImport'
+import { dryActiveWetPaperNow } from '../../lib/brush/viewportBrushSession'
 import {
 	computeAdaptiveBrushMax,
 	computeAdaptiveSmartBrushMax,
 	stepBrushSize
 } from '../../lib/brushGeometry'
 import { bytesToDataUrl, defaultProjectFileName, isProjectFileName } from '../../lib/container'
+import { executeQuickExport } from '../../lib/exportScope'
 import { requestStudioConfirm } from '../../lib/confirmDialog'
 import { loadProjectContainerAsync, saveProjectContainerAsync } from '../../lib/containerClient'
 import { formatPsdImportToast, importPsdToDocument, isPsdFileName } from '../../lib/psdInterop'
+import { isPdfFileName } from '../../lib/pdfImportMath'
+import { dispatchAiImportBytes, isAiFileName } from '../../lib/vector/aiLegacyParser'
+import { isIdmlFileName } from '../../lib/editorial/idmlImporter'
+import { isInddFileName } from '../../lib/editorial/inddXmpInspector'
 import { ensureRawLayerHydrated } from '../../lib/raw/rawDecoder'
 import { isRawFileName } from '../../lib/raw/rawFormats'
 import { importRawSourceToDocument } from '../../lib/raw/rawImport'
 import { createDocumentFromImages } from '../../lib/documentFactory'
 import { isDocumentDirty } from '../../lib/documentTabs'
 import { getDocFileHandle, saveBytesToDocHandle, setDocNativePath } from '../../lib/fileHandles'
-import { useT } from '../../lib/i18n'
+import { applyDocumentLang, ensureLocaleLoaded, normalizeLocale, useT, useTr } from '../../lib/i18n'
 import {
 	clearAutosave,
 	collectAllWorkspaceBlobRefs,
@@ -48,8 +55,9 @@ import {
 import { convertShapeSpecToPath, joinSelectedEndpoints } from '../../lib/vectorPath'
 import {
 	closeAllDetachedStudioWindows,
-	copyImageBlobToClipboard,
+	copyImagePromiseToClipboard,
 	extractClipboardImageFiles,
+	formatRuntimeError,
 	isTauriRuntime,
 	readNativeFileBinary,
 	setDesktopWindowTitle,
@@ -69,6 +77,7 @@ import {
 	resolveAdaptiveHotkeyTool,
 	resolveEffectiveCraft
 } from '../../lib/toolRegistry'
+import { getDigitFromKeyboardEvent, isMacPlatform, matchesKeyOrCode } from '../../lib/shortcuts'
 import { loadDetachedPanelPrefs } from '../../lib/viewportLayout'
 import {
 	packWorkspaceToBlobs,
@@ -98,18 +107,38 @@ const TransformEachPanel = lazy(() =>
 const ImageTracePanel = lazy(() =>
 	import('./ImageTracePanel').then((m) => ({ default: m.ImageTracePanel }))
 )
-const SymbolsPanel = lazy(() =>
-	import('./SymbolsPanel').then((m) => ({ default: m.SymbolsPanel }))
-)
+const SymbolsPanel = lazy(() => import('./SymbolsPanel').then((m) => ({ default: m.SymbolsPanel })))
 const GraphDataPanel = lazy(() =>
 	import('./GraphDataPanel').then((m) => ({ default: m.GraphDataPanel }))
 )
+const TableEditorPanel = lazy(() =>
+	import('./TableEditorPanel').then((m) => ({ default: m.TableEditorPanel }))
+)
+const DataMergePanel = lazy(() =>
+	import('./DataMergePanel').then((m) => ({ default: m.DataMergePanel }))
+)
+const ContentAwareFillDialog = lazy(() =>
+	import('./ContentAwareFillDialog').then((m) => ({ default: m.ContentAwareFillDialog }))
+)
+const FrequencySeparationDialog = lazy(() =>
+	import('./FrequencySeparationDialog').then((m) => ({ default: m.FrequencySeparationDialog }))
+)
+const FlatplanView = lazy(() => import('./FlatplanView').then((m) => ({ default: m.FlatplanView })))
 import { DetachedPanelShell } from './dock/DetachedPanelShell'
 import { DetachedViewShell } from './dock/DetachedViewShell'
 import { DockColumnView } from './dock/DockColumnView'
 import { DockDragProvider } from './dock/dockDragContext'
 import { FloatingDockView } from './dock/FloatingDockView'
-import { NewDocDialog } from './NewDocDialog'
+const NewDocDialog = lazy(() => import('./NewDocDialog').then((m) => ({ default: m.NewDocDialog })))
+const PdfImportDialog = lazy(() =>
+	import('./PdfImportDialog').then((m) => ({ default: m.PdfImportDialog }))
+)
+const IndesignImportDialog = lazy(() =>
+	import('./IndesignImportDialog').then((m) => ({ default: m.IndesignImportDialog }))
+)
+const ProjectLibraryDialog = lazy(() =>
+	import('./ProjectLibraryDialog').then((m) => ({ default: m.ProjectLibraryDialog }))
+)
 import { ShootFilmstripDrawer } from './ShootLibraryBar'
 import { StudioErrorBoundary } from './StudioErrorBoundary'
 import { ToolOptionsBar } from './ToolOptionsBar'
@@ -273,6 +302,7 @@ export default function StudioRoot() {
 
 function StudioShell() {
 	const t = useT()
+	const tr = useTr()
 	const statusMessage = useStudioStore((s) => s.statusMessage)
 	const toast = useStudioStore((s) => s.toast)
 	const settings = useStudioStore((s) => s.settings)
@@ -293,10 +323,18 @@ function StudioShell() {
 	const imageTracePanelOpen = useStudioStore((s) => s.imageTracePanelOpen)
 	const symbolsPanelOpen = useStudioStore((s) => s.symbolsPanelOpen)
 	const graphDataPanelOpen = useStudioStore((s) => s.graphDataPanelOpen)
+	const tableEditorPanelOpen = useStudioStore((s) => s.tableEditorPanelOpen)
+	const dataMergePanelOpen = useStudioStore((s) => s.dataMergePanelOpen)
+	const contentAwareFillDialogOpen = useStudioStore((s) => s.contentAwareFillDialogOpen)
+	const frequencySeparationDialogOpen = useStudioStore((s) => s.frequencySeparationDialogOpen)
+	const flatplanViewOpen = useStudioStore((s) => s.flatplanViewOpen)
 	const layerStyleDialogState = useStudioStore((s) => s.layerStyleDialogState)
 	const brushStudioOpen = useBrushLibraryStore((s) => s.brushStudioOpen)
 	const convertDialogState = useStudioStore((s) => s.convertDialogState)
 	const exportOpen = useStudioStore((s) => s.exportOpen)
+	const pdfImportRequest = useStudioStore((s) => s.pdfImportRequest)
+	const indesignImportRequest = useStudioStore((s) => s.indesignImportRequest)
+	const projectLibraryOpen = useStudioStore((s) => s.projectLibraryOpen)
 	const shortcutsOpen = useStudioStore((s) => s.shortcutsOpen)
 	const aboutOpen = useStudioStore((s) => s.aboutOpen)
 
@@ -304,6 +342,8 @@ function StudioShell() {
 	const hydrateWorkspace = useStudioStore((s) => s.hydrateWorkspace)
 	const setWorkspaceHydrated = useStudioStore((s) => s.setWorkspaceHydrated)
 	const addDocument = useStudioStore((s) => s.addDocument)
+	const openPdfImport = useStudioStore((s) => s.openPdfImport)
+	const openIndesignImport = useStudioStore((s) => s.openIndesignImport)
 	const addRasterLayer = useStudioStore((s) => s.addRasterLayer)
 	const updateSettings = useStudioStore((s) => s.updateSettings)
 	const setWorkspaceMode = useStudioStore((s) => s.setWorkspaceMode)
@@ -500,8 +540,14 @@ function StudioShell() {
 		void useStudioStore.getState().hydrateCustomPatterns()
 		void useBrushLibraryStore.getState().hydrate()
 		const params = new URLSearchParams(window.location.search)
-		const lang = params.get('lang')
-		if (lang === 'en' || lang === 'fr') updateSettings({ locale: lang })
+		const normalizedLang = normalizeLocale(params.get('lang'))
+		if (normalizedLang) {
+			updateSettings({ locale: normalizedLang })
+		} else {
+			const currentLocale = useStudioStore.getState().settings.locale
+			applyDocumentLang(currentLocale)
+			void ensureLocaleLoaded(currentLocale)
+		}
 
 		const theme = params.get('theme')
 		if (theme === 'light' || theme === 'dark') {
@@ -595,7 +641,27 @@ function StudioShell() {
 			const files = await takeTauriStartupFiles()
 			if (cancelled || files.length === 0) return
 			for (const entry of files) {
-				if (isProjectFileName(entry.name)) {
+				if (isBrushPackFileName(entry.name)) {
+					const summary = await importBrushEntriesToLibrary(
+						[{ name: entry.name, bytes: entry.bytes }],
+						(name) => showToast(`Importing ${name}…`, 'info')
+					)
+					if (!cancelled && summary.totalImported > 0) {
+						const stNow = useStudioStore.getState()
+						stNow.setActiveTool('paint')
+						stNow.activateDockPanel('brushes', { expandIfIcons: true, unhideColumn: true })
+						const detail =
+							summary.tipCount > 0 || summary.grainCount > 0
+								? ` (${summary.tipCount} tips, ${summary.grainCount} grains)`
+								: ''
+						showToast(
+							`Imported ${summary.totalImported} brush${summary.totalImported > 1 ? 'es' : ''}${detail}`,
+							'success'
+						)
+					} else if (!cancelled && summary.errorMessage) {
+						showToast(summary.errorMessage, 'error')
+					}
+				} else if (isProjectFileName(entry.name)) {
 					try {
 						const loaded = await loadProjectContainerAsync(entry.bytes)
 						loaded.sourceFileName = entry.name
@@ -605,6 +671,40 @@ function StudioShell() {
 						if (!cancelled) {
 							showToast(err instanceof Error ? err.message : t('openFailed'), 'error')
 						}
+					}
+				} else if (isPdfFileName(entry.name)) {
+					if (!cancelled) {
+						openPdfImport({
+							name: entry.name,
+							bytes: entry.bytes,
+							defaultDestination: 'multi-page',
+							sourceKind: 'pdf'
+						})
+					}
+				} else if (isAiFileName(entry.name)) {
+					if (!cancelled) {
+						dispatchAiImportBytes(entry.name, entry.bytes, {
+							onDocument: (doc, msg) => {
+								addDocument(doc)
+								showToast(msg, 'success')
+							},
+							onOpenPdfDialog: () =>
+								openPdfImport({
+									name: entry.name,
+									bytes: entry.bytes,
+									defaultDestination: 'multi-page',
+									sourceKind: 'ai'
+								}),
+							onError: (msg) => showToast(msg, 'error')
+						})
+					}
+				} else if (isIdmlFileName(entry.name)) {
+					if (!cancelled) {
+						openIndesignImport({ name: entry.name, bytes: entry.bytes, kind: 'idml' })
+					}
+				} else if (isInddFileName(entry.name)) {
+					if (!cancelled) {
+						openIndesignImport({ name: entry.name, bytes: entry.bytes, kind: 'indd' })
 					}
 				} else if (isPsdFileName(entry.name)) {
 					try {
@@ -730,11 +830,59 @@ function StudioShell() {
 					}
 					const bytes = await readNativeFileBinary(meta.path)
 					if (disposed) return
-					if (isProjectFileName(meta.name)) {
+					if (isBrushPackFileName(meta.name)) {
+						const summary = await importBrushEntriesToLibrary(
+							[{ name: meta.name, bytes }],
+							(name) => stActions.showToast(`Importing ${name}…`, 'info')
+						)
+						if (disposed) return
+						if (summary.totalImported > 0) {
+							stActions.setActiveTool('paint')
+							stActions.activateDockPanel('brushes', { expandIfIcons: true, unhideColumn: true })
+							const detail =
+								summary.tipCount > 0 || summary.grainCount > 0
+									? ` (${summary.tipCount} tips, ${summary.grainCount} grains)`
+									: ''
+							stActions.showToast(
+								`Imported ${summary.totalImported} brush${summary.totalImported > 1 ? 'es' : ''}${detail}`,
+								'success'
+							)
+						} else if (summary.errorMessage) {
+							stActions.showToast(summary.errorMessage, 'error')
+						}
+					} else if (isProjectFileName(meta.name)) {
 						const loaded = await loadProjectContainerAsync(bytes)
 						loaded.sourceFileName = meta.name
 						setDocNativePath(loaded.id, meta.path)
 						stActions.addDocument(loaded)
+					} else if (isPdfFileName(meta.name)) {
+						stActions.openPdfImport({
+							name: meta.name,
+							bytes,
+							defaultDestination:
+								asDrop && dropTarget.zone === 'view' ? 'current-layers' : 'multi-page',
+							sourceKind: 'pdf'
+						})
+					} else if (isAiFileName(meta.name)) {
+						dispatchAiImportBytes(meta.name, bytes, {
+							onDocument: (doc, msg) => {
+								stActions.addDocument(doc)
+								stActions.showToast(msg, 'success')
+							},
+							onOpenPdfDialog: () =>
+								stActions.openPdfImport({
+									name: meta.name,
+									bytes,
+									defaultDestination:
+										asDrop && dropTarget.zone === 'view' ? 'current-layers' : 'multi-page',
+									sourceKind: 'ai'
+								}),
+							onError: (msg) => stActions.showToast(msg, 'error')
+						})
+					} else if (isIdmlFileName(meta.name)) {
+						stActions.openIndesignImport({ name: meta.name, bytes, kind: 'idml' })
+					} else if (isInddFileName(meta.name)) {
+						stActions.openIndesignImport({ name: meta.name, bytes, kind: 'indd' })
 					} else if (isPsdFileName(meta.name)) {
 						const loaded = importPsdToDocument(bytes, meta.name)
 						stActions.addDocument(loaded)
@@ -823,7 +971,9 @@ function StudioShell() {
 				} else {
 					lastHoverTargetRef.current = null
 				}
-			}
+			},
+			onMenuAbout: () => useStudioStore.getState().setAboutOpen(true),
+			onMenuSettings: () => useStudioStore.getState().setSettingsOpen(true)
 		}).then((fn) => {
 			if (disposed) fn()
 			else unsubEvents = fn
@@ -858,7 +1008,7 @@ function StudioShell() {
 							st.markDocumentSaved(dirtyDoc.id, res.fileName ?? safeName)
 							return true
 						} catch (err) {
-							st.showToast(err instanceof Error ? err.message : 'Save failed', 'error')
+							st.showToast(formatRuntimeError(err, 'Save failed'), 'error')
 							return false
 						}
 					}
@@ -884,7 +1034,7 @@ function StudioShell() {
 							if (!res.saved) return false
 							st.markDocumentSaved(dirtyDoc.id, res.fileName ?? safeName)
 						} catch (err) {
-							st.showToast(err instanceof Error ? err.message : 'Save failed', 'error')
+							st.showToast(formatRuntimeError(err, 'Save failed'), 'error')
 							return false
 						}
 					}
@@ -928,6 +1078,14 @@ function StudioShell() {
 			const selText = window.getSelection?.()?.toString().trim() ?? ''
 			if (selText.length > 0) return
 			const st = useStudioStore.getState()
+			// Photoshop-standard: when a pixel selection is active, Ctrl+X / Ctrl+C cut/copy ONLY
+			// the selected pixels (never deleting the entire layer!).
+			if (st.activeSelection) {
+				e.preventDefault()
+				if (isCut) void st.cutSelectionToClipboard()
+				else void st.copySelectionToClipboard()
+				return
+			}
 			const ids = getSelectedLayerIds(st)
 			if (ids.length === 0) return
 			const payload = isCut
@@ -960,7 +1118,23 @@ function StudioShell() {
 			const st = useStudioStore.getState()
 			const doc = getActiveDocument(st)
 
-			// 1. OS image or SVG files copied from Explorer / Finder / browser / screenshot tool
+			// 1. Serialized ImageLab layer/selection payload FIRST so internal Ctrl+C/Ctrl+X cutouts
+			// (which also place a tight image/png on OS clipboard for external apps) paste in-place
+			// with full workspace paintability, FX, and perception maps!
+			const rawLayerMime = e.clipboardData?.getData(IMAGELAB_LAYER_CLIPBOARD_MIME)?.trim()
+			const rawText = e.clipboardData?.getData('text/plain')?.trim()
+			const layerPayload =
+				parseLayerClipboardPayload(rawLayerMime) ??
+				(rawText?.startsWith(IMAGELAB_LAYER_CLIPBOARD_PREFIX)
+					? parseLayerClipboardPayload(rawText)
+					: null)
+			if (layerPayload) {
+				e.preventDefault()
+				st.pasteCopiedLayers(layerPayload)
+				return
+			}
+
+			// 2. OS image or SVG files copied from Explorer / Finder / browser / screenshot tool
 			const files = extractClipboardImageFiles(e.clipboardData)
 			if (files.length > 0) {
 				e.preventDefault()
@@ -1014,20 +1188,6 @@ function StudioShell() {
 				if (added > 0) {
 					showToast(added === 1 ? t('pastedLayer') : `Pasted ${added} images as layers`, 'success')
 				}
-				return
-			}
-
-			// 2. Serialized ImageLab layer payload (same window, cross-tab, or cross-OS-window)
-			const rawLayerMime = e.clipboardData?.getData(IMAGELAB_LAYER_CLIPBOARD_MIME)?.trim()
-			const rawText = e.clipboardData?.getData('text/plain')?.trim()
-			const layerPayload =
-				parseLayerClipboardPayload(rawLayerMime) ??
-				(rawText?.startsWith(IMAGELAB_LAYER_CLIPBOARD_PREFIX)
-					? parseLayerClipboardPayload(rawText)
-					: null)
-			if (layerPayload) {
-				e.preventDefault()
-				st.pasteCopiedLayers(layerPayload)
 				return
 			}
 
@@ -1228,13 +1388,26 @@ function StudioShell() {
 			if (!e.key || e.defaultPrevented) return
 			const activeEl = document.activeElement as HTMLElement | null
 			const tag = activeEl?.tagName
+			const inputType = tag === 'INPUT' ? (activeEl as HTMLInputElement).type : ''
+			const isNonTextInput =
+				tag === 'INPUT' &&
+				(inputType === 'range' ||
+					inputType === 'checkbox' ||
+					inputType === 'radio' ||
+					inputType === 'button' ||
+					inputType === 'color')
 			const isEditingText =
-				tag === 'INPUT' ||
+				(tag === 'INPUT' && !isNonTextInput) ||
 				tag === 'TEXTAREA' ||
 				tag === 'SELECT' ||
 				Boolean(activeEl?.isContentEditable)
 			const hasOpenDialog = Boolean(document.querySelector('dialog[open]'))
-			const hasOpenPopover = Boolean(document.querySelector('[popover]:popover-open'))
+			let hasOpenPopover = false
+			try {
+				hasOpenPopover = Boolean(document.querySelector('[popover]:popover-open'))
+			} catch {
+				hasOpenPopover = Boolean(document.querySelector('[popover][data-popover-open="true"]'))
+			}
 			const mod = e.ctrlKey || e.metaKey
 
 			// Allow Ctrl/Cmd+S anywhere outside modal dialogs
@@ -1254,13 +1427,27 @@ function StudioShell() {
 						}
 					})
 					.catch((err) => {
-						showToast(err instanceof Error ? err.message : 'Save failed', 'error')
+						showToast(formatRuntimeError(err, 'Save failed'), 'error')
 					})
 				return
 			}
 
 			// Protect native editing inside inputs, modals, and open popovers
 			if (isEditingText || hasOpenDialog) return
+			// Let focused sliders/checkboxes handle bare Arrow/Home/End/Page/Space keys natively without nudging layers
+			if (
+				isNonTextInput &&
+				!mod &&
+				!e.altKey &&
+				(e.key.startsWith('Arrow') ||
+					e.key === 'Home' ||
+					e.key === 'End' ||
+					e.key === 'PageUp' ||
+					e.key === 'PageDown' ||
+					e.key === ' ')
+			) {
+				return
+			}
 			if (hasOpenPopover && e.key !== 'Escape') return
 			// Do not steal bare WASD / navigation keys while inside Sprite Forge (Cloverpatch World)
 			const stKey = useStudioStore.getState()
@@ -1279,12 +1466,12 @@ function StudioShell() {
 				redo()
 				return
 			}
-			if (mod && e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+			if (mod && e.altKey && !e.shiftKey && matchesKeyOrCode(e, 'f', 'KeyF')) {
 				e.preventDefault()
 				useStudioStore.getState().repeatLastFilter()
 				return
 			}
-			if (mod && e.altKey && e.shiftKey && e.key.toLowerCase() === 'e') {
+			if (mod && e.altKey && e.shiftKey && matchesKeyOrCode(e, 'e', 'KeyE')) {
 				const comp = getActiveCompositor()
 				if (comp) {
 					e.preventDefault()
@@ -1295,6 +1482,25 @@ function StudioShell() {
 						showToast(t('stampVisible'), 'success')
 					})
 				}
+				return
+			}
+			if (mod && e.altKey && !e.shiftKey && matchesKeyOrCode(e, 'e', 'KeyE')) {
+				e.preventDefault()
+				const stNow = useStudioStore.getState()
+				const docNow = getActiveDocument(stNow)
+				void executeQuickExport(docNow, getActiveCompositor(), {
+					selectedLayerIds: getSelectedLayerIds(stNow),
+					selection: stNow.activeSelection
+				})
+					.then((res) => {
+						if (res.saved) {
+							stNow.setStatusMessage(res.summary)
+							showToast(res.summary, 'success')
+						}
+					})
+					.catch((err) => {
+						showToast(err instanceof Error ? err.message : 'Quick Export failed', 'error')
+					})
 				return
 			}
 			if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'e') {
@@ -1317,17 +1523,34 @@ function StudioShell() {
 				const comp = getActiveCompositor()
 				if (comp) {
 					e.preventDefault()
-					const doc = getActiveDocument(useStudioStore.getState())
-					void comp.exportCompositedBlob(doc, 'image/png', 0.92, true).then(async (blob) => {
-						const ok = await copyImageBlobToClipboard(blob)
-						if (ok) showToast(t('copiedToClipboard'), 'success')
-					})
+					const stNow = useStudioStore.getState()
+					const doc = getActiveDocument(stNow)
+					if (stNow.activeSelection) {
+						void comp.exportCanvasDataUrl(doc, true).then((compUrl) => {
+							void stNow.copySelectionToClipboard({
+								merged: true,
+								compositorDataUrl: compUrl
+							})
+						})
+					} else {
+						void copyImagePromiseToClipboard(
+							comp.exportCompositedBlob(doc, 'image/png', 0.92, true),
+							'image/png'
+						).then((ok) => {
+							if (ok) showToast(t('copiedToClipboard'), 'success')
+						})
+					}
 				}
 				return
 			}
 			if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
 				e.preventDefault()
 				useStudioStore.getState().setNewDocOpen(true)
+				return
+			}
+			if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l') {
+				e.preventDefault()
+				useStudioStore.getState().setProjectLibraryOpen(true)
 				return
 			}
 			if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
@@ -1345,12 +1568,12 @@ function StudioShell() {
 				useStudioStore.getState().setSettingsOpen(true)
 				return
 			}
-			if (mod && e.altKey && !e.shiftKey && e.key.toLowerCase() === 'c') {
+			if (mod && e.altKey && !e.shiftKey && matchesKeyOrCode(e, 'c', 'KeyC')) {
 				e.preventDefault()
 				useStudioStore.getState().setCropDialogOpen(true)
 				return
 			}
-			if (mod && e.altKey && !e.shiftKey && e.key.toLowerCase() === 'g') {
+			if (mod && e.altKey && !e.shiftKey && matchesKeyOrCode(e, 'g', 'KeyG')) {
 				e.preventDefault()
 				const st = useStudioStore.getState()
 				const doc = getActiveDocument(st)
@@ -1365,7 +1588,14 @@ function StudioShell() {
 				showToast(!st.rulersVisible ? 'Rulers shown' : 'Rulers hidden', 'info')
 				return
 			}
-			if (mod && e.key.toLowerCase() === 'h' && !e.shiftKey && !e.altKey) {
+			// On macOS, Cmd+H is system Hide Application — use Cmd+Shift+H for Toggle Extras
+			const isMac = isMacPlatform()
+			if (
+				mod &&
+				!e.altKey &&
+				matchesKeyOrCode(e, 'h', 'KeyH') &&
+				(isMac ? e.shiftKey : !e.shiftKey)
+			) {
 				e.preventDefault()
 				const st = useStudioStore.getState()
 				st.toggleExtras()
@@ -1391,7 +1621,12 @@ function StudioShell() {
 				showToast(!st.pixelGridVisible ? 'Grid shown' : 'Grid hidden', 'info')
 				return
 			}
-			if (mod && !e.shiftKey && e.key.toLowerCase() === 'y') {
+			if (!mod && e.altKey && !e.shiftKey && matchesKeyOrCode(e, 'w', 'KeyW')) {
+				e.preventDefault()
+				useStudioStore.getState().togglePrintPreviewMode()
+				return
+			}
+			if (mod && !e.shiftKey && matchesKeyOrCode(e, 'y', 'KeyY')) {
 				e.preventDefault()
 				const st = useStudioStore.getState()
 				if (e.altKey) {
@@ -1403,7 +1638,16 @@ function StudioShell() {
 				}
 				return
 			}
-			if (mod && e.key === '0') {
+			if (mod && e.key === 'Enter') {
+				const forge = useSpriteWorldStore.getState()
+				const curDoc = getActiveDocument(useStudioStore.getState())
+				if (forge.spriteEditSession && forge.spriteEditSession.docId === curDoc.id) {
+					e.preventDefault()
+					void forge.commitSpriteEditSession()
+					return
+				}
+			}
+			if (mod && matchesKeyOrCode(e, '0', 'Digit0')) {
 				e.preventDefault()
 				requestFitView()
 				return
@@ -1418,12 +1662,12 @@ function StudioShell() {
 				stepActiveViewportZoom(0.8)
 				return
 			}
-			if (mod && e.key === '1') {
+			if (mod && matchesKeyOrCode(e, '1', 'Digit1')) {
 				e.preventDefault()
 				stepActiveViewportZoom(1, true)
 				return
 			}
-			if (mod && e.key === '\\') {
+			if (mod && matchesKeyOrCode(e, '\\', 'Backslash')) {
 				e.preventDefault()
 				const st = useStudioStore.getState()
 				if (e.shiftKey) st.toggleSideDocks()
@@ -1482,7 +1726,7 @@ function StudioShell() {
 				}
 				return
 			}
-			if (mod && e.key.toLowerCase() === 'j') {
+			if (mod && matchesKeyOrCode(e, 'j', 'KeyJ')) {
 				e.preventDefault()
 				const st = useStudioStore.getState()
 				// Illustrator Vector Path Join (Ctrl+J) & Average (Alt+Ctrl+J) when in Direct Select / Pen!
@@ -1523,7 +1767,8 @@ function StudioShell() {
 					}
 				}
 				if (st.activeSelection) {
-					void st.duplicateSelectionToLayer()
+					if (e.shiftKey) void st.cutSelectionToLayer()
+					else void st.duplicateSelectionToLayer()
 				} else {
 					const ids = getSelectedLayerIds(st)
 					if (ids.length > 0) duplicateLayers(ids)
@@ -1531,7 +1776,7 @@ function StudioShell() {
 				return
 			}
 			// Illustrator Vector Clipping Mask (Ctrl+7 / Alt+Ctrl+7)
-			if (mod && e.key === '7') {
+			if (mod && matchesKeyOrCode(e, '7', 'Digit7')) {
 				e.preventDefault()
 				const st = useStudioStore.getState()
 				if (e.altKey) st.releaseVectorClippingMask()
@@ -1539,14 +1784,14 @@ function StudioShell() {
 				return
 			}
 			// Illustrator Compound Path (Ctrl+8 / Alt+Shift+Ctrl+8)
-			if (mod && e.key === '8') {
+			if (mod && matchesKeyOrCode(e, '8', 'Digit8')) {
 				e.preventDefault()
 				const st = useStudioStore.getState()
 				if (e.altKey && e.shiftKey) st.releaseCompoundPath()
 				else st.makeCompoundPath()
 				return
 			}
-			if (mod && e.key.toLowerCase() === 'd') {
+			if (mod && matchesKeyOrCode(e, 'd', 'KeyD')) {
 				e.preventDefault()
 				const st = useStudioStore.getState()
 				if (e.altKey && e.shiftKey) {
@@ -1589,7 +1834,7 @@ function StudioShell() {
 					return
 				}
 			}
-			if (mod && e.key === ']') {
+			if (mod && matchesKeyOrCode(e, ']', 'BracketRight')) {
 				e.preventDefault()
 				const st = useStudioStore.getState()
 				const ids = getSelectedLayerIds(st)
@@ -1604,7 +1849,7 @@ function StudioShell() {
 				}
 				return
 			}
-			if (mod && e.key === '[') {
+			if (mod && matchesKeyOrCode(e, '[', 'BracketLeft')) {
 				e.preventDefault()
 				const st = useStudioStore.getState()
 				const ids = getSelectedLayerIds(st)
@@ -1651,7 +1896,7 @@ function StudioShell() {
 					void shoot.stepShootItem(1)
 					return
 				}
-				if (e.altKey && e.key.toLowerCase() === 'g') {
+				if (e.altKey && matchesKeyOrCode(e, 'g', 'KeyG')) {
 					e.preventDefault()
 					if (stForShoot.workspaceMode === 'shoot') {
 						stForShoot.setShootStageMode(stForShoot.shootStageMode === 'grid' ? 'loupe' : 'grid')
@@ -1727,10 +1972,36 @@ function StudioShell() {
 				}
 			}
 
+			if (e.altKey && e.shiftKey && !mod && matchesKeyOrCode(e, 'f', 'KeyF')) {
+				e.preventDefault()
+				useStudioStore.getState().toggleFlatplanView()
+				return
+			}
+
 			if (e.key === 'Escape') {
 				const openDialog = document.querySelector('dialog[open]')
 				if (!openDialog) {
 					const st = useStudioStore.getState()
+					if (st.flatplanViewOpen) {
+						e.preventDefault()
+						st.setFlatplanViewOpen(false)
+						return
+					}
+					if (st.editingStoryState) {
+						e.preventDefault()
+						st.setEditingStoryState(null)
+						return
+					}
+					if (st.threadingStoryState) {
+						e.preventDefault()
+						st.setThreadingStoryState(null)
+						return
+					}
+					if (st.editingPictureFrameLayerId) {
+						e.preventDefault()
+						st.setEditingPictureFrameLayerId(null)
+						return
+					}
 					if (st.shapeBuilderActive) {
 						e.preventDefault()
 						st.setShapeBuilderActive(false)
@@ -1905,6 +2176,12 @@ function StudioShell() {
 			}
 			if (e.key === 'Delete' || e.key === 'Backspace') {
 				const st = useStudioStore.getState()
+				// Shift+Backspace: Content-Aware Fill… when a selection is active
+				if (st.activeSelection && e.shiftKey && !e.altKey && !mod && e.key === 'Backspace') {
+					e.preventDefault()
+					st.setContentAwareFillDialogOpen(true)
+					return
+				}
 				// Photoshop-standard selection fill: Alt+Backspace = Foreground, Ctrl/Cmd+Backspace = Background
 				if (st.activeSelection && (e.altKey || mod)) {
 					e.preventDefault()
@@ -1917,6 +2194,18 @@ function StudioShell() {
 						void st.fillSelectedRegion(isMask ? st.maskBrushSecondaryColor : st.brushSecondaryColor)
 					}
 					return
+				}
+				// Delete / Backspace on selected Parametric Retouch Pin (never deletes the layer)
+				if (!mod && !e.altKey && !e.shiftKey && st.selectedRetouchPinId) {
+					const curDoc = getActiveDocument(st)
+					if (
+						curDoc.selectedLayerId &&
+						(st.activeTool === 'heal' || st.activeTool === 'clone' || st.retouchPinsMode)
+					) {
+						e.preventDefault()
+						st.removeRetouchPin(curDoc.selectedLayerId, st.selectedRetouchPinId)
+						return
+					}
 				}
 				if (
 					(st.activeTool === 'direct-select' || st.activeTool === 'pen') &&
@@ -2074,20 +2363,24 @@ function StudioShell() {
 					return
 				}
 			}
-			if (!mod && !e.altKey && !e.shiftKey && /^[0-9]$/.test(e.key)) {
+			const pressedDigit = !mod && !e.altKey && !e.shiftKey ? getDigitFromKeyboardEvent(e) : null
+			if (pressedDigit !== null) {
 				const st = useStudioStore.getState()
 				if (
 					st.activeTool === 'perspective-grid' &&
-					(e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4')
+					(pressedDigit === '1' ||
+						pressedDigit === '2' ||
+						pressedDigit === '3' ||
+						pressedDigit === '4')
 				) {
 					e.preventDefault()
 					const planeMap = { '1': 'left', '2': 'right', '3': 'floor', '4': 'none' } as const
-					st.setPerspectiveActivePlane(planeMap[e.key])
+					st.setPerspectiveActivePlane(planeMap[pressedDigit])
 					return
 				}
 				if (st.activeTool === 'paint' || st.activeTool === 'eraser') {
 					const lib = useBrushLibraryStore.getState()
-					const hit = lib.findPresetByHotkey(e.key)
+					const hit = lib.findPresetByHotkey(pressedDigit)
 					if (hit) {
 						e.preventDefault()
 						lib.selectPreset(hit.id)
@@ -2106,7 +2399,7 @@ function StudioShell() {
 				const ids = getSelectedLayerIds(st)
 				if (ids.length > 0) {
 					e.preventDefault()
-					const opacity = e.key === '0' ? 1 : Number(e.key) / 10
+					const opacity = pressedDigit === '0' ? 1 : Number(pressedDigit) / 10
 					const patches: Record<string, { opacity: number }> = {}
 					for (const id of ids) patches[id] = { opacity }
 					st.updateLayersBatch(patches, true, 'Layer Opacity')
@@ -2121,6 +2414,13 @@ function StudioShell() {
 			if (e.key.toLowerCase() === 'x' && !mod && !e.altKey) {
 				useStudioStore.getState().swapBrushColors()
 				return
+			}
+			if (e.key.toLowerCase() === 'd' && e.shiftKey && !mod && !e.altKey) {
+				if (dryActiveWetPaperNow()) {
+					e.preventDefault()
+					showToast('Dried wet watercolor layer', 'info')
+					return
+				}
 			}
 			if (e.key.toLowerCase() === 'd' && !mod && !e.altKey && !e.shiftKey) {
 				e.preventDefault()
@@ -2138,6 +2438,40 @@ function StudioShell() {
 					showToast('Reset foreground / background colors', 'info')
 				}
 				return
+			}
+			// Clone Stamp / Healing Brush Source Transform keyboard nudges:
+			// Alt+Shift+< / > rotates ±5° (Alt+, / . rotates ±1°), Alt+Shift+[ / ] scales ±5%
+			if (e.altKey && !mod) {
+				const st = useStudioStore.getState()
+				const isCloneOrHeal =
+					st.activeTool === 'clone' || (st.activeTool === 'heal' && st.healMode === 'heal-brush')
+				if (isCloneOrHeal) {
+					const stepDeg = e.shiftKey ? 5 : 1
+					if (e.code === 'Comma') {
+						e.preventDefault()
+						const next = ((st.cloneTransform.rotationDeg - stepDeg + 540) % 360) - 180
+						st.setRetouchOptions({ cloneTransform: { rotationDeg: next } })
+						return
+					}
+					if (e.code === 'Period') {
+						e.preventDefault()
+						const next = ((st.cloneTransform.rotationDeg + stepDeg + 540) % 360) - 180
+						st.setRetouchOptions({ cloneTransform: { rotationDeg: next } })
+						return
+					}
+					if (e.shiftKey && e.code === 'BracketLeft') {
+						e.preventDefault()
+						const next = Math.max(0.25, Math.round((st.cloneTransform.scale - 0.05) * 100) / 100)
+						st.setRetouchOptions({ cloneTransform: { scale: next } })
+						return
+					}
+					if (e.shiftKey && e.code === 'BracketRight') {
+						e.preventDefault()
+						const next = Math.min(3, Math.round((st.cloneTransform.scale + 0.05) * 100) / 100)
+						st.setRetouchOptions({ cloneTransform: { scale: next } })
+						return
+					}
+				}
 			}
 			const k = e.key.toLowerCase()
 			if (!mod && !e.altKey) {
@@ -2244,10 +2578,40 @@ function StudioShell() {
 		setDropOverlay(null)
 		if (!isExternalFileDrag(e.dataTransfer)) return
 		e.preventDefault()
-		const files = e.dataTransfer.files
-		if (!files || files.length === 0) {
+		const files = Array.from(e.dataTransfer.files ?? [])
+		if (files.length === 0) {
 			lastHoverTargetRef.current = null
 			return
+		}
+		const brushFiles = files.filter((f) => isBrushPackFileName(f.name))
+		const otherFiles = files.filter((f) => !isBrushPackFileName(f.name))
+		if (brushFiles.length > 0) {
+			const entries: Array<{ name: string; bytes: Uint8Array }> = []
+			for (const bf of brushFiles) {
+				entries.push({ name: bf.name, bytes: new Uint8Array(await bf.arrayBuffer()) })
+			}
+			const summary = await importBrushEntriesToLibrary(entries, (name) => {
+				if (entries.length === 1) showToast(`Importing ${name}…`, 'info')
+			})
+			if (summary.totalImported > 0) {
+				const stNow = useStudioStore.getState()
+				stNow.setActiveTool('paint')
+				stNow.activateDockPanel('brushes', { expandIfIcons: true, unhideColumn: true })
+				const detail =
+					summary.tipCount > 0 || summary.grainCount > 0
+						? ` (${summary.tipCount} tips, ${summary.grainCount} grains)`
+						: ''
+				showToast(
+					`Imported ${summary.totalImported} brush${summary.totalImported > 1 ? 'es' : ''}${detail}`,
+					'success'
+				)
+			} else if (summary.errorMessage) {
+				showToast(summary.errorMessage, 'error')
+			}
+			if (otherFiles.length === 0) {
+				lastHoverTargetRef.current = null
+				return
+			}
 		}
 		const rawTarget = resolveFileDropZone(e.clientX, e.clientY)
 		const fallbackTarget = lastHoverTargetRef.current
@@ -2258,7 +2622,7 @@ function StudioShell() {
 		if (dropTarget.paneId) {
 			useStudioStore.getState().focusViewportPane(dropTarget.paneId)
 		}
-		for (const file of Array.from(files)) {
+		for (const file of otherFiles) {
 			if (isProjectFileName(file.name)) {
 				try {
 					const buf = new Uint8Array(await file.arrayBuffer())
@@ -2268,6 +2632,36 @@ function StudioShell() {
 				} catch (err) {
 					showToast(err instanceof Error ? err.message : t('openFailed'), 'error')
 				}
+			} else if (isPdfFileName(file.name)) {
+				const buf = new Uint8Array(await file.arrayBuffer())
+				openPdfImport({
+					name: file.name,
+					bytes: buf,
+					defaultDestination: dropTarget.zone === 'view' ? 'current-layers' : 'multi-page',
+					sourceKind: 'pdf'
+				})
+			} else if (isAiFileName(file.name)) {
+				const buf = new Uint8Array(await file.arrayBuffer())
+				dispatchAiImportBytes(file.name, buf, {
+					onDocument: (doc, msg) => {
+						addDocument(doc)
+						showToast(msg, 'success')
+					},
+					onOpenPdfDialog: () =>
+						openPdfImport({
+							name: file.name,
+							bytes: buf,
+							defaultDestination: dropTarget.zone === 'view' ? 'current-layers' : 'multi-page',
+							sourceKind: 'ai'
+						}),
+					onError: (msg) => showToast(msg, 'error')
+				})
+			} else if (isIdmlFileName(file.name)) {
+				const buf = new Uint8Array(await file.arrayBuffer())
+				openIndesignImport({ name: file.name, bytes: buf, kind: 'idml' })
+			} else if (isInddFileName(file.name)) {
+				const buf = new Uint8Array(await file.arrayBuffer())
+				openIndesignImport({ name: file.name, bytes: buf, kind: 'indd' })
 			} else if (isPsdFileName(file.name)) {
 				try {
 					const buf = new Uint8Array(await file.arrayBuffer())
@@ -2347,6 +2741,10 @@ function StudioShell() {
 					if (!isExternalFileDrag(e.dataTransfer)) return
 					e.preventDefault()
 					e.dataTransfer.dropEffect = 'copy'
+					if ((e.target as HTMLElement | null)?.closest('[data-brush-dropzone="true"]')) {
+						setDropOverlay(null)
+						return
+					}
 					const next = resolveFileDropZone(e.clientX, e.clientY)
 					applyDropOverlay(next, inferBrowserDragKind(e.dataTransfer))
 				}}
@@ -2372,13 +2770,18 @@ function StudioShell() {
 							{!isSpriteForgeStage && <DockColumnView side="left" />}
 							<div className="relative flex min-w-0 flex-1 overflow-hidden">
 								<ViewportWorkspace />
+								{flatplanViewOpen && (
+									<Suspense fallback={null}>
+										<FlatplanView />
+									</Suspense>
+								)}
 								{zenMode && (
 									<button
 										type="button"
 										onClick={toggleZenMode}
 										className="floating-panel text-ink-muted hover:text-ink absolute top-3 right-3 z-40 px-2.5 py-1 text-[11px] font-medium"
 									>
-										Tab · Restore UI
+										{tr('Tab · Restore UI')}
 									</button>
 								)}
 							</div>
@@ -2398,15 +2801,17 @@ function StudioShell() {
 						const tabActive = !showViewGuide || dropOverlay.zone !== 'view'
 						const viewActive = showViewGuide && dropOverlay.zone === 'view'
 						const tabLabel =
-							dropOverlay.dragKind === 'folder'
-								? 'Drop to open shoot folder'
-								: dropOverlay.dragKind === 'mixed'
-									? tabActive
-										? 'Drop to open files & shoot folder'
-										: 'Open in new tab'
-									: tabActive
-										? 'Drop to open in new tab'
-										: 'Open in new tab'
+							dropOverlay.dragKind === 'brush'
+								? 'Drop to import brushes'
+								: dropOverlay.dragKind === 'folder'
+									? 'Drop to open shoot folder'
+									: dropOverlay.dragKind === 'mixed'
+										? tabActive
+											? 'Drop to open files & shoot folder'
+											: 'Open in new tab'
+										: tabActive
+											? 'Drop to open in new tab'
+											: 'Open in new tab'
 						const viewLabel = isSpriteForgeStage
 							? viewActive
 								? 'Drop to import into Sprite Forge'
@@ -2492,14 +2897,21 @@ function StudioShell() {
 					{imageTracePanelOpen && <ImageTracePanel />}
 					{symbolsPanelOpen && <SymbolsPanel />}
 					{graphDataPanelOpen && <GraphDataPanel />}
+					{tableEditorPanelOpen && <TableEditorPanel />}
+					{dataMergePanelOpen && <DataMergePanel />}
+					{contentAwareFillDialogOpen && <ContentAwareFillDialog />}
+					{frequencySeparationDialogOpen && <FrequencySeparationDialog />}
 					{layerStyleDialogState && <LayerStyleDialog />}
 					{brushStudioOpen && <BrushStudioDialog />}
 					{convertDialogState && <ConvertLayerDialog />}
 					{exportOpen && <ExportDialog />}
+					{pdfImportRequest && <PdfImportDialog />}
+					{indesignImportRequest && <IndesignImportDialog />}
+					{projectLibraryOpen && <ProjectLibraryDialog />}
 					{shortcutsOpen && <ShortcutsDialog />}
 					{aboutOpen && <AboutDialog />}
+					<NewDocDialog />
 				</Suspense>
-				<NewDocDialog />
 				<ConfirmDialog />
 
 				{/* Visible non-blocking toast pill */}

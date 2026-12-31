@@ -11,6 +11,7 @@ import {
 	type BlendIfRange,
 	type LayerBlendOptions
 } from '../../../lib/layerFx/fxSchema'
+import { useTr } from '../../../lib/i18n'
 
 type ChannelId = 'gray' | 'red' | 'green' | 'blue'
 
@@ -38,6 +39,7 @@ function DualRangeBar({
 	max: number
 	onChange: (patch: { min: number; minFeather: number; maxFeather: number; max: number }) => void
 }) {
+	const tr = useTr()
 	const trackRef = useRef<HTMLDivElement>(null)
 	const [dragHandle, setDragHandle] = useState<'min' | 'minF' | 'maxF' | 'max' | null>(null)
 
@@ -131,7 +133,7 @@ function DualRangeBar({
 						key={h.id}
 						type="button"
 						aria-label={`${title} ${h.id}`}
-						title="Drag · Alt+Drag to split feather"
+						title={tr('Drag · Alt+Drag to split feather')}
 						style={{
 							left: `${(h.val / 255) * 100}%`,
 							zIndex: h.z,
@@ -158,6 +160,7 @@ export function BlendIfSliders({
 	blendOptions?: LayerBlendOptions
 	onChange: (patch: Partial<LayerBlendOptions>) => void
 }) {
+	const tr = useTr()
 	const [channel, setChannel] = useState<ChannelId>('gray')
 	const bi = blendOptions?.blendIf ?? { gray: { ...DEFAULT_BLEND_IF_RANGE } }
 	const activeRange: BlendIfRange = normalizeBlendIfRange(bi[channel])
@@ -175,22 +178,22 @@ export function BlendIfSliders({
 	return (
 		<div className="space-y-2.5 pt-1">
 			<div className="flex items-center justify-between gap-2">
-				<span className="text-ink-muted text-[10px] font-semibold uppercase">Blend If</span>
+				<span className="text-ink-muted text-[10px] font-semibold uppercase">{tr('Blend If')}</span>
 				<div className="flex items-center gap-1">
 					<select
-						aria-label="Blend If channel"
+						aria-label={tr('Blend If channel')}
 						value={channel}
 						onChange={(e) => setChannel(e.target.value as ChannelId)}
 						className="ds-select h-5 text-[10px]"
 					>
-						<option value="gray">Gray</option>
-						<option value="red">Red</option>
-						<option value="green">Green</option>
-						<option value="blue">Blue</option>
+						<option value="gray">{tr('Gray')}</option>
+						<option value="red">{tr('Red')}</option>
+						<option value="green">{tr('Green')}</option>
+						<option value="blue">{tr('Blue')}</option>
 					</select>
 					<button
 						type="button"
-						title="Reset Blend If channel"
+						title={tr('Reset Blend If channel')}
 						onClick={() => commitRange({ ...DEFAULT_BLEND_IF_RANGE })}
 						className="hover:bg-hover text-ink-muted hover:text-ink flex h-5 w-5 items-center justify-center rounded"
 					>
@@ -200,7 +203,7 @@ export function BlendIfSliders({
 			</div>
 
 			<DualRangeBar
-				title="This Layer"
+				title={tr('This Layer')}
 				channel={channel}
 				min={activeRange.srcMin}
 				minFeather={activeRange.srcMinFeather}
@@ -218,7 +221,7 @@ export function BlendIfSliders({
 			/>
 
 			<DualRangeBar
-				title="Underlying Layer"
+				title={tr('Underlying Layer')}
 				channel={channel}
 				min={activeRange.dstMin}
 				minFeather={activeRange.dstMinFeather}

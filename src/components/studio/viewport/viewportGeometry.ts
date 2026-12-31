@@ -4,6 +4,11 @@
 // and imperative drag-draft composition helpers shared by Viewport and its overlay renderer.
 
 import type { CropHandleKind, CropRect } from '../../../lib/canvasCrop'
+import {
+	getLayerContentFrame,
+	solveLayerOriginForAnchor,
+	type LayerContentFrame
+} from '../../../lib/contentBounds'
 import { normalizeSelectedIds } from '../../../lib/layerSelection'
 import type { SmartAlignGuide, SmartSpacingGuide } from '../../../lib/smartGuides'
 import type {
@@ -18,11 +23,14 @@ import type {
 } from '../../../lib/types'
 import {
 	buildPlanarArrangement,
+	collectVectorSceneLeafTargets,
 	extractDocumentArrangementInputs,
 	isVectorCapableLayer,
 	type PlanarArrangement,
 	type VectorTargetRef
 } from '../../../lib/vector'
+
+export { getLayerContentFrame, solveLayerOriginForAnchor, type LayerContentFrame }
 
 export const RULER_PX = 17
 
@@ -135,7 +143,27 @@ export interface ViewportDraft {
 	blendHoverLayerId: string | null
 	draftArtboardRect: { x: number; y: number; width: number; height: number } | null
 	draftGraphFrame: { x0: number; y0: number; x1: number; y1: number } | null
+	draftStoryFrameBox: { x0: number; y0: number; x1: number; y1: number } | null
+	hoverTableDivider: { layerId: string; axis: 'col' | 'row'; index: number } | null
 	hoverPerspectiveHandle: import('./vectorAnnotators').PerspectiveGridHandlePart | null
+	/** Cached artboard-space source canvas for 120fps live transformed Clone/Heal ghost cursor overlay. */
+	clonePreviewCanvas: HTMLCanvasElement | null
+	/** Active tracking source position in artboard coordinates during Clone/Heal drag. */
+	cloneActiveSrcArt: { x: number; y: number } | null
+	/** Live painted stroke mask strokes (artboard coords) for Stroke-Mask Spot Heal & Remove Brush. */
+	retouchMaskStrokes: Array<{
+		points: Array<{ x: number; y: number }>
+		radiusArt: number
+		erase?: boolean
+	}>
+	/** Interactive Patch Tool lasso + live drag offset preview. */
+	patchDraft: {
+		phase: 'lasso' | 'drag'
+		points: Array<{ x: number; y: number }>
+		offsetX: number
+		offsetY: number
+		previewCanvas: HTMLCanvasElement | null
+	} | null
 }
 
 export type ViewportDragState =
@@ -207,6 +235,8 @@ export type ViewportDragState =
 			cy: number
 			startAngle: number
 			origRot: number
+			origLayer: Layer
+			pivotLocal: { lx: number; ly: number }
 	  }
 	| { kind: 'light'; lightId: string; zMode: boolean; startSy: number; origZ: number }
 	| { kind: 'wipe' }
@@ -228,6 +258,10 @@ export type ViewportDragState =
 	| {
 			kind: 'vector-node-move'
 			layerId: string
+			sceneNodeId?: string
+			origLayer?: Layer
+			localToArt?: import('../../../lib/vector/vectorTypes').Matrix2D
+			artToLocal?: import('../../../lib/vector/vectorTypes').Matrix2D
 			startLx: number
 			startLy: number
 			basePath: VectorPathSpec
@@ -238,6 +272,10 @@ export type ViewportDragState =
 	| {
 			kind: 'vector-handle-drag'
 			layerId: string
+			sceneNodeId?: string
+			origLayer?: Layer
+			localToArt?: import('../../../lib/vector/vectorTypes').Matrix2D
+			artToLocal?: import('../../../lib/vector/vectorTypes').Matrix2D
 			subPathId: string
 			nodeId: string
 			which: 'in' | 'out'
@@ -249,6 +287,10 @@ export type ViewportDragState =
 	| {
 			kind: 'vector-segment-bend'
 			layerId: string
+			sceneNodeId?: string
+			origLayer?: Layer
+			localToArt?: import('../../../lib/vector/vectorTypes').Matrix2D
+			artToLocal?: import('../../../lib/vector/vectorTypes').Matrix2D
 			subPathId: string
 			segIndex: number
 			t: number
@@ -261,6 +303,8 @@ export type ViewportDragState =
 	| {
 			kind: 'vector-node-marquee'
 			layerId: string
+			sceneNodeId?: string
+			localToArt?: import('../../../lib/vector/vectorTypes').Matrix2D
 			startAx: number
 			startAy: number
 			additive: boolean
@@ -270,6 +314,11 @@ export type ViewportDragState =
 	| {
 			kind: 'live-corner-drag'
 			layerId: string
+			sceneNodeId?: string
+			origLayer?: Layer
+			localToArt?: import('../../../lib/vector/vectorTypes').Matrix2D
+			artToLocal?: import('../../../lib/vector/vectorTypes').Matrix2D
+			localUnitsPerArtPx?: number
 			basePath: VectorPathSpec
 			widget: import('../../../lib/vector/liveCorners').CornerWidgetInfo
 			targetNodeIds: string[]
@@ -280,6 +329,10 @@ export type ViewportDragState =
 	| {
 			kind: 'width-tool-drag'
 			layerId: string
+			sceneNodeId?: string
+			origLayer?: Layer
+			localToArt?: import('../../../lib/vector/vectorTypes').Matrix2D
+			artToLocal?: import('../../../lib/vector/vectorTypes').Matrix2D
 			t: number
 			originLx: number
 			originLy: number
@@ -295,6 +348,10 @@ export type ViewportDragState =
 	| {
 			kind: 'vector-gradient-annotator'
 			layerId: string
+			sceneNodeId?: string
+			origLayer?: Layer
+			localToArt?: import('../../../lib/vector/vectorTypes').Matrix2D
+			artToLocal?: import('../../../lib/vector/vectorTypes').Matrix2D
 			part: 'start' | 'end' | 'focal' | 'aspect' | 'stop' | 'midpoint'
 			stopIndex?: number
 			bounds: import('../../../lib/vector/bezierMath').RectBounds
@@ -306,6 +363,10 @@ export type ViewportDragState =
 	| {
 			kind: 'vector-freeform-drag'
 			layerId: string
+			sceneNodeId?: string
+			origLayer?: Layer
+			localToArt?: import('../../../lib/vector/vectorTypes').Matrix2D
+			artToLocal?: import('../../../lib/vector/vectorTypes').Matrix2D
 			part: 'point' | 'spread'
 			stopId: string
 			bounds: import('../../../lib/vector/bezierMath').RectBounds
@@ -316,6 +377,10 @@ export type ViewportDragState =
 	| {
 			kind: 'vector-mesh-drag'
 			layerId: string
+			sceneNodeId?: string
+			origLayer?: Layer
+			localToArt?: import('../../../lib/vector/vectorTypes').Matrix2D
+			artToLocal?: import('../../../lib/vector/vectorTypes').Matrix2D
 			part: 'vertex' | 'tangent'
 			vertexId: string
 			arm?: import('../../../lib/vector/gradientMesh').MeshTangentArm
@@ -423,52 +488,6 @@ export type ViewportDragState =
 			moved: boolean
 	  }
 	| {
-			kind: 'vector-gradient-annotator'
-			layerId: string
-			part: 'start' | 'end' | 'focal' | 'aspect' | 'stop' | 'midpoint'
-			stopIndex?: number
-			bounds: import('../../../lib/vector/bezierMath').RectBounds
-			baseAppearance: import('../../../lib/vector/vectorTypes').VectorAppearance
-			nextPaint: import('./vectorAnnotators').GradientPaintEditable
-			removedStop?: boolean
-			moved: boolean
-	  }
-	| {
-			kind: 'vector-freeform-drag'
-			layerId: string
-			part: 'point' | 'spread'
-			stopId: string
-			bounds: import('../../../lib/vector/bezierMath').RectBounds
-			baseAppearance: import('../../../lib/vector/vectorTypes').VectorAppearance
-			nextPaint: import('../../../lib/vector/vectorTypes').VectorFreeformGradientPaint
-			moved: boolean
-	  }
-	| {
-			kind: 'vector-mesh-drag'
-			layerId: string
-			part: 'vertex' | 'tangent'
-			vertexId: string
-			arm?: import('../../../lib/vector/gradientMesh').MeshTangentArm
-			baseMesh: import('../../../lib/vector/vectorTypes').VectorGradientMeshSpec
-			nextMesh: import('../../../lib/vector/vectorTypes').VectorGradientMeshSpec
-			moved: boolean
-	  }
-	| {
-			kind: 'vector-blend-spine-drag'
-			layerId: string
-			part: 'anchor' | 'handle' | 'segment'
-			subPathId: string
-			nodeId?: string
-			which?: 'in' | 'out'
-			segIndex?: number
-			t?: number
-			startSx: number
-			startSy: number
-			baseSpine: VectorPathSpec
-			nextSpine: VectorPathSpec
-			moved: boolean
-	  }
-	| {
 			kind: 'shape-builder'
 			targets: import('../../../lib/vector/vectorSelection').VectorTargetRef[]
 			arr: import('../../../lib/vector/planarArrangement').PlanarArrangement
@@ -477,9 +496,42 @@ export type ViewportDragState =
 			trail: Array<{ x: number; y: number }>
 	  }
 	| {
+			kind: 'picture-frame-pan'
+			layerId: string
+			startAx: number
+			startAy: number
+			origOffsetX: number
+			origOffsetY: number
+			origScaleX: number
+			origScaleY: number
+			moved: boolean
+	  }
+	| {
+			kind: 'story-thread-draw'
+			sourceLayerId: string
+			storyId: string
+			startAx: number
+			startAy: number
+			moved: boolean
+	  }
+	| {
+			kind: 'table-divider'
+			layerId: string
+			axis: 'col' | 'row'
+			index: number
+			startAx: number
+			startAy: number
+			origSpec: import('../../../lib/editorial').VectorTableSpec
+			origSize: number
+			moved: boolean
+	  }
+	| {
 			kind: 'vector-freehand'
 			mode: 'pencil' | 'smooth' | 'join' | 'path-eraser' | 'knife'
 			layerId: string | null
+			sceneNodeId?: string
+			artToLocal?: import('../../../lib/vector/vectorTypes').Matrix2D
+			localUnitsPerArtPx?: number
 			artPoints: Array<{ x: number; y: number }>
 	  }
 	| {
@@ -488,6 +540,7 @@ export type ViewportDragState =
 			startAy: number
 			targets: import('../../../lib/vector/vectorSelection').VectorTargetRef[]
 			origLayers: Record<string, Layer>
+			detachedKind?: import('../../../lib/vector/editableTarget').LiveContainerLinkKind | null
 			moved: boolean
 	  }
 	| { kind: 'shape'; startAx: number; startAy: number }
@@ -524,16 +577,53 @@ export type ViewportDragState =
 	  }
 	| {
 			kind: 'retouch'
-			tool: 'heal' | 'tone-brush'
+			tool: 'heal' | 'clone' | 'tone-brush'
+			healMode: import('../../../lib/types').HealToolMode
 			layerId: string
 			canvas: HTMLCanvasElement
+			imgData: ImageData
 			buf: import('../../../lib/pixelPipeline').RgbaBuffer
 			sourceSnapshot: import('../../../lib/pixelPipeline').RgbaBuffer
+			referenceBg: import('../../../lib/pixelPipeline').RgbaBuffer
 			lastLx: number
 			lastLy: number
 			cloneOffX: number
 			cloneOffY: number
 			hasCloneSource: boolean
+			/** Artboard-space source offset for live tracking `+` crosshair during drag. */
+			artOffX: number
+			artOffY: number
+	  }
+	| {
+			kind: 'retouch-mask-stroke'
+			mode: 'spot-heal' | 'remove'
+			layerId: string
+			strokeIndex: number
+			erase: boolean
+	  }
+	| {
+			kind: 'patch-lasso'
+			layerId: string
+			points: Array<{ x: number; y: number }>
+	  }
+	| {
+			kind: 'patch-drag'
+			layerId: string
+			points: Array<{ x: number; y: number }>
+			startAx: number
+			startAy: number
+			offsetX: number
+			offsetY: number
+	  }
+	| {
+			kind: 'retouch-pin-drag'
+			layerId: string
+			pinId: string
+			part: 'target' | 'source'
+			startLx: number
+			startLy: number
+			origPoints: Array<{ x: number; y: number }>
+			origOffset: { dx: number; dy: number }
 	  }
 
 export function createInitialViewportDraft(): ViewportDraft {
@@ -590,7 +680,13 @@ export function createInitialViewportDraft(): ViewportDraft {
 		blendHoverLayerId: null,
 		draftArtboardRect: null,
 		draftGraphFrame: null,
-		hoverPerspectiveHandle: null
+		draftStoryFrameBox: null,
+		hoverTableDivider: null,
+		hoverPerspectiveHandle: null,
+		clonePreviewCanvas: null,
+		cloneActiveSrcArt: null,
+		retouchMaskStrokes: [],
+		patchDraft: null
 	}
 }
 
@@ -650,7 +746,9 @@ export function layerPxToArt(layer: Layer, lx: number, ly: number): { ax: number
 }
 
 export function getLayerHandles(layer: Layer, zoom: number): HandlePt[] {
-	const { w, h } = getLayerGeometry(layer)
+	const frame = getLayerContentFrame(layer)
+	if (!frame) return []
+	const { cx, cy, w, h, cos, sin } = frame
 	const hw = w * 0.5
 	const hh = h * 0.5
 	const rotDist = 26 / Math.max(0.1, zoom)
@@ -665,7 +763,11 @@ export function getLayerHandles(layer: Layer, zoom: number): HandlePt[] {
 		['w', -hw, 0],
 		['rot', 0, -hh - rotDist]
 	]
-	return pts.map(([kind, lx, ly]) => ({ kind, ...localToArt(layer, lx, ly) }))
+	return pts.map(([kind, lx, ly]) => ({
+		kind,
+		ax: cx + lx * cos - ly * sin,
+		ay: cy + lx * sin + ly * cos
+	}))
 }
 
 export function cursorForHandle(kind: HandleKind, rotationDeg: number): string {
@@ -763,6 +865,58 @@ export function computeZoomBoxTarget(
 		panX: centerSx - midAx * nextZoom,
 		panY: centerSy - midAy * nextZoom
 	}
+}
+
+export interface WheelLikeEvent {
+	deltaX: number
+	deltaY: number
+	deltaMode: number
+	ctrlKey: boolean
+	metaKey: boolean
+	altKey: boolean
+}
+
+export interface NormalizedWheelAction {
+	dx: number
+	dy: number
+	mode: 'pinch-zoom' | 'wheel-zoom' | 'trackpad-pan'
+}
+
+/**
+ * Normalizes wheel/trackpad events across Chromium, Firefox (`DOM_DELTA_LINE`), Safari,
+ * macOS WKWebView, and Linux WebKitGTK:
+ * - Scales Firefox `deltaMode === 1` lines (33 px/line) and pages (400 px/page) to CSS px.
+ * - Routes trackpad pinch (`ctrlKey`) & `Cmd/Alt+Wheel` to cursor-anchored zoom.
+ * - Routes 2-finger trackpad scroll (horizontal delta or fine continuous pixel ticks) to pan.
+ * - Routes discrete mouse wheel notches to cursor-anchored zoom.
+ */
+export function normalizeWheelDelta(e: WheelLikeEvent): NormalizedWheelAction {
+	const mult = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1
+	const dx = Number.isFinite(e.deltaX) ? e.deltaX * mult : 0
+	const dy = Number.isFinite(e.deltaY) ? e.deltaY * mult : 0
+
+	if (e.ctrlKey && !e.metaKey) {
+		return { dx, dy, mode: 'pinch-zoom' }
+	}
+	if (e.metaKey || e.altKey) {
+		return { dx, dy, mode: 'wheel-zoom' }
+	}
+
+	const absX = Math.abs(dx)
+	const absY = Math.abs(dy)
+	const isFinePixelScroll =
+		e.deltaMode === 0 &&
+		absY > 0 &&
+		absY < 48 &&
+		Math.round(absY) % 40 !== 0 &&
+		Math.round(absY) % 50 !== 0 &&
+		Math.round(absY) % 100 !== 0 &&
+		Math.round(absY) % 120 !== 0
+
+	if (absX > 0.5 || isFinePixelScroll) {
+		return { dx, dy, mode: 'trackpad-pan' }
+	}
+	return { dx, dy, mode: 'wheel-zoom' }
 }
 
 export function computeWheelZoomFactor(deltaY: number, isPinch: boolean): number {
@@ -912,11 +1066,19 @@ export function resolveShapeBuilderSession(
 		const vecLayers = doc.layers.filter(
 			(l) => ids.includes(l.id) && !l.locked && isVectorCapableLayer(l, doc.brandKit)
 		)
-		if (vecLayers.length < 2) {
+		if (vecLayers.length >= 2) {
+			targets = vecLayers.map((l): VectorTargetRef => ({ kind: 'layer', layerId: l.id }))
+		} else if (vecLayers.length === 1 && vecLayers[0]!.vectorScene) {
+			const leafTargets = collectVectorSceneLeafTargets(vecLayers[0]!)
+			if (leafTargets.length < 2) {
+				draft.shapeBuilderCache = null
+				return null
+			}
+			targets = leafTargets
+		} else {
 			draft.shapeBuilderCache = null
 			return null
 		}
-		targets = vecLayers.map((l): VectorTargetRef => ({ kind: 'layer', layerId: l.id }))
 	}
 
 	const key =

@@ -4,15 +4,16 @@
 // global x per-preset stylus pressure calibration, deterministic hashing, and unified
 // sensor-to-target parameter resolution for every brush dab.
 
-import type {
-	BrushCurvePoint,
-	BrushDynamicsMatrix,
-	BrushOutputTarget,
-	BrushPreset,
-	BrushSensorBinding,
-	BrushSensorId,
-	GlobalStylusCalibration,
-	InterpolatedDab
+import {
+	type BrushCurvePoint,
+	type BrushDynamicsMatrix,
+	type BrushOutputTarget,
+	type BrushPreset,
+	type BrushSensorBinding,
+	type BrushSensorId,
+	DEFAULT_BRUSH_WATERCOLOR,
+	type GlobalStylusCalibration,
+	type InterpolatedDab
 } from './brushTypes'
 
 export function clamp01(v: number): number {
@@ -114,12 +115,71 @@ export function applyGlobalStylusPressure(
 	pointerType: string,
 	calibration: GlobalStylusCalibration
 ): number {
-	if (pointerType !== 'pen') return 1
+	// Some macOS Safari / WKWebView Wacom drivers emit analog pressure with pointerType === 'mouse'
+	const hasAnalogPenPressure =
+		pointerType === 'pen' ||
+		(pointerType === 'mouse' &&
+			Number.isFinite(rawPressure) &&
+			rawPressure > 0 &&
+			rawPressure < 1 &&
+			Math.abs(rawPressure - 0.5) > 1e-4)
+	if (!hasAnalogPenPressure) return 1
 	if (!Number.isFinite(rawPressure) || rawPressure <= 0) return 0
 	const dz = clamp01(calibration.deadZone)
 	if (rawPressure <= dz) return 0
-	const norm = clamp01((rawPressure - dz) / Math.max(1e-4, 1 - dz))
+	const gain =
+		typeof calibration.pressureGain === 'number' && Number.isFinite(calibration.pressureGain)
+			? Math.max(0.5, Math.min(2.0, calibration.pressureGain))
+			: 1
+	const norm = clamp01(((rawPressure - dz) / Math.max(1e-4, 1 - dz)) * gain)
 	return evaluateBrushCurve(calibration.curve, norm)
+}
+
+/**
+ * Fits a smooth monotone Fritsch-Carlson calibration curve directly from a user's
+ * 1-stroke light-to-comfortable-firm Wacom hardware sweep.
+ */
+export function fitStylusCalibrationFromSamples(
+	rawSamples: readonly number[]
+): Pick<GlobalStylusCalibration, 'curve' | 'deadZone' | 'pressureGain' | 'feelPreset'> {
+	const valid = rawSamples.filter((v) => Number.isFinite(v) && v > 0.001).sort((a, b) => a - b)
+	if (valid.length < 6) {
+		return {
+			curve: [
+				{ x: 0, y: 0 },
+				{ x: 0.18, y: 0.3 },
+				{ x: 0.55, y: 0.82 },
+				{ x: 1, y: 1 }
+			],
+			deadZone: 0.004,
+			pressureGain: 1,
+			feelPreset: 'painterly'
+		}
+	}
+	const q = (frac: number) =>
+		valid[Math.min(valid.length - 1, Math.floor(frac * (valid.length - 1)))]!
+	const pMin = Math.max(0.002, Math.min(0.08, q(0.05) * 0.65))
+	const p95 = Math.max(pMin + 0.25, Math.min(0.96, q(0.95)))
+	const pMed = Math.max(pMin + 0.06, Math.min(p95 - 0.08, q(0.5)))
+
+	// Normalize control points into [0..1] after dead-zone removal
+	const span = Math.max(0.15, 1 - pMin)
+	const xLow = clamp01((pMin + (pMed - pMin) * 0.45 - pMin) / span)
+	const xMid = clamp01((pMed - pMin) / span)
+	const xHigh = clamp01((p95 - pMin) / span)
+
+	const pts: BrushCurvePoint[] = [{ x: 0, y: 0 }]
+	if (xLow > 0.05 && xLow < xMid - 0.04) pts.push({ x: Number(xLow.toFixed(3)), y: 0.24 })
+	if (xMid > 0.1 && xMid < xHigh - 0.05) pts.push({ x: Number(xMid.toFixed(3)), y: 0.58 })
+	if (xHigh > 0.25 && xHigh < 0.96) pts.push({ x: Number(xHigh.toFixed(3)), y: 0.96 })
+	pts.push({ x: 1, y: 1 })
+
+	return {
+		curve: pts,
+		deadZone: Number(pMin.toFixed(4)),
+		pressureGain: 1,
+		feelPreset: 'custom'
+	}
 }
 
 export function readSensorValue(
@@ -144,6 +204,8 @@ export function readSensorValue(
 		case 'velocity':
 			// Map 0..3.0 px/ms smoothly onto 0..1
 			return clamp01(dab.velocity / 2.2)
+		case 'dwell':
+			return clamp01(dab.dwell ?? Math.max(0, 1 - dab.velocity / 0.45))
 		case 'distance':
 			return clamp01(Math.min(1, dab.distance / Math.max(1, fadeLength)))
 		case 'fade':
@@ -181,6 +243,7 @@ export function evaluateBindings(
 	}
 
 	let mult = 1
+	let hasTiltExpand = false
 	for (let i = 0; i < bindings.length; i++) {
 		const b = bindings[i]!
 		const amt = clamp01(b.amount)
@@ -188,15 +251,26 @@ export function evaluateBindings(
 		const raw = readSensorValue(b.sensor, dab, strokeRand, b.fadeLength ?? 240, tiltSensitivity)
 		let shaped = evaluateBrushCurve(b.curve, raw)
 		if (b.invert) shaped = 1 - shaped
-		mult *= 1 - amt + amt * shaped
+		if (b.mode === 'tilt-scale') {
+			// Photoshop Pen Tilt Size: upright pen / mouse = 1.0x; tilting flat expands smoothly to tiltScale!
+			const maxScale = Math.max(1, Math.min(4, b.tiltScale ?? 2))
+			mult *= 1 + (maxScale - 1) * shaped * amt
+			hasTiltExpand = true
+		} else {
+			mult *= 1 - amt + amt * shaped
+		}
 	}
-	return clamp01(mult)
+	return hasTiltExpand ? Math.max(0, Math.min(4, mult)) : clamp01(mult)
 }
 
 export interface EvaluatedDabParams {
 	size: number
 	opacity: number
 	flow: number
+	water: number
+	edgePool: number
+	granulation: number
+	bleed: number
 	roundness: number
 	/** Final tip rotation in radians. */
 	angleRad: number
@@ -245,6 +319,25 @@ export function evaluateDabParameters(
 	const flowMod = evaluateBindings(preset.dynamics, 'flow', dab, strokeRand, tiltSensitivity)
 	const flow = Math.max(0.005, baseFlow * flowMod * taperOp)
 
+	const wc = preset.watercolor ?? DEFAULT_BRUSH_WATERCOLOR
+	const waterMod = evaluateBindings(preset.dynamics, 'water', dab, strokeRand, tiltSensitivity)
+	const water = clamp01(wc.waterAmount * waterMod)
+
+	const edgePoolMod = evaluateBindings(
+		preset.dynamics,
+		'edge-pool',
+		dab,
+		strokeRand,
+		tiltSensitivity
+	)
+	const edgePool = clamp01(wc.edgePooling * edgePoolMod)
+
+	const granMod = evaluateBindings(preset.dynamics, 'granulation', dab, strokeRand, tiltSensitivity)
+	const granulation = clamp01(wc.granulation * granMod)
+
+	const bleedMod = evaluateBindings(preset.dynamics, 'bleed', dab, strokeRand, tiltSensitivity)
+	const bleed = clamp01(wc.bleedSpeed * bleedMod)
+
 	const roundMod = evaluateBindings(preset.dynamics, 'roundness', dab, strokeRand, tiltSensitivity)
 	const roundness = Math.max(0.05, Math.min(1, preset.tip.roundness * Math.max(0.15, roundMod)))
 
@@ -258,7 +351,7 @@ export function evaluateDabParameters(
 	const hardness = clamp01(preset.tip.hardness * hardMod)
 
 	const spacingMod = evaluateBindings(preset.dynamics, 'spacing', dab, strokeRand, tiltSensitivity)
-	const spacing = Math.max(0.02, Math.min(2.0, preset.tip.spacing * Math.max(0.35, spacingMod)))
+	const spacing = Math.max(0.01, Math.min(10.0, preset.tip.spacing * Math.max(0.35, spacingMod)))
 
 	const scatterMod = evaluateBindings(preset.dynamics, 'scatter', dab, strokeRand, tiltSensitivity)
 	const scatterX = preset.tip.scatterX * scatterMod
@@ -320,6 +413,10 @@ export function evaluateDabParameters(
 		size,
 		opacity,
 		flow,
+		water,
+		edgePool,
+		granulation,
+		bleed,
 		roundness,
 		angleRad,
 		hardness,

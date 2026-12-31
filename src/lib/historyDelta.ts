@@ -69,6 +69,12 @@ export function snapshotFromDoc(doc: StudioDocument): DocumentContentSnapshot {
 		guides: doc.guides ? cloneSmall(doc.guides) : undefined,
 		artboards: doc.artboards ? cloneSmall(doc.artboards) : undefined,
 		activeArtboardId: doc.activeArtboardId,
+		printSettings: doc.printSettings ? cloneSmall(doc.printSettings) : undefined,
+		masterPages: doc.masterPages ? cloneSmall(doc.masterPages) : undefined,
+		stories: doc.stories ? cloneSmall(doc.stories) : undefined,
+		paragraphStyles: doc.paragraphStyles ? cloneSmall(doc.paragraphStyles) : undefined,
+		characterStyles: doc.characterStyles ? cloneSmall(doc.characterStyles) : undefined,
+		dataMerge: doc.dataMerge ? cloneSmall(doc.dataMerge) : undefined,
 		vectorSymbols: doc.vectorSymbols ? cloneSmall(doc.vectorSymbols) : undefined,
 		perspectiveGrid: doc.perspectiveGrid ? cloneSmall(doc.perspectiveGrid) : undefined,
 		postFx: doc.postFx ? { ...doc.postFx } : undefined,
@@ -155,6 +161,24 @@ export function computeHistoryDelta(
 	}
 	if (from.activeArtboardId !== to.activeArtboardId) {
 		delta.activeArtboardId = to.activeArtboardId ?? null
+	}
+	if (!deepEqualSmall(from.printSettings, to.printSettings)) {
+		delta.printSettings = to.printSettings ? cloneSmall(to.printSettings) : null
+	}
+	if (!deepEqualSmall(from.masterPages, to.masterPages)) {
+		delta.masterPages = to.masterPages ? cloneSmall(to.masterPages) : null
+	}
+	if (!deepEqualSmall(from.stories, to.stories)) {
+		delta.stories = to.stories ? cloneSmall(to.stories) : null
+	}
+	if (!deepEqualSmall(from.paragraphStyles, to.paragraphStyles)) {
+		delta.paragraphStyles = to.paragraphStyles ? cloneSmall(to.paragraphStyles) : null
+	}
+	if (!deepEqualSmall(from.characterStyles, to.characterStyles)) {
+		delta.characterStyles = to.characterStyles ? cloneSmall(to.characterStyles) : null
+	}
+	if (!deepEqualSmall(from.dataMerge, to.dataMerge)) {
+		delta.dataMerge = to.dataMerge ? cloneSmall(to.dataMerge) : null
 	}
 	if (!deepEqualSmall(from.vectorSymbols, to.vectorSymbols)) {
 		delta.vectorSymbols = to.vectorSymbols ? cloneSmall(to.vectorSymbols) : null
@@ -310,6 +334,48 @@ export function applyHistoryDelta(
 	const nextActiveArtboardId =
 		delta.activeArtboardId === undefined ? base.activeArtboardId : delta.activeArtboardId
 
+	const nextPrintSettings =
+		delta.printSettings === undefined
+			? base.printSettings
+			: delta.printSettings === null
+				? undefined
+				: cloneSmall(delta.printSettings)
+
+	const nextMasterPages =
+		delta.masterPages === undefined
+			? base.masterPages
+			: delta.masterPages === null
+				? undefined
+				: cloneSmall(delta.masterPages)
+
+	const nextStories =
+		delta.stories === undefined
+			? base.stories
+			: delta.stories === null
+				? undefined
+				: cloneSmall(delta.stories)
+
+	const nextParagraphStyles =
+		delta.paragraphStyles === undefined
+			? base.paragraphStyles
+			: delta.paragraphStyles === null
+				? undefined
+				: cloneSmall(delta.paragraphStyles)
+
+	const nextCharacterStyles =
+		delta.characterStyles === undefined
+			? base.characterStyles
+			: delta.characterStyles === null
+				? undefined
+				: cloneSmall(delta.characterStyles)
+
+	const nextDataMerge =
+		delta.dataMerge === undefined
+			? base.dataMerge
+			: delta.dataMerge === null
+				? undefined
+				: cloneSmall(delta.dataMerge)
+
 	const nextVectorSymbols =
 		delta.vectorSymbols === undefined
 			? base.vectorSymbols
@@ -375,6 +441,12 @@ export function applyHistoryDelta(
 		guides: nextGuides,
 		...(nextArtboards ? { artboards: nextArtboards } : {}),
 		...(nextActiveArtboardId !== undefined ? { activeArtboardId: nextActiveArtboardId } : {}),
+		...(nextPrintSettings ? { printSettings: nextPrintSettings } : {}),
+		...(nextMasterPages ? { masterPages: nextMasterPages } : {}),
+		...(nextStories ? { stories: nextStories } : {}),
+		...(nextParagraphStyles ? { paragraphStyles: nextParagraphStyles } : {}),
+		...(nextCharacterStyles ? { characterStyles: nextCharacterStyles } : {}),
+		...(nextDataMerge ? { dataMerge: nextDataMerge } : {}),
 		...(nextVectorSymbols ? { vectorSymbols: nextVectorSymbols } : {}),
 		...(nextPerspectiveGrid ? { perspectiveGrid: nextPerspectiveGrid } : {}),
 		postFx: nextPostFx,
@@ -637,6 +709,9 @@ export function summarizeHistoryTransition(
 			}
 			if (patch.blendMode !== undefined) {
 				return { targetName, detail: nextL.blendMode }
+			}
+			if (patch.visible !== undefined) {
+				return { targetName, detail: nextL.visible ? 'Shown' : 'Hidden' }
 			}
 		}
 		return { targetName }

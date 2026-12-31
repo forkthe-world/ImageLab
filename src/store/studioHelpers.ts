@@ -1,4 +1,5 @@
 import { isDockPanelOpen, saveDockLayoutToStorage, type DockLayoutState } from '../lib/dockLayout'
+import { applyDocumentLang, detectBrowserLocale, normalizeLocale } from '../lib/i18n/locales'
 import {
 	commitDeltaHistory,
 	computeHistoryDelta,
@@ -53,6 +54,8 @@ export function loadInitialSettings(): ApiSettings {
 	try {
 		const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY)
 		const parsed = raw ? (JSON.parse(raw) as Partial<ApiSettings>) : {}
+		const resolvedLocale = normalizeLocale(parsed.locale) ?? detectBrowserLocale()
+		applyDocumentLang(resolvedLocale)
 		const mode = parsed.keyStorageMode === 'session' ? 'session' : 'local'
 		if (mode === 'session') {
 			const sesRaw = window.sessionStorage.getItem(SETTINGS_SESSION_KEY)
@@ -62,14 +65,17 @@ export function loadInitialSettings(): ApiSettings {
 			return {
 				...DEFAULT_SETTINGS,
 				...parsed,
+				locale: resolvedLocale,
 				keyStorageMode: 'session',
 				openRouterKey: sesKeys.openRouterKey ?? '',
 				geminiKey: sesKeys.geminiKey ?? ''
 			}
 		}
-		return { ...DEFAULT_SETTINGS, ...parsed, keyStorageMode: 'local' }
+		return { ...DEFAULT_SETTINGS, ...parsed, locale: resolvedLocale, keyStorageMode: 'local' }
 	} catch {
-		return DEFAULT_SETTINGS
+		const detected = detectBrowserLocale()
+		applyDocumentLang(detected)
+		return { ...DEFAULT_SETTINGS, locale: detected }
 	}
 }
 

@@ -20,11 +20,13 @@ import {
 	parseDelimitedGraphData,
 	resolveGraphPalette,
 	serializeGraphDataToCsv,
-	transposeGraphData
+	transposeGraphData,
+	VECTOR_GRAPH_THEMES
 } from '../../lib/vector'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
 import { ToolSubIcon } from './StudioIcons'
 import type { ToolSubIconId } from './toolVariants'
+import { useTr } from '../../lib/i18n'
 
 const GRAPH_TYPE_OPTIONS: ReadonlyArray<{
 	id: VectorGraphKind
@@ -40,6 +42,7 @@ const GRAPH_TYPE_OPTIONS: ReadonlyArray<{
 ]
 
 export function GraphDataPanel() {
+	const tr = useTr()
 	const open = useStudioStore((s) => s.graphDataPanelOpen)
 	const setOpen = useStudioStore((s) => s.setGraphDataPanelOpen)
 	const activeGraphKind = useStudioStore((s) => s.activeGraphKind)
@@ -97,9 +100,9 @@ export function GraphDataPanel() {
 	return (
 		<div
 			role="region"
-			aria-label="Vector Graph Data"
+			aria-label={tr('Vector Graph Data')}
 			style={{ transform: `translate(${pos.dx}px, ${pos.dy}px)` }}
-			className="floating-panel border-border-strong fixed top-24 right-[304px] z-40 flex w-[364px] max-w-[92vw] flex-col overflow-hidden rounded-lg border text-[11px] shadow-xl select-none"
+			className="floating-panel fixed top-24 right-[304px] z-40 flex w-[364px] max-w-[92vw] flex-col overflow-hidden rounded-lg text-[11px] shadow-xl select-none"
 		>
 			{/* Draggable Header */}
 			<div
@@ -118,11 +121,11 @@ export function GraphDataPanel() {
 				onPointerUp={() => {
 					dragRef.current = null
 				}}
-				className="bg-toolbar border-border-subtle flex cursor-grab items-center justify-between border-b px-2.5 py-1.5 active:cursor-grabbing"
+				className="ds-glass-header border-border-subtle flex cursor-grab items-center justify-between border-b px-2.5 py-1.5 active:cursor-grabbing"
 			>
 				<div className="flex min-w-0 items-center gap-1.5">
 					<GripHorizontal className="text-ink-faint h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-					<span className="text-ink font-semibold">Graph Data</span>
+					<span className="text-ink font-semibold">{tr('Graph Data')}</span>
 					{selectedLayer && graphSpec && (
 						<span className="text-ink-faint truncate font-mono text-[10px]">
 							{selectedLayer.name}
@@ -131,7 +134,7 @@ export function GraphDataPanel() {
 				</div>
 				<button
 					type="button"
-					aria-label="Close Graph Data"
+					aria-label={tr('Close Graph Data')}
 					onClick={() => setOpen(false)}
 					className="text-ink-muted hover:bg-hover hover:text-ink rounded p-0.5"
 				>
@@ -165,20 +168,36 @@ export function GraphDataPanel() {
 						className="ds-btn ds-btn-primary flex h-7 w-full items-center justify-center gap-1.5 text-[11px]"
 					>
 						<Plus className="h-3.5 w-3.5" aria-hidden="true" />
-						<span>Insert {GRAPH_TYPE_OPTIONS.find((o) => o.id === activeGraphKind)?.label} Graph</span>
+						<span>
+							{tr('Insert')} {GRAPH_TYPE_OPTIONS.find((o) => o.id === activeGraphKind)?.label}{' '}
+							{tr('Graph')}
+						</span>
 					</button>
 				</div>
 			) : (
 				<div className="space-y-2.5 p-2.5">
 					{/* 6-Type Switcher */}
-					<div className="ds-segmented grid w-full grid-cols-6" role="group" aria-label="Graph type">
+					<div
+						className="ds-segmented grid w-full grid-cols-6"
+						role="group"
+						aria-label={tr('Graph type')}
+					>
 						{GRAPH_TYPE_OPTIONS.map((opt) => (
 							<button
 								key={opt.id}
 								type="button"
 								aria-pressed={graphSpec.kind === opt.id}
 								title={opt.label}
-								onClick={() => patchSpec({ kind: opt.id }, true)}
+								onClick={() =>
+									patchSpec(
+										opt.id === 'pie' &&
+											graphSpec.kind !== 'pie' &&
+											!(graphSpec.donutRatio && graphSpec.donutRatio > 0)
+											? { kind: 'pie', donutRatio: 0.56 }
+											: { kind: opt.id },
+										true
+									)
+								}
 								className="ds-segmented-btn flex h-6 items-center justify-center gap-0.5 px-1 text-[10px]"
 							>
 								<ToolSubIcon icon={opt.icon} className="h-3.5 w-3.5 shrink-0" />
@@ -187,18 +206,60 @@ export function GraphDataPanel() {
 					</div>
 
 					{/* Title + Style Toggles */}
-					<div className="flex items-center gap-1.5">
-						<input
-							type="text"
-							aria-label="Chart title"
-							placeholder="Chart title…"
-							value={graphSpec.title ?? ''}
-							onChange={(e) => patchSpec({ title: e.target.value }, false)}
-							onBlur={(e) => patchSpec({ title: e.target.value }, true)}
-							className="bg-well border-border-subtle text-ink h-6 min-w-0 flex-1 rounded border px-2 text-[11px] font-medium"
-						/>
-						{graphSpec.kind === 'column' && (
-							<>
+					<div className="space-y-1.5">
+						<div className="flex items-center gap-1.5">
+							<input
+								type="text"
+								aria-label={tr('Chart title')}
+								placeholder={tr('Chart title…')}
+								value={graphSpec.title ?? ''}
+								onChange={(e) => patchSpec({ title: e.target.value }, false)}
+								onBlur={(e) => patchSpec({ title: e.target.value }, true)}
+								className="bg-well border-border-subtle text-ink h-6 min-w-0 flex-1 rounded border px-2 text-[11px] font-medium"
+							/>
+							{graphSpec.kind === 'column' && (
+								<>
+									<button
+										type="button"
+										aria-pressed={Boolean(graphSpec.stacked)}
+										onClick={() => patchSpec({ stacked: !graphSpec.stacked }, true)}
+										className={`h-6 rounded border px-1.5 text-[10px] font-medium ${
+											graphSpec.stacked
+												? 'bg-accent text-on-accent border-transparent font-semibold'
+												: 'border-border-subtle hover:bg-hover text-ink-muted'
+										}`}
+									>
+										{tr('Stack')}
+									</button>
+									<button
+										type="button"
+										aria-pressed={Boolean(graphSpec.horizontal)}
+										onClick={() => patchSpec({ horizontal: !graphSpec.horizontal }, true)}
+										className={`h-6 rounded border px-1.5 text-[10px] font-medium ${
+											graphSpec.horizontal
+												? 'bg-accent text-on-accent border-transparent font-semibold'
+												: 'border-border-subtle hover:bg-hover text-ink-muted'
+										}`}
+									>
+										{tr('Bar')}
+									</button>
+								</>
+							)}
+							{(graphSpec.kind === 'line' || graphSpec.kind === 'area') && (
+								<button
+									type="button"
+									aria-pressed={Boolean(graphSpec.smoothCurve)}
+									onClick={() => patchSpec({ smoothCurve: !graphSpec.smoothCurve }, true)}
+									className={`h-6 rounded border px-1.5 text-[10px] font-medium ${
+										graphSpec.smoothCurve
+											? 'bg-accent text-on-accent border-transparent font-semibold'
+											: 'border-border-subtle hover:bg-hover text-ink-muted'
+									}`}
+								>
+									{tr('Smooth')}
+								</button>
+							)}
+							{graphSpec.kind === 'area' && (
 								<button
 									type="button"
 									aria-pressed={Boolean(graphSpec.stacked)}
@@ -209,103 +270,119 @@ export function GraphDataPanel() {
 											: 'border-border-subtle hover:bg-hover text-ink-muted'
 									}`}
 								>
-									Stack
+									{tr('Stack')}
 								</button>
+							)}
+							{graphSpec.kind === 'pie' && (
+								<>
+									<button
+										type="button"
+										aria-pressed={(graphSpec.donutRatio ?? 0) > 0.05}
+										onClick={() =>
+											patchSpec({ donutRatio: (graphSpec.donutRatio ?? 0) > 0.05 ? 0 : 0.45 }, true)
+										}
+										className={`h-6 rounded border px-1.5 text-[10px] font-medium ${
+											(graphSpec.donutRatio ?? 0) > 0.05
+												? 'bg-accent text-on-accent border-transparent font-semibold'
+												: 'border-border-subtle hover:bg-hover text-ink-muted'
+										}`}
+									>
+										{tr('Donut')}
+									</button>
+									<button
+										type="button"
+										aria-pressed={graphSpec.explodeIndex !== undefined}
+										onClick={() =>
+											patchSpec(
+												{ explodeIndex: graphSpec.explodeIndex !== undefined ? undefined : 0 },
+												true
+											)
+										}
+										className={`h-6 rounded border px-1.5 text-[10px] font-medium ${
+											graphSpec.explodeIndex !== undefined
+												? 'bg-accent text-on-accent border-transparent font-semibold'
+												: 'border-border-subtle hover:bg-hover text-ink-muted'
+										}`}
+									>
+										{tr('Explode')}
+									</button>
+								</>
+							)}
+							{graphSpec.kind === 'scatter' && (
 								<button
 									type="button"
-									aria-pressed={Boolean(graphSpec.horizontal)}
-									onClick={() => patchSpec({ horizontal: !graphSpec.horizontal }, true)}
+									aria-pressed={Boolean(graphSpec.showTrendline)}
+									onClick={() => patchSpec({ showTrendline: !graphSpec.showTrendline }, true)}
 									className={`h-6 rounded border px-1.5 text-[10px] font-medium ${
-										graphSpec.horizontal
+										graphSpec.showTrendline
 											? 'bg-accent text-on-accent border-transparent font-semibold'
 											: 'border-border-subtle hover:bg-hover text-ink-muted'
 									}`}
 								>
-									Bar
+									{tr('Trend')}
 								</button>
-							</>
-						)}
-						{(graphSpec.kind === 'line' || graphSpec.kind === 'area') && (
-							<button
-								type="button"
-								aria-pressed={Boolean(graphSpec.smoothCurve)}
-								onClick={() => patchSpec({ smoothCurve: !graphSpec.smoothCurve }, true)}
-								className={`h-6 rounded border px-1.5 text-[10px] font-medium ${
-									graphSpec.smoothCurve
-										? 'bg-accent text-on-accent border-transparent font-semibold'
-										: 'border-border-subtle hover:bg-hover text-ink-muted'
-								}`}
-							>
-								Smooth
-							</button>
-						)}
-						{graphSpec.kind === 'area' && (
-							<button
-								type="button"
-								aria-pressed={Boolean(graphSpec.stacked)}
-								onClick={() => patchSpec({ stacked: !graphSpec.stacked }, true)}
-								className={`h-6 rounded border px-1.5 text-[10px] font-medium ${
-									graphSpec.stacked
-										? 'bg-accent text-on-accent border-transparent font-semibold'
-										: 'border-border-subtle hover:bg-hover text-ink-muted'
-								}`}
-							>
-								Stack
-							</button>
-						)}
-						{graphSpec.kind === 'pie' && (
-							<>
-								<button
-									type="button"
-									aria-pressed={(graphSpec.donutRatio ?? 0) > 0.05}
-									onClick={() =>
-										patchSpec({ donutRatio: (graphSpec.donutRatio ?? 0) > 0.05 ? 0 : 0.45 }, true)
-									}
-									className={`h-6 rounded border px-1.5 text-[10px] font-medium ${
-										(graphSpec.donutRatio ?? 0) > 0.05
-											? 'bg-accent text-on-accent border-transparent font-semibold'
-											: 'border-border-subtle hover:bg-hover text-ink-muted'
-									}`}
-								>
-									Donut
-								</button>
-								<button
-									type="button"
-									aria-pressed={graphSpec.explodeIndex !== undefined}
-									onClick={() =>
-										patchSpec(
-											{ explodeIndex: graphSpec.explodeIndex !== undefined ? undefined : 0 },
-											true
-										)
-									}
-									className={`h-6 rounded border px-1.5 text-[10px] font-medium ${
-										graphSpec.explodeIndex !== undefined
-											? 'bg-accent text-on-accent border-transparent font-semibold'
-											: 'border-border-subtle hover:bg-hover text-ink-muted'
-									}`}
-								>
-									Explode
-								</button>
-							</>
-						)}
-						{graphSpec.kind === 'scatter' && (
-							<button
-								type="button"
-								aria-pressed={Boolean(graphSpec.showTrendline)}
-								onClick={() => patchSpec({ showTrendline: !graphSpec.showTrendline }, true)}
-								className={`h-6 rounded border px-1.5 text-[10px] font-medium ${
-									graphSpec.showTrendline
-										? 'bg-accent text-on-accent border-transparent font-semibold'
-										: 'border-border-subtle hover:bg-hover text-ink-muted'
-								}`}
-							>
-								Trend
-							</button>
-						)}
+							)}
+						</div>
+						<input
+							type="text"
+							aria-label={tr('Chart subtitle')}
+							placeholder={tr('Subtitle / units (optional)…')}
+							value={graphSpec.subtitle ?? ''}
+							onChange={(e) => patchSpec({ subtitle: e.target.value }, false)}
+							onBlur={(e) => patchSpec({ subtitle: e.target.value }, true)}
+							className="bg-well/70 border-border-subtle text-ink-muted focus:text-ink h-5 w-full rounded border px-2 text-[10px]"
+						/>
 					</div>
 
-					{/* Compact visibility flags */}
-					<div className="text-ink-muted flex items-center gap-3 text-[10.5px]">
+					{/* Atelier Dark Glass / Écru Glass / Editorial Theme Swatch Strip */}
+					<div className="space-y-1">
+						<div className="flex items-center justify-between text-[9.5px]">
+							<span className="text-ink-faint font-semibold tracking-wider uppercase">
+								{tr('Atelier Style')}
+							</span>
+							<span className="text-ink-muted truncate">
+								{VECTOR_GRAPH_THEMES.find((t) => t.id === (graphSpec.themeId ?? 'ecru-glass-satin'))
+									?.label ?? tr('Écru Glass · Papier Satin')}
+							</span>
+						</div>
+						<div
+							className="grid grid-cols-8 gap-1"
+							role="radiogroup"
+							aria-label={tr('Graph visual style preset')}
+						>
+							{VECTOR_GRAPH_THEMES.map((th) => {
+								const active = (graphSpec.themeId ?? 'ecru-glass-satin') === th.id
+								return (
+									<button
+										key={th.id}
+										type="button"
+										role="radio"
+										aria-checked={active}
+										aria-label={th.label}
+										title={th.label}
+										onClick={() => patchSpec({ themeId: th.id }, true)}
+										className={`relative flex h-6 items-center justify-center rounded border p-0.5 transition-all ${
+											active
+												? 'border-border-strong ring-border-strong/50 ring-1'
+												: 'border-border-subtle hover:border-border-strong'
+										}`}
+									>
+										<span
+											style={{
+												background: th.swatchBg,
+												borderColor: th.swatchBorder,
+												boxShadow: th.isGlass ? 'inset 0 1px 0 rgba(255,253,249,0.5)' : undefined
+											}}
+											className="h-full w-full rounded-[3px] border"
+										/>
+									</button>
+								)
+							})}
+						</div>
+					</div>
+
+					{/* Compact visibility flags + GPU Backdrop Glass */}
+					<div className="text-ink-muted flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px]">
 						{graphSpec.kind !== 'pie' && (
 							<label className="flex cursor-pointer items-center gap-1">
 								<input
@@ -313,7 +390,7 @@ export function GraphDataPanel() {
 									checked={graphSpec.showGrid !== false}
 									onChange={(e) => patchSpec({ showGrid: e.target.checked }, true)}
 								/>
-								<span>Grid</span>
+								<span>{tr('Grid')}</span>
 							</label>
 						)}
 						<label className="flex cursor-pointer items-center gap-1">
@@ -322,7 +399,7 @@ export function GraphDataPanel() {
 								checked={graphSpec.showLegend !== false}
 								onChange={(e) => patchSpec({ showLegend: e.target.checked }, true)}
 							/>
-							<span>Legend</span>
+							<span>{tr('Legend')}</span>
 						</label>
 						{(graphSpec.kind === 'column' || graphSpec.kind === 'pie') && (
 							<label className="flex cursor-pointer items-center gap-1">
@@ -331,9 +408,24 @@ export function GraphDataPanel() {
 									checked={Boolean(graphSpec.showValues)}
 									onChange={(e) => patchSpec({ showValues: e.target.checked }, true)}
 								/>
-								<span>Values</span>
+								<span>{tr('Values')}</span>
 							</label>
 						)}
+						<label
+							className="ml-auto flex cursor-pointer items-center gap-1"
+							title={tr(
+								'Enable live GPU Liquid Glass blur & refraction behind this chart card over photos'
+							)}
+						>
+							<input
+								type="checkbox"
+								checked={Boolean(graphSpec.backdropGlass)}
+								onChange={(e) => patchSpec({ backdropGlass: e.target.checked }, true)}
+							/>
+							<span className={graphSpec.backdropGlass ? 'text-accent-ink font-medium' : ''}>
+								{tr('Backdrop Glass')}
+							</span>
+						</label>
 					</div>
 
 					{/* Inline Editable Spreadsheet */}
@@ -341,7 +433,9 @@ export function GraphDataPanel() {
 						<table className="w-full border-collapse text-[10.5px]">
 							<thead className="bg-toolbar sticky top-0 z-10">
 								<tr className="border-border-subtle border-b">
-									<th className="text-ink-faint px-1.5 py-1 text-left font-medium">Label</th>
+									<th className="text-ink-faint px-1.5 py-1 text-left font-medium">
+										{tr('Label')}
+									</th>
 									{graphSpec.headers.map((hdr, sIdx) => (
 										<th key={sIdx} className="px-1 py-1 text-left font-medium">
 											<div className="flex items-center gap-1">
@@ -422,7 +516,7 @@ export function GraphDataPanel() {
 														patchSpec({ rows: nextRows }, false)
 													}}
 													onBlur={() => patchSpec({ rows: graphSpec.rows }, true)}
-													className="font-mono-num text-ink w-14 rounded bg-transparent px-1 text-right text-[10.5px] outline-none focus:bg-surface"
+													className="font-mono-num text-ink focus:bg-surface w-14 rounded bg-transparent px-1 text-right text-[10.5px] outline-none"
 												/>
 											</td>
 										))}
@@ -432,10 +526,7 @@ export function GraphDataPanel() {
 													type="button"
 													aria-label={`Delete row ${row.label}`}
 													onClick={() =>
-														patchSpec(
-															{ rows: graphSpec.rows.filter((_, i) => i !== rIdx) },
-															true
-														)
+														patchSpec({ rows: graphSpec.rows.filter((_, i) => i !== rIdx) }, true)
 													}
 													className="text-ink-faint hover:text-danger p-0.5"
 												>
@@ -463,7 +554,7 @@ export function GraphDataPanel() {
 							className="border-border-subtle hover:bg-hover flex h-5 items-center gap-0.5 rounded border px-1.5 text-[10px]"
 						>
 							<Plus className="h-2.5 w-2.5" aria-hidden="true" />
-							<span>Row</span>
+							<span>{tr('Row')}</span>
 						</button>
 						<button
 							type="button"
@@ -478,16 +569,16 @@ export function GraphDataPanel() {
 							className="border-border-subtle hover:bg-hover flex h-5 items-center gap-0.5 rounded border px-1.5 text-[10px]"
 						>
 							<Plus className="h-2.5 w-2.5" aria-hidden="true" />
-							<span>Series</span>
+							<span>{tr('Series')}</span>
 						</button>
 						<button
 							type="button"
-							title="Swap rows and series columns"
+							title={tr('Swap rows and series columns')}
 							onClick={() => patchSpec(transposeGraphData(graphSpec), true)}
 							className="border-border-subtle hover:bg-hover flex h-5 items-center gap-0.5 rounded border px-1.5 text-[10px]"
 						>
 							<ArrowLeftRight className="h-2.5 w-2.5" aria-hidden="true" />
-							<span>Transpose</span>
+							<span>{tr('Transpose')}</span>
 						</button>
 						<button
 							type="button"
@@ -500,7 +591,7 @@ export function GraphDataPanel() {
 							}`}
 						>
 							<ClipboardPaste className="h-2.5 w-2.5" aria-hidden="true" />
-							<span>CSV / TSV</span>
+							<span>{tr('CSV / TSV')}</span>
 						</button>
 					</div>
 
@@ -508,11 +599,11 @@ export function GraphDataPanel() {
 					{showCsv && (
 						<div className="space-y-1.5">
 							<textarea
-								aria-label="Paste CSV or TSV spreadsheet data"
+								aria-label={tr('Paste CSV or TSV spreadsheet data')}
 								rows={4}
 								value={csvDraft}
 								onChange={(e) => setCsvDraft(e.target.value)}
-								placeholder={'Label,Series A,Series B\nQ1,42,58\nQ2,56,64'}
+								placeholder={tr('Label,Series A,Series B Q1,42,58 Q2,56,64')}
 								className="bg-well border-border-subtle text-ink w-full resize-y rounded border p-1.5 font-mono text-[10px] outline-none"
 							/>
 							<div className="flex justify-end gap-1.5">
@@ -521,14 +612,14 @@ export function GraphDataPanel() {
 									onClick={() => setShowCsv(false)}
 									className="border-border-subtle hover:bg-hover h-5 rounded border px-2 text-[10px]"
 								>
-									Cancel
+									{tr('Cancel')}
 								</button>
 								<button
 									type="button"
 									onClick={handleApplyCsv}
 									className="ds-btn ds-btn-primary h-5 px-2.5 text-[10px]"
 								>
-									Apply CSV
+									{tr('Apply CSV')}
 								</button>
 							</div>
 						</div>
@@ -538,12 +629,12 @@ export function GraphDataPanel() {
 					<div className="border-border-subtle flex items-center justify-between gap-1.5 border-t pt-2">
 						<button
 							type="button"
-							title="Sync series palette with Document Brand Kit swatches"
+							title={tr('Sync series palette with Document Brand Kit swatches')}
 							onClick={() => syncVectorGraphToBrandKit(selectedLayer.id)}
 							className="border-border-subtle hover:bg-hover flex h-6 items-center gap-1 rounded border px-2 text-[10.5px] font-medium"
 						>
-							<Palette className="h-3 w-3 text-accent" aria-hidden="true" />
-							<span>Sync Brand Kit</span>
+							<Palette className="text-accent h-3 w-3" aria-hidden="true" />
+							<span>{tr('Sync Brand Kit')}</span>
 						</button>
 						<div className="flex items-center gap-0.5">
 							{palette.slice(0, 5).map((hex, i) => (
@@ -556,12 +647,12 @@ export function GraphDataPanel() {
 						</div>
 						<button
 							type="button"
-							title="Detach data link and expand chart into editable vector paths"
+							title={tr('Detach data link and expand chart into editable vector paths')}
 							onClick={() => expandVectorGraph(selectedLayer.id)}
 							className="ds-btn ds-btn-primary ml-auto flex h-6 items-center gap-1 px-2 text-[10.5px]"
 						>
 							<Sparkles className="h-3 w-3" aria-hidden="true" />
-							<span>Expand</span>
+							<span>{tr('Expand')}</span>
 						</button>
 					</div>
 				</div>
@@ -569,4 +660,3 @@ export function GraphDataPanel() {
 		</div>
 	)
 }
-

@@ -37,12 +37,14 @@ import {
 import { useEffect, useMemo, useState } from 'react'
 import { CURATED_DARKROOM_PRESETS } from '../../../lib/darkroomMath'
 import { DEFAULT_ADJUSTMENTS, DEFAULT_POST_FX } from '../../../lib/demoProjects'
-import { useT } from '../../../lib/i18n'
+import { useT, useTr } from '../../../lib/i18n'
 import { getLayerTypeInfo } from '../../../lib/layerClassification'
 import {
+	GRADIENT_MAP_RAMPS,
 	hasAnyNonDefaultAdjustments,
 	inferActiveLayerModules,
-	LAYER_MODULE_CATALOG
+	LAYER_MODULE_CATALOG,
+	PHOTO_FILTER_GELS
 } from '../../../lib/layerModules'
 import { normalizeSelectedIds } from '../../../lib/layerSelection'
 import { computeLayerScaleInfo } from '../../../lib/layerScaleBake'
@@ -57,6 +59,7 @@ import { PatternControls } from '../PatternControls'
 import { ProceduralControls } from '../ProceduralControls'
 import { LayerActionIcon } from '../StudioIcons'
 import { StudioSlider } from '../StudioSlider'
+import { EditorialLayerSection } from './EditorialLayerSection'
 import { FilterStackControls } from './FilterStackControls'
 import { VectorAppearanceSection } from './VectorAppearanceSection'
 import { GradientControls } from './GradientControls'
@@ -67,6 +70,7 @@ import { ToneCurveEditor } from './ToneCurveEditor'
 type SectionKey = LayerModuleId | 'transform'
 
 export function LayerInspectorTab() {
+	const tr = useTr()
 	const t = useT()
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const rawSelectedIds = useStudioStore((s) => s.selectedLayerIds)
@@ -126,6 +130,13 @@ export function LayerInspectorTab() {
 	const groupSelectedLayers = useStudioStore((s) => s.groupSelectedLayers)
 
 	const [addMenuOpen, setAddMenuOpen] = useState(false)
+	const [draftW, setDraftW] = useState<string | null>(null)
+	const [draftH, setDraftH] = useState<string | null>(null)
+
+	useEffect(() => {
+		setDraftW(null)
+		setDraftH(null)
+	}, [activeDoc.selectedLayerId])
 	const [collapsed, setCollapsed] = useState<Partial<Record<SectionKey, boolean>>>({})
 
 	const starterSwatches = useMemo(() => buildStarterProceduralSwatches(), [])
@@ -157,7 +168,7 @@ export function LayerInspectorTab() {
 						{t('multiSelectionTitle')}
 					</span>
 					<span className="font-mono-num text-accent text-[10px] font-semibold">
-						{selectedIds.length} layers
+						{selectedIds.length} {tr('layers')}
 					</span>
 				</div>
 				<div className="grid grid-cols-4 gap-1">
@@ -211,7 +222,7 @@ export function LayerInspectorTab() {
 	}
 
 	if (!selectedLayer) {
-		return <p className="text-ink-muted py-1 text-[11px]">No layer selected.</p>
+		return <p className="text-ink-muted py-1 text-[11px]">{tr('No layer selected.')}</p>
 	}
 
 	const activeModules = inferActiveLayerModules(selectedLayer, activeDoc.postFx)
@@ -346,6 +357,14 @@ export function LayerInspectorTab() {
 
 	const handleWidthChange = (nextW: number) => {
 		if (!Number.isFinite(nextW) || nextW < 1) return
+		if (selectedLayer.storyFrame) {
+			updateLayer(selectedLayer.id, {
+				width: Math.max(48, Math.round(nextW)),
+				scaleX: 1,
+				scaleY: 1
+			})
+			return
+		}
 		const signX = (selectedLayer.scaleX || 1) < 0 ? -1 : 1
 		const signY = (selectedLayer.scaleY || 1) < 0 ? -1 : 1
 		const ratio = nextW / Math.max(1, selectedLayer.width)
@@ -355,6 +374,14 @@ export function LayerInspectorTab() {
 
 	const handleHeightChange = (nextH: number) => {
 		if (!Number.isFinite(nextH) || nextH < 1) return
+		if (selectedLayer.storyFrame) {
+			updateLayer(selectedLayer.id, {
+				height: Math.max(36, Math.round(nextH)),
+				scaleX: 1,
+				scaleY: 1
+			})
+			return
+		}
 		const signX = (selectedLayer.scaleX || 1) < 0 ? -1 : 1
 		const signY = (selectedLayer.scaleY || 1) < 0 ? -1 : 1
 		const ratio = nextH / Math.max(1, selectedLayer.height)
@@ -395,17 +422,17 @@ export function LayerInspectorTab() {
 						className="text-ink-faint hover:text-ink inline-flex items-center gap-0.5 px-1 text-[9.5px] disabled:opacity-40"
 					>
 						<LayerActionIcon name="center" className="h-3 w-3" />
-						<span>Center</span>
+						<span>{tr('Center')}</span>
 					</button>
 					<button
 						type="button"
 						disabled={selectedLayer.locked}
-						title="Fit layer to canvas"
+						title={tr('Fit layer to canvas')}
 						onClick={() => fitLayerToCanvas(selectedLayer.id)}
 						className="text-ink-faint hover:text-ink inline-flex items-center gap-0.5 px-1 text-[9.5px] disabled:opacity-40"
 					>
 						<LayerActionIcon name="fit" className="h-3 w-3" />
-						<span>Fit</span>
+						<span>{tr('Fit')}</span>
 					</button>
 				</div>
 			</div>
@@ -438,7 +465,7 @@ export function LayerInspectorTab() {
 								className="ds-num-input"
 							/>
 						</label>
-						<label htmlFor="props-rot" title="Rotation (degrees)" className="ds-num-field">
+						<label htmlFor="props-rot" title={tr('Rotation (degrees)')} className="ds-num-field">
 							<span className="text-ink-faint shrink-0 text-[9.5px]">∠</span>
 							<input
 								id="props-rot"
@@ -453,7 +480,7 @@ export function LayerInspectorTab() {
 								className="ds-num-input"
 							/>
 						</label>
-						<label htmlFor="props-w" title="Effective pixel width" className="ds-num-field">
+						<label htmlFor="props-w" title={tr('Effective pixel width')} className="ds-num-field">
 							<span className="text-ink-faint shrink-0 text-[9.5px]">W</span>
 							<input
 								id="props-w"
@@ -461,13 +488,37 @@ export function LayerInspectorTab() {
 								type="number"
 								min={1}
 								disabled={selectedLayer.locked}
-								value={effW}
-								onChange={(e) => handleWidthChange(Number(e.target.value))}
-								onBlur={() => commitHistory('Resize Layer', 'layer')}
+								value={draftW ?? String(effW)}
+								onFocus={() => setDraftW(String(effW))}
+								onChange={(e) => setDraftW(e.target.value)}
+								onKeyDown={(e) => {
+									if (e.key === 'Enter') {
+										const parsed = Number(draftW ?? effW)
+										if (Number.isFinite(parsed) && parsed >= 1) {
+											handleWidthChange(parsed)
+											commitHistory('Resize Layer', 'layer')
+										}
+										setDraftW(null)
+										e.currentTarget.blur()
+									} else if (e.key === 'Escape') {
+										setDraftW(null)
+										e.currentTarget.blur()
+									}
+								}}
+								onBlur={() => {
+									if (draftW !== null) {
+										const parsed = Number(draftW)
+										if (Number.isFinite(parsed) && parsed >= 1 && Math.round(parsed) !== effW) {
+											handleWidthChange(parsed)
+											commitHistory('Resize Layer', 'layer')
+										}
+										setDraftW(null)
+									}
+								}}
 								className="ds-num-input"
 							/>
 						</label>
-						<label htmlFor="props-h" title="Effective pixel height" className="ds-num-field">
+						<label htmlFor="props-h" title={tr('Effective pixel height')} className="ds-num-field">
 							<span className="text-ink-faint shrink-0 text-[9.5px]">H</span>
 							<input
 								id="props-h"
@@ -475,13 +526,41 @@ export function LayerInspectorTab() {
 								type="number"
 								min={1}
 								disabled={selectedLayer.locked}
-								value={effH}
-								onChange={(e) => handleHeightChange(Number(e.target.value))}
-								onBlur={() => commitHistory('Resize Layer', 'layer')}
+								value={draftH ?? String(effH)}
+								onFocus={() => setDraftH(String(effH))}
+								onChange={(e) => setDraftH(e.target.value)}
+								onKeyDown={(e) => {
+									if (e.key === 'Enter') {
+										const parsed = Number(draftH ?? effH)
+										if (Number.isFinite(parsed) && parsed >= 1) {
+											handleHeightChange(parsed)
+											commitHistory('Resize Layer', 'layer')
+										}
+										setDraftH(null)
+										e.currentTarget.blur()
+									} else if (e.key === 'Escape') {
+										setDraftH(null)
+										e.currentTarget.blur()
+									}
+								}}
+								onBlur={() => {
+									if (draftH !== null) {
+										const parsed = Number(draftH)
+										if (Number.isFinite(parsed) && parsed >= 1 && Math.round(parsed) !== effH) {
+											handleHeightChange(parsed)
+											commitHistory('Resize Layer', 'layer')
+										}
+										setDraftH(null)
+									}
+								}}
 								className="ds-num-input"
 							/>
 						</label>
-						<label htmlFor="props-scale" title="Uniform scale multiplier" className="ds-num-field">
+						<label
+							htmlFor="props-scale"
+							title={tr('Uniform scale multiplier')}
+							className="ds-num-field"
+						>
 							<span className="text-ink-faint shrink-0 text-[9.5px]">S</span>
 							<input
 								id="props-scale"
@@ -521,7 +600,7 @@ export function LayerInspectorTab() {
 									onClick={() => void bakeLayerScale(selectedLayer.id, true)}
 									className="border-border-subtle bg-well/70 hover:bg-hover text-ink-muted hover:text-ink h-5 shrink-0 rounded border px-1.5 font-mono text-[9.5px] transition-colors disabled:opacity-40"
 								>
-									Bake {scaleInfo.targetW}×{scaleInfo.targetH}
+									{tr('Bake')} {scaleInfo.targetW}×{scaleInfo.targetH}
 								</button>
 							)}
 						</div>
@@ -541,6 +620,9 @@ export function LayerInspectorTab() {
 
 	const primaryCraftSections = (
 		<>
+			{/* M2 Editorial: Story Frame, Picture Frame & Text Wrap Controls */}
+			<EditorialLayerSection doc={activeDoc} layer={selectedLayer} />
+
 			{/* Camera RAW Linear Develop Module */}
 			{activeModules.includes('raw') && selectedLayer.rawSpec && (
 				<div className={sectionClass('raw')}>
@@ -578,18 +660,18 @@ export function LayerInspectorTab() {
 										}
 										className="bg-well border-border-subtle h-6 rounded border px-1.5 text-[10.5px]"
 									>
-										<option value="rect">Rectangle</option>
-										<option value="rounded-rect">Rounded Rect</option>
-										<option value="ellipse">Ellipse</option>
-										<option value="polygon">Polygon</option>
-										<option value="star">Star</option>
-										<option value="line">Line</option>
-										<option value="arrow">Arrow</option>
+										<option value="rect">{tr('Rectangle')}</option>
+										<option value="rounded-rect">{tr('Rounded Rect')}</option>
+										<option value="ellipse">{tr('Ellipse')}</option>
+										<option value="polygon">{tr('Polygon')}</option>
+										<option value="star">{tr('Star')}</option>
+										<option value="line">{tr('Line')}</option>
+										<option value="arrow">{tr('Arrow')}</option>
 									</select>
 								</label>
 							) : (
 								<div className="col-span-2 flex items-center justify-between gap-2">
-									<span className="text-ink-muted">Appearance</span>
+									<span className="text-ink-muted">{tr('Appearance')}</span>
 									<div className="ds-segmented">
 										<button
 											type="button"
@@ -609,12 +691,12 @@ export function LayerInspectorTab() {
 											}
 											className="ds-segmented-btn h-5 px-2 text-[10px]"
 										>
-											Shape
+											{tr('Shape')}
 										</button>
 										<button
 											type="button"
 											aria-pressed={isPathOnly}
-											title="Clear fill & stroke (Tracé work path only)"
+											title={tr('Clear fill & stroke (Tracé work path only)')}
 											onClick={() =>
 												updateVectorShapeSpec(
 													selectedLayer.id,
@@ -624,7 +706,7 @@ export function LayerInspectorTab() {
 											}
 											className="ds-segmented-btn h-5 px-2 text-[10px]"
 										>
-											Tracé
+											{tr('Tracé')}
 										</button>
 									</div>
 								</div>
@@ -762,7 +844,7 @@ export function LayerInspectorTab() {
 											htmlFor="props-shape-fill2"
 											className="flex items-center justify-between gap-1"
 										>
-											<span className="text-ink-muted">End</span>
+											<span className="text-ink-muted">{tr('End')}</span>
 											<input
 												id="props-shape-fill2"
 												name="shapeFillColor2"
@@ -828,12 +910,12 @@ export function LayerInspectorTab() {
 									.supportsHeightMap && (
 									<button
 										type="button"
-										title="Generate $0 instant 3D Normals & Depth maps from native heightmap"
+										title={tr('Generate $0 instant 3D Normals & Depth maps from native heightmap')}
 										onClick={() => void generateProceduralRelightMaps(selectedLayer.id)}
 										className="ds-btn ds-btn-secondary h-6 w-full justify-center gap-1 px-2 text-[10px]"
 									>
 										<Sparkles className="text-accent h-3 w-3" aria-hidden="true" />
-										<span>$0 3D Normals + Depth</span>
+										<span>{tr('$0 3D Normals + Depth')}</span>
 									</button>
 								)}
 								<button
@@ -842,7 +924,7 @@ export function LayerInspectorTab() {
 									className="ds-btn ds-btn-secondary h-6 flex-1 justify-center gap-1 px-2 text-[10px]"
 								>
 									<Save className="h-3 w-3" aria-hidden="true" />
-									<span>Save Motif</span>
+									<span>{tr('Save Motif')}</span>
 								</button>
 								<button
 									type="button"
@@ -852,7 +934,7 @@ export function LayerInspectorTab() {
 									className="ds-btn ds-btn-secondary h-6 flex-1 justify-center gap-1 px-2 text-[10px]"
 								>
 									<Sparkles className="text-accent h-3 w-3" aria-hidden="true" />
-									<span>4× Set</span>
+									<span>{tr('4× Set')}</span>
 								</button>
 							</div>
 						</div>
@@ -880,12 +962,12 @@ export function LayerInspectorTab() {
 										.supportsHeightMap && (
 										<button
 											type="button"
-											title="Generate $0 instant tiled 3D Normals & Depth maps"
+											title={tr('Generate $0 instant tiled 3D Normals & Depth maps')}
 											onClick={() => void generateProceduralRelightMaps(selectedLayer.id)}
 											className="ds-btn ds-btn-secondary h-6 w-full justify-center gap-1 px-2 text-[10px]"
 										>
 											<Sparkles className="text-accent h-3 w-3" aria-hidden="true" />
-											<span>$0 3D Maps (Tiled)</span>
+											<span>{tr('$0 3D Maps (Tiled)')}</span>
 										</button>
 									)}
 								<button
@@ -894,7 +976,7 @@ export function LayerInspectorTab() {
 									className="ds-btn ds-btn-secondary h-6 flex-1 justify-center gap-1 px-2 text-[10px]"
 								>
 									<Grid className="h-3 w-3" aria-hidden="true" />
-									<span>Studio…</span>
+									<span>{tr('Studio…')}</span>
 								</button>
 								<button
 									type="button"
@@ -932,7 +1014,7 @@ export function LayerInspectorTab() {
 								<textarea
 									id="props-text-content"
 									name="textContent"
-									aria-label="Text content"
+									aria-label={tr('Text content')}
 									rows={2}
 									value={selectedLayer.textStyle.text}
 									onChange={(e) => updateTextStyle(selectedLayer.id, { text: e.target.value })}
@@ -943,7 +1025,7 @@ export function LayerInspectorTab() {
 									<select
 										id="props-text-font"
 										name="textFontFamily"
-										aria-label="Font family"
+										aria-label={tr('Font family')}
 										value={selectedLayer.textStyle.fontFamily}
 										onChange={(e) =>
 											updateTextStyle(selectedLayer.id, { fontFamily: e.target.value }, true)
@@ -962,7 +1044,7 @@ export function LayerInspectorTab() {
 										<input
 											id="props-text-size"
 											name="textFontSize"
-											aria-label="Font size"
+											aria-label={tr('Font size')}
 											type="number"
 											min={8}
 											max={400}
@@ -977,7 +1059,7 @@ export function LayerInspectorTab() {
 									<input
 										id="props-text-color"
 										name="textColor"
-										aria-label="Text color"
+										aria-label={tr('Text color')}
 										type="color"
 										value={selectedLayer.textStyle.color}
 										onChange={(e) => updateTextStyle(selectedLayer.id, { color: e.target.value })}
@@ -990,7 +1072,7 @@ export function LayerInspectorTab() {
 										<button
 											type="button"
 											aria-pressed={selectedLayer.textStyle.fontWeight >= 600}
-											title="Bold"
+											title={tr('Bold')}
 											onClick={() =>
 												updateTextStyle(
 													selectedLayer.id,
@@ -1005,7 +1087,7 @@ export function LayerInspectorTab() {
 										<button
 											type="button"
 											aria-pressed={selectedLayer.textStyle.italic}
-											title="Italic"
+											title={tr('Italic')}
 											onClick={() =>
 												updateTextStyle(
 													selectedLayer.id,
@@ -1018,7 +1100,7 @@ export function LayerInspectorTab() {
 											<Italic className="h-3 w-3" aria-hidden="true" />
 										</button>
 									</div>
-									<div className="ds-segmented" role="group" aria-label="Text alignment">
+									<div className="ds-segmented" role="group" aria-label={tr('Text alignment')}>
 										{(
 											[
 												['left', AlignLeft],
@@ -1090,11 +1172,11 @@ export function LayerInspectorTab() {
 								type="button"
 								disabled={selectedLayer.locked}
 								onClick={() => extractAdjustmentsToLayer(selectedLayer.id)}
-								title="Extract inline color adjustments to a clipped Adjustment Layer"
+								title={tr('Extract inline color adjustments to a clipped Adjustment Layer')}
 								className="bg-accent-soft text-accent hover:bg-accent/20 inline-flex h-6 items-center gap-1 rounded border border-transparent px-1.5 text-[10px] font-medium disabled:opacity-40"
 							>
 								<LayerActionIcon name="extract-adj" active className="h-3 w-3" />
-								<span>ADJ</span>
+								<span>{tr('ADJ')}</span>
 							</button>
 						)}
 						{!isAdjustmentLayer && (
@@ -1102,11 +1184,11 @@ export function LayerInspectorTab() {
 								type="button"
 								disabled={selectedLayer.locked}
 								onClick={() => openConvertLayerDialog(selectedLayer.id)}
-								title="Convert layer type or open Image Trace Studio"
+								title={tr('Convert layer type or open Image Trace Studio')}
 								className="border-border-subtle bg-well hover:bg-hover inline-flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] font-medium disabled:opacity-40"
 							>
 								<LayerActionIcon name="convert" className="h-3 w-3" />
-								<span>Convert…</span>
+								<span>{tr('Convert…')}</span>
 							</button>
 						)}
 						{availableToAdd.length > 0 && (
@@ -1122,7 +1204,7 @@ export function LayerInspectorTab() {
 								}`}
 							>
 								<Plus className="text-accent h-3 w-3" aria-hidden="true" />
-								<span>Add</span>
+								<span>{tr('Add')}</span>
 							</button>
 						)}
 					</div>
@@ -1135,20 +1217,20 @@ export function LayerInspectorTab() {
 							<button
 								type="button"
 								aria-pressed={isNearestSampling}
-								title="Pixel-Crisp nearest-neighbor sampling"
+								title={tr('Pixel-Crisp nearest-neighbor sampling')}
 								onClick={() =>
 									setLayerSampling(selectedLayer.id, isNearestSampling ? 'smooth' : 'nearest')
 								}
 								className={traitPillClass(isNearestSampling)}
 							>
 								<LayerActionIcon name="crisp" active={isNearestSampling} className="h-3 w-3" />
-								<span>Crisp</span>
+								<span>{tr('Crisp')}</span>
 							</button>
 						)}
 						<button
 							type="button"
 							aria-pressed={Boolean(selectedLayer.clippedToBelow)}
-							title="Clip to layer below"
+							title={tr('Clip to layer below')}
 							onClick={() => toggleLayerClip(selectedLayer.id)}
 							className={traitPillClass(Boolean(selectedLayer.clippedToBelow))}
 						>
@@ -1157,14 +1239,14 @@ export function LayerInspectorTab() {
 								active={Boolean(selectedLayer.clippedToBelow)}
 								className="h-3 w-3"
 							/>
-							<span>Clip</span>
+							<span>{tr('Clip')}</span>
 						</button>
 						{!isAdjustmentLayer && (
 							<button
 								type="button"
 								aria-pressed={Boolean(selectedLayer.alphaLock)}
-								title="Alpha Lock (lock transparent pixels)"
-								aria-label="Alpha Lock"
+								title={tr('Alpha Lock (lock transparent pixels)')}
+								aria-label={tr('Alpha Lock')}
 								onClick={() => toggleLayerAlphaLock(selectedLayer.id)}
 								className={traitPillClass(Boolean(selectedLayer.alphaLock))}
 							>
@@ -1178,7 +1260,7 @@ export function LayerInspectorTab() {
 						<button
 							type="button"
 							aria-pressed={Boolean(selectedLayer.isAiGuide)}
-							title="Non-exporting AI Sketch Guide"
+							title={tr('Non-exporting AI Sketch Guide')}
 							onClick={() => toggleLayerAiGuide(selectedLayer.id)}
 							className={traitPillClass(Boolean(selectedLayer.isAiGuide))}
 						>
@@ -1187,7 +1269,7 @@ export function LayerInspectorTab() {
 								active={Boolean(selectedLayer.isAiGuide)}
 								className="h-3 w-3"
 							/>
-							<span>Guide</span>
+							<span>{tr('Guide')}</span>
 						</button>
 					</div>
 
@@ -1216,8 +1298,8 @@ export function LayerInspectorTab() {
 							<button
 								type="button"
 								disabled={selectedLayer.locked}
-								title="Rotate 90° clockwise"
-								aria-label="Rotate 90° clockwise"
+								title={tr('Rotate 90° clockwise')}
+								aria-label={tr('Rotate 90° clockwise')}
 								onClick={() =>
 									updateLayer(
 										selectedLayer.id,
@@ -1248,39 +1330,43 @@ export function LayerInspectorTab() {
 							<div className="border-border-subtle bg-well/60 flex items-center justify-between gap-1.5 rounded border px-1.5 py-1">
 								<div className="text-ink-muted flex min-w-0 items-center gap-1.5 truncate font-mono text-[9.5px]">
 									<Box className="text-accent h-3 w-3 shrink-0" aria-hidden="true" />
-									<span>{smartSource ? `${smartSource.layers.length}L` : 'Smart'}</span>
+									<span>{smartSource ? `${smartSource.layers.length}L` : tr('Smart')}</span>
 									{linkedCount > 1 && (
-										<span className="text-accent font-semibold">{linkedCount} linked</span>
+										<span className="text-accent font-semibold">
+											{linkedCount} {tr('linked')}
+										</span>
 									)}
 								</div>
 								<div className="flex shrink-0 items-center gap-1">
 									<button
 										type="button"
 										onClick={() => enterSmartContainer(selectedLayer.id)}
-										title="Edit Smart Container contents in isolation (double-click on canvas)"
+										title={tr(
+											'Edit Smart Container contents in isolation (double-click on canvas)'
+										)}
 										className="bg-accent-soft text-accent hover:bg-accent/20 inline-flex h-5 items-center gap-1 rounded border border-transparent px-1.5 text-[10px] font-medium"
 									>
-										<span>Edit</span>
+										<span>{tr('Edit')}</span>
 									</button>
 									{linkedCount > 1 && (
 										<button
 											type="button"
 											onClick={() => makeSmartInstanceIndependent(selectedLayer.id)}
-											title="Unlink this instance into an independent copy"
+											title={tr('Unlink this instance into an independent copy')}
 											className="border-border-subtle bg-surface hover:bg-hover inline-flex h-5 items-center gap-0.5 rounded border px-1.5 text-[10px]"
 										>
 											<Unlink2 className="h-2.5 w-2.5" aria-hidden="true" />
-											<span>Unlink</span>
+											<span>{tr('Unlink')}</span>
 										</button>
 									)}
 									<button
 										type="button"
 										onClick={() => unpackSmartContainer(selectedLayer.id)}
-										title="Unpack Smart Container back into individual layers"
+										title={tr('Unpack Smart Container back into individual layers')}
 										className="border-border-subtle bg-surface hover:bg-hover inline-flex h-5 items-center gap-0.5 rounded border px-1.5 text-[10px]"
 									>
 										<FolderOutput className="h-2.5 w-2.5" aria-hidden="true" />
-										<span>Unpack</span>
+										<span>{tr('Unpack')}</span>
 									</button>
 								</div>
 							</div>
@@ -1315,7 +1401,7 @@ export function LayerInspectorTab() {
 							}
 							className="border-border-subtle text-ink-muted hover:bg-hover h-5 rounded border px-1.5 text-[10px] disabled:opacity-40"
 						>
-							Reset
+							{tr('Reset')}
 						</button>
 					</div>
 				)}
@@ -1338,7 +1424,7 @@ export function LayerInspectorTab() {
 									<span>{m.label}</span>
 									{m.id === 'print-fx' && (
 										<span className="bg-well border-border-subtle text-ink-faint rounded border px-1 font-mono text-[8.5px] uppercase">
-											DOC
+											{tr('DOC')}
 										</span>
 									)}
 								</span>
@@ -1425,7 +1511,18 @@ export function LayerInspectorTab() {
 									saturation: DEFAULT_ADJUSTMENTS.saturation,
 									temperature: DEFAULT_ADJUSTMENTS.temperature,
 									tint: DEFAULT_ADJUSTMENTS.tint,
-									vignette: DEFAULT_ADJUSTMENTS.vignette
+									vignette: DEFAULT_ADJUSTMENTS.vignette,
+									levelsBlack: 0,
+									levelsGamma: 1,
+									levelsWhite: 1,
+									vibrance: 0,
+									bwEnabled: false,
+									bwFilterDeg: 45,
+									gradientMapEnabled: false,
+									photoFilterDensity: 0,
+									invert: false,
+									threshold: 0,
+									posterize: 0
 								},
 								true
 							)
@@ -1456,6 +1553,297 @@ export function LayerInspectorTab() {
 									readoutClassName="font-mono-num w-9 text-right"
 								/>
 							))}
+							<StudioSlider
+								label="Vibrance"
+								value={selectedLayer.adjustments.vibrance ?? 0}
+								defaultValue={0}
+								min={-1}
+								max={1}
+								step={0.05}
+								onChange={(v) => updateLayerAdjustments(selectedLayer.id, { vibrance: v })}
+								onCommit={() => commitHistory('Vibrance', 'layer')}
+								labelClassName="text-ink-muted w-20 truncate"
+								readoutClassName="font-mono-num w-9 text-right"
+							/>
+
+							{/* Levels (Black / Gamma / White) */}
+							<div className="border-border-subtle/70 space-y-1 border-t pt-1.5">
+								<span className="text-ink-faint block text-[9.5px] font-semibold uppercase">
+									{t('adjPresetLevels')}
+								</span>
+								<StudioSlider
+									label="Black"
+									value={selectedLayer.adjustments.levelsBlack ?? 0}
+									defaultValue={0}
+									min={0}
+									max={0.85}
+									step={0.01}
+									onChange={(v) => updateLayerAdjustments(selectedLayer.id, { levelsBlack: v })}
+									onCommit={() => commitHistory('Levels', 'layer')}
+									labelClassName="text-ink-muted w-20 truncate"
+									readoutClassName="font-mono-num w-9 text-right"
+								/>
+								<StudioSlider
+									label="Gamma"
+									value={selectedLayer.adjustments.levelsGamma ?? 1}
+									defaultValue={1}
+									min={0.25}
+									max={2.5}
+									step={0.02}
+									onChange={(v) => updateLayerAdjustments(selectedLayer.id, { levelsGamma: v })}
+									onCommit={() => commitHistory('Levels', 'layer')}
+									labelClassName="text-ink-muted w-20 truncate"
+									readoutClassName="font-mono-num w-9 text-right"
+								/>
+								<StudioSlider
+									label="White"
+									value={selectedLayer.adjustments.levelsWhite ?? 1}
+									defaultValue={1}
+									min={0.15}
+									max={1}
+									step={0.01}
+									onChange={(v) => updateLayerAdjustments(selectedLayer.id, { levelsWhite: v })}
+									onCommit={() => commitHistory('Levels', 'layer')}
+									labelClassName="text-ink-muted w-20 truncate"
+									readoutClassName="font-mono-num w-9 text-right"
+								/>
+							</div>
+
+							{/* B&W, Gradient Map, Photo Filter & Tonal FX */}
+							<div className="border-border-subtle/70 space-y-1.5 border-t pt-1.5">
+								<div className="flex flex-wrap gap-1">
+									<button
+										type="button"
+										aria-pressed={Boolean(selectedLayer.adjustments.bwEnabled)}
+										onClick={() =>
+											updateLayerAdjustments(
+												selectedLayer.id,
+												{ bwEnabled: !selectedLayer.adjustments.bwEnabled },
+												true
+											)
+										}
+										className={traitPillClass(Boolean(selectedLayer.adjustments.bwEnabled))}
+									>
+										<span>{t('adjPresetBw')}</span>
+									</button>
+									<button
+										type="button"
+										aria-pressed={Boolean(selectedLayer.adjustments.gradientMapEnabled)}
+										onClick={() =>
+											updateLayerAdjustments(
+												selectedLayer.id,
+												{
+													gradientMapEnabled: !selectedLayer.adjustments.gradientMapEnabled,
+													gradientMapShadow:
+														selectedLayer.adjustments.gradientMapShadow ?? '#1a120d',
+													gradientMapMid: selectedLayer.adjustments.gradientMapMid ?? '#c4681e',
+													gradientMapHighlight:
+														selectedLayer.adjustments.gradientMapHighlight ?? '#f8f2e8'
+												},
+												true
+											)
+										}
+										className={traitPillClass(
+											Boolean(selectedLayer.adjustments.gradientMapEnabled)
+										)}
+									>
+										<span>{t('adjPresetGradientMap')}</span>
+									</button>
+									<button
+										type="button"
+										aria-pressed={Boolean(selectedLayer.adjustments.invert)}
+										onClick={() =>
+											updateLayerAdjustments(
+												selectedLayer.id,
+												{ invert: !selectedLayer.adjustments.invert },
+												true
+											)
+										}
+										className={traitPillClass(Boolean(selectedLayer.adjustments.invert))}
+									>
+										<span>{t('adjPresetInvert')}</span>
+									</button>
+								</div>
+
+								{selectedLayer.adjustments.bwEnabled && (
+									<StudioSlider
+										label="Filter °"
+										value={selectedLayer.adjustments.bwFilterDeg ?? 45}
+										defaultValue={45}
+										min={0}
+										max={360}
+										step={1}
+										decimals={0}
+										unit="°"
+										onChange={(v) => updateLayerAdjustments(selectedLayer.id, { bwFilterDeg: v })}
+										onCommit={() => commitHistory('Black & White', 'layer')}
+										labelClassName="text-ink-muted w-20 truncate"
+										readoutClassName="font-mono-num w-9 text-right"
+									/>
+								)}
+
+								{selectedLayer.adjustments.gradientMapEnabled && (
+									<div className="space-y-1">
+										<div className="flex items-center gap-1.5">
+											<input
+												type="color"
+												aria-label={tr('Gradient Map Shadow')}
+												value={selectedLayer.adjustments.gradientMapShadow ?? '#1a120d'}
+												onChange={(e) =>
+													updateLayerAdjustments(selectedLayer.id, {
+														gradientMapShadow: e.target.value
+													})
+												}
+												onBlur={() => commitHistory('Gradient Map', 'layer')}
+												className="border-border-strong h-4 w-5 cursor-pointer rounded border bg-transparent p-0"
+											/>
+											<input
+												type="color"
+												aria-label={tr('Gradient Map Midtone')}
+												value={selectedLayer.adjustments.gradientMapMid ?? '#c4681e'}
+												onChange={(e) =>
+													updateLayerAdjustments(selectedLayer.id, {
+														gradientMapMid: e.target.value
+													})
+												}
+												onBlur={() => commitHistory('Gradient Map', 'layer')}
+												className="border-border-strong h-4 w-5 cursor-pointer rounded border bg-transparent p-0"
+											/>
+											<input
+												type="color"
+												aria-label={tr('Gradient Map Highlight')}
+												value={selectedLayer.adjustments.gradientMapHighlight ?? '#f8f2e8'}
+												onChange={(e) =>
+													updateLayerAdjustments(selectedLayer.id, {
+														gradientMapHighlight: e.target.value
+													})
+												}
+												onBlur={() => commitHistory('Gradient Map', 'layer')}
+												className="border-border-strong h-4 w-5 cursor-pointer rounded border bg-transparent p-0"
+											/>
+											<div className="flex flex-1 flex-wrap justify-end gap-1">
+												{GRADIENT_MAP_RAMPS.map((r) => (
+													<button
+														key={r.id}
+														type="button"
+														title={r.label}
+														onClick={() =>
+															updateLayerAdjustments(
+																selectedLayer.id,
+																{
+																	gradientMapEnabled: true,
+																	gradientMapShadow: r.shadow,
+																	gradientMapMid: r.mid,
+																	gradientMapHighlight: r.highlight
+																},
+																true
+															)
+														}
+														style={{
+															background: `linear-gradient(90deg, ${r.shadow}, ${r.mid}, ${r.highlight})`
+														}}
+														className="border-border-strong h-3.5 w-6 rounded-sm border"
+													/>
+												))}
+											</div>
+										</div>
+									</div>
+								)}
+
+								<div className="space-y-1">
+									<div className="flex items-center justify-between gap-1">
+										<span className="text-ink-muted text-[10px]">{t('adjPresetPhotoFilter')}</span>
+										<div className="flex items-center gap-1">
+											{PHOTO_FILTER_GELS.map((g) => (
+												<button
+													key={g.id}
+													type="button"
+													title={g.label}
+													onClick={() =>
+														updateLayerAdjustments(
+															selectedLayer.id,
+															{
+																photoFilterColor: g.color,
+																photoFilterDensity:
+																	(selectedLayer.adjustments.photoFilterDensity ?? 0) > 0.01
+																		? selectedLayer.adjustments.photoFilterDensity
+																		: 0.3
+															},
+															true
+														)
+													}
+													style={{ backgroundColor: g.color }}
+													className="border-border-strong h-3 w-3 rounded-full border"
+												/>
+											))}
+											<input
+												type="color"
+												aria-label={t('adjPresetPhotoFilter')}
+												value={selectedLayer.adjustments.photoFilterColor ?? '#ec8a00'}
+												onChange={(e) =>
+													updateLayerAdjustments(selectedLayer.id, {
+														photoFilterColor: e.target.value
+													})
+												}
+												onBlur={() => commitHistory('Photo Filter', 'layer')}
+												className="h-3.5 w-4 cursor-pointer border-0 bg-transparent p-0"
+											/>
+										</div>
+									</div>
+									<StudioSlider
+										label="Density"
+										value={selectedLayer.adjustments.photoFilterDensity ?? 0}
+										defaultValue={0}
+										min={0}
+										max={1}
+										step={0.02}
+										onChange={(v) =>
+											updateLayerAdjustments(selectedLayer.id, { photoFilterDensity: v })
+										}
+										onCommit={() => commitHistory('Photo Filter', 'layer')}
+										labelClassName="text-ink-muted w-20 truncate"
+										readoutClassName="font-mono-num w-9 text-right"
+									/>
+								</div>
+
+								<StudioSlider
+									label={t('adjPresetThreshold')}
+									value={selectedLayer.adjustments.threshold ?? 0}
+									defaultValue={0}
+									min={0}
+									max={0.98}
+									step={0.01}
+									displayOverride={
+										(selectedLayer.adjustments.threshold ?? 0) <= 0.005
+											? 'Off'
+											: (selectedLayer.adjustments.threshold ?? 0).toFixed(2)
+									}
+									onChange={(v) => updateLayerAdjustments(selectedLayer.id, { threshold: v })}
+									onCommit={() => commitHistory('Threshold', 'layer')}
+									labelClassName="text-ink-muted w-20 truncate"
+									readoutClassName="font-mono-num w-9 text-right"
+								/>
+								<StudioSlider
+									label={t('adjPresetPosterize')}
+									value={selectedLayer.adjustments.posterize ?? 0}
+									defaultValue={0}
+									min={0}
+									max={16}
+									step={1}
+									decimals={0}
+									displayOverride={
+										(selectedLayer.adjustments.posterize ?? 0) < 2
+											? 'Off'
+											: String(Math.round(selectedLayer.adjustments.posterize ?? 0))
+									}
+									onChange={(v) =>
+										updateLayerAdjustments(selectedLayer.id, { posterize: v < 2 ? 0 : v })
+									}
+									onCommit={() => commitHistory('Posterize', 'layer')}
+									labelClassName="text-ink-muted w-20 truncate"
+									readoutClassName="font-mono-num w-9 text-right"
+								/>
+							</div>
 						</div>
 					)}
 				</div>
@@ -1686,12 +2074,12 @@ export function LayerInspectorTab() {
 									type="button"
 									aria-pressed={maskRubylithOverlay}
 									onClick={toggleMaskRubylithOverlay}
-									title="Press Q to toggle Rubylith overlay"
+									title={tr('Press Q to toggle Rubylith overlay')}
 									className={`ds-btn ds-btn-secondary justify-center py-1 text-[10px] ${
 										maskRubylithOverlay ? 'bg-accent-soft text-accent-ink border-transparent' : ''
 									}`}
 								>
-									Rubylith (Q)
+									{tr('Rubylith (Q)')}
 								</button>
 								<button
 									type="button"
@@ -1713,14 +2101,14 @@ export function LayerInspectorTab() {
 									onClick={() => fillLayerMask(selectedLayer.id, 'white')}
 									className="border-border-subtle hover:bg-hover rounded border py-0.5 text-[10px]"
 								>
-									Reveal
+									{tr('Reveal')}
 								</button>
 								<button
 									type="button"
 									onClick={() => fillLayerMask(selectedLayer.id, 'black')}
 									className="border-border-subtle hover:bg-hover rounded border py-0.5 text-[10px]"
 								>
-									Hide
+									{tr('Hide')}
 								</button>
 								<button
 									type="button"
@@ -1728,7 +2116,7 @@ export function LayerInspectorTab() {
 									title="Ctrl+Click mask thumbnail"
 									className="border-border-subtle hover:bg-hover rounded border py-0.5 text-[10px]"
 								>
-									To Select
+									{tr('To Select')}
 								</button>
 							</div>
 							<div className="flex gap-1 pt-0.5">

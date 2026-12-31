@@ -37,14 +37,14 @@ import {
 	swapVectorStrokeStyle
 } from '../brush/vectorStrokeEngine'
 
-test('default brush library ships 16 curated presets across 5 folders', () => {
-	assert.equal(DEFAULT_BRUSH_PRESETS.length, 16)
+test('default brush library ships 27 curated presets across 5 folders', () => {
+	assert.equal(DEFAULT_BRUSH_PRESETS.length, 27)
 	const ids = new Set(DEFAULT_BRUSH_PRESETS.map((p) => p.id))
-	assert.equal(ids.size, 16)
+	assert.equal(ids.size, 27)
 	const folders = new Set(DEFAULT_BRUSH_PRESETS.map((p) => p.folder))
 	assert.equal(folders.size, 5)
 	const hotkeys = DEFAULT_BRUSH_PRESETS.map((p) => p.hotkey).filter(Boolean)
-	assert.ok(hotkeys.length >= 5)
+	assert.ok(hotkeys.length >= 6)
 })
 
 test('Fritsch-Carlson curve evaluator stays monotone without overshoot', () => {
@@ -321,6 +321,7 @@ test('PackBits encode/decode, full .abr v6.2 samp/patt/desc round-trip, and .ima
 	const dualPreset = cloneBrushPreset(getDefaultBrushPreset('sketch-charcoal'))
 	dualPreset.dual.enabled = true
 	dualPreset.dual.tipKind = 'rake'
+	dualPreset.grain.invertTexture = true
 	dualPreset.tip.followStroke = true
 	dualPreset.opacity = 0.72
 	dualPreset.flow = 0.64
@@ -360,7 +361,7 @@ test('PackBits encode/decode, full .abr v6.2 samp/patt/desc round-trip, and .ima
 	assert.ok(grainAssets.length >= 2, `expected embedded patt grains, got ${grainAssets.length}`)
 
 	const pOil = parsedAbr.presets[1]!
-	assert.equal(pOil.name, 'Impasto Flat Oil')
+	assert.equal(pOil.name, 'Loaded Hog Flat')
 	assert.equal(pOil.tip.kind, 'bitmap')
 	assert.ok(pOil.tip.tipId, 'expected sampled tip linkage')
 	assert.equal(pOil.tip.followStroke, true)
@@ -373,7 +374,8 @@ test('PackBits encode/decode, full .abr v6.2 samp/patt/desc round-trip, and .ima
 	const pDual = parsedAbr.presets[3]!
 	assert.equal(pDual.dual.enabled, true)
 	assert.ok(pDual.dual.tipId, 'expected dual brush tip linkage')
-	assert.equal(pDual.grain.invertForTransparency, true)
+	assert.equal(pDual.grain.invertTexture, true)
+	assert.equal(pDual.grain.invertForTransparency, false)
 	assert.ok(Math.abs(pDual.opacity - 0.72) < 0.02)
 	assert.ok(Math.abs(pDual.flow - 0.64) < 0.02)
 	assert.ok(pDual.wetEdges > 0.2)
@@ -477,7 +479,8 @@ test('vectorBrushEngine simplifies, hit-tests, pinches width, trims overshoots, 
 test('shader and ribbon regressions: calibrated KM identity, clean sheen-free export, smooth ribbon', async () => {
 	const { BRUSH_STROKE_COMPOSITE_FRAG } = await import('../brush/brushShaders')
 	const { evaluatePigmentMix } = await import('../blendModes')
-	const { generateProceduralTipBuffer } = await import('../brush/brushTextures')
+	const { generateGrainBuffer, generateProceduralTipBuffer } =
+		await import('../brush/brushTextures')
 	assert.ok(BRUSH_STROKE_COMPOSITE_FRAG.includes('idCorr'))
 	assert.ok(BRUSH_STROKE_COMPOSITE_FRAG.includes('distance(b, s) < 0.008'))
 
@@ -581,6 +584,56 @@ test('shader and ribbon regressions: calibrated KM identity, clean sheen-free ex
 	}
 	assert.ok(foliagePixels > 120, `expected crisp foliage tuft pixels, got ${foliagePixels}`)
 
+	// Volumetric splash & mist procedural tips must yield rich non-empty multi-tone masks
+	for (const kind of ['splash-plume', 'splash-mist', 'splash-arc'] as const) {
+		const sp = generateProceduralTipBuffer(kind, 96, 0.82)
+		let midPx = 0
+		let densePx = 0
+		for (let i = 3; i < sp.data.length; i += 4) {
+			const a = sp.data[i]!
+			if (a >= 25 && a < 140) midPx++
+			if (a >= 140) densePx++
+		}
+		assert.ok(midPx > 120, `expected airy mist gradient in ${kind}, got ${midPx}`)
+		assert.ok(densePx > 80, `expected crisp dense spray/core in ${kind}, got ${densePx}`)
+	}
+	const plume = getDefaultBrushPreset('fx-spray-plume')
+	assert.equal(plume.tip.kind, 'splash-plume')
+	assert.equal(plume.tip.flipXJitter, true)
+	const drift = getDefaultBrushPreset('fx-mist-drift')
+	assert.equal(drift.tip.kind, 'splash-mist')
+	assert.ok((drift.dynamics.roundness?.length ?? 0) >= 1)
+	const crest = getDefaultBrushPreset('fx-wave-crest')
+	assert.equal(crest.tip.kind, 'splash-arc')
+	assert.equal(crest.tip.followStroke, true)
+
+	// Oily Chalk Pastel: chipped pastel stick tip + high-contrast sanded pastel tooth + Height grain + KM oil smear
+	const pastel = getDefaultBrushPreset('sketch-pastel')
+	assert.equal(pastel.tip.kind, 'pastel')
+	assert.equal(pastel.grain.blendMode, 'height')
+	assert.equal(pastel.grain.invertForTransparency, false)
+	assert.equal(pastel.wet.enabled, true)
+	assert.equal(pastel.wet.spectralPigment, true)
+	assert.equal(pastel.impasto.enabled, true)
+	const pastelTip = generateProceduralTipBuffer('pastel', 96, pastel.tip.hardness)
+	let pastelCore = 0
+	for (let i = 3; i < pastelTip.data.length; i += 4) {
+		if (pastelTip.data[i]! > 150) pastelCore++
+	}
+	assert.ok(pastelCore > 400, `expected chunky waxy pastel core pixels, got ${pastelCore}`)
+	const pastelTooth = generateGrainBuffer('pastel-grit', 96)
+	let minG = 255
+	let maxG = 0
+	for (let i = 0; i < pastelTooth.data.length; i += 4) {
+		const v = pastelTooth.data[i]!
+		if (v < minG) minG = v
+		if (v > maxG) maxG = v
+	}
+	assert.ok(
+		minG < 40 && maxG > 220,
+		`expected full-contrast sanded pastel tooth, got ${minG}..${maxG}`
+	)
+
 	const ribbon = getDefaultBrushPreset('fx-ribbon-chain')
 	assert.equal(ribbon.tip.kind, 'flat')
 	assert.ok(ribbon.tip.spacing <= 0.2, `expected smooth ribbon spacing, got ${ribbon.tip.spacing}`)
@@ -617,7 +670,6 @@ test('shader and ribbon regressions: calibrated KM identity, clean sheen-free ex
 	assert.ok(hbMouse.flow >= 0.85, `expected rich HB flow on mouse, got ${hbMouse.flow}`)
 
 	// Charcoal grain must be isotropic organic tooth (no horizontal zebra striping!)
-	const { generateGrainBuffer } = await import('../brush/brushTextures')
 	const grain = generateGrainBuffer('charcoal-tooth', 128)
 	const rowMeans: number[] = []
 	for (let y = 0; y < 128; y++) {

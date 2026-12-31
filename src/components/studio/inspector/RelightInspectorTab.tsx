@@ -17,7 +17,7 @@ import {
 	X
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useT } from '../../../lib/i18n'
+import { useT, useTr } from '../../../lib/i18n'
 import { normalizeSelectedIds } from '../../../lib/layerSelection'
 import { estimateRequestCost, formatUsd } from '../../../lib/pricing'
 import {
@@ -36,7 +36,6 @@ import type {
 	ViewChannel
 } from '../../../lib/types'
 import {
-	computeLayerBaseZ,
 	DEFAULT_LAYER_DEPTH_SPREAD,
 	DEFAULT_SHADOW_SOFTNESS,
 	DEFAULT_SHADOW_STRENGTH
@@ -135,11 +134,12 @@ function TogglePill({
 	onClick: () => void
 	title?: string
 }) {
+	const tr = useTr()
 	return (
 		<button
 			type="button"
 			aria-pressed={active}
-			title={title}
+			title={title ? tr(title) : undefined}
 			onClick={onClick}
 			className={`h-6 rounded border px-2 text-[10px] font-medium transition-colors ${
 				active
@@ -147,12 +147,13 @@ function TogglePill({
 					: 'border-border-subtle bg-surface text-ink-muted hover:bg-hover hover:text-ink'
 			}`}
 		>
-			{label}
+			{tr(label)}
 		</button>
 	)
 }
 
 export function RelightInspectorTab() {
+	const tr = useTr()
 	const t = useT()
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const selectedLightId = useStudioStore((s) => s.selectedLightId)
@@ -196,7 +197,7 @@ export function RelightInspectorTab() {
 	// Compact Preset Popover + tucked-away Preset Editor
 	const [presetPopoverOpen, setPresetPopoverOpen] = useState(false)
 	const [presetEditMode, setPresetEditMode] = useState(false)
-	const [activePresetLabel, setActivePresetLabel] = useState<string>('Presets')
+	const [activePresetLabel, setActivePresetLabel] = useState<string | null>(null)
 	const [activePresetBuiltIn, setActivePresetBuiltIn] = useState<BuiltInRelightPresetId | null>(
 		'studio'
 	)
@@ -441,7 +442,7 @@ export function RelightInspectorTab() {
 							active={activeDoc.relight.enabled}
 							className="h-3.5 w-3.5"
 						/>
-						<span>3D Relight</span>
+						<span>{t('tabRelight')}</span>
 					</button>
 
 					<div
@@ -491,14 +492,14 @@ export function RelightInspectorTab() {
 				<div
 					className="ds-segmented grid w-full grid-cols-4"
 					role="tablist"
-					aria-label="Relight sections"
+					aria-label={tr('Relight sections')}
 				>
 					{(
 						[
-							['lights', `Lights (${activeDoc.relight.lights.length})`, false],
-							['surface', 'Surface', advancedPbrActive || hasLayerOverride],
-							['lens', 'Lens', depthFxBadges.length > 0],
-							['maps', 'Maps', hasAlbedo || delightGpuPct > 0 || normalsCount > 0]
+							['lights', `${t('relightTabLights')} (${activeDoc.relight.lights.length})`, false],
+							['surface', t('relightTabSurface'), advancedPbrActive || hasLayerOverride],
+							['lens', t('relightTabLens'), depthFxBadges.length > 0],
+							['maps', t('relightTabMaps'), hasAlbedo || delightGpuPct > 0 || normalsCount > 0]
 						] as const
 					).map(([tabId, label, hasDot]) => (
 						<button
@@ -525,7 +526,7 @@ export function RelightInspectorTab() {
 						<span className="min-w-0 break-words">{lastError}</span>
 						<button
 							type="button"
-							aria-label="Dismiss error"
+							aria-label={tr('Dismiss error')}
 							onClick={clearError}
 							className="shrink-0 p-0.5 hover:opacity-75"
 						>
@@ -685,7 +686,7 @@ export function RelightInspectorTab() {
 
 								<div className="space-y-1 text-[10px]">
 									<StudioSlider
-										label="Intensity"
+										label={t('lightIntensity')}
 										value={selectedLight.intensity}
 										defaultValue={1.15}
 										min={0}
@@ -698,7 +699,7 @@ export function RelightInspectorTab() {
 										readoutClassName="font-mono-num w-8 shrink-0 text-right"
 									/>
 									<StudioSlider
-										label="Height Z"
+										label={t('lightHeightZ')}
 										title={`Light Z: ${selectedLight.z.toFixed(2)}`}
 										value={selectedLight.z}
 										defaultValue={0.72}
@@ -711,7 +712,7 @@ export function RelightInspectorTab() {
 										readoutClassName="font-mono-num w-8 shrink-0 text-right"
 									/>
 									<StudioSlider
-										label="Specular"
+										label={t('lightSpecular')}
 										value={selectedLight.specular}
 										defaultValue={0}
 										min={0}
@@ -912,7 +913,9 @@ export function RelightInspectorTab() {
 						/>
 						<StudioSlider
 							label={t('layerDepthSpread')}
-							title="Separates layer planes along Z so lights can slip behind foreground cutouts and cast shadows."
+							title={tr(
+								'Separates layer planes along Z so lights can slip behind foreground cutouts and cast shadows.'
+							)}
 							value={layerDepthSpread}
 							defaultValue={DEFAULT_LAYER_DEPTH_SPREAD}
 							min={0}
@@ -965,7 +968,7 @@ export function RelightInspectorTab() {
 								) : (
 									<ChevronRight className="h-3 w-3" aria-hidden="true" />
 								)}
-								<span>Advanced PBR & AO</span>
+								<span>{t('relightAdvancedPbr')}</span>
 								{advancedPbrActive && (
 									<span className="bg-accent ml-auto h-1.5 w-1.5 rounded-full" />
 								)}
@@ -987,11 +990,11 @@ export function RelightInspectorTab() {
 											}
 											className="ds-select h-6 px-1.5 py-0 text-[10.5px]"
 										>
-											<option value="aces">ACES Filmic</option>
-											<option value="agx">AgX (Vivid)</option>
-											<option value="pbr-neutral">Khronos PBR Neutral</option>
+											<option value="aces">{tr('ACES Filmic')}</option>
+											<option value="agx">{tr('AgX (Vivid)')}</option>
+											<option value="pbr-neutral">{tr('Khronos PBR Neutral')}</option>
 											<option value="reinhard">Reinhard</option>
-											<option value="linear">Linear (Raw)</option>
+											<option value="linear">{tr('Linear (Raw)')}</option>
 										</select>
 									</label>
 									<StudioSlider
@@ -1112,11 +1115,13 @@ export function RelightInspectorTab() {
 										) : (
 											<ChevronRight className="h-3 w-3 shrink-0" aria-hidden="true" />
 										)}
-										<span className="truncate">Layer · {selectedLayer.name}</span>
+										<span className="truncate">
+											{t('layerLabel')} · {selectedLayer.name}
+										</span>
 										<span className="font-mono-num text-ink-faint ml-auto text-[9px]">
 											{hasLayerOverride
-												? 'Custom'
-												: `Z ${computeLayerBaseZ(selectedLayer.zDepth, layerDepthSpread).toFixed(2)}`}
+												? t('relightCustomBadge')
+												: `${t('zDepthShort')} ${selectedLayer.zDepth.toFixed(2)}`}
 										</span>
 									</button>
 									{hasLayerOverride && (
@@ -1159,7 +1164,7 @@ export function RelightInspectorTab() {
 										</div>
 										<StudioSlider
 											label={t('zDepth')}
-											title="0 = front (closest to camera), 1 = back wall"
+											title={tr('0 = front (closest to camera), 1 = back wall')}
 											value={selectedLayer.zDepth}
 											defaultValue={0.5}
 											min={0}
@@ -1205,7 +1210,7 @@ export function RelightInspectorTab() {
 												selectedLayer.relight?.roughness !== undefined ? (
 													<button
 														type="button"
-														aria-label="Reset layer roughness"
+														aria-label={tr('Reset layer roughness')}
 														onClick={() =>
 															updateLayerRelight(selectedLayer.id, { roughness: undefined }, true)
 														}
@@ -1237,7 +1242,7 @@ export function RelightInspectorTab() {
 												selectedLayer.relight?.metallic !== undefined ? (
 													<button
 														type="button"
-														aria-label="Reset layer metallic"
+														aria-label={tr('Reset layer metallic')}
 														onClick={() =>
 															updateLayerRelight(selectedLayer.id, { metallic: undefined }, true)
 														}
@@ -1340,8 +1345,8 @@ export function RelightInspectorTab() {
 									}
 								/>
 								<StudioSlider
-									label="Start"
-									title="Normalized distance where depth fog begins (0 = near, 1 = far)"
+									label={t('fogStart')}
+									title={tr('Normalized distance where depth fog begins (0 = near, 1 = far)')}
 									value={activeDoc.depthFx.fogStart ?? 0.2}
 									defaultValue={0.2}
 									min={0}
@@ -1359,7 +1364,7 @@ export function RelightInspectorTab() {
 						{selectedLayer && (
 							<div className="border-border-subtle space-y-1.5 border-t pt-2">
 								<span className="text-ink-faint block text-[9.5px] font-semibold tracking-wide uppercase">
-									Layer Optical Filters
+									{t('relightLayerOpticalFilters')}
 								</span>
 								<div className="flex flex-wrap gap-1">
 									{(
@@ -1435,7 +1440,7 @@ export function RelightInspectorTab() {
 									className="text-ink-faint hover:text-danger flex items-center gap-0.5"
 								>
 									<X className="h-3 w-3" aria-hidden="true" />
-									<span>Clear</span>
+									<span>{tr('Clear')}</span>
 								</button>
 							</div>
 						) : (
@@ -1474,7 +1479,7 @@ export function RelightInspectorTab() {
 										title={
 											batchNormalsTargets.length > 0
 												? `~${formatUsd(singleMap1kCost * batchNormalsTargets.length)}`
-												: 'All visible layers already have normals'
+												: tr('All visible layers already have normals')
 										}
 										onClick={() =>
 											void generatePerceptionMapsBatch(
@@ -1487,7 +1492,8 @@ export function RelightInspectorTab() {
 									>
 										<Sparkles className="text-accent h-2.5 w-2.5 shrink-0" aria-hidden="true" />
 										<span className="truncate">
-											Normals ({batchNormalsTargets.length})
+											{tr('Normals (')}
+											{batchNormalsTargets.length})
 											{batchNormalsTargets.length > 0
 												? ` · ${formatUsd(singleMap1kCost * batchNormalsTargets.length)}`
 												: ''}
@@ -1499,7 +1505,7 @@ export function RelightInspectorTab() {
 										title={
 											batchDepthTargets.length > 0
 												? `~${formatUsd(singleMap1kCost * batchDepthTargets.length)}`
-												: 'All visible layers already have depth'
+												: tr('All visible layers already have depth')
 										}
 										onClick={() =>
 											void generatePerceptionMapsBatch(
@@ -1512,7 +1518,8 @@ export function RelightInspectorTab() {
 									>
 										<Sparkles className="text-accent h-2.5 w-2.5 shrink-0" aria-hidden="true" />
 										<span className="truncate">
-											Depth ({batchDepthTargets.length})
+											{tr('Depth (')}
+											{batchDepthTargets.length})
 											{batchDepthTargets.length > 0
 												? ` · ${formatUsd(singleMap1kCost * batchDepthTargets.length)}`
 												: ''}
@@ -1533,9 +1540,9 @@ export function RelightInspectorTab() {
 									>
 										{mapShareTargets.every((l) => Boolean(l.perception.normalDataUrl))
 											? t('resyncMaps')
-											: 'Reuse'}{' '}
+											: tr('Reuse')}{' '}
 										“{mapDonor.name}” → {mapShareTargets.length}{' '}
-										{selectedRasterLayers.length > 1 ? 'selected' : 'visible'} ($0)
+										{selectedRasterLayers.length > 1 ? tr('selected') : tr('visible')} ($0)
 									</button>
 								)}
 							</div>
@@ -1550,7 +1557,7 @@ export function RelightInspectorTab() {
 					<button
 						type="button"
 						aria-expanded={presetPopoverOpen}
-						title="Choose, save, or edit lighting presets"
+						title={tr('Choose, save, or edit lighting presets')}
 						onClick={() => {
 							setPolishPopoverOpen(false)
 							setPresetPopoverOpen((v) => !v)
@@ -1572,7 +1579,7 @@ export function RelightInspectorTab() {
 							/>
 						)}
 						<span className="min-w-0 flex-1 truncate text-left font-medium">
-							{activePresetLabel}
+							{activePresetLabel ?? t('presets')}
 						</span>
 						{userOnlyPresets.length > 0 && (
 							<span className="font-mono-num text-ink-faint text-[9px]">
@@ -1603,7 +1610,7 @@ export function RelightInspectorTab() {
 							className="ds-btn ds-btn-primary h-[26px] shrink-0 gap-1 px-2 text-[10.5px] disabled:opacity-40"
 						>
 							<Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
-							<span>Gen N+D</span>
+							<span>{tr('Gen N+D')}</span>
 						</button>
 					) : (
 						<div className="flex shrink-0 items-center">
@@ -1615,13 +1622,13 @@ export function RelightInspectorTab() {
 								className="ds-btn ds-btn-secondary h-[26px] gap-1 rounded-r-none border-r-0 px-2 text-[10.5px] disabled:opacity-40"
 							>
 								<Sparkles className="text-accent h-3 w-3 shrink-0" aria-hidden="true" />
-								<span>AI Polish</span>
+								<span>{tr('AI Polish')}</span>
 							</button>
 							<button
 								type="button"
 								aria-expanded={polishPopoverOpen}
-								aria-label="AI Polish prompt & options"
-								title="Steer AI Polish prompt, background lock, resolution & effort"
+								aria-label={tr('AI Polish prompt & options')}
+								title={tr('Steer AI Polish prompt, background lock, resolution & effort')}
 								onClick={() => {
 									setPresetPopoverOpen(false)
 									setPresetEditMode(false)
@@ -1644,7 +1651,7 @@ export function RelightInspectorTab() {
 						<div className="bg-panel border-border-strong absolute right-0 bottom-full left-0 z-30 mb-1 space-y-2 rounded-md border p-2 text-[10.5px] shadow-lg">
 							<div className="flex items-center justify-between">
 								<span className="text-ink-faint text-[9.5px] font-semibold tracking-wider uppercase">
-									AI Polish Direction
+									{tr('AI Polish Direction')}
 								</span>
 								{polishPrompt.trim().length > 0 && (
 									<button
@@ -1652,7 +1659,7 @@ export function RelightInspectorTab() {
 										onClick={() => setPolishPrompt('')}
 										className="text-ink-faint hover:text-ink text-[9.5px]"
 									>
-										Clear
+										{tr('Clear')}
 									</button>
 								)}
 							</div>
@@ -1660,7 +1667,9 @@ export function RelightInspectorTab() {
 							<textarea
 								rows={2}
 								value={polishPrompt}
-								placeholder="Optional steering (e.g. keep backdrop neutral grey, warm key on face only…)"
+								placeholder={tr(
+									'Optional steering (e.g. keep backdrop neutral grey, warm key on face only…)'
+								)}
 								onChange={(e) => setPolishPrompt(e.target.value)}
 								onKeyDown={(e) => {
 									if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -1674,7 +1683,9 @@ export function RelightInspectorTab() {
 							<div className="flex flex-wrap items-center justify-between gap-1">
 								<TogglePill
 									label="Lock BG"
-									title="Prevent NB3 from recoloring or tinting the backdrop / background wall"
+									title={tr(
+										'Prevent NB3 from recoloring or tinting the backdrop / background wall'
+									)}
 									active={polishLockBg}
 									onClick={() => setPolishLockBg((v) => !v)}
 								/>
@@ -1682,7 +1693,7 @@ export function RelightInspectorTab() {
 									<div
 										className="ds-segmented flex items-center"
 										role="group"
-										aria-label="Resolution"
+										aria-label={tr('Resolution')}
 									>
 										{(['1K', '2K'] as const).map((tier) => (
 											<button
@@ -1696,7 +1707,11 @@ export function RelightInspectorTab() {
 											</button>
 										))}
 									</div>
-									<div className="ds-segmented flex items-center" role="group" aria-label="Effort">
+									<div
+										className="ds-segmented flex items-center"
+										role="group"
+										aria-label={tr('Effort')}
+									>
 										{(
 											[
 												['minimal', 'Fast'],
@@ -1724,7 +1739,7 @@ export function RelightInspectorTab() {
 								className="ds-btn ds-btn-primary h-7 w-full justify-center gap-1.5 text-[11px] disabled:opacity-40"
 							>
 								<Sparkles className="h-3 w-3" aria-hidden="true" />
-								<span>Run AI Polish</span>
+								<span>{tr('Run AI Polish')}</span>
 								<span className="font-mono-num text-[10px] opacity-85">
 									(~{formatUsd(polishEstCost)})
 								</span>
@@ -1742,7 +1757,7 @@ export function RelightInspectorTab() {
 								<button
 									type="button"
 									aria-pressed={presetEditMode}
-									title="Add, overwrite, rename, or delete presets"
+									title={tr('Add, overwrite, rename, or delete presets')}
 									onClick={() => setPresetEditMode((v) => !v)}
 									className={`flex h-5 items-center gap-1 rounded px-1.5 text-[9.5px] transition-colors ${
 										presetEditMode
@@ -1751,7 +1766,7 @@ export function RelightInspectorTab() {
 									}`}
 								>
 									<RelightIcon icon="presets-edit" active={presetEditMode} className="h-3 w-3" />
-									<span>{presetEditMode ? 'Done' : 'Edit'}</span>
+									<span>{presetEditMode ? t('relightDone') : t('relightEdit')}</span>
 								</button>
 							</div>
 
@@ -1828,7 +1843,7 @@ export function RelightInspectorTab() {
 											type="text"
 											value={newPresetName}
 											maxLength={28}
-											placeholder="Save current rig as…"
+											placeholder={tr('Save current rig as…')}
 											onChange={(e) => setNewPresetName(e.target.value)}
 											onKeyDown={(e) => {
 												if (e.key === 'Enter') {
@@ -1844,13 +1859,13 @@ export function RelightInspectorTab() {
 											className="ds-btn ds-btn-primary h-6 shrink-0 gap-1 px-2 text-[10px]"
 										>
 											<Plus className="h-3 w-3" aria-hidden="true" />
-											<span>Save</span>
+											<span>{tr('Save')}</span>
 										</button>
 									</div>
 
 									<div className="space-y-1">
 										<div className="text-ink-faint text-[9px] font-semibold uppercase">
-											Overwrite Built-in
+											{t('relightOverwriteBuiltIn')}
 										</div>
 										<div className="grid grid-cols-5 gap-1">
 											{BUILTIN_PRESETS.map((preset) => {
@@ -1863,7 +1878,7 @@ export function RelightInspectorTab() {
 															onClick={() => handleOverwriteBuiltIn(preset.id, preset.label)}
 															className={`h-5 truncate rounded border px-1 text-[9px] transition-colors ${
 																isCustom
-																	? 'border-transparent bg-accent-soft text-accent-ink font-medium'
+																	? 'bg-accent-soft text-accent-ink border-transparent font-medium'
 																	: 'border-border-subtle bg-surface text-ink-muted hover:bg-hover hover:text-ink'
 															}`}
 														>
@@ -1877,7 +1892,7 @@ export function RelightInspectorTab() {
 																className="text-ink-faint hover:text-ink flex items-center justify-center gap-0.5 text-[8.5px]"
 															>
 																<RotateCcw className="h-2.5 w-2.5" aria-hidden="true" />
-																<span>Reset</span>
+																<span>{tr('Reset')}</span>
 															</button>
 														)}
 													</div>
@@ -1889,7 +1904,7 @@ export function RelightInspectorTab() {
 									{userOnlyPresets.length > 0 && (
 										<div className="border-border-subtle space-y-1 border-t pt-1.5">
 											<div className="text-ink-faint text-[9px] font-semibold uppercase">
-												Custom Presets
+												{t('relightCustomPresets')}
 											</div>
 											{userOnlyPresets.map((preset) => {
 												const isEditing = editingPresetId === preset.id
@@ -1920,7 +1935,7 @@ export function RelightInspectorTab() {
 														) : (
 															<button
 																type="button"
-																title="Click to rename preset"
+																title={tr('Click to rename preset')}
 																onClick={() => {
 																	setEditingPresetId(preset.id)
 																	setEditingPresetName(preset.name)
@@ -1933,7 +1948,7 @@ export function RelightInspectorTab() {
 														{isEditing ? (
 															<button
 																type="button"
-																title="Save name"
+																title={tr('Save name')}
 																onClick={() => handleCommitRenamePreset(preset)}
 																className="text-accent p-0.5"
 															>
@@ -1942,7 +1957,7 @@ export function RelightInspectorTab() {
 														) : (
 															<button
 																type="button"
-																title="Update with current rig"
+																title={tr('Update with current rig')}
 																onClick={() => handleUpdateCustomPreset(preset)}
 																className="text-ink-muted hover:text-accent p-0.5"
 															>
@@ -1951,7 +1966,7 @@ export function RelightInspectorTab() {
 														)}
 														<button
 															type="button"
-															title="Delete preset"
+															title={tr('Delete preset')}
 															onClick={() =>
 																setCustomPresets((prev) =>
 																	removeCustomLightingPreset(prev, preset.id)

@@ -332,8 +332,8 @@ export async function computeLayerConversion(
 					return { ...node, children: node.children.map(applyStrokeOnly) }
 				}
 				const primaryFill = node.appearance.fills.find((f) => f.visible && f.paint.kind !== 'none')
-				const strokePaint =
-					node.appearance.strokes[0]?.paint ?? primaryFill?.paint ?? { kind: 'solid' as const, color: '#201815' }
+				const strokePaint = node.appearance.strokes[0]?.paint ??
+					primaryFill?.paint ?? { kind: 'solid' as const, color: '#201815' }
 				return {
 					...node,
 					appearance: {
@@ -356,7 +356,10 @@ export async function computeLayerConversion(
 				}
 			}
 			const finalScene = options.strokeOnly
-				? { ...scene, root: applyStrokeOnly(scene.root) as import('./vector/vectorTypes').VectorGroupNode }
+				? {
+						...scene,
+						root: applyStrokeOnly(scene.root) as import('./vector/vectorTypes').VectorGroupNode
+					}
 				: scene
 
 			const inlineSvg = serializeVectorSceneToSvg(finalScene)

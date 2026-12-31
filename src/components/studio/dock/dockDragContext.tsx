@@ -23,6 +23,7 @@ import {
 import { isTauriRuntime } from '../../../lib/platform'
 import { useStudioStore } from '../../../store/studioStore'
 import { getDockPanelLabel } from './DockPanelContent'
+import { useTr } from '../../../lib/i18n'
 
 type PanelDragOutcome =
 	| { kind: 'dock'; target: DockDropTarget }
@@ -312,6 +313,7 @@ function hitTestDropTarget(
 }
 
 export function DockDragProvider({ children }: { children: ReactNode }) {
+	const tr = useTr()
 	const moveDockTab = useStudioStore((s) => s.moveDockTab)
 	const popOutPanelGroup = useStudioStore((s) => s.popOutPanelGroup)
 	const [activeDrag, setActiveDrag] = useState<ActiveDragState | null>(null)
@@ -585,7 +587,7 @@ export function DockDragProvider({ children }: { children: ReactNode }) {
 					>
 						<span>{getDockPanelLabel(activeDrag.panelId)}</span>
 						{activeDrag.preview?.isTearOff && (
-							<span className="text-ink-muted text-[10px]">· New window</span>
+							<span className="text-ink-muted text-[10px]">{tr('· New window')}</span>
 						)}
 					</div>
 				</div>

@@ -22,6 +22,7 @@ import type { TetherSettingControl, TetherSettingKey } from '../../lib/tether/te
 import { useShootStore } from '../../store/shootStore'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
 import { useTetherStore } from '../../store/tetherStore'
+import { useTr } from '../../lib/i18n'
 
 function StageDialSelect({
 	label,
@@ -38,6 +39,8 @@ function StageDialSelect({
 	modeName?: string
 	onChange: (key: TetherSettingKey, value: string) => void
 }) {
+	const tr = useTr()
+	const displayLabel = tr(label)
 	const options = control.ability.length > 0 ? control.ability : [control.value]
 	const isWritable = control.writable ?? options.length > 1
 	const selectId = `stage-tether-${settingKey}`
@@ -47,19 +50,19 @@ function StageDialSelect({
 			htmlFor={selectId}
 			title={
 				isWritable
-					? `${label}: ${formatTetherOptionLabel(settingKey, control.value)}`
-					: `${label} is locked by camera${modeName ? ` (${modeName} mode)` : ''}`
+					? `${displayLabel}: ${formatTetherOptionLabel(settingKey, control.value)}`
+					: `${displayLabel} is locked by camera${modeName ? ` (${modeName} mode)` : ''}`
 			}
 			className="flex min-w-0 flex-col gap-0.5"
 		>
 			<span className="text-ink-faint flex items-center gap-0.5 text-[9px] font-semibold tracking-wide uppercase">
-				<span>{label}</span>
+				<span>{displayLabel}</span>
 				{!isWritable && <Lock className="h-2.5 w-2.5 opacity-70" aria-hidden="true" />}
 			</span>
 			<select
 				id={selectId}
 				name={selectId}
-				aria-label={label}
+				aria-label={displayLabel}
 				disabled={busy || !isWritable}
 				value={control.value}
 				onChange={(e) => onChange(settingKey, e.target.value)}
@@ -81,6 +84,7 @@ function StageDialSelect({
 }
 
 export function TetherLiveViewStage() {
+	const tr = useTr()
 	const cameraState = useTetherStore((s) => s.cameraState)
 	const liveViewFrameUrl = useTetherStore((s) => s.liveViewFrameUrl)
 	const showLiveViewGrid = useTetherStore((s) => s.showLiveViewGrid)
@@ -141,7 +145,7 @@ export function TetherLiveViewStage() {
 							}`}
 						/>
 						<span className="text-ink truncate">
-							{connected ? (device?.name ?? 'Camera Live View') : 'Camera Live View'}
+							{connected ? (device?.name ?? 'Camera Live View') : tr('Camera Live View')}
 						</span>
 					</span>
 					{connected && cameraState.batteryLevel && (
@@ -169,7 +173,7 @@ export function TetherLiveViewStage() {
 				<div className="flex items-center gap-1.5">
 					{/* Hardware 1x / 5x / 10x Focus Check Zoom */}
 					{connected && liveViewActive && (
-						<div role="group" aria-label="Live View focus zoom" className="ds-segmented">
+						<div role="group" aria-label={tr('Live View focus zoom')} className="ds-segmented">
 							{([1, 5, 10] as const).map((z) => (
 								<button
 									key={z}
@@ -187,7 +191,7 @@ export function TetherLiveViewStage() {
 					<button
 						type="button"
 						aria-pressed={showLiveViewGrid}
-						title="Toggle rule-of-thirds overlay"
+						title={tr('Toggle rule-of-thirds overlay')}
 						onClick={() => setShowLiveViewGrid(!showLiveViewGrid)}
 						className={`flex h-6 items-center gap-1 rounded px-2 text-[10px] font-medium transition-colors ${
 							showLiveViewGrid
@@ -196,12 +200,12 @@ export function TetherLiveViewStage() {
 						}`}
 					>
 						<Grid3x3 className="h-3 w-3" aria-hidden="true" />
-						<span>Grid</span>
+						<span>{tr('Grid')}</span>
 					</button>
 
 					{ghostSrc && (
 						<div
-							title="Onion-skin overlay opacity against active shot"
+							title={tr('Onion-skin overlay opacity against active shot')}
 							className="border-border-subtle bg-surface flex h-6 items-center gap-1.5 rounded border px-2 text-[10px]"
 						>
 							<Layers className="text-ink-muted h-3 w-3 shrink-0" aria-hidden="true" />
@@ -214,7 +218,7 @@ export function TetherLiveViewStage() {
 								step={0.05}
 								value={ghostOpacity}
 								onChange={(e) => setGhostOpacity(Number.parseFloat(e.target.value))}
-								aria-label="Ghost overlay opacity"
+								aria-label={tr('Ghost overlay opacity')}
 								className="w-14"
 							/>
 							<span className="font-mono-num text-ink-muted w-6 text-right text-[9.5px]">
@@ -225,12 +229,12 @@ export function TetherLiveViewStage() {
 
 					<button
 						type="button"
-						title="Return to Loupe view"
+						title={tr('Return to Loupe view')}
 						onClick={() => setShootStageMode('loupe')}
 						className="border-border-subtle bg-surface hover:bg-hover text-ink-muted hover:text-ink flex h-6 items-center gap-1 rounded border px-2 text-[10px] font-medium"
 					>
 						<X className="h-3 w-3" aria-hidden="true" />
-						<span>Loupe</span>
+						<span>{tr('Loupe')}</span>
 					</button>
 				</div>
 			</div>
@@ -240,7 +244,7 @@ export function TetherLiveViewStage() {
 					<span className="truncate">{lastError}</span>
 					<button
 						type="button"
-						aria-label="Dismiss error"
+						aria-label={tr('Dismiss error')}
 						onClick={clearError}
 						className="shrink-0 p-0.5"
 					>
@@ -254,7 +258,7 @@ export function TetherLiveViewStage() {
 				{!connected ? (
 					<div className="bg-panel border-border-subtle flex max-w-sm flex-col items-center gap-2.5 rounded-lg border px-6 py-5 text-center">
 						<Camera className="text-accent h-6 w-6" aria-hidden="true" />
-						<div className="text-ink text-[12px] font-semibold">No Camera Connected</div>
+						<div className="text-ink text-[12px] font-semibold">{tr('No Camera Connected')}</div>
 						<div className="flex items-center gap-2">
 							<button
 								type="button"
@@ -265,14 +269,14 @@ export function TetherLiveViewStage() {
 								}
 								className="ds-btn ds-btn-primary h-7 px-3 text-[11px]"
 							>
-								Start Demo Live View
+								{tr('Start Demo Live View')}
 							</button>
 							<button
 								type="button"
 								onClick={() => setShootStageMode('loupe')}
 								className="ds-btn ds-btn-secondary h-7 px-3 text-[11px]"
 							>
-								Back to Loupe
+								{tr('Back to Loupe')}
 							</button>
 						</div>
 					</div>
@@ -280,27 +284,27 @@ export function TetherLiveViewStage() {
 					<div className="bg-panel border-border-subtle flex flex-col items-center gap-2.5 rounded-lg border px-6 py-5 text-center">
 						<Camera className="text-accent h-6 w-6" aria-hidden="true" />
 						<div className="text-ink text-[12px] font-semibold">
-							{device?.name ?? 'Camera'} Ready
+							{device?.name ?? tr('Camera')} {tr('Ready')}
 						</div>
 						<button
 							type="button"
 							onClick={() => void setLiveView(true)}
 							className="ds-btn ds-btn-primary h-7 px-3 text-[11px]"
 						>
-							Start Live View
+							{tr('Start Live View')}
 						</button>
 					</div>
 				) : (
 					<div
 						onClick={handleFrameClick}
-						title="Click anywhere on frame to set AF focus point"
+						title={tr('Click anywhere on frame to set AF focus point')}
 						className="border-border-strong relative inline-flex max-h-full max-w-full cursor-crosshair items-center justify-center overflow-hidden rounded border bg-black shadow-lg"
 					>
 						{liveViewFrameUrl ? (
 							<img
 								ref={frameImgRef}
 								src={liveViewFrameUrl}
-								alt="Live camera feed — click to focus"
+								alt={tr('Live camera feed — click to focus')}
 								draggable={false}
 								style={
 									liveZoom > 1
@@ -315,7 +319,7 @@ export function TetherLiveViewStage() {
 						) : (
 							<div className="text-ink-faint flex aspect-[3/2] h-[360px] items-center justify-center gap-2 text-[11px]">
 								<Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-								<span>Starting camera Live View…</span>
+								<span>{tr('Starting camera Live View…')}</span>
 							</div>
 						)}
 
@@ -371,7 +375,7 @@ export function TetherLiveViewStage() {
 						{liveViewFrameUrl && (
 							<div className="pointer-events-none absolute right-2 bottom-2 flex items-center gap-1 rounded bg-black/65 px-2 py-0.5 text-[10px] text-white/90 backdrop-blur-xs">
 								<Crosshair className="text-accent h-3 w-3" aria-hidden="true" />
-								<span>{focusing ? 'Focusing…' : 'Click frame to focus'}</span>
+								<span>{focusing ? tr('Focusing…') : tr('Click frame to focus')}</span>
 							</div>
 						)}
 					</div>
@@ -454,7 +458,7 @@ export function TetherLiveViewStage() {
 						) : (
 							<Crosshair className="h-3 w-3" aria-hidden="true" />
 						)}
-						<span>AF</span>
+						<span>{tr('AF')}</span>
 					</button>
 
 					<button
@@ -468,7 +472,7 @@ export function TetherLiveViewStage() {
 						) : (
 							<Aperture className="h-3.5 w-3.5" aria-hidden="true" />
 						)}
-						<span>{capturing ? 'Capturing…' : 'Capture Shot'}</span>
+						<span>{capturing ? tr('Capturing…') : tr('Capture Shot')}</span>
 					</button>
 				</div>
 			)}

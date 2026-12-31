@@ -77,13 +77,7 @@ export function skewYMatrix(angleDeg: number): Matrix2D {
 	return [1, t, 0, 1, 0, 0]
 }
 
-export function composeMatrix(
-	tx: number,
-	ty: number,
-	sx = 1,
-	sy = sx,
-	angleDeg = 0
-): Matrix2D {
+export function composeMatrix(tx: number, ty: number, sx = 1, sy = sx, angleDeg = 0): Matrix2D {
 	const t = translateMatrix(tx, ty)
 	const rs =
 		Math.abs(angleDeg) > 1e-6
@@ -186,4 +180,3 @@ export function formatSvgTransformAttr(m: Matrix2D): string {
 	}
 	return `matrix(${fmt(m[0])} ${fmt(m[1])} ${fmt(m[2])} ${fmt(m[3])} ${fmt(m[4])} ${fmt(m[5])})`
 }
-

@@ -1,11 +1,15 @@
 import { create } from 'zustand'
 import { fitCropRectToAspect, parseCropAspect } from '../lib/canvasCrop'
+import { applyDocumentLang, ensureLocaleLoaded } from '../lib/i18n'
 import { parseFlexibleHex } from '../lib/colorMath'
+import { buildDocExportRecipeExtensions } from '../lib/exportPresets'
 import { DEFAULT_RAW_DEVELOP } from '../lib/raw/rawFormats'
 import { solveRawWbFromNeutralSample } from '../lib/raw/rawMath'
 import { createDefaultPixelParams, DOMAIN_PROFILES } from '../lib/domainProfiles'
 import { expandRampTo5HueShifted } from '../lib/oklabPalette'
+import { DEFAULT_CLONE_TRANSFORM } from '../lib/retouchEngine'
 import {
+	createAtelierZineDemo,
 	createBlankDocument,
 	createFieldGuideStickerDemo,
 	createMugRelightDemo,
@@ -28,12 +32,14 @@ import {
 	resolveLayerVectorScene,
 	sameVectorTarget,
 	serializeVectorSceneToSvg,
+	shapeSpecToVectorScene,
 	syncVectorSceneLayerFields,
 	translateVectorNodeByArtDelta,
 	ungroupNodeInScene,
 	ungroupVectorGroupLayer,
 	updateVectorNodeInScene
 } from '../lib/vector'
+import { buildVectorShapeSvg } from '../lib/vectorShapes'
 import {
 	activateDockPanel,
 	bringFloatingDockToFront,
@@ -87,14 +93,24 @@ import {
 	updateFloatingDocWindow as updateFloatingDocWindowLayout,
 	upsertDetachedWindow
 } from '../lib/viewportLayout'
+import { DEFAULT_DOCUMENT_PAPER_SUBSTRATE } from '../lib/brush/brushTypes'
 import { clearDocFileHandle } from '../lib/fileHandles'
 import { ATELIER_GRADIENT_PRESETS } from '../lib/fillEngine'
 import { ensureInitialSnapshot, snapshotFromDoc } from '../lib/historyDelta'
 import { ensureDocumentTimeline } from '../lib/proceduralTimeline'
 import { detId, makeId } from '../lib/id'
+import { buildPlacedLayersFromPdfImages, buildPlacedLayersFromPdfPages } from '../lib/pdfImportMath'
+import { computePdfRerenderLayerPatch, getPdfSourceEntry } from '../lib/pdfSourceCache'
 import { colorHexToMaskGray } from '../lib/maskOps'
-import type { AiActionKind, ApiSettings, Layer, StudioDocument } from '../lib/types'
+import type {
+	AiActionKind,
+	ApiSettings,
+	Layer,
+	StudioDocument,
+	ViewportDisplayQuality
+} from '../lib/types'
 import { createAiSlice } from './slices/aiSlice'
+import { createEditorialSlice } from './slices/editorialSlice'
 import { createLayerSlice } from './slices/layerSlice'
 import { createFilterAndFillSlice } from './slices/filterAndFillSlice'
 import { createHistorySlice } from './slices/historySlice'
@@ -114,16 +130,49 @@ import {
 } from './studioHelpers'
 import type {
 	BusyJobState,
+	IndesignImportRequest,
 	InspectorTab as StoreInspectorTab,
+	PdfImportRequest,
 	StudioState,
 	ToastNotice
 } from './studioTypes'
 
 export { DEFAULT_SETTINGS, applyColorSchemeMeta, getActiveDocument, getSelectedLayerIds }
-export type { BusyJobState, StoreInspectorTab as InspectorTab, StudioState, ToastNotice }
+export type {
+	BusyJobState,
+	IndesignImportRequest,
+	StoreInspectorTab as InspectorTab,
+	PdfImportRequest,
+	StudioState,
+	ToastNotice
+}
 
 const MIN_VIEWPORT_ZOOM = 0.05
 const MAX_VIEWPORT_ZOOM = 16
+
+function loadFloatingPillPref(): boolean {
+	try {
+		return (
+			typeof window !== 'undefined' &&
+			window.localStorage.getItem('imagelab.floatingSelectionPill') === '1'
+		)
+	} catch {
+		return false
+	}
+}
+
+function loadDisplayQualityPref(): ViewportDisplayQuality {
+	try {
+		const raw =
+			typeof window !== 'undefined'
+				? window.localStorage.getItem('imagelab.viewportDisplayQuality')
+				: null
+		if (raw === 'fast' || raw === 'typical' || raw === 'high') return raw
+	} catch {
+		// ignore storage errors
+	}
+	return 'high'
+}
 
 const DEFAULT_RECENT_COLORS = [
 	'#c4681e',
@@ -164,8 +213,12 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 	recentColors: [...DEFAULT_RECENT_COLORS],
 	settingsOpen: false,
 	exportOpen: false,
+	exportInitialScope: null,
 	cropDialogOpen: false,
 	newDocOpen: false,
+	pdfImportRequest: null,
+	indesignImportRequest: null,
+	projectLibraryOpen: false,
 	shortcutsOpen: false,
 	aboutOpen: false,
 	toast: null,
@@ -207,7 +260,7 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 	selectedGlyphIndex: null,
 	customFontRevision: 0,
 	symbolsPanelOpen: false,
-	activeSymbolId: 'sym-atelier-star',
+	activeSymbolId: 'sym-blob-sprig',
 	symbolSprayerMode: 'spray',
 	symbolSprayerRadius: 90,
 	symbolSprayerDensity: 1.2,
@@ -276,6 +329,9 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 	rulersVisible: true,
 	extrasVisible: true,
 	guidesVisible: true,
+	floatingSelectionPillVisible: loadFloatingPillPref(),
+	viewportDisplayQuality: loadDisplayQualityPref(),
+	pdfRerendering: false,
 	outlineView: false,
 	pixelPreview: false,
 	vectorIsolation: null,
@@ -324,12 +380,27 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 	blendPreview: null,
 	pickingWhiteBalance: false,
 	healMode: 'spot-heal',
+	retouchSampleMode: 'current-and-below',
+	retouchBlendMode: 'normal',
+	healDiffusion: 4,
 	cloneSourcePt: null,
 	cloneAligned: true,
+	cloneLockedOffset: null,
+	cloneTransform: { ...DEFAULT_CLONE_TRANSFORM },
+	removeMode: 'auto',
+	removeEngine: 'local',
+	patchMode: 'source',
+	visualizeSpots: { enabled: false, threshold: 0.35 },
+	retouchPinsMode: false,
+	selectedRetouchPinId: null,
 	toneBrushMode: 'dodge',
 	toneBrushRange: 'midtones',
 	toneBrushStrength: 0.28,
+	toneProtectTones: true,
 	spongeSaturate: false,
+	cropFillEdges: false,
+	frequencySeparationDialogOpen: false,
+	contentAwareFillDialogOpen: false,
 
 	compareSnapshotId: null,
 	timelineScopeFilter: 'all',
@@ -342,6 +413,129 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 	toggleRulers: () => set((s) => ({ rulersVisible: !s.rulersVisible })),
 	toggleExtras: () => set((s) => ({ extrasVisible: !s.extrasVisible })),
 	toggleGuides: () => set((s) => ({ guidesVisible: !s.guidesVisible })),
+	setFloatingSelectionPillVisible: (visible) => {
+		try {
+			if (typeof window !== 'undefined') {
+				window.localStorage.setItem('imagelab.floatingSelectionPill', visible ? '1' : '0')
+			}
+		} catch {
+			// ignore storage errors
+		}
+		set({ floatingSelectionPillVisible: visible })
+	},
+	toggleFloatingSelectionPill: () => {
+		const next = !get().floatingSelectionPillVisible
+		get().setFloatingSelectionPillVisible(next)
+	},
+	setViewportDisplayQuality: (quality) => {
+		try {
+			if (typeof window !== 'undefined') {
+				window.localStorage.setItem('imagelab.viewportDisplayQuality', quality)
+			}
+		} catch {
+			// ignore storage errors
+		}
+		set({ viewportDisplayQuality: quality })
+	},
+	rerenderPdfPageLayers: async (scope, nextDpi) => {
+		if (get().pdfRerendering) return
+		const clampedDpi = Math.max(36, Math.min(600, Math.round(nextDpi)))
+		const st = get()
+		const doc = getActiveDocument(st)
+		const targetLayers = (() => {
+			if (scope === 'all-pages') {
+				return doc.layers.filter((l) => Boolean(l.pdfSource))
+			}
+			if (scope === 'selected') {
+				const sel = doc.layers.find((l) => l.id === doc.selectedLayerId)
+				return sel?.pdfSource ? [sel] : []
+			}
+			const ab = doc.artboards?.find((a) => a.id === scope.pageId)
+			if (!ab) return []
+			return doc.layers.filter((l) => {
+				if (!l.pdfSource) return false
+				const cx = l.x + l.width * Math.abs(l.scaleX) * 0.5
+				const cy = l.y + l.height * Math.abs(l.scaleY) * 0.5
+				return cx >= ab.x && cx <= ab.x + ab.width && cy >= ab.y && cy <= ab.y + ab.height
+			})
+		})()
+
+		if (targetLayers.length === 0) return
+
+		const bySource = new Map<string, Layer[]>()
+		for (const l of targetLayers) {
+			const sid = l.pdfSource!.sourceId
+			const list = bySource.get(sid) ?? []
+			list.push(l)
+			bySource.set(sid, list)
+		}
+
+		// Verify at least one source is still cached in session RAM
+		const availableGroups = Array.from(bySource.entries())
+			.map(([sid, layers]) => ({ entry: getPdfSourceEntry(sid), layers }))
+			.filter(
+				(g): g is { entry: NonNullable<ReturnType<typeof getPdfSourceEntry>>; layers: Layer[] } =>
+					Boolean(g.entry)
+			)
+
+		if (availableGroups.length === 0) {
+			st.showToast('Re-open the source PDF to re-render at a different DPI', 'info')
+			return
+		}
+
+		set({ pdfRerendering: true })
+		const patches = new Map<string, Partial<Layer>>()
+		try {
+			const { openPdfSession } = await import('../lib/pdfImportEngine')
+			for (const group of availableGroups) {
+				const session = await openPdfSession(group.entry.bytes, group.entry.password)
+				try {
+					for (const layer of group.layers) {
+						const src = layer.pdfSource!
+						const rendered = await session.renderPageForImport(src.pageNumber, {
+							dpi: clampedDpi,
+							cropBox: src.cropBox,
+							backdrop: src.backdrop,
+							contentMode: 'raster'
+						})
+						patches.set(layer.id, computePdfRerenderLayerPatch(layer, rendered))
+					}
+				} finally {
+					await session.destroy()
+				}
+			}
+
+			if (patches.size > 0) {
+				set((cur) => {
+					const active = cur.documents.find((d) => d.id === doc.id)
+					if (!active) return {}
+					const updatedDoc = pushDocHistory(
+						{
+							...active,
+							layers: active.layers.map((l) => {
+								const p = patches.get(l.id)
+								return p ? { ...l, ...p } : l
+							}),
+							modifiedAt: Date.now()
+						},
+						`PDF Quality → ${clampedDpi} DPI`,
+						'import'
+					)
+					return {
+						documents: cur.documents.map((d) => (d.id === doc.id ? updatedDoc : d))
+					}
+				})
+				get().showToast(
+					`Rendered ${patches.size} PDF page${patches.size > 1 ? 's' : ''} at ${clampedDpi} DPI`,
+					'success'
+				)
+			}
+		} catch (err) {
+			get().showToast(err instanceof Error ? err.message : 'PDF re-render failed', 'error')
+		} finally {
+			set({ pdfRerendering: false })
+		}
+	},
 	togglePixelGrid: () => set((s) => ({ pixelGridVisible: !s.pixelGridVisible })),
 	toggleOutlineView: () =>
 		set((s) => ({
@@ -538,40 +732,102 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 				)
 			}
 		}),
-	recolorSelectedVectorTargets: (hex, target = 'fill', commit = true) =>
+	recolorSelectedVectorTargets: (hex, target = 'fill', commit = true) => {
+		let changed = false
 		set((s) => {
-			if (s.selectedVectorTargets.length === 0) return s
 			const doc = getActiveDocument(s)
+			const docLayerIds = new Set(doc.layers.map((l) => l.id))
+			const validTargets = s.selectedVectorTargets.filter((t) => docLayerIds.has(t.layerId))
 			const nodeTargetsByLayer = new Map<string, string[]>()
 			const wholeLayerIds = new Set<string>()
-			for (const t of s.selectedVectorTargets) {
-				if (t.kind === 'layer') wholeLayerIds.add(t.layerId)
-				else {
-					const list = nodeTargetsByLayer.get(t.layerId) ?? []
-					list.push(t.nodeId)
-					nodeTargetsByLayer.set(t.layerId, list)
+			if (validTargets.length > 0) {
+				for (const t of validTargets) {
+					if (t.kind === 'layer') wholeLayerIds.add(t.layerId)
+					else {
+						const list = nodeTargetsByLayer.get(t.layerId) ?? []
+						list.push(t.nodeId)
+						nodeTargetsByLayer.set(t.layerId, list)
+					}
+				}
+			} else {
+				for (const id of getSelectedLayerIds(s)) {
+					const l = doc.layers.find((it) => it.id === id)
+					if (l && !l.locked && (l.shapeSpec || l.vectorScene)) {
+						wholeLayerIds.add(l.id)
+					}
 				}
 			}
-			let changed = false
+			if (wholeLayerIds.size === 0 && nodeTargetsByLayer.size === 0) return s
+
 			const nextLayers = doc.layers.map((l) => {
 				if (l.locked) return l
 				if (wholeLayerIds.has(l.id)) {
 					if (l.shapeSpec) {
 						changed = true
+						const cur = l.shapeSpec
+						let nextAppearance = cur.appearance ? structuredClone(cur.appearance) : undefined
+						if (nextAppearance) {
+							if (target === 'stroke') {
+								const sw = Math.max(1, cur.strokeWidth || 2)
+								if (nextAppearance.strokes.length === 0) {
+									nextAppearance.strokes.push({
+										id: makeId('vstrk'),
+										visible: true,
+										opacity: 1,
+										blendMode: 'normal',
+										paint: { kind: 'solid', color: hex },
+										width: sw,
+										align: 'center',
+										cap: 'round',
+										join: 'round',
+										miterLimit: 4
+									})
+								} else if (nextAppearance.strokes[0]) {
+									nextAppearance.strokes[0].visible = true
+									nextAppearance.strokes[0].width = Math.max(1, nextAppearance.strokes[0].width)
+									nextAppearance.strokes[0].paint = { kind: 'solid', color: hex }
+								}
+							} else {
+								const fo = Math.max(0.01, cur.fillOpacity ?? 1)
+								if (nextAppearance.fills.length === 0) {
+									nextAppearance.fills.push({
+										id: makeId('vfill'),
+										visible: true,
+										opacity: fo,
+										blendMode: 'normal',
+										paint: { kind: 'solid', color: hex }
+									})
+								} else if (nextAppearance.fills[0]) {
+									nextAppearance.fills[0].visible = true
+									nextAppearance.fills[0].opacity = Math.max(0.01, nextAppearance.fills[0].opacity)
+									nextAppearance.fills[0].paint = { kind: 'solid', color: hex }
+								}
+							}
+						}
 						const nextSpec =
 							target === 'stroke'
 								? {
-										...l.shapeSpec,
+										...cur,
 										strokeColor: hex,
-										strokeWidth: Math.max(1, l.shapeSpec.strokeWidth)
+										strokeWidth: Math.max(1, cur.strokeWidth || 2),
+										...(nextAppearance ? { appearance: nextAppearance } : {})
 									}
 								: {
-										...l.shapeSpec,
+										...cur,
 										fillColor: hex,
-										fillOpacity: Math.max(0.01, l.shapeSpec.fillOpacity ?? 1),
-										useGradient: false
+										fillOpacity: Math.max(0.01, cur.fillOpacity ?? 1),
+										useGradient: false,
+										...(nextAppearance ? { appearance: nextAppearance } : {})
 									}
-						return { ...l, shapeSpec: nextSpec }
+						const svgMarkup = nextSpec.appearance
+							? serializeVectorSceneToSvg(shapeSpecToVectorScene(nextSpec))
+							: buildVectorShapeSvg(nextSpec)
+						return {
+							...l,
+							shapeSpec: nextSpec,
+							svgMarkup,
+							srcDataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`
+						}
 					}
 					const sc = l.vectorScene ?? resolveLayerVectorScene(l, doc.brandKit)
 					if (!sc) return l
@@ -615,7 +871,9 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 						: d
 				)
 			}
-		}),
+		})
+		return changed
+	},
 	deleteSelectedVectorTargets: () => {
 		let deletedAny = false
 		set((s) => {
@@ -1070,7 +1328,9 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 							? await createNocturneNeonDemo()
 							: kind === 'sticker'
 								? await createFieldGuideStickerDemo()
-								: createBlankDocument('Untitled Canvas', '1:1', '1K', '#f6f3ec')
+								: kind === 'zine'
+									? await createAtelierZineDemo()
+									: createBlankDocument('Untitled Canvas', '1:1', '1K', '#f6f3ec')
 			const doc: StudioDocument = {
 				...rawDoc,
 				timeline: ensureDocumentTimeline(rawDoc),
@@ -1081,10 +1341,15 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 				const targetPanel =
 					kind === 'mug'
 						? 'relight'
-						: kind === 'sol' || kind === 'neon' || kind === 'sticker'
-							? 'layer'
-							: 'color'
-				const nextDock = activateDockPanel(s.dockLayout, targetPanel, { unhideColumn: false })
+						: kind === 'zine'
+							? 'preflight'
+							: kind === 'sol' || kind === 'neon' || kind === 'sticker'
+								? 'layer'
+								: 'color'
+				const nextDock =
+					kind === 'zine'
+						? createDockPreset('editorial')
+						: activateDockPanel(s.dockLayout, targetPanel, { unhideColumn: false })
 				return {
 					documents: [doc],
 					activeDocId: doc.id,
@@ -1126,7 +1391,9 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 							? await createNocturneNeonDemo()
 							: kind === 'sticker'
 								? await createFieldGuideStickerDemo()
-								: createBlankDocument('Untitled Canvas', '1:1', '1K', '#f6f3ec')
+								: kind === 'zine'
+									? await createAtelierZineDemo()
+									: createBlankDocument('Untitled Canvas', '1:1', '1K', '#f6f3ec')
 			const doc: StudioDocument = {
 				...rawDoc,
 				timeline: ensureDocumentTimeline(rawDoc),
@@ -1141,10 +1408,15 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 				const targetPanel =
 					kind === 'mug'
 						? 'relight'
-						: kind === 'sol' || kind === 'neon' || kind === 'sticker'
-							? 'layer'
-							: 'color'
-				const nextDock = activateDockPanel(s.dockLayout, targetPanel, { unhideColumn: false })
+						: kind === 'zine'
+							? 'preflight'
+							: kind === 'sol' || kind === 'neon' || kind === 'sticker'
+								? 'layer'
+								: 'color'
+				const nextDock =
+					kind === 'zine'
+						? createDockPreset('editorial')
+						: activateDockPanel(s.dockLayout, targetPanel, { unhideColumn: false })
 				return {
 					documents: nextDocs,
 					activeDocId: doc.id,
@@ -1797,7 +2069,16 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 			return { recentColors: [norm, ...filtered].slice(0, 12) }
 		}),
 	setSettingsOpen: (open) => set({ settingsOpen: open }),
-	setExportOpen: (open) => set({ exportOpen: open }),
+	setExportOpen: (open, initialScope) =>
+		set({ exportOpen: open, exportInitialScope: open ? (initialScope ?? null) : null }),
+	setActiveDocExportRecipe: (recipe) =>
+		set((s) =>
+			updateActiveDoc(s, (doc) => ({
+				...doc,
+				extensions: buildDocExportRecipeExtensions(doc, recipe),
+				modifiedAt: Date.now()
+			}))
+		),
 	setCropDialogOpen: (open) => set({ cropDialogOpen: open }),
 	setScopesOpen: (open) =>
 		set((s) => ({
@@ -1808,6 +2089,65 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 			)
 		})),
 	setNewDocOpen: (open) => set({ newDocOpen: open }),
+	openPdfImport: (pdfImportRequest) => set({ pdfImportRequest }),
+	closePdfImport: () => set({ pdfImportRequest: null }),
+	openIndesignImport: (indesignImportRequest) => set({ indesignImportRequest }),
+	closeIndesignImport: () => set({ indesignImportRequest: null }),
+	placeImportedPdfPagesInActiveDoc: (sourceFileName, pages) =>
+		set((s) => {
+			if (pages.length === 0) return s
+			const doc = getActiveDocument(s)
+			const activeAb = doc.activeArtboardId
+				? doc.artboards?.find((ab) => ab.id === doc.activeArtboardId)
+				: undefined
+			const targetRect = activeAb
+				? { x: activeAb.x, y: activeAb.y, width: activeAb.width, height: activeAb.height }
+				: { x: 0, y: 0, width: doc.width, height: doc.height }
+			const newLayers = buildPlacedLayersFromPdfPages(sourceFileName, pages, targetRect)
+			if (newLayers.length === 0) return s
+			const nextDoc = pushDocHistory(
+				{
+					...doc,
+					layers: [...doc.layers, ...newLayers],
+					selectedLayerId: newLayers[0]!.id,
+					modifiedAt: Date.now()
+				},
+				`Import PDF (${pages.length} ${pages.length === 1 ? 'page' : 'pages'})`,
+				'import'
+			)
+			return {
+				documents: s.documents.map((d) => (d.id === doc.id ? nextDoc : d)),
+				selectedLayerIds: newLayers.map((l) => l.id)
+			}
+		}),
+	placeImportedPdfImagesInActiveDoc: (sourceFileName, images) =>
+		set((s) => {
+			if (images.length === 0) return s
+			const doc = getActiveDocument(s)
+			const activeAb = doc.activeArtboardId
+				? doc.artboards?.find((ab) => ab.id === doc.activeArtboardId)
+				: undefined
+			const targetRect = activeAb
+				? { x: activeAb.x, y: activeAb.y, width: activeAb.width, height: activeAb.height }
+				: { x: 0, y: 0, width: doc.width, height: doc.height }
+			const newLayers = buildPlacedLayersFromPdfImages(sourceFileName, images, targetRect)
+			if (newLayers.length === 0) return s
+			const nextDoc = pushDocHistory(
+				{
+					...doc,
+					layers: [...doc.layers, ...newLayers],
+					selectedLayerId: newLayers[0]!.id,
+					modifiedAt: Date.now()
+				},
+				`Import PDF (${images.length} ${images.length === 1 ? 'image' : 'images'})`,
+				'import'
+			)
+			return {
+				documents: s.documents.map((d) => (d.id === doc.id ? nextDoc : d)),
+				selectedLayerIds: newLayers.map((l) => l.id)
+			}
+		}),
+	setProjectLibraryOpen: (open) => set({ projectLibraryOpen: open }),
 	setShortcutsOpen: (open) => set({ shortcutsOpen: open }),
 	setAboutOpen: (open) => set({ aboutOpen: open }),
 	showToast: (message, tone = 'info') =>
@@ -1905,6 +2245,18 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 			maskBrushColor: '#ffffff',
 			maskBrushSecondaryColor: '#000000'
 		}),
+	setDocumentPaperSubstrate: (patch) =>
+		set((s) =>
+			updateActiveDoc(s, (d) => ({
+				...d,
+				paperSubstrate: {
+					...DEFAULT_DOCUMENT_PAPER_SUBSTRATE,
+					...(d.paperSubstrate ?? {}),
+					...patch
+				},
+				modifiedAt: Date.now()
+			}))
+		),
 	setBrushTargetMode: (brushTargetMode) =>
 		set((s) => ({
 			brushTargetMode,
@@ -2119,7 +2471,8 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 				...(layerId && layerId !== doc.selectedLayerId
 					? {
 							...updateActiveDoc(s, (d) => ({ ...d, selectedLayerId: layerId })),
-							selectedLayerIds: [layerId]
+							selectedLayerIds: [layerId],
+							selectedVectorTargets: []
 						}
 					: {}),
 				layerEditTarget: resolvedTarget,
@@ -2193,6 +2546,10 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 		set((s) => {
 			const next = { ...s.settings, ...patch }
 			if (patch.colorScheme) applyColorSchemeMeta(patch.colorScheme)
+			if (patch.locale) {
+				applyDocumentLang(patch.locale)
+				void ensureLocaleLoaded(patch.locale)
+			}
 			persistSettingsToStorage(next)
 			return { settings: next }
 		}),
@@ -2534,16 +2891,134 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 		}),
 
 	setRetouchOptions: (patch) =>
-		set(() => ({
+		set((s) => ({
 			...(patch.healMode !== undefined ? { healMode: patch.healMode } : {}),
-			...(patch.cloneSourcePt !== undefined ? { cloneSourcePt: patch.cloneSourcePt } : {}),
-			...(patch.cloneAligned !== undefined ? { cloneAligned: patch.cloneAligned } : {}),
+			...(patch.retouchSampleMode !== undefined
+				? { retouchSampleMode: patch.retouchSampleMode }
+				: {}),
+			...(patch.retouchBlendMode !== undefined ? { retouchBlendMode: patch.retouchBlendMode } : {}),
+			...(patch.healDiffusion !== undefined
+				? { healDiffusion: Math.max(1, Math.min(7, Math.round(patch.healDiffusion))) }
+				: {}),
+			...(patch.cloneSourcePt !== undefined
+				? { cloneSourcePt: patch.cloneSourcePt, cloneLockedOffset: null }
+				: {}),
+			...(patch.cloneAligned !== undefined
+				? {
+						cloneAligned: patch.cloneAligned,
+						...(patch.cloneAligned ? {} : { cloneLockedOffset: null })
+					}
+				: {}),
+			...(patch.cloneLockedOffset !== undefined
+				? { cloneLockedOffset: patch.cloneLockedOffset }
+				: {}),
+			...(patch.cloneTransform !== undefined
+				? {
+						cloneTransform: {
+							...s.cloneTransform,
+							...patch.cloneTransform
+						}
+					}
+				: {}),
+			...(patch.removeMode !== undefined ? { removeMode: patch.removeMode } : {}),
+			...(patch.removeEngine !== undefined ? { removeEngine: patch.removeEngine } : {}),
+			...(patch.patchMode !== undefined ? { patchMode: patch.patchMode } : {}),
+			...(patch.visualizeSpots !== undefined
+				? {
+						visualizeSpots: {
+							...s.visualizeSpots,
+							...patch.visualizeSpots
+						}
+					}
+				: {}),
+			...(patch.retouchPinsMode !== undefined ? { retouchPinsMode: patch.retouchPinsMode } : {}),
+			...(patch.selectedRetouchPinId !== undefined
+				? { selectedRetouchPinId: patch.selectedRetouchPinId }
+				: {}),
 			...(patch.toneBrushMode !== undefined ? { toneBrushMode: patch.toneBrushMode } : {}),
 			...(patch.toneBrushRange !== undefined ? { toneBrushRange: patch.toneBrushRange } : {}),
 			...(patch.toneBrushStrength !== undefined
 				? { toneBrushStrength: patch.toneBrushStrength }
 				: {}),
+			...(patch.toneProtectTones !== undefined ? { toneProtectTones: patch.toneProtectTones } : {}),
 			...(patch.spongeSaturate !== undefined ? { spongeSaturate: patch.spongeSaturate } : {})
+		})),
+	resetCloneTransform: () =>
+		set((s) => ({
+			cloneTransform: {
+				...DEFAULT_CLONE_TRANSFORM,
+				showOverlay: s.cloneTransform.showOverlay,
+				overlayOpacity: s.cloneTransform.overlayOpacity
+			}
+		})),
+	setCropFillEdges: (cropFillEdges) => set({ cropFillEdges }),
+	setFrequencySeparationDialogOpen: (frequencySeparationDialogOpen) =>
+		set({ frequencySeparationDialogOpen }),
+	setContentAwareFillDialogOpen: (contentAwareFillDialogOpen) =>
+		set({ contentAwareFillDialogOpen }),
+	addRetouchPin: (layerId, pin) =>
+		set((s) => ({
+			selectedRetouchPinId: pin.id,
+			...updateActiveDoc(s, (doc) => {
+				const nextDoc: StudioDocument = {
+					...doc,
+					layers: doc.layers.map((l) =>
+						l.id === layerId ? { ...l, retouchPins: [...(l.retouchPins ?? []), pin] } : l
+					),
+					modifiedAt: Date.now()
+				}
+				return pushDocHistory(nextDoc, 'Retouch Pin', 'layer')
+			})
+		})),
+	updateRetouchPin: (layerId, pinId, patch, recordHistory = false) =>
+		set((s) =>
+			updateActiveDoc(s, (doc) => {
+				const nextDoc: StudioDocument = {
+					...doc,
+					layers: doc.layers.map((l) =>
+						l.id === layerId
+							? {
+									...l,
+									retouchPins: (l.retouchPins ?? []).map((p) =>
+										p.id === pinId ? { ...p, ...patch } : p
+									)
+								}
+							: l
+					),
+					modifiedAt: Date.now()
+				}
+				return recordHistory ? pushDocHistory(nextDoc, 'Edit Retouch Pin', 'layer') : nextDoc
+			})
+		),
+	removeRetouchPin: (layerId, pinId) =>
+		set((s) => ({
+			selectedRetouchPinId: s.selectedRetouchPinId === pinId ? null : s.selectedRetouchPinId,
+			...updateActiveDoc(s, (doc) => {
+				const nextDoc: StudioDocument = {
+					...doc,
+					layers: doc.layers.map((l) => {
+						if (l.id !== layerId) return l
+						const nextPins = (l.retouchPins ?? []).filter((p) => p.id !== pinId)
+						return { ...l, retouchPins: nextPins.length > 0 ? nextPins : undefined }
+					}),
+					modifiedAt: Date.now()
+				}
+				return pushDocHistory(nextDoc, 'Delete Retouch Pin', 'layer')
+			})
+		})),
+	bakeLayerRetouchPins: (layerId, bakedDataUrl) =>
+		set((s) => ({
+			selectedRetouchPinId: null,
+			...updateActiveDoc(s, (doc) => {
+				const nextDoc: StudioDocument = {
+					...doc,
+					layers: doc.layers.map((l) =>
+						l.id === layerId ? { ...l, srcDataUrl: bakedDataUrl, retouchPins: undefined } : l
+					),
+					modifiedAt: Date.now()
+				}
+				return pushDocHistory(nextDoc, 'Bake Retouch Pins', 'layer')
+			})
 		})),
 
 	...createLayerSlice(set, get, store),
@@ -2552,5 +3027,6 @@ export const useStudioStore = create<StudioState>((set, get, store) => ({
 	...createFilterAndFillSlice(set, get, store),
 	...createSelectionAndCropSlice(set, get, store),
 	...createProceduralAndPatternSlice(set, get, store),
-	...createHistorySlice(set, get, store)
+	...createHistorySlice(set, get, store),
+	...createEditorialSlice(set, get, store)
 }))

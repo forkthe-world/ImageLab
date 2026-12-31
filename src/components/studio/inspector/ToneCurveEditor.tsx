@@ -17,6 +17,7 @@ import {
 } from '../../../lib/toneCurve'
 import type { ToneCurvePoint, ToneCurveSet } from '../../../lib/types'
 import { getActiveCompositor } from '../Viewport'
+import { useTr } from '../../../lib/i18n'
 
 const VIEW_W = 240
 const VIEW_H = 164
@@ -65,6 +66,7 @@ export function ToneCurveEditor({
 	onChange: (next: ToneCurveSet) => void
 	onCommit: () => void
 }) {
+	const tr = useTr()
 	const [channel, setChannel] = useState<ToneCurveChannel>('rgb')
 	const [activePtIdx, setActivePtIdx] = useState<number | null>(null)
 	const [hoverReadout, setHoverReadout] = useState<{ inVal: number; outVal: number } | null>(null)
@@ -296,7 +298,7 @@ export function ToneCurveEditor({
 
 				<div className="flex items-center gap-1.5">
 					{activeModLabel && (
-						<span className="border-transparent bg-accent/15 text-accent rounded border px-1 py-px text-[8.5px] font-semibold tracking-wide">
+						<span className="bg-accent/15 text-accent rounded border border-transparent px-1 py-px text-[8.5px] font-semibold tracking-wide">
 							{activeModLabel}
 						</span>
 					)}
@@ -308,7 +310,7 @@ export function ToneCurveEditor({
 					<button
 						type="button"
 						disabled={!hasAnyEdit}
-						title="Reset active channel to linear (Shift+Click: reset all channels)"
+						title={tr('Reset active channel to linear (Shift+Click: reset all channels)')}
 						aria-label={`Reset ${channel.toUpperCase()} tone curve`}
 						onClick={(e) => {
 							if (e.shiftKey) {
@@ -335,7 +337,9 @@ export function ToneCurveEditor({
 
 			{/* Interactive Spline Plot */}
 			<div
-				title="Drag handles (including black/white corners) · Alt+Drag: fine · Ctrl+Drag: lock axis · Shift+Drag: snap · Right-click or Dbl-click: reset/remove"
+				title={tr(
+					'Drag handles (including black/white corners) · Alt+Drag: fine · Ctrl+Drag: lock axis · Shift+Drag: snap · Right-click or Dbl-click: reset/remove'
+				)}
 				className="bg-well border-border-subtle overflow-hidden rounded border"
 			>
 				<svg

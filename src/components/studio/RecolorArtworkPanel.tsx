@@ -17,8 +17,10 @@ import {
 } from '../../lib/vector'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
 import { StudioSlider } from './StudioSlider'
+import { useTr } from '../../lib/i18n'
 
 export function RecolorArtworkPanel() {
+	const tr = useTr()
 	const open = useStudioStore((s) => s.recolorDialogOpen)
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const rawSelectedIds = useStudioStore((s) => s.selectedLayerIds)
@@ -210,7 +212,7 @@ export function RecolorArtworkPanel() {
 	return (
 		<div
 			role="region"
-			aria-label="Recolor Artwork"
+			aria-label={tr('Recolor Artwork')}
 			style={{ transform: `translate(${offset.dx}px, ${offset.dy}px)` }}
 			className="floating-panel border-border-strong fixed top-20 right-[304px] z-40 flex w-[284px] flex-col overflow-hidden rounded-lg border text-[11px] shadow-xl select-none"
 		>
@@ -235,14 +237,14 @@ export function RecolorArtworkPanel() {
 			>
 				<div className="flex items-center gap-1.5">
 					<GripHorizontal className="text-ink-faint h-3.5 w-3.5" aria-hidden="true" />
-					<span className="text-ink font-semibold">Recolor Artwork</span>
+					<span className="text-ink font-semibold">{tr('Recolor Artwork')}</span>
 					<span className="font-mono-num text-ink-faint text-[9.5px]">
-						{palette.length}c · {rawSelectedIds.length > 0 ? 'Sel' : 'All'}
+						{palette.length}c · {rawSelectedIds.length > 0 ? tr('Sel') : tr('All')}
 					</span>
 				</div>
 				<button
 					type="button"
-					aria-label="Close Recolor Artwork"
+					aria-label={tr('Close Recolor Artwork')}
 					onClick={handleCancel}
 					className="text-ink-muted hover:bg-hover hover:text-ink rounded p-0.5"
 				>
@@ -318,7 +320,7 @@ export function RecolorArtworkPanel() {
 							) : (
 								<Unlink2 className="h-3 w-3" aria-hidden="true" />
 							)}
-							<span>Link Harmony</span>
+							<span>{tr('Link Harmony')}</span>
 						</button>
 						{activeDoc.brandKit.swatches.length > 0 && (
 							<button
@@ -326,13 +328,13 @@ export function RecolorArtworkPanel() {
 								onClick={mapToBrandKit}
 								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-2 text-[10px]"
 							>
-								Map Brand Kit
+								{tr('Map Brand Kit')}
 							</button>
 						)}
 						<button
 							type="button"
-							title="Reset colors"
-							aria-label="Reset recolor"
+							title={tr('Reset colors')}
+							aria-label={tr('Reset recolor')}
 							onClick={handleReset}
 							className="border-border-subtle bg-panel hover:bg-hover flex h-6 w-6 items-center justify-center rounded border"
 						>
@@ -425,14 +427,14 @@ export function RecolorArtworkPanel() {
 						onClick={handleCancel}
 						className="ds-btn ds-btn-secondary h-7 px-3 text-[11px]"
 					>
-						Cancel
+						{tr('Cancel')}
 					</button>
 					<button
 						type="button"
 						onClick={handleOk}
 						className="ds-btn ds-btn-primary h-7 px-3 text-[11px]"
 					>
-						OK
+						{tr('OK')}
 					</button>
 				</div>
 			</div>

@@ -3,7 +3,7 @@
 // Description: Catches unexpected React render exceptions and offers resume, backup download, reload, or reset.
 
 import { Component, type ErrorInfo, type ReactNode } from 'react'
-import { translate } from '../../lib/i18n'
+import { translate, type LocaleId, tr } from '../../lib/i18n'
 import { clearAutosave, clearWorkspaceRecord, downloadBytesFile } from '../../lib/localFiles'
 import { useStudioStore } from '../../store/studioStore'
 
@@ -63,9 +63,9 @@ export class StudioErrorBoundary extends Component<Props, State> {
 	public render() {
 		if (!this.state.error) return this.props.children
 
-		let locale: 'en' | 'fr' = 'en'
+		let locale: LocaleId = 'en'
 		try {
-			locale = useStudioStore.getState().settings.locale === 'fr' ? 'fr' : 'en'
+			locale = useStudioStore.getState().settings.locale ?? 'en'
 		} catch {
 			locale = 'en'
 		}
@@ -79,7 +79,7 @@ export class StudioErrorBoundary extends Component<Props, State> {
 						<p className="text-ink-muted">{t('errorBoundaryMessage')}</p>
 					</div>
 					<pre className="bg-surface border-border-subtle text-danger max-h-32 overflow-auto rounded border p-2 font-mono text-[11px] whitespace-pre-wrap">
-						{this.state.error.message || 'Unknown error'}
+						{this.state.error.message || tr('Unknown error')}
 					</pre>
 					<div className="flex flex-wrap items-center justify-end gap-2">
 						<button

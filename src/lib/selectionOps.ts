@@ -5,6 +5,7 @@
 // feathered Canvas2D layer operations (mask generation, clear, fill, layer-via-copy cutout).
 
 import { artToLayerPx } from '../components/studio/viewport/viewportGeometry'
+import { computeCanvasContentBounds, type LocalBoundsRect } from './contentBounds'
 import type { CanvasSelection, Layer, SelectionPoint } from './types'
 
 function roundSubPx(v: number): number {
@@ -749,5 +750,252 @@ export async function extractLayerSelectionCutout(
 		width: Math.max(1, Math.round(cw * Math.abs(sx))),
 		height: Math.max(1, Math.round(ch * Math.abs(sy))),
 		localCrop: { lx0, ly0, cw, ch, lw, lh }
+	}
+}
+
+export interface WorkspaceSelectionCutoutResult {
+	dataUrl: string
+	tightDataUrl: string
+	width: number
+	height: number
+	contentBounds: LocalBoundsRect
+}
+
+function drawLayerImgInWorkspace(
+	ctx: CanvasRenderingContext2D,
+	img: HTMLImageElement,
+	layer: Layer
+): void {
+	const lw = Math.max(1, layer.width || img.naturalWidth)
+	const lh = Math.max(1, layer.height || img.naturalHeight)
+	const absSx = Math.max(0.01, Math.abs(layer.scaleX || 1))
+	const absSy = Math.max(0.01, Math.abs(layer.scaleY || 1))
+	const isSimple =
+		Math.abs((layer.rotation || 0) % 360) < 0.01 &&
+		Math.abs(layer.scaleX - 1) < 1e-3 &&
+		Math.abs(layer.scaleY - 1) < 1e-3
+	if (isSimple) {
+		ctx.drawImage(img, Math.round(layer.x), Math.round(layer.y), lw, lh)
+		return
+	}
+	const cx = layer.x + lw * absSx * 0.5
+	const cy = layer.y + lh * absSy * 0.5
+	ctx.save()
+	ctx.translate(cx, cy)
+	if (layer.rotation) ctx.rotate((layer.rotation * Math.PI) / 180)
+	ctx.scale(layer.scaleX < 0 ? -absSx : absSx, layer.scaleY < 0 ? -absSy : absSy)
+	ctx.drawImage(img, -lw * 0.5, -lh * 0.5, lw, lh)
+	ctx.restore()
+}
+
+function makeWorkspaceIdentityLayer(cw: number, ch: number): Layer {
+	return {
+		id: '__workspace__',
+		name: '__workspace__',
+		kind: 'raster',
+		visible: true,
+		locked: false,
+		opacity: 1,
+		blendMode: 'normal',
+		x: 0,
+		y: 0,
+		width: cw,
+		height: ch,
+		scaleX: 1,
+		scaleY: 1,
+		rotation: 0,
+		zDepth: 0.5,
+		maskInverted: false,
+		maskFeather: 0,
+		adjustments: {
+			exposure: 0,
+			contrast: 0,
+			saturation: 0,
+			temperature: 0,
+			tint: 0,
+			vignette: 0
+		},
+		perception: {}
+	}
+}
+
+/**
+ * Extracts selected pixels from `layer` into a full workspace-aligned paintable canvas
+ * (`docWidth × docHeight`, positioned at exact artboard coordinates so subsequent painting
+ * never clips at the selection box), plus a tight cropped `tightDataUrl` for OS clipboard
+ * export and exact `contentBounds` for tight Move-tool handles!
+ */
+export async function extractWorkspaceSelectionCutout(
+	layer: Layer,
+	sel: CanvasSelection,
+	docWidth: number,
+	docHeight: number
+): Promise<WorkspaceSelectionCutoutResult | null> {
+	if (typeof document === 'undefined' || !layer.srcDataUrl) return null
+	const cw = Math.max(1, Math.round(docWidth))
+	const ch = Math.max(1, Math.round(docHeight))
+	const img = await loadImg(layer.srcDataUrl)
+
+	const out = document.createElement('canvas')
+	out.width = cw
+	out.height = ch
+	const octx = out.getContext('2d')
+	if (!octx) return null
+	drawLayerImgInWorkspace(octx, img, layer)
+
+	const maskCanvas = await renderSelectionAlphaCanvasAsync(
+		cw,
+		ch,
+		sel,
+		makeWorkspaceIdentityLayer(cw, ch),
+		0,
+		0,
+		'#ffffff'
+	)
+	if (maskCanvas) {
+		octx.save()
+		octx.globalCompositeOperation = 'destination-in'
+		octx.drawImage(maskCanvas, 0, 0)
+		octx.restore()
+	}
+
+	const contentBounds = computeCanvasContentBounds(out, cw, ch, 2)
+	if (!contentBounds) return null
+
+	const tight = document.createElement('canvas')
+	tight.width = contentBounds.width
+	tight.height = contentBounds.height
+	const tctx = tight.getContext('2d')
+	if (tctx) {
+		tctx.drawImage(
+			out,
+			contentBounds.x,
+			contentBounds.y,
+			contentBounds.width,
+			contentBounds.height,
+			0,
+			0,
+			contentBounds.width,
+			contentBounds.height
+		)
+	}
+
+	return {
+		dataUrl: out.toDataURL('image/png'),
+		tightDataUrl: (tctx ? tight : out).toDataURL('image/png'),
+		width: cw,
+		height: ch,
+		contentBounds
+	}
+}
+
+/**
+ * Aligns an auxiliary map (normal/depth/albedo/etc.) to the workspace canvas and clips it
+ * to the active selection so 3D relighting on workspace-sized cutouts stays 1:1 aligned.
+ */
+export async function maskDataUrlToWorkspaceSelection(
+	url: string,
+	layer: Layer,
+	sel: CanvasSelection,
+	docWidth: number,
+	docHeight: number
+): Promise<string | undefined> {
+	if (typeof document === 'undefined' || !url) return undefined
+	try {
+		const cw = Math.max(1, Math.round(docWidth))
+		const ch = Math.max(1, Math.round(docHeight))
+		const img = await loadImg(url)
+		const out = document.createElement('canvas')
+		out.width = cw
+		out.height = ch
+		const octx = out.getContext('2d')
+		if (!octx) return undefined
+		drawLayerImgInWorkspace(octx, img, layer)
+		const maskCanvas = await renderSelectionAlphaCanvasAsync(
+			cw,
+			ch,
+			sel,
+			makeWorkspaceIdentityLayer(cw, ch),
+			0,
+			0,
+			'#ffffff'
+		)
+		if (maskCanvas) {
+			octx.save()
+			octx.globalCompositeOperation = 'destination-in'
+			octx.drawImage(maskCanvas, 0, 0)
+			octx.restore()
+		}
+		return out.toDataURL('image/png')
+	} catch {
+		return undefined
+	}
+}
+
+/**
+ * Extracts the flattened visible composite inside `sel` into a workspace-aligned paintable
+ * cutout + tight OS clipboard PNG (for Ctrl+Shift+C Copy Merged with active selection).
+ */
+export async function extractMergedSelectionCutout(
+	compositeDataUrl: string,
+	sel: CanvasSelection,
+	docWidth: number,
+	docHeight: number
+): Promise<WorkspaceSelectionCutoutResult | null> {
+	if (typeof document === 'undefined' || !compositeDataUrl) return null
+	const cw = Math.max(1, Math.round(docWidth))
+	const ch = Math.max(1, Math.round(docHeight))
+	const img = await loadImg(compositeDataUrl)
+
+	const out = document.createElement('canvas')
+	out.width = cw
+	out.height = ch
+	const octx = out.getContext('2d')
+	if (!octx) return null
+	octx.drawImage(img, 0, 0, cw, ch)
+
+	const maskCanvas = await renderSelectionAlphaCanvasAsync(
+		cw,
+		ch,
+		sel,
+		makeWorkspaceIdentityLayer(cw, ch),
+		0,
+		0,
+		'#ffffff'
+	)
+	if (maskCanvas) {
+		octx.save()
+		octx.globalCompositeOperation = 'destination-in'
+		octx.drawImage(maskCanvas, 0, 0)
+		octx.restore()
+	}
+
+	const contentBounds = computeCanvasContentBounds(out, cw, ch, 2)
+	if (!contentBounds) return null
+
+	const tight = document.createElement('canvas')
+	tight.width = contentBounds.width
+	tight.height = contentBounds.height
+	const tctx = tight.getContext('2d')
+	if (tctx) {
+		tctx.drawImage(
+			out,
+			contentBounds.x,
+			contentBounds.y,
+			contentBounds.width,
+			contentBounds.height,
+			0,
+			0,
+			contentBounds.width,
+			contentBounds.height
+		)
+	}
+
+	return {
+		dataUrl: out.toDataURL('image/png'),
+		tightDataUrl: (tctx ? tight : out).toDataURL('image/png'),
+		width: cw,
+		height: ch,
+		contentBounds
 	}
 }

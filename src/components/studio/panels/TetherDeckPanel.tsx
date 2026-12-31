@@ -30,6 +30,7 @@ import { formatQualityValue, formatTetherOptionLabel } from '../../../lib/tether
 import type { TetherSettingControl, TetherSettingKey } from '../../../lib/tether/tetherTypes'
 import { useStudioStore } from '../../../store/studioStore'
 import { useTetherStore } from '../../../store/tetherStore'
+import { useTr } from '../../../lib/i18n'
 
 function CameraSelectControl({
 	label,
@@ -46,6 +47,8 @@ function CameraSelectControl({
 	modeName?: string
 	onChange: (key: TetherSettingKey, value: string) => void
 }) {
+	const tr = useTr()
+	const displayLabel = tr(label)
 	const options = control.ability.length > 0 ? control.ability : [control.value]
 	const isQuality = settingKey === 'quality'
 	const normalizedCurrent = isQuality ? formatQualityValue(control.value) : control.value
@@ -62,19 +65,19 @@ function CameraSelectControl({
 			htmlFor={selectId}
 			title={
 				isWritable
-					? `${label}: ${formatTetherOptionLabel(settingKey, currentVal)}`
-					: `${label} is camera-controlled${modeName ? ` in ${modeName} mode` : ''} — switch Mode to M or Fv to adjust`
+					? `${displayLabel}: ${formatTetherOptionLabel(settingKey, currentVal)}`
+					: `${displayLabel} is camera-controlled${modeName ? ` in ${modeName} mode` : ''} — switch Mode to M or Fv to adjust`
 			}
 			className="min-w-0 space-y-0.5"
 		>
 			<span className="text-ink-faint flex items-center gap-0.5 text-[9px] font-semibold tracking-wide uppercase">
-				<span className="truncate">{label}</span>
+				<span className="truncate">{displayLabel}</span>
 				{!isWritable && <Lock className="h-2.5 w-2.5 shrink-0 opacity-70" aria-hidden="true" />}
 			</span>
 			<select
 				id={selectId}
 				name={selectId}
-				aria-label={label}
+				aria-label={displayLabel}
 				disabled={disabled || !isWritable}
 				value={currentVal}
 				onChange={(e) => onChange(settingKey, e.target.value)}
@@ -94,6 +97,7 @@ function CameraSelectControl({
 }
 
 export function TetherDeckPanel() {
+	const tr = useTr()
 	const devices = useTetherStore((s) => s.devices)
 	const discovering = useTetherStore((s) => s.discovering)
 	const connecting = useTetherStore((s) => s.connecting)
@@ -142,11 +146,11 @@ export function TetherDeckPanel() {
 					className="text-ink-muted hover:text-ink flex items-center gap-1.5 text-[10px] font-semibold tracking-wide uppercase"
 				>
 					<Camera className="text-accent h-3 w-3 shrink-0" aria-hidden="true" />
-					<span>Camera Tether</span>
+					<span>{tr('Camera Tether')}</span>
 					{connected && (
 						<span
 							className="bg-accent inline-block h-1.5 w-1.5 rounded-full"
-							title="Camera connected"
+							title={tr('Camera connected')}
 						/>
 					)}
 				</button>
@@ -156,8 +160,8 @@ export function TetherDeckPanel() {
 						<>
 							<button
 								type="button"
-								title="Sync camera settings"
-								aria-label="Sync camera settings"
+								title={tr('Sync camera settings')}
+								aria-label={tr('Sync camera settings')}
 								onClick={() => void refreshState()}
 								className="hover:bg-hover text-ink-muted hover:text-ink rounded p-0.5"
 							>
@@ -165,8 +169,8 @@ export function TetherDeckPanel() {
 							</button>
 							<button
 								type="button"
-								title="Disconnect camera"
-								aria-label="Disconnect camera"
+								title={tr('Disconnect camera')}
+								aria-label={tr('Disconnect camera')}
 								onClick={() => void disconnect()}
 								className="hover:bg-hover text-ink-muted hover:text-danger rounded p-0.5"
 							>
@@ -176,11 +180,11 @@ export function TetherDeckPanel() {
 					) : (
 						<button
 							type="button"
-							title="Connect simulated EOS R5 demo camera to test tethering without hardware"
+							title={tr('Connect simulated EOS R5 demo camera to test tethering without hardware')}
 							onClick={() => void connectVirtualDemo()}
 							className="border-border-subtle bg-surface text-ink-muted hover:bg-hover hover:text-ink rounded border px-1.5 py-0.5 text-[9.5px] font-medium"
 						>
-							Demo Cam
+							{tr('Demo Cam')}
 						</button>
 					)}
 				</div>
@@ -193,7 +197,7 @@ export function TetherDeckPanel() {
 							<span className="min-w-0 break-words">{lastError}</span>
 							<button
 								type="button"
-								aria-label="Dismiss tether error"
+								aria-label={tr('Dismiss tether error')}
 								onClick={clearError}
 								className="shrink-0 p-0.5"
 							>
@@ -218,7 +222,7 @@ export function TetherDeckPanel() {
 											if (e.key === 'Enter') void connectByCcapiIp()
 										}}
 										placeholder="192.168.1.2:8080"
-										title="Canon CCAPI Wi-Fi / USB-IP address"
+										title={tr('Canon CCAPI Wi-Fi / USB-IP address')}
 										className="font-mono-num text-ink placeholder:text-ink-faint w-full min-w-0 bg-transparent text-[10px] focus:outline-none focus-visible:outline-none"
 									/>
 								</div>
@@ -233,7 +237,7 @@ export function TetherDeckPanel() {
 									) : (
 										<Plug className="h-3 w-3" aria-hidden="true" />
 									)}
-									<span>Connect</span>
+									<span>{tr('Connect')}</span>
 								</button>
 							</div>
 
@@ -249,7 +253,9 @@ export function TetherDeckPanel() {
 								) : (
 									<Search className="h-3 w-3" aria-hidden="true" />
 								)}
-								<span>{discovering ? 'Scanning USB & Wi-Fi…' : 'Scan Cameras (USB / CCAPI)'}</span>
+								<span>
+									{discovering ? tr('Scanning USB & Wi-Fi…') : tr('Scan Cameras (USB / CCAPI)')}
+								</span>
 							</button>
 
 							{/* Discovered Devices */}
@@ -269,10 +275,10 @@ export function TetherDeckPanel() {
 													{dev.transport === 'canon-ccapi'
 														? 'CCAPI'
 														: dev.transport === 'wpd-usb'
-															? 'USB-PTP (Native)'
+															? tr('USB-PTP (Native)')
 															: dev.transport === 'gphoto2-usb'
-																? 'USB-PTP'
-																: 'USB Detected'}
+																? tr('USB-PTP')
+																: tr('USB Detected')}
 												</div>
 											</div>
 											{dev.controllable ? (
@@ -282,10 +288,12 @@ export function TetherDeckPanel() {
 													onClick={() => void connectDevice(dev.transport, dev.endpoint)}
 													className="ds-btn ds-btn-primary h-5 shrink-0 px-2 text-[9.5px]"
 												>
-													Connect
+													{tr('Connect')}
 												</button>
 											) : (
-												<span className="text-ink-faint shrink-0 text-[9px]">CCAPI / gphoto2</span>
+												<span className="text-ink-faint shrink-0 text-[9px]">
+													{tr('CCAPI / gphoto2')}
+												</span>
 											)}
 										</div>
 									))}
@@ -298,17 +306,17 @@ export function TetherDeckPanel() {
 							<div className="bg-well/55 border-border-subtle rounded border px-2 py-1.5">
 								<div className="flex items-center justify-between gap-1">
 									<span className="text-ink truncate text-[11px] font-semibold">
-										{device?.name ?? 'Connected Camera'}
+										{device?.name ?? tr('Connected Camera')}
 									</span>
 									<div className="font-mono-num text-ink-muted flex shrink-0 items-center gap-1.5 text-[9.5px]">
 										{cameraState.batteryLevel && (
-											<span className="flex items-center gap-0.5" title="Battery">
+											<span className="flex items-center gap-0.5" title={tr('Battery')}>
 												<Battery className="h-3 w-3" aria-hidden="true" />
 												{cameraState.batteryLevel}
 											</span>
 										)}
 										{cameraState.shotsRemaining != null && (
-											<span title="Shots remaining">{cameraState.shotsRemaining} left</span>
+											<span title={tr('Shots remaining')}>{cameraState.shotsRemaining} left</span>
 										)}
 									</div>
 								</div>
@@ -324,8 +332,8 @@ export function TetherDeckPanel() {
 									aria-pressed={liveViewActive}
 									title={
 										liveViewActive
-											? 'Stop Live View'
-											: 'Start full-stage Live View in the main viewport'
+											? tr('Stop Live View')
+											: tr('Start full-stage Live View in the main viewport')
 									}
 									onClick={() => void setLiveView(!liveViewActive, { takeoverStage: true })}
 									className={`flex h-6 flex-1 items-center justify-center gap-1 rounded px-2 text-[10px] font-medium transition-colors ${
@@ -339,13 +347,13 @@ export function TetherDeckPanel() {
 									) : (
 										<Eye className="h-3 w-3" aria-hidden="true" />
 									)}
-									<span>{liveViewActive ? 'Stop Live View' : 'Live View'}</span>
+									<span>{liveViewActive ? tr('Stop Live View') : tr('Live View')}</span>
 								</button>
 								{liveViewActive && shootStageMode !== 'liveview' && (
 									<button
 										type="button"
-										title="Focus full-stage Live View"
-										aria-label="Focus Live View stage"
+										title={tr('Focus full-stage Live View')}
+										aria-label={tr('Focus Live View stage')}
 										onClick={() => setShootStageMode('liveview')}
 										className="border-border-subtle bg-surface hover:bg-hover text-ink-muted hover:text-ink flex h-6 w-6 shrink-0 items-center justify-center rounded border"
 									>
@@ -355,7 +363,7 @@ export function TetherDeckPanel() {
 								<button
 									type="button"
 									disabled={focusing}
-									title="Trigger camera autofocus"
+									title={tr('Trigger camera autofocus')}
 									onClick={() => void triggerAf()}
 									className="border-border-subtle bg-surface hover:bg-hover text-ink-muted hover:text-ink flex h-6 items-center gap-1 rounded border px-2 text-[10px] font-medium disabled:opacity-50"
 								>
@@ -364,7 +372,7 @@ export function TetherDeckPanel() {
 									) : (
 										<Crosshair className="h-3 w-3" aria-hidden="true" />
 									)}
-									<span>AF</span>
+									<span>{tr('AF')}</span>
 								</button>
 							</div>
 
@@ -466,7 +474,7 @@ export function TetherDeckPanel() {
 										) : (
 											<ChevronRight className="h-3 w-3" aria-hidden="true" />
 										)}
-										<span>Drive · Metering · Style</span>
+										<span>{tr('Drive · Metering · Style')}</span>
 									</button>
 									{showMoreControls && (
 										<div className="mt-1 grid grid-cols-2 gap-1">
@@ -528,11 +536,11 @@ export function TetherDeckPanel() {
 									) : (
 										<Aperture className="h-3.5 w-3.5" aria-hidden="true" />
 									)}
-									<span>{capturing ? 'Capturing…' : 'Capture Shot'}</span>
+									<span>{capturing ? tr('Capturing…') : tr('Capture Shot')}</span>
 								</button>
 								<label
 									htmlFor="tether-auto-af"
-									title="Autofocus before triggering shutter"
+									title={tr('Autofocus before triggering shutter')}
 									className="text-ink-muted flex shrink-0 cursor-pointer items-center gap-1 text-[10px]"
 								>
 									<input
@@ -542,7 +550,7 @@ export function TetherDeckPanel() {
 										checked={autoAfOnCapture}
 										onChange={(e) => setAutoAfOnCapture(e.target.checked)}
 									/>
-									<span>AF</span>
+									<span>{tr('AF')}</span>
 								</label>
 							</div>
 						</div>

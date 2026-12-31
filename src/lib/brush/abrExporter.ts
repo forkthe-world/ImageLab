@@ -139,11 +139,19 @@ function dualBlendToPs(mode: BrushDualBlendMode): string {
 		case 'subtract':
 			return 'Sbtr'
 		case 'linear-burn':
-			return 'LnrB'
+			return 'linearBurn'
+		case 'linear-height':
+			return 'linearHeight'
 		case 'darken':
 			return 'Drkn'
 		case 'color-burn':
 			return 'CBrn'
+		case 'color-dodge':
+			return 'CDdg'
+		case 'overlay':
+			return 'Ovrl'
+		case 'hard-mix':
+			return 'hardMix'
 		default:
 			return 'Mltp'
 	}
@@ -154,9 +162,19 @@ function grainBlendToPs(mode: BrushGrainSettings['blendMode']): string {
 		case 'subtract':
 			return 'Sbtr'
 		case 'linear-burn':
-			return 'LnrB'
+			return 'linearBurn'
+		case 'linear-height':
+			return 'linearHeight'
 		case 'height':
 			return 'Hght'
+		case 'darken':
+			return 'Drkn'
+		case 'overlay':
+			return 'Ovrl'
+		case 'color-dodge':
+			return 'CDdg'
+		case 'color-burn':
+			return 'CBrn'
 		default:
 			return 'Mltp'
 	}
@@ -326,9 +344,9 @@ function writePresetDescriptor(
 
 	writeBoolField(w, 'useScatter', hasScatter)
 	if (hasScatter) {
-		writeUntFField(w, 'Sctr', '#Prc', Math.round(preset.tip.scatterX * 200))
+		writeUntFField(w, 'Sctr', '#Prc', Math.round(preset.tip.scatterX * 100))
 		writeLongField(w, 'Cnt ', Math.max(1, Math.min(12, Math.round(preset.tip.count))))
-		writeBoolField(w, 'bothAxes', preset.tip.scatterY > 0.02)
+		writeBoolField(w, 'bothAxes', preset.tip.scatterBothAxes ?? preset.tip.scatterY > 0.02)
 	}
 
 	writeBoolField(w, 'usePaintDynamics', hasPaintDyn)
@@ -339,9 +357,9 @@ function writePresetDescriptor(
 
 	writeBoolField(w, 'useTexture', hasTex)
 	if (hasTex) {
-		writeBoolField(w, 'InvT', preset.grain.invertForTransparency)
-		writeBoolField(w, 'textureEachTip', preset.grain.mode === 'moving')
-		writeUntFField(w, 'Scl ', '#Prc', Math.round(preset.grain.scale * 100))
+		writeBoolField(w, 'InvT', Boolean(preset.grain.invertTexture))
+		writeBoolField(w, 'TxtC', preset.grain.mode === 'moving')
+		writeUntFField(w, 'textureScale', '#Prc', Math.round(preset.grain.scale * 100))
 		writeUntFField(w, 'textureDepth', '#Prc', Math.round(preset.grain.depth * 100))
 		writeUntFField(w, 'textureContrast', '#Prc', Math.round(preset.grain.contrast * 100))
 		writeUntFField(w, 'textureBrightness', '#Prc', Math.round(preset.grain.brightness * 100))
@@ -362,12 +380,22 @@ function writePresetDescriptor(
 		w.ascii('Objc')
 		w.unicodeString('')
 		w.descriptorKey('dualBrush')
-		w.u32(dualTipUuid ? 8 : 7)
+		w.u32(6)
+		writeBoolField(w, 'useDualBrush', true)
+		writeBoolField(w, 'Flip', Boolean(preset.dual.flip))
 		writeEnumField(w, 'BlnM', 'BlnM', dualBlendToPs(preset.dual.blendMode))
-		writeUntFField(w, 'Dmtr', '#Pxl', preset.tip.size * preset.dual.sizeRatio)
-		writeUntFField(w, 'Spcn', '#Prc', Math.round(preset.dual.spacing * 100))
 		writeUntFField(w, 'Sctr', '#Prc', Math.round(preset.dual.scatter * 100))
 		writeLongField(w, 'Cnt ', Math.max(1, Math.min(12, Math.round(preset.dual.count))))
+		w.descriptorKey('Brsh')
+		w.ascii('Objc')
+		w.unicodeString('')
+		w.descriptorKey(dualTipUuid ? 'sampledBrush' : 'computedBrush')
+		w.u32(dualTipUuid ? 8 : 7)
+		writeUntFField(w, 'Dmtr', '#Pxl', preset.tip.size * preset.dual.sizeRatio)
+		writeUntFField(w, 'Hrdn', '#Prc', Math.round((preset.dual.hardness ?? 0.8) * 100))
+		writeUntFField(w, 'Angl', '#Ang', Math.round(-preset.dual.angle))
+		writeUntFField(w, 'Rndn', '#Prc', Math.round(preset.dual.roundness * 100))
+		writeUntFField(w, 'Spcn', '#Prc', Math.round(preset.dual.spacing * 100))
 		writeBoolField(w, 'flipX', preset.dual.flipX)
 		writeBoolField(w, 'flipY', preset.dual.flipY)
 		if (dualTipUuid) writeTextField(w, 'sampledData', dualTipUuid)
@@ -400,7 +428,7 @@ function writePresetDescriptor(
 	w.u32(tipUuid ? 8 : 7)
 	writeUntFField(w, 'Dmtr', '#Pxl', preset.tip.size)
 	writeUntFField(w, 'Hrdn', '#Prc', Math.round(preset.tip.hardness * 100))
-	writeUntFField(w, 'Angl', '#Ang', Math.round(preset.tip.angle))
+	writeUntFField(w, 'Angl', '#Ang', Math.round(-preset.tip.angle))
 	writeUntFField(w, 'Rndn', '#Prc', Math.round(preset.tip.roundness * 100))
 	writeUntFField(w, 'Spcn', '#Prc', Math.round(preset.tip.spacing * 100))
 	writeBoolField(w, 'flipX', preset.tip.flipX)

@@ -2,6 +2,8 @@
 // ---------------------
 // Description: Pure fuzzy command matcher for the bottom '/' quick-command bar.
 
+import { translatePhrase, type LocaleId } from './i18n/core'
+
 export interface PaletteCommand {
 	id: string
 	label: string
@@ -99,11 +101,83 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
 		category: 'ai'
 	},
 	{
+		id: 'content-aware-fill',
+		label: 'Edit: Content-Aware Fill… ($0 Local PatchMatch / AI)',
+		keywords: ['content', 'aware', 'fill', 'inpaint', 'remove', 'patchmatch', 'heal', 'selection'],
+		shortcut: 'Shift+Backspace',
+		category: 'layer'
+	},
+	{
+		id: 'frequency-separation',
+		label: 'Layer: Frequency Separation… (Gaussian & Edge-Preserving)',
+		keywords: [
+			'frequency',
+			'separation',
+			'skin',
+			'portrait',
+			'jewelry',
+			'texture',
+			'bilateral',
+			'retouch'
+		],
+		category: 'layer'
+	},
+	{
+		id: 'toggle-visualize-spots',
+		label: 'View: Toggle Visualize Spots (Dust & Blemish Map)',
+		keywords: ['visualize', 'spots', 'dust', 'blemish', 'speck', 'sensor', 'jewelry', 'retouch'],
+		category: 'view'
+	},
+	{
+		id: 'content-aware-fill',
+		label: 'Edit: Content-Aware Fill… ($0 Local PatchMatch / AI)',
+		keywords: ['content', 'aware', 'fill', 'inpaint', 'remove', 'patchmatch', 'heal', 'selection'],
+		shortcut: 'Shift+Backspace',
+		category: 'layer'
+	},
+	{
+		id: 'frequency-separation',
+		label: 'Layer: Frequency Separation… (Gaussian & Edge-Preserving)',
+		keywords: [
+			'frequency',
+			'separation',
+			'skin',
+			'portrait',
+			'jewelry',
+			'texture',
+			'bilateral',
+			'retouch'
+		],
+		category: 'layer'
+	},
+	{
+		id: 'toggle-visualize-spots',
+		label: 'View: Toggle Visualize Spots (Dust & Blemish Map)',
+		keywords: ['visualize', 'spots', 'dust', 'blemish', 'speck', 'sensor', 'jewelry', 'retouch'],
+		category: 'view'
+	},
+	{
 		id: 'invert-selection',
 		label: 'Selection: Invert Selection',
 		keywords: ['invert', 'selection', 'flip', 'marquee'],
 		shortcut: 'Ctrl+Shift+I',
 		category: 'tool'
+	},
+	{
+		id: 'project-library',
+		label: 'File: Project Library & Starter Scenes…',
+		keywords: [
+			'library',
+			'projects',
+			'home',
+			'gallery',
+			'saved',
+			'starter',
+			'demo',
+			'bibliotheque'
+		],
+		shortcut: 'Ctrl+Shift+L',
+		category: 'file'
 	},
 	{
 		id: 'filter-gallery',
@@ -560,7 +634,19 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
 	{
 		id: 'tool:graph',
 		label: 'Tool: Live Vector Graph (Column / Line / Area / Pie / Radar / Scatter)',
-		keywords: ['tool', 'graph', 'chart', 'bar', 'column', 'line', 'pie', 'radar', 'scatter', 'csv', 'data'],
+		keywords: [
+			'tool',
+			'graph',
+			'chart',
+			'bar',
+			'column',
+			'line',
+			'pie',
+			'radar',
+			'scatter',
+			'csv',
+			'data'
+		],
 		shortcut: 'J',
 		category: 'tool',
 		payload: 'graph'
@@ -664,7 +750,8 @@ function fuzzyScore(query: string, target: string): number {
 export function matchCommands(
 	query: string,
 	commands: PaletteCommand[] = PALETTE_COMMANDS,
-	extraCommands: PaletteCommand[] = []
+	extraCommands: PaletteCommand[] = [],
+	locale: LocaleId = 'en'
 ): PaletteCommand[] {
 	const pool = extraCommands.length > 0 ? [...commands, ...extraCommands] : commands
 	const clean = query.replace(/^\/+/, '').trim()
@@ -672,9 +759,11 @@ export function matchCommands(
 	return pool
 		.map((cmd) => {
 			const idScore = fuzzyScore(clean, cmd.id)
+			const localizedLabel = locale !== 'en' ? translatePhrase(locale, cmd.label) : cmd.label
 			const best = Math.max(
 				idScore > 0 ? idScore + 10 : 0,
 				fuzzyScore(clean, cmd.label),
+				localizedLabel !== cmd.label ? fuzzyScore(clean, localizedLabel) : 0,
 				...cmd.keywords.map((k) => fuzzyScore(clean, k))
 			)
 			return { cmd, score: best }

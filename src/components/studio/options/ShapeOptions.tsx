@@ -5,11 +5,11 @@
 
 import { Grid, Shapes } from 'lucide-react'
 import { useEffect, useMemo, useRef } from 'react'
-import { useT } from '../../../lib/i18n'
+import { useT, useTr } from '../../../lib/i18n'
 import { normalizeSelectedIds } from '../../../lib/layerSelection'
 import { buildStarterProceduralSwatches } from '../../../lib/patternLibrary'
 import type { ShapePatternFill, VectorShapeKind } from '../../../lib/types'
-import { isVectorCapableLayer } from '../../../lib/vector'
+import { isVectorCapableLayer, resolveActiveEditableVectorTarget } from '../../../lib/vector'
 import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
 import { ToolSubIcon } from '../StudioIcons'
 import { StudioSlider } from '../StudioSlider'
@@ -20,6 +20,7 @@ const safeHexColor = (val: string | undefined, fallback: string): string =>
 	val && /^#[0-9a-f]{6}$/i.test(val.trim()) ? val.trim() : fallback
 
 export function ShapeOptions() {
+	const tr = useTr()
 	const t = useT()
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const shapeKind = useStudioStore((s) => s.shapeKind)
@@ -35,7 +36,9 @@ export function ShapeOptions() {
 	const setShapeOptions = useStudioStore((s) => s.setShapeOptions)
 	const rawSelectedIds = useStudioStore((s) => s.selectedLayerIds)
 	const selectedVectorTargets = useStudioStore((s) => s.selectedVectorTargets)
+	const vectorIsolation = useStudioStore((s) => s.vectorIsolation)
 	const updateVectorShapeSpec = useStudioStore((s) => s.updateVectorShapeSpec)
+	const updateLayerVectorAppearance = useStudioStore((s) => s.updateLayerVectorAppearance)
 	const convertLayerShapeToPath = useStudioStore((s) => s.convertLayerShapeToPath)
 	const applyVectorBoolean = useStudioStore((s) => s.applyVectorBoolean)
 	const setActiveTool = useStudioStore((s) => s.setActiveTool)
@@ -81,18 +84,41 @@ export function ShapeOptions() {
 	}, [])
 
 	const spec = selectedLayer?.shapeSpec
+	const activeSceneTarget = !spec
+		? resolveActiveEditableVectorTarget(activeDoc, selectedVectorTargets, vectorIsolation)
+		: null
+	const sceneFillPaint = activeSceneTarget?.appearance.fills[0]?.paint
+	const sceneStroke0 = activeSceneTarget?.appearance.strokes[0]
 	const curKind = spec?.kind ?? shapeKind
-	const curFill = spec?.fillColor ?? shapeFill
-	const curFill2 = spec?.fillColor2 ?? shapeFill2
+	const curFill =
+		spec?.fillColor ??
+		(sceneFillPaint?.kind === 'solid'
+			? sceneFillPaint.color
+			: sceneFillPaint?.kind === 'linear-gradient' || sceneFillPaint?.kind === 'radial-gradient'
+				? (sceneFillPaint.stops[0]?.color ?? shapeFill)
+				: shapeFill)
+	const curFill2 =
+		spec?.fillColor2 ??
+		(sceneFillPaint?.kind === 'linear-gradient' || sceneFillPaint?.kind === 'radial-gradient'
+			? (sceneFillPaint.stops[sceneFillPaint.stops.length - 1]?.color ?? shapeFill2)
+			: shapeFill2)
 	const curPatternFill = spec ? spec.patternFill : shapePatternFill
-	const curGrad = Boolean(spec?.useGradient ?? shapeUseGradient)
+	const curGrad = Boolean(
+		spec
+			? spec.useGradient
+			: sceneFillPaint
+				? sceneFillPaint.kind === 'linear-gradient' || sceneFillPaint.kind === 'radial-gradient'
+				: shapeUseGradient
+	)
 	const fillMode: 'solid' | 'gradient' | 'pattern' = curPatternFill
 		? 'pattern'
 		: curGrad
 			? 'gradient'
 			: 'solid'
-	const curStroke = spec?.strokeColor ?? shapeStroke
-	const curStrokeW = spec?.strokeWidth ?? shapeStrokeWidth
+	const curStroke =
+		spec?.strokeColor ??
+		(sceneStroke0?.paint.kind === 'solid' ? sceneStroke0.paint.color : shapeStroke)
+	const curStrokeW = spec?.strokeWidth ?? sceneStroke0?.width ?? shapeStrokeWidth
 
 	const patchShape = (
 		patch: Partial<{
@@ -125,6 +151,91 @@ export function ShapeOptions() {
 			if (Object.keys(cleanPatch).length > 0) {
 				updateVectorShapeSpec(selectedLayer.id, cleanPatch, commit)
 			}
+			return
+		}
+		if (activeSceneTarget && !activeSceneTarget.layer.locked) {
+			const nextApp = structuredClone(activeSceneTarget.appearance)
+			let changed = false
+			if (
+				patch.fillColor !== undefined ||
+				patch.fillColor2 !== undefined ||
+				patch.useGradient !== undefined ||
+				'patternFill' in patch
+			) {
+				const c1 = patch.fillColor ?? curFill
+				const c2 = patch.fillColor2 ?? curFill2
+				const useGrad = patch.useGradient ?? curGrad
+				const pat = 'patternFill' in patch ? patch.patternFill : curPatternFill
+				const nextPaint = pat
+					? {
+							kind: 'pattern' as const,
+							tileDataUrl: pat.tileDataUrl,
+							patternId: pat.patternId,
+							scale: pat.scale,
+							rotationDeg: pat.rotationDeg
+						}
+					: useGrad
+						? {
+								kind: 'linear-gradient' as const,
+								x1: 0,
+								y1: 0,
+								x2: 1,
+								y2: 1,
+								units: 'objectBoundingBox' as const,
+								stops: [
+									{ offset: 0, color: c1, opacity: 1 },
+									{ offset: 1, color: c2, opacity: 1 }
+								]
+							}
+						: { kind: 'solid' as const, color: c1 }
+				if (nextApp.fills.length === 0) {
+					nextApp.fills.push({
+						id: 'sfill',
+						visible: true,
+						opacity: 1,
+						blendMode: 'normal',
+						paint: nextPaint
+					})
+				} else {
+					nextApp.fills[0] = { ...nextApp.fills[0]!, visible: true, paint: nextPaint }
+				}
+				changed = true
+			}
+			if (patch.strokeColor !== undefined || patch.strokeWidth !== undefined) {
+				const sc = patch.strokeColor ?? curStroke
+				const sw = patch.strokeWidth ?? curStrokeW
+				if (nextApp.strokes.length === 0) {
+					nextApp.strokes.push({
+						id: 'sstrk',
+						visible: sw > 0,
+						opacity: 1,
+						blendMode: 'normal',
+						paint: { kind: 'solid', color: sc },
+						width: sw,
+						align: 'center',
+						cap: 'round',
+						join: 'round',
+						miterLimit: 4
+					})
+				} else {
+					nextApp.strokes[0] = {
+						...nextApp.strokes[0]!,
+						visible: sw > 0,
+						width: sw,
+						paint: { kind: 'solid', color: sc }
+					}
+				}
+				changed = true
+			}
+			if (changed) {
+				updateLayerVectorAppearance(
+					activeSceneTarget.layer.id,
+					nextApp,
+					commit,
+					'Edit Shape',
+					activeSceneTarget.nodeId
+				)
+			}
 		}
 	}
 
@@ -151,33 +262,35 @@ export function ShapeOptions() {
 
 	return (
 		<div className="flex items-center gap-2">
-			<div className="ds-segmented" role="group" aria-label="Shape output mode">
+			<div className="ds-segmented" role="group" aria-label={tr('Shape output mode')}>
 				<button
 					type="button"
 					aria-pressed={shapeDrawMode === 'layer'}
-					title="Create standalone vector shape layer (or append if a Vector Group is selected)"
+					title={tr(
+						'Create standalone vector shape layer (or append if a Vector Group is selected)'
+					)}
 					onClick={() => setShapeOptions({ drawMode: 'layer' })}
 					className="ds-segmented-btn h-6 px-2 text-[11px]"
 				>
-					Layer
+					{tr('Layer')}
 				</button>
 				<button
 					type="button"
 					aria-pressed={shapeDrawMode === 'group'}
-					title="Draw into active Vector Group (auto-creates a Vector Group)"
+					title={tr('Draw into active Vector Group (auto-creates a Vector Group)')}
 					onClick={() => setShapeOptions({ drawMode: 'group' })}
 					className="ds-segmented-btn h-6 px-2 text-[11px]"
 				>
-					Group
+					{tr('Group')}
 				</button>
 				<button
 					type="button"
 					aria-pressed={shapeDrawMode === 'pixels'}
-					title="Stamp shape directly into selected layer pixels"
+					title={tr('Stamp shape directly into selected layer pixels')}
 					onClick={() => setShapeOptions({ drawMode: 'pixels' })}
 					className="ds-segmented-btn h-6 px-2 text-[11px]"
 				>
-					Pixels
+					{tr('Pixels')}
 				</button>
 			</div>
 			<select
@@ -194,7 +307,7 @@ export function ShapeOptions() {
 					</option>
 				))}
 			</select>
-			<div className="ds-segmented" role="group" aria-label="Shape fill mode">
+			<div className="ds-segmented" role="group" aria-label={tr('Shape fill mode')}>
 				{(['solid', 'gradient', 'pattern'] as const).map((fm) => (
 					<button
 						key={fm}
@@ -203,7 +316,7 @@ export function ShapeOptions() {
 						onClick={() => setFillMode(fm)}
 						className="ds-segmented-btn h-6 px-1.5 text-[10.5px] capitalize"
 					>
-						{fm === 'gradient' ? 'Grad' : fm === 'pattern' ? 'Pat' : 'Solid'}
+						{fm === 'gradient' ? tr('Grad') : fm === 'pattern' ? tr('Pat') : tr('Solid')}
 					</button>
 				))}
 			</div>
@@ -227,7 +340,7 @@ export function ShapeOptions() {
 					{fillMode === 'gradient' && (
 						<input
 							type="color"
-							aria-label="Secondary gradient color"
+							aria-label={tr('Secondary gradient color')}
 							value={safeHexColor(curFill2, '#e58e45')}
 							onChange={(e) => {
 								const val = e.target.value
@@ -293,7 +406,7 @@ export function ShapeOptions() {
 				<input
 					id="options-shape-stroke-width"
 					name="shapeStrokeWidth"
-					aria-label="Stroke width"
+					aria-label={tr('Stroke width')}
 					type="number"
 					min={0}
 					max={24}
@@ -306,7 +419,7 @@ export function ShapeOptions() {
 				/>
 			</label>
 			{vectorSelectedCount >= 2 && (
-				<div className="ds-segmented" role="group" aria-label="Pathfinder boolean operations">
+				<div className="ds-segmented" role="group" aria-label={tr('Pathfinder boolean operations')}>
 					{VECTOR_BOOLEAN_OPS.map((op) => (
 						<button
 							key={op.id}
@@ -325,7 +438,7 @@ export function ShapeOptions() {
 			{/* Progressive Disclosure: Corner Radius / Sides, Convert to Path, Procedural & Pattern Studios */}
 			<OptionsMorePopover
 				label={t('optMore')}
-				title="Shape geometry, Convert to Path, Procedural & Pattern Studios"
+				title={tr('Shape geometry, Convert to Path, Procedural & Pattern Studios')}
 				widthClassName="w-[244px]"
 			>
 				{spec && curKind === 'rounded-rect' && (
@@ -368,10 +481,10 @@ export function ShapeOptions() {
 									setActiveTool('direct-select')
 								}
 							}}
-							title="Convert geometric shape to editable Bezier path (opens Direct Select)"
+							title={tr('Convert geometric shape to editable Bezier path (opens Direct Select)')}
 							className="border-border-subtle bg-panel hover:bg-hover flex h-7 items-center justify-center gap-1.5 rounded border px-2 text-[11px]"
 						>
-							<span>Convert to Bezier Path</span>
+							<span>{tr('Convert to Bezier Path')}</span>
 						</button>
 					)}
 					<button

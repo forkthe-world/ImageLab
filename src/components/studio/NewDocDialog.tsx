@@ -9,6 +9,14 @@ import { useEffect, useRef, useState } from 'react'
 import { isProjectFileName, PROJECT_FILE_ACCEPT } from '../../lib/container'
 import { loadProjectContainerAsync } from '../../lib/containerClient'
 import { formatPsdImportToast, importPsdToDocument, isPsdFileName } from '../../lib/psdInterop'
+import { isPdfFileName, PDF_FILE_ACCEPT } from '../../lib/pdfImportMath'
+import {
+	AI_FILE_ACCEPT,
+	dispatchAiImportBytes,
+	isAiFileName
+} from '../../lib/vector/aiLegacyParser'
+import { IDML_FILE_ACCEPT, isIdmlFileName } from '../../lib/editorial/idmlImporter'
+import { INDD_FILE_ACCEPT, isInddFileName } from '../../lib/editorial/inddXmpInspector'
 import { isRawFileName } from '../../lib/raw/rawFormats'
 import { importRawSourceToDocument, RAW_FILE_ACCEPT } from '../../lib/raw/rawImport'
 import {
@@ -23,7 +31,13 @@ import {
 	type DocUnit,
 	type ImportedImageInput
 } from '../../lib/documentFactory'
-import { useT } from '../../lib/i18n'
+import {
+	arrangeEditorialPages,
+	createDefaultMasterPage,
+	createDefaultPrintSettings
+} from '../../lib/editorial'
+import { makeId } from '../../lib/id'
+import { useT, useTr } from '../../lib/i18n'
 import { fileToDataUrl, measureImageDataUrl } from '../../lib/localFiles'
 import { pickClosestAspectRatio } from '../../lib/perceptionAlign'
 import { extractClipboardImageFiles } from '../../lib/platform'
@@ -55,9 +69,12 @@ const BACKDROP_SWATCHES: Array<{ value: string; label: string; checker?: boolean
 ]
 
 export function NewDocDialog() {
+	const tr = useTr()
 	const t = useT()
 	const open = useStudioStore((s) => s.newDocOpen)
 	const setNewDocOpen = useStudioStore((s) => s.setNewDocOpen)
+	const openPdfImport = useStudioStore((s) => s.openPdfImport)
+	const openIndesignImport = useStudioStore((s) => s.openIndesignImport)
 	const addDocument = useStudioStore((s) => s.addDocument)
 	const showToast = useStudioStore((s) => s.showToast)
 
@@ -78,6 +95,9 @@ export function NewDocDialog() {
 	const [widthVal, setWidthVal] = useState<number>(1920)
 	const [heightVal, setHeightVal] = useState<number>(1080)
 	const [bg, setBg] = useState<string>('#f6f3ec')
+	const [pageCount, setPageCount] = useState<number>(1)
+	const [facingPages, setFacingPages] = useState<boolean>(false)
+	const [bleedMm, setBleedMm] = useState<number>(0)
 
 	// From Image / File state
 	const [staged, setStaged] = useState<StagedImage[]>([])
@@ -108,6 +128,48 @@ export function NewDocDialog() {
 					showToast(err instanceof Error ? err.message : t('openFailed'), 'error')
 				}
 				continue
+			}
+			if (isPdfFileName(file.name)) {
+				const buf = new Uint8Array(await file.arrayBuffer())
+				dialogRef.current?.close()
+				openPdfImport({
+					name: file.name,
+					bytes: buf,
+					defaultDestination: 'multi-page',
+					sourceKind: 'pdf'
+				})
+				return
+			}
+			if (isAiFileName(file.name)) {
+				const buf = new Uint8Array(await file.arrayBuffer())
+				dialogRef.current?.close()
+				dispatchAiImportBytes(file.name, buf, {
+					onDocument: (doc, msg) => {
+						addDocument(doc)
+						showToast(msg, 'success')
+					},
+					onOpenPdfDialog: () =>
+						openPdfImport({
+							name: file.name,
+							bytes: buf,
+							defaultDestination: 'multi-page',
+							sourceKind: 'ai'
+						}),
+					onError: (msg) => showToast(msg, 'error')
+				})
+				return
+			}
+			if (isIdmlFileName(file.name)) {
+				const buf = new Uint8Array(await file.arrayBuffer())
+				dialogRef.current?.close()
+				openIndesignImport({ name: file.name, bytes: buf, kind: 'idml' })
+				return
+			}
+			if (isInddFileName(file.name)) {
+				const buf = new Uint8Array(await file.arrayBuffer())
+				dialogRef.current?.close()
+				openIndesignImport({ name: file.name, bytes: buf, kind: 'indd' })
+				return
 			}
 			if (isPsdFileName(file.name)) {
 				try {
@@ -203,6 +265,7 @@ export function NewDocDialog() {
 		setDpi(tpl.dpi)
 		setWidthVal(tpl.width)
 		setHeightVal(tpl.height)
+		setBleedMm(tpl.category === 'print' ? 3 : 0)
 	}
 
 	const handleUnitChange = (nextUnit: DocUnit) => {
@@ -225,9 +288,52 @@ export function NewDocDialog() {
 			name: name.trim() || 'Untitled Artwork',
 			width: computedPxW,
 			height: computedPxH,
+			dpi,
 			backgroundColor: bg
 		})
+		const clampedPages = Math.max(1, Math.min(128, Math.round(pageCount) || 1))
+		const clampedBleed = Math.max(0, Math.min(50, Number(bleedMm) || 0))
+		const isPrintLayout =
+			clampedPages > 1 || facingPages || clampedBleed > 0 || category === 'print'
+		if (isPrintLayout) {
+			const rulerUnit = unit === 'px' ? 'px' : unit
+			doc.printSettings = createDefaultPrintSettings({
+				facingPages,
+				rulerUnit,
+				bleedMm: {
+					top: clampedBleed,
+					bottom: clampedBleed,
+					inside: clampedBleed,
+					outside: clampedBleed
+				},
+				showBleed: clampedBleed > 0,
+				showMargins: true
+			})
+			if (clampedPages > 1 || facingPages) {
+				const master = createDefaultMasterPage(doc, { facing: facingPages })
+				doc.masterPages = [master]
+				const pages = Array.from({ length: clampedPages }, (_, i) => ({
+					id: makeId('page'),
+					name: `Page ${i + 1}`,
+					x: 0,
+					y: 0,
+					width: doc.width,
+					height: doc.height,
+					backgroundColor: doc.backgroundColor,
+					masterPageId: i === 0 && facingPages ? null : master.id
+				}))
+				const arranged = arrangeEditorialPages(doc, {
+					facingPages,
+					pagesOverride: pages
+				})
+				doc.artboards = arranged.artboards
+				doc.activeArtboardId = arranged.artboards[0]?.id ?? null
+			}
+		}
 		addDocument(doc)
+		if (clampedPages > 1 || facingPages) {
+			useStudioStore.getState().activateDockPanel('pages')
+		}
 		dialogRef.current?.close()
 	}
 
@@ -280,7 +386,7 @@ export function NewDocDialog() {
 					<h1 id="newdoc-dialog-title" className="text-[13.5px] font-semibold tracking-tight">
 						{t('newDocTitle')}
 					</h1>
-					<div role="tablist" aria-label="Document source" className="ds-segmented">
+					<div role="tablist" aria-label={tr('Document source')} className="ds-segmented">
 						<button
 							type="button"
 							role="tab"
@@ -320,7 +426,7 @@ export function NewDocDialog() {
 					{/* Left: Category Bar + Visual Wireframe Format Grid */}
 					<div className="flex min-w-0 flex-1 flex-col gap-3">
 						<div className="flex flex-wrap items-center justify-between gap-1.5">
-							<div role="group" aria-label="Format categories" className="ds-segmented">
+							<div role="group" aria-label={tr('Format categories')} className="ds-segmented">
 								{CATEGORIES.map((cat) => (
 									<button
 										key={cat.id}
@@ -337,7 +443,7 @@ export function NewDocDialog() {
 								type="button"
 								onClick={() => void handleClipboardPaste()}
 								className="ds-btn ds-btn-secondary h-7 gap-1 px-2 text-[11px]"
-								title="Paste image from clipboard (Ctrl+V)"
+								title={tr('Paste image from clipboard (Ctrl+V)')}
 							>
 								<Clipboard className="h-3 w-3" aria-hidden="true" />
 								<span>{t('pasteFromClipboard')}</span>
@@ -357,7 +463,7 @@ export function NewDocDialog() {
 										onClick={() => applyTemplate(tpl)}
 										className={`flex items-center gap-2.5 rounded border p-2.5 text-left transition-colors ${
 											isActive
-												? 'border-transparent bg-accent-soft'
+												? 'bg-accent-soft border-transparent'
 												: 'bg-panel border-border-subtle hover:border-border-strong'
 										}`}
 									>
@@ -366,7 +472,7 @@ export function NewDocDialog() {
 												style={{ width: boxW, height: boxH }}
 												className={`block rounded-[2px] border ${
 													isActive
-														? 'border-transparent bg-accent/15'
+														? 'bg-accent/15 border-transparent'
 														: 'border-border-strong bg-surface'
 												}`}
 												aria-hidden="true"
@@ -393,7 +499,7 @@ export function NewDocDialog() {
 					<div className="bg-panel border-border-subtle flex w-full shrink-0 flex-col justify-between gap-3 rounded border p-3 sm:w-64">
 						<div className="space-y-3">
 							<label htmlFor="newdoc-name" className="block space-y-1">
-								<span className="text-ink-muted text-[11px] font-medium">Name</span>
+								<span className="text-ink-muted text-[11px] font-medium">{tr('Name')}</span>
 								<input
 									id="newdoc-name"
 									name="documentName"
@@ -441,7 +547,7 @@ export function NewDocDialog() {
 								<select
 									id="newdoc-unit"
 									name="documentUnit"
-									aria-label="Unit"
+									aria-label={tr('Unit')}
 									value={unit}
 									onChange={(e) => handleUnitChange(e.target.value as DocUnit)}
 									className="bg-surface border-border-strong h-[26px] rounded border px-1.5 text-xs"
@@ -459,10 +565,10 @@ export function NewDocDialog() {
 									type="button"
 									onClick={handleSwapOrientation}
 									className="ds-btn ds-btn-secondary h-6 gap-1 px-2 text-[11px]"
-									title="Swap Width & Height"
+									title={tr('Swap Width & Height')}
 								>
 									<ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
-									<span>{computedPxW >= computedPxH ? 'Landscape' : 'Portrait'}</span>
+									<span>{computedPxW >= computedPxH ? tr('Landscape') : tr('Portrait')}</span>
 								</button>
 							</div>
 
@@ -491,7 +597,7 @@ export function NewDocDialog() {
 										id="newdoc-dpi"
 										name="documentDpi"
 										type="number"
-										aria-label="Resolution PPI"
+										aria-label={tr('Resolution PPI')}
 										min={36}
 										max={1200}
 										value={dpi}
@@ -502,6 +608,61 @@ export function NewDocDialog() {
 									/>
 									<span className="text-ink-faint shrink-0 text-[10.5px]">ppi</span>
 								</div>
+							</div>
+
+							{/* Editorial / Publication Setup (Pages, Facing Spreads, Bleed) */}
+							<div className="border-border-subtle space-y-1.5 border-t pt-2">
+								<div className="grid grid-cols-2 gap-1.5">
+									<label htmlFor="newdoc-pages" className="space-y-0.5">
+										<span className="text-ink-muted block text-[10.5px]">{tr('Pages')}</span>
+										<input
+											id="newdoc-pages"
+											name="documentPages"
+											type="number"
+											min={1}
+											max={128}
+											value={pageCount}
+											onChange={(e) => {
+												const next = Math.max(
+													1,
+													Math.min(128, Math.round(Number(e.target.value) || 1))
+												)
+												setPageCount(next)
+												if (next > 1 && category === 'print') setFacingPages(true)
+											}}
+											className="font-mono-num bg-surface border-border-strong w-full rounded border px-2 py-1 text-xs"
+										/>
+									</label>
+									<label htmlFor="newdoc-bleed" className="space-y-0.5">
+										<span className="text-ink-muted block text-[10.5px]">{tr('Bleed (mm)')}</span>
+										<input
+											id="newdoc-bleed"
+											name="documentBleedMm"
+											type="number"
+											min={0}
+											max={50}
+											step={0.5}
+											value={bleedMm}
+											onChange={(e) =>
+												setBleedMm(Math.max(0, Math.min(50, Number(e.target.value) || 0)))
+											}
+											className="font-mono-num bg-surface border-border-strong w-full rounded border px-2 py-1 text-xs"
+										/>
+									</label>
+								</div>
+								<label className="flex cursor-pointer items-center gap-1.5 text-[11px]">
+									<input
+										id="newdoc-facing"
+										type="checkbox"
+										checked={facingPages}
+										onChange={(e) => {
+											setFacingPages(e.target.checked)
+											if (e.target.checked && pageCount < 2) setPageCount(4)
+										}}
+										className="accent-accent h-3.5 w-3.5 rounded"
+									/>
+									<span>{tr('Facing Spreads')}</span>
+								</label>
 							</div>
 
 							<div className="space-y-1.5">
@@ -527,7 +688,7 @@ export function NewDocDialog() {
 										id="newdoc-bg-color"
 										name="documentBgColor"
 										type="color"
-										aria-label="Custom background color"
+										aria-label={tr('Custom background color')}
 										value={bg === 'transparent' ? '#f6f3ec' : bg}
 										onChange={(e) => setBg(e.target.value)}
 										className="h-6 w-7 cursor-pointer rounded border-0 bg-transparent"
@@ -564,7 +725,7 @@ export function NewDocDialog() {
 						onClick={() => fileInputRef.current?.click()}
 						className={`flex w-full flex-col items-center justify-center gap-2 rounded border border-dashed px-4 py-6 text-center transition-colors ${
 							dropActive
-								? 'border-transparent bg-accent-soft'
+								? 'bg-accent-soft border-transparent'
 								: 'bg-panel border-border-strong hover:border-border-strong'
 						}`}
 					>
@@ -609,7 +770,7 @@ export function NewDocDialog() {
 						id="newdoc-import-file"
 						name="newdocImportFile"
 						type="file"
-						accept={`image/*,${PROJECT_FILE_ACCEPT},.psd,${RAW_FILE_ACCEPT}`}
+						accept={`image/*,${PROJECT_FILE_ACCEPT},${PDF_FILE_ACCEPT},${AI_FILE_ACCEPT},${IDML_FILE_ACCEPT},${INDD_FILE_ACCEPT},.psd,${RAW_FILE_ACCEPT}`}
 						multiple
 						className="hidden"
 						onChange={(e) => {
@@ -653,7 +814,7 @@ export function NewDocDialog() {
 								<div className="flex flex-wrap items-center gap-3">
 									{!(staged.length > 1 && multiMode === 'separate') && (
 										<label htmlFor="newdoc-import-name" className="flex items-center gap-1.5">
-											<span className="text-ink-muted text-[11px]">Name</span>
+											<span className="text-ink-muted text-[11px]">{tr('Name')}</span>
 											<input
 												id="newdoc-import-name"
 												name="importDocumentName"
@@ -689,7 +850,11 @@ export function NewDocDialog() {
 								</div>
 
 								{staged.length > 1 && (
-									<div role="group" aria-label="Multi-image import mode" className="ds-segmented">
+									<div
+										role="group"
+										aria-label={tr('Multi-image import mode')}
+										className="ds-segmented"
+									>
 										<button
 											type="button"
 											aria-pressed={multiMode === 'stack'}
@@ -712,8 +877,8 @@ export function NewDocDialog() {
 
 							<div className="flex items-center justify-between pt-1">
 								<span className="font-mono-num text-ink-muted text-[11px]">
-									Canvas: {staged[0]!.width} × {staged[0]!.height} px ({staged.length}{' '}
-									{staged.length === 1 ? 'layer' : 'files'})
+									{tr('Canvas:')} {staged[0]!.width} × {staged[0]!.height} {tr('px (')}
+									{staged.length} {staged.length === 1 ? tr('layer') : tr('files')})
 								</span>
 								<button
 									type="button"

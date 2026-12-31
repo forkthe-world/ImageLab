@@ -7,23 +7,24 @@
 import { ArrowLeftRight, Grid3X3, Sparkles, Trash2 } from 'lucide-react'
 import { useMemo } from 'react'
 import { ATELIER_GRADIENT_PRESETS } from '../../../lib/fillEngine'
-import { useT } from '../../../lib/i18n'
+import { useT, useTr } from '../../../lib/i18n'
 import { buildStarterProceduralSwatches } from '../../../lib/patternLibrary'
 import {
 	createDefaultFreeformGradient,
 	createGradientMeshForBounds,
-	ensureShapeSpecAppearance,
+	getEditableTargetLocalBounds,
+	resolveActiveEditableVectorTarget,
 	setMeshVertexColor,
 	type VectorPaint
 } from '../../../lib/vector'
 import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
-import { getShapeLocalBounds } from '../viewport/vectorAnnotators'
 import { StudioSlider } from '../StudioSlider'
 import { ToolSubIcon } from '../StudioIcons'
 import { FILL_MODES } from '../toolVariants'
 import { OptionsMorePopover } from './OptionsMorePopover'
 
 export function FillOptions() {
+	const tr = useTr()
 	const t = useT()
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const fillToolMode = useStudioStore((s) => s.fillToolMode)
@@ -55,14 +56,23 @@ export function FillOptions() {
 	const updateLayerVectorFillPaint = useStudioStore((s) => s.updateLayerVectorFillPaint)
 	const updateLayerGradientMesh = useStudioStore((s) => s.updateLayerGradientMesh)
 
+	const selectedVectorTargets = useStudioStore((s) => s.selectedVectorTargets)
+	const vectorIsolation = useStudioStore((s) => s.vectorIsolation)
 	const selectedLayer = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId)
-	const isVectorShape = Boolean(selectedLayer?.shapeSpec && !selectedLayer.locked)
+	const editVecTarget = resolveActiveEditableVectorTarget(
+		activeDoc,
+		selectedVectorTargets,
+		vectorIsolation
+	)
+	const isVectorShape = Boolean(editVecTarget && !editVecTarget.layer.locked)
+	const vecLayer = editVecTarget?.layer ?? selectedLayer
+	const vecNodeId = editVecTarget?.nodeId
 	const vecPrimaryPaint: VectorPaint | null = isVectorShape
-		? (ensureShapeSpecAppearance(selectedLayer!.shapeSpec!).fills[0]?.paint ?? null)
+		? (editVecTarget!.appearance.fills[0]?.paint ?? null)
 		: null
 	const isFreeformActive =
 		isVectorShape && vecPrimaryPaint?.kind === 'freeform-gradient' && !vectorMeshMode
-	const activeMesh = isVectorShape ? selectedLayer?.shapeSpec?.mesh : undefined
+	const activeMesh = isVectorShape ? editVecTarget?.mesh : undefined
 	const activeMeshVertex =
 		activeMesh && selectedMeshVertexId
 			? activeMesh.vertices.find((v) => v.id === selectedMeshVertexId)
@@ -102,17 +112,18 @@ export function FillOptions() {
 			updateLayerGradientSpec(selectedLayer.id, { stops: nextStops }, commit)
 		} else if (
 			isVectorShape &&
-			selectedLayer &&
+			vecLayer &&
 			vecPrimaryPaint &&
 			(vecPrimaryPaint.kind === 'linear-gradient' ||
 				vecPrimaryPaint.kind === 'radial-gradient' ||
 				vecPrimaryPaint.kind === 'conic-gradient')
 		) {
 			updateLayerVectorFillPaint(
-				selectedLayer.id,
+				vecLayer.id,
 				{ ...vecPrimaryPaint, stops: nextStops },
 				commit,
-				'Edit Gradient'
+				'Edit Gradient',
+				vecNodeId
 			)
 		}
 	}
@@ -125,11 +136,11 @@ export function FillOptions() {
 			updateLayerGradientSpec(selectedLayer.id, { kind }, true)
 			return
 		}
-		if (!isVectorShape || !selectedLayer) return
+		if (!isVectorShape || !vecLayer) return
 		const nextStops = stops.map((s) => ({ ...s }))
 		if (kind === 'radial') {
 			updateLayerVectorFillPaint(
-				selectedLayer.id,
+				vecLayer.id,
 				{
 					kind: 'radial-gradient',
 					cx: 0.5,
@@ -143,11 +154,12 @@ export function FillOptions() {
 					stops: nextStops
 				},
 				true,
-				'Edit Gradient'
+				'Edit Gradient',
+				vecNodeId
 			)
 		} else if (kind === 'conic') {
 			updateLayerVectorFillPaint(
-				selectedLayer.id,
+				vecLayer.id,
 				{
 					kind: 'conic-gradient',
 					cx: 0.5,
@@ -157,11 +169,12 @@ export function FillOptions() {
 					stops: nextStops
 				},
 				true,
-				'Edit Gradient'
+				'Edit Gradient',
+				vecNodeId
 			)
 		} else {
 			updateLayerVectorFillPaint(
-				selectedLayer.id,
+				vecLayer.id,
 				{
 					kind: 'linear-gradient',
 					x1: 0,
@@ -172,7 +185,8 @@ export function FillOptions() {
 					stops: nextStops
 				},
 				true,
-				'Edit Gradient'
+				'Edit Gradient',
+				vecNodeId
 			)
 		}
 	}
@@ -180,7 +194,7 @@ export function FillOptions() {
 	return (
 		<div className="flex items-center gap-2">
 			{/* Sub-mode switcher: Linear / Radial / Conic / Bucket */}
-			<div className="ds-segmented" role="group" aria-label="Fill tool mode">
+			<div className="ds-segmented" role="group" aria-label={tr('Fill tool mode')}>
 				{FILL_MODES.map((m) => (
 					<button
 						key={m.id}
@@ -202,82 +216,98 @@ export function FillOptions() {
 						<span>{m.short}</span>
 					</button>
 				))}
-				{isVectorShape && selectedLayer && (
+				{isVectorShape && vecLayer && editVecTarget && (
 					<>
 						<button
 							type="button"
-							title="Freeform Gradient · Click inside shape to place organic color points"
+							title={tr('Freeform Gradient · Click inside shape to place organic color points')}
 							aria-pressed={isFreeformActive}
 							onClick={() => {
 								setVectorMeshMode(false)
 								setLivePaintActive(false)
 								setFillOptions({ mode: 'linear' })
 								if (vecPrimaryPaint?.kind !== 'freeform-gradient') {
-									const ff = createDefaultFreeformGradient(
-										selectedLayer.shapeSpec?.fillColor !== 'none'
-											? selectedLayer.shapeSpec!.fillColor
-											: '#c4681e',
-										'#f4efe8'
-									)
+									const initColor =
+										vecPrimaryPaint?.kind === 'solid'
+											? vecPrimaryPaint.color
+											: vecLayer.shapeSpec?.fillColor && vecLayer.shapeSpec.fillColor !== 'none'
+												? vecLayer.shapeSpec.fillColor
+												: '#c4681e'
+									const ff = createDefaultFreeformGradient(initColor, '#f4efe8')
 									setSelectedFreeformStopId(ff.points[0]?.id ?? null)
-									updateLayerVectorFillPaint(selectedLayer.id, ff, true, 'Freeform Gradient')
+									updateLayerVectorFillPaint(vecLayer.id, ff, true, 'Freeform Gradient', vecNodeId)
 								}
 							}}
 							className="ds-segmented-btn h-6 gap-1 px-1.5 text-[11px]"
 						>
 							<Sparkles className="h-3 w-3" aria-hidden="true" />
-							<span>Freeform</span>
+							<span>{tr('Freeform')}</span>
 						</button>
 						<button
 							type="button"
-							title="Gradient Mesh · Click inside shape to add intersections, drag vertices & tangents"
+							title={tr(
+								'Gradient Mesh · Click inside shape to add intersections, drag vertices & tangents'
+							)}
 							aria-pressed={vectorMeshMode}
 							onClick={() => {
-								if (!vectorMeshMode && !selectedLayer.shapeSpec?.mesh) {
+								if (!vectorMeshMode && !activeMesh) {
+									const initColor =
+										vecPrimaryPaint?.kind === 'solid'
+											? vecPrimaryPaint.color
+											: vecLayer.shapeSpec?.fillColor && vecLayer.shapeSpec.fillColor !== 'none'
+												? vecLayer.shapeSpec.fillColor
+												: '#c4681e'
 									const mesh = createGradientMeshForBounds(
-										getShapeLocalBounds(selectedLayer),
+										getEditableTargetLocalBounds(editVecTarget),
 										2,
 										2,
-										selectedLayer.shapeSpec?.fillColor !== 'none'
-											? selectedLayer.shapeSpec!.fillColor
-											: '#c4681e'
+										initColor
 									)
-									updateLayerGradientMesh(selectedLayer.id, mesh, true, 'Create Gradient Mesh')
+									updateLayerGradientMesh(
+										vecLayer.id,
+										mesh,
+										true,
+										'Create Gradient Mesh',
+										vecNodeId
+									)
 								}
 								setVectorMeshMode(!vectorMeshMode)
 							}}
 							className="ds-segmented-btn h-6 gap-1 px-1.5 text-[11px]"
 						>
 							<Grid3X3 className="h-3 w-3" aria-hidden="true" />
-							<span>Mesh</span>
+							<span>{tr('Mesh')}</span>
 						</button>
 					</>
 				)}
 			</div>
 
-			{vectorMeshMode && isVectorShape && selectedLayer && activeMesh ? (
+			{vectorMeshMode && isVectorShape && vecLayer && editVecTarget && activeMesh ? (
 				<div className="flex items-center gap-2 text-[11px]">
 					<label className="flex items-center gap-1">
-						<span className="text-ink-muted">Vertex</span>
+						<span className="text-ink-muted">{tr('Vertex')}</span>
 						<input
 							type="color"
-							aria-label="Mesh vertex color"
+							aria-label={tr('Mesh vertex color')}
 							value={activeMeshVertex?.color ?? '#f4e39a'}
 							onChange={(e) => {
 								if (!activeMeshVertex) return
 								updateLayerGradientMesh(
-									selectedLayer.id,
+									vecLayer.id,
 									setMeshVertexColor(activeMesh, activeMeshVertex.id, e.target.value),
-									false
+									false,
+									'Gradient Mesh',
+									vecNodeId
 								)
 							}}
 							onBlur={(e) => {
 								if (!activeMeshVertex) return
 								updateLayerGradientMesh(
-									selectedLayer.id,
+									vecLayer.id,
 									setMeshVertexColor(activeMesh, activeMeshVertex.id, e.target.value),
 									true,
-									'Gradient Mesh'
+									'Gradient Mesh',
+									vecNodeId
 								)
 							}}
 							className="h-5 w-6 cursor-pointer rounded border-0 bg-transparent"
@@ -288,18 +318,21 @@ export function FillOptions() {
 					</span>
 					<button
 						type="button"
-						title="Reset to 3×3 mesh grid"
+						title={tr('Reset to 3×3 mesh grid')}
 						onClick={() =>
 							updateLayerGradientMesh(
-								selectedLayer.id,
+								vecLayer.id,
 								createGradientMeshForBounds(
-									getShapeLocalBounds(selectedLayer),
+									getEditableTargetLocalBounds(editVecTarget),
 									3,
 									3,
-									selectedLayer.shapeSpec?.fillColor || '#c4681e'
+									vecPrimaryPaint?.kind === 'solid'
+										? vecPrimaryPaint.color
+										: vecLayer.shapeSpec?.fillColor || '#c4681e'
 								),
 								true,
-								'Gradient Mesh'
+								'Gradient Mesh',
+								vecNodeId
 							)
 						}
 						className="border-border-subtle hover:bg-hover h-6 rounded border px-1.5 text-[10.5px]"
@@ -308,34 +341,42 @@ export function FillOptions() {
 					</button>
 					<button
 						type="button"
-						title="Remove Gradient Mesh and restore flat/gradient fill"
+						title={tr('Remove Gradient Mesh and restore flat/gradient fill')}
 						onClick={() => {
-							updateLayerGradientMesh(selectedLayer.id, undefined, true, 'Release Gradient Mesh')
+							updateLayerGradientMesh(
+								vecLayer.id,
+								undefined,
+								true,
+								'Release Gradient Mesh',
+								vecNodeId
+							)
 							setVectorMeshMode(false)
 						}}
 						className="border-border-subtle hover:bg-hover text-ink-muted hover:text-danger h-6 rounded border px-1.5 text-[10.5px]"
 					>
-						Release
+						{tr('Release')}
 					</button>
 				</div>
-			) : isFreeformActive && selectedLayer && vecPrimaryPaint?.kind === 'freeform-gradient' ? (
+			) : isFreeformActive && vecLayer && vecPrimaryPaint?.kind === 'freeform-gradient' ? (
 				<div className="flex items-center gap-2 text-[11px]">
 					{activeFreeformStop && (
 						<>
 							<label className="flex items-center gap-1">
-								<span className="text-ink-muted">Point</span>
+								<span className="text-ink-muted">{tr('Point')}</span>
 								<input
 									type="color"
-									aria-label="Freeform point color"
+									aria-label={tr('Freeform point color')}
 									value={activeFreeformStop.color}
 									onChange={(e) => {
 										const nextPts = vecPrimaryPaint.points.map((p) =>
 											p.id === activeFreeformStop.id ? { ...p, color: e.target.value } : p
 										)
 										updateLayerVectorFillPaint(
-											selectedLayer.id,
+											vecLayer.id,
 											{ ...vecPrimaryPaint, points: nextPts },
-											false
+											false,
+											'Edit Freeform Gradient',
+											vecNodeId
 										)
 									}}
 									onBlur={(e) => {
@@ -343,10 +384,11 @@ export function FillOptions() {
 											p.id === activeFreeformStop.id ? { ...p, color: e.target.value } : p
 										)
 										updateLayerVectorFillPaint(
-											selectedLayer.id,
+											vecLayer.id,
 											{ ...vecPrimaryPaint, points: nextPts },
 											true,
-											'Edit Freeform Gradient'
+											'Edit Freeform Gradient',
+											vecNodeId
 										)
 									}}
 									className="h-5 w-6 cursor-pointer rounded border-0 bg-transparent"
@@ -367,9 +409,11 @@ export function FillOptions() {
 										p.id === activeFreeformStop.id ? { ...p, spread: v } : p
 									)
 									updateLayerVectorFillPaint(
-										selectedLayer.id,
+										vecLayer.id,
 										{ ...vecPrimaryPaint, points: nextPts },
-										false
+										false,
+										'Edit Freeform Gradient',
+										vecNodeId
 									)
 								}}
 								onCommit={(v) => {
@@ -377,10 +421,11 @@ export function FillOptions() {
 										p.id === activeFreeformStop.id ? { ...p, spread: v } : p
 									)
 									updateLayerVectorFillPaint(
-										selectedLayer.id,
+										vecLayer.id,
 										{ ...vecPrimaryPaint, points: nextPts },
 										true,
-										'Edit Freeform Gradient'
+										'Edit Freeform Gradient',
+										vecNodeId
 									)
 								}}
 								className="flex items-center gap-1.5 text-[11px]"
@@ -391,18 +436,19 @@ export function FillOptions() {
 							{vecPrimaryPaint.points.length > 2 && (
 								<button
 									type="button"
-									aria-label="Remove Freeform point"
-									title="Remove selected point (or Alt+Click point on canvas)"
+									aria-label={tr('Remove Freeform point')}
+									title={tr('Remove selected point (or Alt+Click point on canvas)')}
 									onClick={() => {
 										const pruned = vecPrimaryPaint.points.filter(
 											(p) => p.id !== activeFreeformStop.id
 										)
 										setSelectedFreeformStopId(pruned[0]?.id ?? null)
 										updateLayerVectorFillPaint(
-											selectedLayer.id,
+											vecLayer.id,
 											{ ...vecPrimaryPaint, points: pruned },
 											true,
-											'Remove Freeform Point'
+											'Remove Freeform Point',
+											vecNodeId
 										)
 									}}
 									className="text-ink-muted hover:text-danger rounded p-1"
@@ -416,24 +462,24 @@ export function FillOptions() {
 			) : fillToolMode !== 'bucket' ? (
 				<>
 					{/* Output mode: Live Layer vs Pixels */}
-					<div className="ds-segmented" role="group" aria-label="Gradient output mode">
+					<div className="ds-segmented" role="group" aria-label={tr('Gradient output mode')}>
 						<button
 							type="button"
 							aria-pressed={fillDrawMode === 'layer'}
-							title="Create or edit live non-destructive Gradient Layer"
+							title={tr('Create or edit live non-destructive Gradient Layer')}
 							onClick={() => setFillOptions({ drawMode: 'layer' })}
 							className="ds-segmented-btn h-6 px-2 text-[11px]"
 						>
-							Layer
+							{tr('Layer')}
 						</button>
 						<button
 							type="button"
 							aria-pressed={fillDrawMode === 'pixels'}
-							title="Stamp gradient directly into selected raster layer pixels"
+							title={tr('Stamp gradient directly into selected raster layer pixels')}
 							onClick={() => setFillOptions({ drawMode: 'pixels' })}
 							className="ds-segmented-btn h-6 px-2 text-[11px]"
 						>
-							Pixels
+							{tr('Pixels')}
 						</button>
 					</div>
 
@@ -441,8 +487,8 @@ export function FillOptions() {
 					<div className="flex items-center gap-1">
 						<input
 							type="color"
-							aria-label="Gradient start color"
-							title="Start stop color"
+							aria-label={tr('Gradient start color')}
+							title={tr('Start stop color')}
 							value={firstStop.color}
 							onChange={(e) => {
 								const next = stops.map((s, i) => (i === 0 ? { ...s, color: e.target.value } : s))
@@ -457,8 +503,8 @@ export function FillOptions() {
 						/>
 						<button
 							type="button"
-							title="Reverse gradient direction"
-							aria-label="Reverse gradient"
+							title={tr('Reverse gradient direction')}
+							aria-label={tr('Reverse gradient')}
 							aria-pressed={activeGradSpec?.reverse ?? gradientReverse}
 							onClick={() => {
 								const nextRev = !(activeGradSpec?.reverse ?? gradientReverse)
@@ -475,8 +521,8 @@ export function FillOptions() {
 						</button>
 						<input
 							type="color"
-							aria-label="Gradient end color"
-							title="End stop color"
+							aria-label={tr('Gradient end color')}
+							title={tr('End stop color')}
 							value={lastStop.color}
 							onChange={(e) => {
 								const lastIdx = stops.length - 1
@@ -497,8 +543,8 @@ export function FillOptions() {
 								<span className="text-accent font-mono-num">#{selectedGradientStopIndex + 1}</span>
 								<input
 									type="color"
-									aria-label="Selected gradient stop color"
-									title="Selected stop color"
+									aria-label={tr('Selected gradient stop color')}
+									title={tr('Selected stop color')}
 									value={selectedVecStop.color}
 									onChange={(e) => {
 										const next = stops.map((s, i) =>
@@ -553,10 +599,14 @@ export function FillOptions() {
 					{/* Progressive Disclosure: Gradient Presets & Dither */}
 					<OptionsMorePopover
 						label={t('presets')}
-						title="Gradient presets & dithering"
+						title={tr('Gradient presets & dithering')}
 						widthClassName="w-[244px]"
 					>
-						<div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Gradient presets">
+						<div
+							className="grid grid-cols-2 gap-1.5"
+							role="group"
+							aria-label={tr('Gradient presets')}
+						>
 							{ATELIER_GRADIENT_PRESETS.map((preset) => {
 								const cssStops = preset.stops
 									.map((s) => {
@@ -596,7 +646,7 @@ export function FillOptions() {
 							htmlFor="options-gradient-dither"
 							className="border-border-subtle flex cursor-pointer items-center justify-between border-t pt-2 text-[11px]"
 						>
-							<span className="text-ink-muted">Dither</span>
+							<span className="text-ink-muted">{tr('Dither')}</span>
 							<input
 								id="options-gradient-dither"
 								name="gradientDither"
@@ -615,7 +665,7 @@ export function FillOptions() {
 			) : (
 				<>
 					{/* Paint Bucket: Solid Color vs Custom Pattern vs Vector Live Paint */}
-					<div className="ds-segmented" role="group" aria-label="Bucket fill source">
+					<div className="ds-segmented" role="group" aria-label={tr('Bucket fill source')}>
 						<button
 							type="button"
 							aria-pressed={!livePaintActive && fillBucketSource === 'color'}
@@ -625,7 +675,7 @@ export function FillOptions() {
 							}}
 							className="ds-segmented-btn h-6 px-2 text-[11px]"
 						>
-							Color
+							{tr('Color')}
 						</button>
 						<button
 							type="button"
@@ -636,16 +686,18 @@ export function FillOptions() {
 							}}
 							className="ds-segmented-btn h-6 px-2 text-[11px]"
 						>
-							Pattern
+							{tr('Pattern')}
 						</button>
 						<button
 							type="button"
 							aria-pressed={livePaintActive}
-							title="Live Paint Bucket · Fill enclosed regions between intersecting open/closed vector strokes"
+							title={tr(
+								'Live Paint Bucket · Fill enclosed regions between intersecting open/closed vector strokes'
+							)}
 							onClick={() => setLivePaintActive(!livePaintActive)}
 							className="ds-segmented-btn h-6 px-2 text-[11px]"
 						>
-							Live Paint
+							{tr('Live Paint')}
 						</button>
 					</div>
 
@@ -653,8 +705,8 @@ export function FillOptions() {
 						<>
 							<input
 								type="color"
-								aria-label="Live Paint fill color"
-								title="Live Paint region fill color"
+								aria-label={tr('Live Paint fill color')}
+								title={tr('Live Paint region fill color')}
 								value={brushColor}
 								onChange={(e) => setBrush({ color: e.target.value })}
 								className="h-5 w-6 cursor-pointer rounded border-0 bg-transparent"
@@ -680,8 +732,8 @@ export function FillOptions() {
 							{fillBucketSource === 'color' ? (
 								<input
 									type="color"
-									aria-label="Bucket fill color"
-									title="Fill color (shared with foreground brush color)"
+									aria-label={tr('Bucket fill color')}
+									title={tr('Fill color (shared with foreground brush color)')}
 									value={brushColor}
 									onChange={(e) => setBrush({ color: e.target.value })}
 									className="h-5 w-6 cursor-pointer rounded border-0 bg-transparent"
@@ -751,7 +803,7 @@ export function FillOptions() {
 									checked={fillBucketContiguous}
 									onChange={(e) => setFillOptions({ contiguous: e.target.checked })}
 								/>
-								<span className="text-ink-muted">Contiguous</span>
+								<span className="text-ink-muted">{tr('Contiguous')}</span>
 							</label>
 						</>
 					)}

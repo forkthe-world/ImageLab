@@ -5,6 +5,7 @@
 
 import { Box, Check, ChevronRight } from 'lucide-react'
 import type { SmartEditFrame } from '../../../lib/types'
+import { useTr } from '../../../lib/i18n'
 
 interface SmartBreadcrumbBarProps {
 	rootDocName: string
@@ -19,12 +20,13 @@ export function SmartBreadcrumbBar({
 	onExitToDepth,
 	onDone
 }: SmartBreadcrumbBarProps) {
+	const tr = useTr()
 	if (stack.length === 0) return null
 
 	return (
 		<nav
-			aria-label="Smart Container isolation"
-			className="floating-panel border-border-strong bg-panel/95 absolute top-7 left-1/2 z-30 flex max-w-[calc(100%-3rem)] -translate-x-1/2 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] shadow-lg backdrop-blur-sm select-none"
+			aria-label={tr('Smart Container isolation')}
+			className="ds-glass-hud absolute top-7 left-1/2 z-30 flex max-w-[calc(100%-3rem)] -translate-x-1/2 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] select-none"
 		>
 			<Box className="text-accent h-3.5 w-3.5 shrink-0" aria-hidden="true" />
 
@@ -65,11 +67,11 @@ export function SmartBreadcrumbBar({
 			<button
 				type="button"
 				onClick={onDone}
-				title="Save Smart Container edits & update all linked instances"
+				title={tr('Save Smart Container edits & update all linked instances')}
 				className="bg-accent text-accent-ink inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-medium transition hover:brightness-110"
 			>
 				<Check className="h-3 w-3" aria-hidden="true" />
-				<span>Done</span>
+				<span>{tr('Done')}</span>
 			</button>
 		</nav>
 	)

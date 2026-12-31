@@ -273,6 +273,14 @@ uniform vec2 uShadowTint;
 uniform vec2 uMidtoneTint;
 uniform vec2 uHighlightTint;
 uniform int uHasCurveLut;
+// Extended Adjustment Layer uniforms (Levels, Vibrance, B&W, Photo Filter, Gradient Map, Invert/Threshold/Posterize)
+uniform vec4 uAdjLevelsVib; // x=black, y=gamma, z=white, w=vibrance
+uniform vec4 uAdjStylize;   // x=invert(0/1), y=threshold(0..1), z=posterize(0/2..24), w=bwEnabled(0/1)
+uniform vec4 uAdjPhotoBw;   // x=photoFilterDensity, y=bwFilterRad, z=gradientMapEnabled(0/1), w=0
+uniform vec3 uAdjPhotoColor;
+uniform vec3 uAdjGradShadow;
+uniform vec3 uAdjGradMid;
+uniform vec3 uAdjGradHigh;
 
 // 2.5D parallax
 uniform float uParallaxEnabled;
@@ -841,6 +849,72 @@ vec3 adjustColor(vec3 col, vec2 uv) {
 		col.b = texture(uCurveLutTex, vec2(c01.b * lutScale + lutBias, 0.5)).b;
 	}
 
+	col = clamp(col, 0.0, 1.0);
+
+	// Levels (black point, white point, midtone gamma)
+	if (uAdjLevelsVib.x > 0.0005 || uAdjLevelsVib.z < 0.9995 || abs(uAdjLevelsVib.y - 1.0) > 0.0005) {
+		float lvB = clamp(uAdjLevelsVib.x, 0.0, 0.95);
+		float lvW = max(lvB + 0.01, clamp(uAdjLevelsVib.z, 0.05, 1.0));
+		float invG = 1.0 / max(0.2, min(3.0, uAdjLevelsVib.y));
+		col = pow(clamp((col - vec3(lvB)) / (lvW - lvB), 0.0, 1.0), vec3(invG));
+	}
+
+	// Vibrance (skin-safe smart saturation)
+	if (abs(uAdjLevelsVib.w) > 0.0005) {
+		float mx = max(col.r, max(col.g, col.b));
+		float mn = min(col.r, min(col.g, col.b));
+		float satNow = mx - mn;
+		float vLum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+		float skinGuard = max(0.0, 1.0 - max(0.0, col.r - max(col.g, col.b)) * 1.4);
+		float amt = uAdjLevelsVib.w * (1.0 - satNow) * (0.65 + 0.35 * skinGuard);
+		col = clamp(mix(vec3(vLum), col, 1.0 + amt), 0.0, 1.0);
+	}
+
+	// Photo Filter (luminosity-preserving optical lens gel)
+	if (uAdjPhotoBw.x > 0.0005) {
+		float pfD = clamp(uAdjPhotoBw.x, 0.0, 1.0);
+		float origL = dot(col, vec3(0.2126, 0.7152, 0.0722));
+		vec3 tinted = col * (vec3(1.0 - pfD) + uAdjPhotoColor * (pfD * 1.35));
+		float newL = max(0.0001, dot(tinted, vec3(0.2126, 0.7152, 0.0722)));
+		float gain = 1.0 + (origL / newL - 1.0) * 0.75;
+		col = clamp(tinted * gain, 0.0, 1.0);
+	}
+
+	// Black & White optical filter mix
+	if (uAdjStylize.w > 0.5) {
+		float rad = uAdjPhotoBw.y;
+		float wR = max(0.05, 0.34 + 0.30 * cos(rad));
+		float wG = max(0.05, 0.50 + 0.30 * cos(rad - 2.0944));
+		float wB = max(0.05, 0.16 + 0.24 * cos(rad - 4.1888));
+		float mono = clamp((wR * col.r + wG * col.g + wB * col.b) / (wR + wG + wB), 0.0, 1.0);
+		col = vec3(mono);
+	}
+
+	// Gradient Map (3-stop shadow -> mid -> highlight ramp)
+	if (uAdjPhotoBw.z > 0.5) {
+		float gL = clamp(dot(col, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+		col = gL < 0.5
+			? mix(uAdjGradShadow, uAdjGradMid, gL * 2.0)
+			: mix(uAdjGradMid, uAdjGradHigh, (gL - 0.5) * 2.0);
+	}
+
+	// Posterize
+	if (uAdjStylize.z >= 1.5) {
+		float steps = max(2.0, min(24.0, floor(uAdjStylize.z + 0.5))) - 1.0;
+		col = floor(col * steps + 0.5) / steps;
+	}
+
+	// Threshold
+	if (uAdjStylize.y > 0.005) {
+		float tL = dot(col, vec3(0.2126, 0.7152, 0.0722));
+		col = vec3(step(uAdjStylize.y, tL));
+	}
+
+	// Invert
+	if (uAdjStylize.x > 0.5) {
+		col = vec3(1.0) - col;
+	}
+
 	if (uVignette > 0.001) {
 		float d = length(uv - 0.5) * 1.4142;
 		col *= 1.0 - smoothstep(0.35, 1.1, d) * uVignette;
@@ -1380,23 +1454,56 @@ void main() {
 
 		vec3 litSrgb = linearToSrgb(applyToneMap(colorAccum, uToneMapper));
 		rgb = mix(rgb, litSrgb, clamp(uLayerRelightIntensity, 0.0, 1.0));
-	} else if (uHasImpastoSheen == 1 && uHasNormal == 1) {
-		// Persistent flat-mode tactile oil impasto volume from baked Scharr normal + cavity AO
-		// (matches IMPASTO_FLAT_SHEEN_FRAG while keeping srcDataUrl pixels clean across strokes).
-		vec4 nSamp = texture(uNormalTex, layerUv);
-		vec3 rawN = normalize(nSamp.rgb * 2.0 - 1.0);
-		vec3 n = normalize(vec3(uNormalRotMat * rawN.xy, rawN.z));
-		float relief = smoothstep(0.015, 0.14, length(n.xy));
-		if (relief > 0.001) {
-			vec3 L = normalize(vec3(-0.55, -0.62, 0.56));
-			vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
-			float gloss = 0.42;
-			// Zero-bias diffuse centered at L.z so impasto retains the exact value/saturation of flat paint
-			float diff = (dot(n, L) - L.z) * 0.26;
-			float spec = pow(max(0.0, dot(n, H)), mix(20.0, 64.0, gloss)) * (0.035 + 0.095 * gloss);
-			float ao = mix(1.0, clamp(nSamp.a, 0.55, 1.0), 0.58);
-			vec3 specCol = mix(vec3(1.0), rgb, 0.28);
-			rgb = clamp(rgb * (1.0 + diff * relief) * ao + specCol * (spec * relief), 0.0, 1.0);
+	} else {
+		if (uHasImpastoSheen == 1 && uHasNormal == 1) {
+			// Persistent flat-mode tactile oil impasto volume from baked Scharr normal + cavity AO
+			// (matches IMPASTO_FLAT_SHEEN_FRAG while keeping srcDataUrl pixels clean across strokes).
+			vec4 nSamp = texture(uNormalTex, layerUv);
+			vec3 rawN = normalize(nSamp.rgb * 2.0 - 1.0);
+			vec3 n = normalize(vec3(uNormalRotMat * rawN.xy, rawN.z));
+			float relief = smoothstep(0.015, 0.14, length(n.xy));
+			if (relief > 0.001) {
+				vec3 L = normalize(vec3(-0.55, -0.62, 0.56));
+				vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
+				float gloss = 0.42;
+				// Zero-bias diffuse centered at L.z so impasto retains the exact value/saturation of flat paint
+				float diff = (dot(n, L) - L.z) * 0.22;
+				float spec = pow(max(0.0, dot(n, H)), mix(22.0, 56.0, gloss)) * (0.03 + 0.075 * gloss);
+				float ao = mix(1.0, clamp(nSamp.a, 0.76, 1.0), 0.34);
+				vec3 specCol = mix(vec3(1.0), rgb, 0.32);
+				rgb = clamp(rgb * (1.0 + diff * relief) * ao + specCol * (spec * relief), 0.0, 1.0);
+			}
+		}
+
+		// Receive projected 2.5D cast shadows even on flat/unmapped receiver layers (e.g. plaster wall backdrop)
+		if (uHasShadowMap == 1 && uShadowStrength > 0.001 && uLightCount > 0) {
+			vec2 shadowUv = clamp(vec2(artUv.x, 1.0 - artUv.y), vec2(0.0), vec2(1.0));
+			vec4 sh0 = texture(uShadowTex0, shadowUv);
+			vec4 sh1 = texture(uShadowTex1, shadowUv);
+			float occAcc = 0.0;
+			float wAcc = 0.0;
+			for (int i = 0; i < 6; i++) {
+				if (i >= uLightCount) break;
+				if (uLightLayerMask[i] < 0.5) continue;
+				float wL = max(0.0, uLightColorInt[i].w);
+				if (wL <= 0.001) continue;
+				float occ = 0.0;
+				if (i == 0) occ = sh0.r;
+				else if (i == 1) occ = sh0.g;
+				else if (i == 2) occ = sh0.b;
+				else if (i == 3) occ = sh0.a;
+				else if (i == 4) occ = sh1.r;
+				else occ = sh1.g;
+				occAcc += clamp(occ, 0.0, 1.0) * wL;
+				wAcc += wL;
+			}
+			if (wAcc > 0.001) {
+				float occNorm = clamp(occAcc / wAcc, 0.0, 1.0);
+				float darken = occNorm * clamp(uShadowStrength, 0.0, 1.0) * clamp(uLayerRelightIntensity, 0.0, 1.0);
+				vec3 linRgb = srgbToLinear(rgb);
+				vec3 shadowTint = mix(vec3(1.0), srgbToLinear(uAmbientColor) * 0.22, darken * 0.85);
+				rgb = linearToSrgb(linRgb * mix(vec3(1.0), shadowTint, darken));
+			}
 		}
 	}
 
@@ -1609,6 +1716,7 @@ void main() {
 
 export const POST_FRAG = `#version 300 es
 precision highp float;
+precision highp sampler3D;
 
 in vec2 vFboUv;
 in vec2 vTopUv;
@@ -1658,6 +1766,12 @@ uniform float uPaperEmboss;
 uniform float uBloom;
 uniform int uOutputPremult;
 uniform int uShowZebras;
+uniform vec2 uSpotViz;
+
+// Print CMYK Soft-Proof 17^3 3D LUT (0=off, 1=soft-proof, 2=gamut-warning, 3=tac-heatmap)
+uniform sampler3D uCmykLut;
+uniform int uCmykMode;
+uniform float uTacLimitPct;
 
 // 16-tap Vogel disk offsets
 const vec2 VOGEL[16] = vec2[16](
@@ -1826,6 +1940,42 @@ void main() {
 	float triDither = (n1 + n2 - 1.0) * (0.5 / 255.0);
 	base.rgb = clamp(base.rgb + vec3(triDither) * base.a, 0.0, 1.0);
 
+	// Calibrated 17^3 3D LUT Print CMYK Soft-Proof, Gamut Warning & TAC Ink Heatmap (screen preview only)
+	if (uCmykMode > 0 && uOutputPremult == 1 && base.a > 0.01) {
+		vec3 srgb = clamp(base.rgb, 0.0, 1.0);
+		vec3 lutCoord = srgb * (16.0 / 17.0) + vec3(0.5 / 17.0);
+		vec4 lutSample = texture(uCmykLut, lutCoord);
+		if (uCmykMode == 1) {
+			base.rgb = lutSample.rgb;
+		} else if (uCmykMode == 2) {
+			float srgbChroma = max(srgb.r, max(srgb.g, srgb.b)) - min(srgb.r, min(srgb.g, srgb.b));
+			float delta = length(srgb - lutSample.rgb);
+			if (srgbChroma > 0.18 && delta > 0.145) {
+				// Zero-Purple Atelier Amber & Deep Teal diagonal out-of-gamut hatch
+				float stripe = mod(floor((gl_FragCoord.x + gl_FragCoord.y) / 6.0), 2.0);
+				vec3 hatchCol = mix(vec3(0.851, 0.608, 0.322), vec3(0.184, 0.424, 0.412), stripe);
+				float weight = clamp(0.45 + (delta - 0.145) * 1.4, 0.45, 0.88);
+				base.rgb = mix(lutSample.rgb, hatchCol, weight);
+			} else {
+				base.rgb = lutSample.rgb;
+			}
+		} else if (uCmykMode == 3) {
+			float tacPct = lutSample.a * 400.0;
+			float luma = dot(lutSample.rgb, vec3(0.2126, 0.7152, 0.0722));
+			vec3 muted = mix(vec3(luma), lutSample.rgb, 0.32);
+			if (tacPct > uTacLimitPct) {
+				float over = clamp((tacPct - uTacLimitPct) / 65.0, 0.0, 1.0);
+				vec3 heat = mix(vec3(0.90, 0.61, 0.20), vec3(0.85, 0.22, 0.16), over);
+				base.rgb = mix(muted, heat, 0.78 + over * 0.18);
+			} else if (tacPct > uTacLimitPct - 25.0) {
+				float nearW = clamp((tacPct - (uTacLimitPct - 25.0)) / 25.0, 0.0, 1.0);
+				base.rgb = mix(muted, vec3(0.85, 0.68, 0.34), nearW * 0.35);
+			} else {
+				base.rgb = muted;
+			}
+		}
+	}
+
 	// Highlight & Shadow Clipping Zebras (screen preview only, excluded from straight-alpha exports)
 	if (uShowZebras == 1 && uOutputPremult == 1 && base.a > 0.1) {
 		float peak = max(base.r, max(base.g, base.b));
@@ -1836,6 +1986,28 @@ void main() {
 			float stripe = mod(floor((gl_FragCoord.x - gl_FragCoord.y) / 5.0), 2.0);
 			base.rgb = mix(vec3(0.77, 0.41, 0.12), vec3(0.12, 0.10, 0.09), stripe);
 		}
+	}
+
+	// 120fps Live GPU Visualize Spots Dust & Blemish Map (screen preview only)
+	if (uSpotViz.x > 0.5 && uOutputPremult == 1 && base.a > 0.05) {
+		vec2 texel = 1.0 / max(uResolution, vec2(1.0));
+		vec3 lw = vec3(0.2126, 0.7152, 0.0722);
+		float lC = dot(texture(uColorTex, vFboUv).rgb, lw);
+		float lL = dot(texture(uColorTex, clamp(vFboUv + vec2(-1.25, 0.0) * texel, 0.0, 1.0)).rgb, lw);
+		float lR = dot(texture(uColorTex, clamp(vFboUv + vec2(1.25, 0.0) * texel, 0.0, 1.0)).rgb, lw);
+		float lT = dot(texture(uColorTex, clamp(vFboUv + vec2(0.0, -1.25) * texel, 0.0, 1.0)).rgb, lw);
+		float lB = dot(texture(uColorTex, clamp(vFboUv + vec2(0.0, 1.25) * texel, 0.0, 1.0)).rgb, lw);
+		float lTL = dot(texture(uColorTex, clamp(vFboUv + vec2(-2.6, -2.6) * texel, 0.0, 1.0)).rgb, lw);
+		float lTR = dot(texture(uColorTex, clamp(vFboUv + vec2(2.6, -2.6) * texel, 0.0, 1.0)).rgb, lw);
+		float lBL = dot(texture(uColorTex, clamp(vFboUv + vec2(-2.6, 2.6) * texel, 0.0, 1.0)).rgb, lw);
+		float lBR = dot(texture(uColorTex, clamp(vFboUv + vec2(2.6, 2.6) * texel, 0.0, 1.0)).rgb, lw);
+		float avg1 = (lL + lR + lT + lB) * 0.25;
+		float avg2 = (lTL + lTR + lBL + lBR) * 0.25;
+		float maxJump = max(max(abs(lC - lL), abs(lC - lR)), max(abs(lC - lT), abs(lC - lB)));
+		float edgeMag = abs(lC - avg1) * 1.45 + abs(lC - avg2) * 1.15 + maxJump * 0.55;
+		float thresh = mix(0.015, 0.24, clamp(uSpotViz.y, 0.0, 1.0));
+		float speck = smoothstep(thresh * 0.45, thresh * 1.4, edgeMag);
+		base.rgb = mix(vec3(0.04, 0.035, 0.032), vec3(0.985, 0.968, 0.942), speck);
 	}
 
 	if (uOutputPremult == 1) {
@@ -1864,7 +2036,12 @@ uniform vec3 uBgColor;
 uniform int uWrapMode;
 uniform int uPixelArtMode;
 uniform int uArtboardCount;
-uniform vec4 uArtboards[16];
+uniform int uUseArtboardRects;
+uniform vec4 uArtboards[32];
+uniform int uFacingSpineCount;
+uniform vec4 uFacingSpines[16];
+uniform int uPrintPreviewMode;
+uniform float uBleedPadPx;
 
 vec2 erfApprox(vec2 x) {
 	vec2 s = sign(x);
@@ -1923,9 +2100,10 @@ void main() {
 	vec3 checkCol = mix(vec3(0.84, 0.84, 0.84), vec3(0.94, 0.94, 0.94), checker);
 	vec3 artBg = uHasBgColor > 0.5 ? uBgColor : checkCol;
 
-	if (uArtboardCount > 1) {
+	if (uArtboardCount > 1 || uUseArtboardRects == 1) {
 		bool insideAny = false;
-		for (int idx = 0; idx < 16; idx++) {
+		bool insideBleed = false;
+		for (int idx = 0; idx < 32; idx++) {
 			if (idx >= uArtboardCount) break;
 			vec4 ab = uArtboards[idx];
 			if (
@@ -1937,10 +2115,37 @@ void main() {
 				insideAny = true;
 				break;
 			}
+			if (
+				uPrintPreviewMode == 0 &&
+				uBleedPadPx > 0.5 &&
+				artPx.x >= ab.x - uBleedPadPx &&
+				artPx.y >= ab.y - uBleedPadPx &&
+				artPx.x <= ab.x + ab.z + uBleedPadPx &&
+				artPx.y <= ab.y + ab.w + uBleedPadPx
+			) {
+				insideBleed = true;
+			}
 		}
 		if (insideAny) {
 			vec4 comp = sampleArtboardPx(artPx);
 			vec3 outRgb = comp.rgb + artBg * (1.0 - comp.a);
+			// Tactile editorial gutter crease along shared facing-spread spines
+			if (uFacingSpineCount > 0) {
+				float dprS = max(uDpr, 1.0);
+				float cssZoomS = uZoom / dprS;
+				for (int sIdx = 0; sIdx < 16; sIdx++) {
+					if (sIdx >= uFacingSpineCount) break;
+					vec4 sp = uFacingSpines[sIdx];
+					if (artPx.y >= sp.y && artPx.y <= sp.z) {
+						float distCss = abs(artPx.x - sp.x) * cssZoomS;
+						if (distCss < 16.0) {
+							float crease = exp(-distCss * 0.28) * 0.065;
+							float line = (1.0 - smoothstep(0.0, 1.1, distCss)) * 0.09;
+							outRgb = mix(outRgb, vec3(0.08, 0.06, 0.04), clamp(crease + line, 0.0, 0.16));
+						}
+					}
+				}
+			}
 			fragColor = vec4(outRgb, 1.0);
 			return;
 		}
@@ -1951,7 +2156,7 @@ void main() {
 		float maxShadow = 0.0;
 		float maxHairline = 0.0;
 		vec2 pCss = artPx * cssZoom;
-		for (int idx = 0; idx < 16; idx++) {
+		for (int idx = 0; idx < 32; idx++) {
 			if (idx >= uArtboardCount) break;
 			vec4 ab = uArtboards[idx];
 			vec2 lo = ab.xy * cssZoom;
@@ -1973,6 +2178,14 @@ void main() {
 		}
 		vec3 shadowTint = isLightWell ? vec3(0.14, 0.11, 0.09) : vec3(0.02, 0.015, 0.01);
 		vec3 col = mix(uWorkspaceBg, shadowTint, maxShadow);
+		// In normal edit mode, softly reveal live bleed artwork extending past trim inside the bleed apron
+		if (insideBleed) {
+			vec4 bleedComp = sampleArtboardPx(artPx);
+			if (bleedComp.a > 0.004) {
+				vec3 bleedRgb = bleedComp.rgb / max(bleedComp.a, 0.004);
+				col = mix(col, bleedRgb, clamp(bleedComp.a * 0.55, 0.0, 0.55));
+			}
+		}
 		vec3 frameTint = isLightWell ? vec3(0.16, 0.12, 0.09) : vec3(0.94, 0.90, 0.86);
 		col = mix(col, frameTint, maxHairline * (isLightWell ? 0.13 : 0.08));
 		fragColor = vec4(col, 1.0);

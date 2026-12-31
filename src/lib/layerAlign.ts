@@ -2,6 +2,7 @@
 // ---------------------------------------
 // Description: Pure geometric alignment (artboard or multi-selection bounds) and uniform gap distribution.
 
+import { getLayerContentArtboardAabb } from './contentBounds'
 import type { Layer } from './types'
 
 export type AlignOp = 'left' | 'center-h' | 'right' | 'top' | 'center-v' | 'bottom'
@@ -15,6 +16,15 @@ export interface LayerBounds {
 }
 
 export function getLayerVisualBounds(layer: Layer): LayerBounds {
+	const aabb = getLayerContentArtboardAabb(layer)
+	if (aabb) {
+		return {
+			x: aabb.x,
+			y: aabb.y,
+			w: aabb.width,
+			h: aabb.height
+		}
+	}
 	return {
 		x: layer.x,
 		y: layer.y,
@@ -64,22 +74,22 @@ export function computeAlignedLayerPatches(
 
 		switch (op) {
 			case 'left':
-				nextX = Math.round(refMinX)
+				nextX = Math.round(layer.x + (refMinX - b.x))
 				break
 			case 'center-h':
-				nextX = Math.round(refMidX - b.w * 0.5)
+				nextX = Math.round(layer.x + (refMidX - b.w * 0.5 - b.x))
 				break
 			case 'right':
-				nextX = Math.round(refMaxX - b.w)
+				nextX = Math.round(layer.x + (refMaxX - b.w - b.x))
 				break
 			case 'top':
-				nextY = Math.round(refMinY)
+				nextY = Math.round(layer.y + (refMinY - b.y))
 				break
 			case 'center-v':
-				nextY = Math.round(refMidY - b.h * 0.5)
+				nextY = Math.round(layer.y + (refMidY - b.h * 0.5 - b.y))
 				break
 			case 'bottom':
-				nextY = Math.round(refMaxY - b.h)
+				nextY = Math.round(layer.y + (refMaxY - b.h - b.y))
 				break
 		}
 
@@ -127,11 +137,13 @@ export function computeDistributedLayerPatches(
 
 	for (let i = 1; i < items.length - 1; i++) {
 		const it = items[i]
-		const nextPos = Math.round(cursor)
-		if (axis === 'h' && nextPos !== it.layer.x) {
-			patches[it.layer.id] = { x: nextPos }
-		} else if (axis === 'v' && nextPos !== it.layer.y) {
-			patches[it.layer.id] = { y: nextPos }
+		const delta = cursor - it.start
+		if (axis === 'h') {
+			const nextPos = Math.round(it.layer.x + delta)
+			if (nextPos !== it.layer.x) patches[it.layer.id] = { x: nextPos }
+		} else {
+			const nextPos = Math.round(it.layer.y + delta)
+			if (nextPos !== it.layer.y) patches[it.layer.id] = { y: nextPos }
 		}
 		cursor += it.size + gap
 	}

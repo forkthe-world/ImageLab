@@ -64,11 +64,12 @@ export const VILLAGE_HOUSES: VillageHouseSpec[] = [
 		y: 10.2 * TILE_SIZE,
 		doorOffsetX: 28,
 		doorOffsetY: 64,
-		chimneyOffsetX: 22,
-		chimneyOffsetY: 9,
+		chimneyOffsetX: 29,
+		chimneyOffsetY: 11,
 		glowWindows: [
-			{ x: 36, y: 48, w: 14, h: 8 },
-			{ x: 83, y: 69, w: 12, h: 7 }
+			{ x: 26, y: 65, w: 8, h: 7 },
+			{ x: 63, y: 65, w: 8, h: 7 },
+			{ x: 91, y: 58, w: 8, h: 8 }
 		],
 		smokePhase: 0
 	},
@@ -79,9 +80,13 @@ export const VILLAGE_HOUSES: VillageHouseSpec[] = [
 		y: 10.2 * TILE_SIZE,
 		doorOffsetX: 28,
 		doorOffsetY: 64,
-		chimneyOffsetX: 22,
-		chimneyOffsetY: 9,
-		glowWindows: [{ x: 36, y: 47, w: 14, h: 8 }],
+		chimneyOffsetX: 21,
+		chimneyOffsetY: 12,
+		glowWindows: [
+			{ x: 37, y: 41, w: 8, h: 6 },
+			{ x: 21, y: 68, w: 6, h: 6 },
+			{ x: 55, y: 68, w: 6, h: 6 }
+		],
 		smokePhase: 2.3
 	},
 	{
@@ -91,9 +96,13 @@ export const VILLAGE_HOUSES: VillageHouseSpec[] = [
 		y: 24.6 * TILE_SIZE,
 		doorOffsetX: 28,
 		doorOffsetY: 64,
-		chimneyOffsetX: 22,
-		chimneyOffsetY: 9,
-		glowWindows: [{ x: 36, y: 47, w: 14, h: 8 }],
+		chimneyOffsetX: 21,
+		chimneyOffsetY: 12,
+		glowWindows: [
+			{ x: 37, y: 41, w: 8, h: 6 },
+			{ x: 21, y: 68, w: 6, h: 6 },
+			{ x: 55, y: 68, w: 6, h: 6 }
+		],
 		smokePhase: 4.1
 	},
 	{
@@ -103,9 +112,12 @@ export const VILLAGE_HOUSES: VillageHouseSpec[] = [
 		y: 25.0 * TILE_SIZE,
 		doorOffsetX: 26,
 		doorOffsetY: 53,
-		chimneyOffsetX: 25,
-		chimneyOffsetY: 1,
-		glowWindows: [{ x: 35, y: 42, w: 11, h: 10 }],
+		chimneyOffsetX: 14,
+		chimneyOffsetY: 12,
+		glowWindows: [
+			{ x: 15, y: 52, w: 8, h: 7 },
+			{ x: 58, y: 52, w: 8, h: 7 }
+		],
 		smokePhase: 5.7
 	}
 ]

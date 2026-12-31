@@ -48,6 +48,12 @@ export function computeViewportCursorStyle({
 	if (drag?.kind === 'guide') {
 		return drag.axis === 'x' ? 'col-resize' : 'row-resize'
 	}
+	if (drag?.kind === 'table-divider') {
+		return drag.axis === 'col' ? 'col-resize' : 'row-resize'
+	}
+	if (d.hoverTableDivider) {
+		return d.hoverTableDivider.axis === 'col' ? 'col-resize' : 'row-resize'
+	}
 	if (d.hoverGuideAxis) {
 		return d.hoverGuideAxis === 'x' ? 'col-resize' : 'row-resize'
 	}
@@ -79,6 +85,7 @@ export function computeViewportCursorStyle({
 		(st.activeTool === 'paint' ||
 			st.activeTool === 'pixel-pencil' ||
 			st.activeTool === 'heal' ||
+			st.activeTool === 'clone' ||
 			st.activeTool === 'shape' ||
 			st.activeTool === 'fill')
 	) {
@@ -88,6 +95,7 @@ export function computeViewportCursorStyle({
 		st.activeTool === 'paint' ||
 		st.activeTool === 'eraser' ||
 		st.activeTool === 'heal' ||
+		st.activeTool === 'clone' ||
 		st.activeTool === 'tone-brush' ||
 		st.activeTool === 'symbol-sprayer' ||
 		(isSelectionToolId(st.activeTool) && st.marqueeShape === 'smart-brush')

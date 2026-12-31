@@ -28,7 +28,7 @@
 			}
 		],
 		"security": {
-			"csp": "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self' https://openrouter.ai https://generativelanguage.googleapis.com https://huggingface.co https://*.hf.co https://cdn-lfs.huggingface.co https://cdn-lfs-us-1.huggingface.co https://cdn-lfs-eu-1.huggingface.co https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'"
+			"csp": "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost data: blob: https://openrouter.ai https://generativelanguage.googleapis.com https://huggingface.co https://*.hf.co https://cdn-lfs.huggingface.co https://cdn-lfs-us-1.huggingface.co https://cdn-lfs-eu-1.huggingface.co; object-src 'none'; base-uri 'self'"
 		}
 	},
 	"bundle": {
@@ -50,6 +50,26 @@
 				"installerHooks": "./windows/file-icons.nsh"
 			}
 		},
+		"macOS": {
+			"minimumSystemVersion": "14.0",
+			"infoPlist": "./macos/Info.plist"
+		},
+		"linux": {
+			"deb": {
+				"section": "graphics",
+				"files": {
+					"/usr/share/mime/packages/imagelab.xml": "linux/imagelab-mime.xml"
+				}
+			},
+			"rpm": {
+				"files": {
+					"/usr/share/mime/packages/imagelab.xml": "linux/imagelab-mime.xml"
+				}
+			},
+			"appimage": {
+				"bundleMediaFramework": false
+			}
+		},
 		"fileAssociations": [
 			{
 				"ext": ["ilb", "imagelab"],
@@ -64,6 +84,27 @@
 				"description": "Layered Adobe Photoshop document",
 				"mimeType": "image/vnd.adobe.photoshop",
 				"role": "Editor"
+			},
+			{
+				"ext": ["pdf"],
+				"name": "PDF Document",
+				"description": "Portable Document Format",
+				"mimeType": "application/pdf",
+				"role": "Viewer"
+			},
+			{
+				"ext": ["ai"],
+				"name": "Adobe Illustrator Artwork",
+				"description": "Vector artwork document",
+				"mimeType": "application/postscript",
+				"role": "Viewer"
+			},
+			{
+				"ext": ["idml", "indd"],
+				"name": "Adobe InDesign Document",
+				"description": "Editorial page layout document",
+				"mimeType": "application/vnd.adobe.indesign-idml-package",
+				"role": "Viewer"
 			}
 		]
 	}

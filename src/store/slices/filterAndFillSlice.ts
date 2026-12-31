@@ -1,3 +1,4 @@
+import { updateCachedContentBoundsFromCanvas } from '../../lib/contentBounds'
 import { DEFAULT_ADJUSTMENTS } from '../../lib/demoProjects'
 import {
 	createLayerFilterNode,
@@ -20,6 +21,7 @@ import {
 import { makeId } from '../../lib/id'
 import { nextNumberedLayerName } from '../../lib/layerNaming'
 import { buildStarterProceduralSwatches } from '../../lib/patternLibrary'
+import { expandRasterLayerForPainting } from '../../lib/rasterBounds'
 import { rasterizeSelectionToAlpha } from '../../lib/selectionMask'
 import type { Layer } from '../../lib/types'
 import { getActiveDocument, pushDocHistory, updateActiveDoc } from '../studioHelpers'
@@ -317,8 +319,19 @@ export const createFilterAndFillSlice: StudioSliceCreator<FilterAndFillSlice> = 
 			return
 		}
 
-		const target =
-			selLayer && selLayer.kind === 'raster' && !selLayer.gradientSpec ? selLayer : null
+		let target = selLayer && selLayer.kind === 'raster' && !selLayer.gradientSpec ? selLayer : null
+		let expandedPatch: Partial<Layer> | null = null
+		if (target && !target.frameSpec) {
+			const expanded = await expandRasterLayerForPainting(target, doc.width, doc.height, {
+				ax,
+				ay,
+				marginPx: 8
+			})
+			if (expanded) {
+				expandedPatch = expanded.patch
+				target = { ...target, ...expanded.patch }
+			}
+		}
 		const bw = target ? target.width : doc.width
 		const bh = target ? target.height : doc.height
 		const bx = target ? target.x : 0
@@ -414,17 +427,21 @@ export const createFilterAndFillSlice: StudioSliceCreator<FilterAndFillSlice> = 
 		const outUrl = canvas.toDataURL('image/png')
 
 		if (target) {
+			updateCachedContentBoundsFromCanvas(target.id, outUrl, canvas, bw, bh)
+			const targetId = target.id
+			const patch: Partial<Layer> = { ...(expandedPatch ?? {}), srcDataUrl: outUrl }
 			set((s) =>
 				updateActiveDoc(s, (d) => {
 					const nextDoc = {
 						...d,
-						layers: d.layers.map((l) => (l.id === target.id ? { ...l, srcDataUrl: outUrl } : l))
+						layers: d.layers.map((l) => (l.id === targetId ? { ...l, ...patch } : l))
 					}
 					return pushDocHistory(nextDoc, 'Paint Bucket Fill', 'layer')
 				})
 			)
 		} else {
 			const id = makeId('layer')
+			updateCachedContentBoundsFromCanvas(id, outUrl, canvas, bw, bh)
 			set((s) => ({
 				...updateActiveDoc(s, (d) => {
 					const layer: Layer = {

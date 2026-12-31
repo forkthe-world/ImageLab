@@ -17,9 +17,11 @@ import {
 	Sparkles,
 	Ungroup
 } from 'lucide-react'
-import { useT } from '../../../lib/i18n'
+import { useT, useTr } from '../../../lib/i18n'
 import { normalizeSelectedIds } from '../../../lib/layerSelection'
+import { getPdfSourceEntry } from '../../../lib/pdfSourceCache'
 import {
+	collectVectorSceneLeafTargets,
 	findVectorNodeById,
 	getPrimaryVectorNodeColor,
 	isVectorCapableLayer,
@@ -32,6 +34,7 @@ import { VECTOR_BOOLEAN_OPS, VECTOR_PATHFINDER_OPS } from '../toolVariants'
 import { OptionsMorePopover } from './OptionsMorePopover'
 
 export function SelectOptions() {
+	const tr = useTr()
 	const t = useT()
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const rawSelectedIds = useStudioStore((s) => s.selectedLayerIds)
@@ -59,8 +62,15 @@ export function SelectOptions() {
 	const setRecolorDialogOpen = useStudioStore((s) => s.setRecolorDialogOpen)
 	const setImageTracePanelOpen = useStudioStore((s) => s.setImageTracePanelOpen)
 	const setTransformEachDialogOpen = useStudioStore((s) => s.setTransformEachDialogOpen)
+	const pdfRerendering = useStudioStore((s) => s.pdfRerendering)
+	const rerenderPdfPageLayers = useStudioStore((s) => s.rerenderPdfPageLayers)
 
 	const selectedLayer = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId)
+	const selectedPdfSource = selectedLayer?.pdfSource
+	const canRerenderSelectedPdf = Boolean(
+		selectedPdfSource && getPdfSourceEntry(selectedPdfSource.sourceId)
+	)
+	const docPdfPageCount = activeDoc.layers.filter((l) => Boolean(l.pdfSource)).length
 	const selectedIds = normalizeSelectedIds(
 		activeDoc.layers.map((l) => l.id),
 		rawSelectedIds,
@@ -74,11 +84,18 @@ export function SelectOptions() {
 	)
 	const singleNodeTarget =
 		activeVectorTargets.length === 1 && nodeTargets.length === 1 ? nodeTargets[0]! : null
-	const vectorLayerSelectedCount = selectedIds.filter((id) => {
-		const l = activeDoc.layers.find((it) => it.id === id)
-		return Boolean(l && isVectorCapableLayer(l, activeDoc.brandKit))
-	}).length
-	const canPathfinder = activeVectorTargets.length >= 2 || vectorLayerSelectedCount >= 2
+	const vectorSelectedLayers = selectedIds
+		.map((id) => activeDoc.layers.find((it) => it.id === id))
+		.filter((l): l is NonNullable<typeof l> =>
+			Boolean(l && !l.locked && isVectorCapableLayer(l, activeDoc.brandKit))
+		)
+	const vectorLayerSelectedCount = vectorSelectedLayers.length
+	const singleVgrpHasMultipleLeaves =
+		vectorLayerSelectedCount === 1 &&
+		Boolean(vectorSelectedLayers[0]!.vectorScene) &&
+		collectVectorSceneLeafTargets(vectorSelectedLayers[0]!).length >= 2
+	const canPathfinder =
+		activeVectorTargets.length >= 2 || vectorLayerSelectedCount >= 2 || singleVgrpHasMultipleLeaves
 	const selectedLayersList = selectedIds
 		.map((id) => activeDoc.layers.find((it) => it.id === id))
 		.filter((l): l is NonNullable<typeof l> => Boolean(l))
@@ -122,8 +139,8 @@ export function SelectOptions() {
 					</span>
 					<input
 						type="color"
-						aria-label="Vector object fill color"
-						title="Recolor selected vector object fill"
+						aria-label={tr('Vector object fill color')}
+						title={tr('Recolor selected vector object fill')}
 						value={activeNodeSwatch}
 						onChange={(e) => recolorSelectedVectorTargets(e.target.value, 'fill', false)}
 						onBlur={(e) => recolorSelectedVectorTargets(e.target.value, 'fill', true)}
@@ -132,14 +149,14 @@ export function SelectOptions() {
 					{singleNodeTarget && (
 						<button
 							type="button"
-							title="Promote vector object to standalone layer"
+							title={tr('Promote vector object to standalone layer')}
 							onClick={() =>
 								extractVectorNodeToLayer(singleNodeTarget.layerId, singleNodeTarget.nodeId)
 							}
 							className="hover:bg-hover text-ink-muted hover:text-ink flex h-4 items-center gap-0.5 rounded px-1 text-[10px]"
 						>
 							<ArrowUpRight className="h-3 w-3" aria-hidden="true" />
-							<span>Promote</span>
+							<span>{tr('Promote')}</span>
 						</button>
 					)}
 				</div>
@@ -149,7 +166,7 @@ export function SelectOptions() {
 					<button
 						type="button"
 						aria-pressed={shapeBuilderActive}
-						title="Shape Builder (Shift+M) · Drag to merge regions, Alt+Click to erase"
+						title={tr('Shape Builder (Shift+M) · Drag to merge regions, Alt+Click to erase')}
 						onClick={toggleShapeBuilder}
 						className={`flex h-[22px] items-center gap-1 rounded border px-1.5 text-[10.5px] whitespace-nowrap ${
 							shapeBuilderActive
@@ -158,9 +175,13 @@ export function SelectOptions() {
 						}`}
 					>
 						<ToolSubIcon icon="shape-builder" className="h-3.5 w-3.5" />
-						<span>Builder</span>
+						<span>{tr('Builder')}</span>
 					</button>
-					<div className="ds-segmented" role="group" aria-label="Pathfinder boolean operations">
+					<div
+						className="ds-segmented"
+						role="group"
+						aria-label={tr('Pathfinder boolean operations')}
+					>
 						{VECTOR_BOOLEAN_OPS.map((op) => (
 							<button
 								key={op.id}
@@ -176,12 +197,14 @@ export function SelectOptions() {
 					</div>
 					<OptionsMorePopover
 						label="Pathfinder"
-						title="Divide, Trim, Merge, Crop, Outline, Minus Back, Compound Path & Clipping Mask"
+						title={tr(
+							'Divide, Trim, Merge, Crop, Outline, Minus Back, Compound Path & Clipping Mask'
+						)}
 						widthClassName="w-[236px]"
 					>
 						<div className="space-y-2 text-[11px]">
 							<span className="text-ink-faint block text-[9.5px] font-semibold tracking-wide uppercase">
-								Pathfinder
+								{tr('Pathfinder')}
 							</span>
 							<div className="grid grid-cols-2 gap-1">
 								{VECTOR_PATHFINDER_OPS.map((op) => (
@@ -199,24 +222,26 @@ export function SelectOptions() {
 							</div>
 							<div className="border-border-subtle space-y-1 border-t pt-2">
 								<span className="text-ink-faint block text-[9.5px] font-semibold tracking-wide uppercase">
-									Live Compound &amp; Mask
+									{tr('Live Compound & Mask')}
 								</span>
 								<div className="grid grid-cols-2 gap-1">
 									<button
 										type="button"
-										title="Non-destructive live Unite Compound Shape (Alt+Click any Shape Mode)"
+										title={tr(
+											'Non-destructive live Unite Compound Shape (Alt+Click any Shape Mode)'
+										)}
 										onClick={() => applyVectorBoolean('unite', undefined, { compound: true })}
 										className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
 									>
-										Live Unite
+										{tr('Live Unite')}
 									</button>
 									<button
 										type="button"
-										title="Non-destructive live Subtract Compound Shape"
+										title={tr('Non-destructive live Subtract Compound Shape')}
 										onClick={() => applyVectorBoolean('subtract', undefined, { compound: true })}
 										className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
 									>
-										Live Subtract
+										{tr('Live Subtract')}
 									</button>
 								</div>
 								<button
@@ -224,7 +249,7 @@ export function SelectOptions() {
 									onClick={() => makeCompoundPath()}
 									className="border-border-subtle bg-panel hover:bg-hover flex h-6 w-full items-center justify-between rounded border px-2 text-[10.5px]"
 								>
-									<span>Compound Path</span>
+									<span>{tr('Compound Path')}</span>
 									<span className="text-ink-faint font-mono text-[9.5px]">Ctrl+8</span>
 								</button>
 								<button
@@ -232,7 +257,7 @@ export function SelectOptions() {
 									onClick={() => makeVectorClippingMask()}
 									className="border-border-subtle bg-panel hover:bg-hover flex h-6 w-full items-center justify-between rounded border px-2 text-[10.5px]"
 								>
-									<span>Clipping Mask</span>
+									<span>{tr('Clipping Mask')}</span>
 									<span className="text-ink-faint font-mono text-[9.5px]">Ctrl+7</span>
 								</button>
 								<button
@@ -240,7 +265,7 @@ export function SelectOptions() {
 									onClick={() => makeVectorBlend()}
 									className="border-border-subtle bg-panel hover:bg-hover flex h-6 w-full items-center justify-between rounded border px-2 text-[10.5px]"
 								>
-									<span>Make Blend (Steps)</span>
+									<span>{tr('Make Blend (Steps)')}</span>
 									<span className="text-ink-faint font-mono text-[9.5px]">W</span>
 								</button>
 								<button
@@ -248,8 +273,8 @@ export function SelectOptions() {
 									onClick={() => makeVectorIntertwine()}
 									className="border-border-subtle bg-panel hover:bg-hover flex h-6 w-full items-center justify-between rounded border px-2 text-[10.5px]"
 								>
-									<span>Intertwine (Auto-Weave)</span>
-									<span className="text-ink-faint font-mono text-[9.5px]">Weave</span>
+									<span>{tr('Intertwine (Auto-Weave)')}</span>
+									<span className="text-ink-faint font-mono text-[9.5px]">{tr('Weave')}</span>
 								</button>
 								{selectedBlendLayer && selectedSpineCandidate && (
 									<button
@@ -259,7 +284,7 @@ export function SelectOptions() {
 										}
 										className="border-border-subtle bg-accent-soft text-accent flex h-6 w-full items-center justify-between rounded border px-2 text-[10.5px] font-medium"
 									>
-										<span>Replace Blend Spine</span>
+										<span>{tr('Replace Blend Spine')}</span>
 									</button>
 								)}
 								<button
@@ -267,7 +292,7 @@ export function SelectOptions() {
 									onClick={() => setTransformEachDialogOpen(true)}
 									className="border-border-subtle bg-panel hover:bg-hover flex h-6 w-full items-center justify-between rounded border px-2 text-[10.5px]"
 								>
-									<span>Transform Each…</span>
+									<span>{tr('Transform Each…')}</span>
 									<span className="text-ink-faint font-mono text-[9.5px]">Alt+Shift+Ctrl+D</span>
 								</button>
 							</div>
@@ -279,40 +304,40 @@ export function SelectOptions() {
 				<button
 					type="button"
 					onClick={() => expandCompoundShape(selectedLayer.id)}
-					title="Bake live Compound Shape into a permanent editable Bézier path"
+					title={tr('Bake live Compound Shape into a permanent editable Bézier path')}
 					className="bg-accent-soft text-accent flex h-[22px] items-center gap-1 rounded px-2 text-[11px] font-medium whitespace-nowrap"
 				>
 					<Sparkles className="h-3 w-3" aria-hidden="true" />
-					<span>Expand</span>
+					<span>{tr('Expand')}</span>
 				</button>
 			)}
 			{isClippingGroup && selectedLayer && (
 				<button
 					type="button"
 					onClick={() => releaseVectorClippingMask(selectedLayer.id)}
-					title="Release Vector Clipping Mask (Alt+Ctrl+7)"
+					title={tr('Release Vector Clipping Mask (Alt+Ctrl+7)')}
 					className="hover:bg-hover border-border-subtle flex h-[22px] items-center gap-1 rounded border px-2 text-[11px] whitespace-nowrap"
 				>
 					<Ungroup className="h-3 w-3" aria-hidden="true" />
-					<span>Release Clip</span>
+					<span>{tr('Release Clip')}</span>
 				</button>
 			)}
 			{isCompoundPath && selectedLayer && (
 				<button
 					type="button"
 					onClick={() => releaseCompoundPath(selectedLayer.id)}
-					title="Release Compound Path into separate shapes (Alt+Shift+Ctrl+8)"
+					title={tr('Release Compound Path into separate shapes (Alt+Shift+Ctrl+8)')}
 					className="hover:bg-hover border-border-subtle flex h-[22px] items-center gap-1 rounded border px-2 text-[11px] whitespace-nowrap"
 				>
 					<Ungroup className="h-3 w-3" aria-hidden="true" />
-					<span>Release Path</span>
+					<span>{tr('Release Path')}</span>
 				</button>
 			)}
 			{canUngroupVector && (
 				<button
 					type="button"
 					onClick={() => ungroupSelectedTarget()}
-					title="Ungroup Vector Group (Ctrl+Shift+G)"
+					title={tr('Ungroup Vector Group (Ctrl+Shift+G)')}
 					className="hover:bg-hover border-border-subtle flex h-[22px] items-center gap-1 rounded border px-1.5 text-[11px] whitespace-nowrap"
 				>
 					<Ungroup className="h-3 w-3" aria-hidden="true" />
@@ -322,12 +347,12 @@ export function SelectOptions() {
 			{selectedLayer && isVectorCapableLayer(selectedLayer, activeDoc.brandKit) && (
 				<button
 					type="button"
-					title="Recolor Artwork (Harmony Wheel & Brand Kit Palette)"
+					title={tr('Recolor Artwork (Harmony Wheel & Brand Kit Palette)')}
 					onClick={() => setRecolorDialogOpen(true)}
 					className="hover:bg-hover border-border-subtle flex h-[22px] items-center gap-1 rounded border px-1.5 text-[10.5px] whitespace-nowrap"
 				>
 					<ToolSubIcon icon="recolor-artwork" className="h-3.5 w-3.5" />
-					<span>Recolor</span>
+					<span>{tr('Recolor')}</span>
 				</button>
 			)}
 			{selectedLayer &&
@@ -336,14 +361,51 @@ export function SelectOptions() {
 				selectedLayer.kind !== 'text' && (
 					<button
 						type="button"
-						title="Image Trace (Vectorize Raster / Centerline Sketch)"
+						title={tr('Image Trace (Vectorize Raster / Centerline Sketch)')}
 						onClick={() => setImageTracePanelOpen(true)}
 						className="hover:bg-hover border-border-subtle flex h-[22px] items-center gap-1 rounded border px-1.5 text-[10.5px] whitespace-nowrap"
 					>
 						<ToolSubIcon icon="image-trace" className="h-3.5 w-3.5" />
-						<span>Trace…</span>
+						<span>{tr('Trace…')}</span>
 					</button>
 				)}
+			{canRerenderSelectedPdf && selectedPdfSource && (
+				<div
+					role="group"
+					aria-label={tr('PDF page render quality')}
+					className="border-border-subtle bg-well/70 flex h-[22px] items-center gap-1 rounded border px-1 text-[10.5px]"
+				>
+					<span className="text-ink-muted pl-0.5 text-[10px]">PDF</span>
+					<select
+						id="select-pdf-page-dpi"
+						name="selectPdfPageDpi"
+						aria-label={tr('Re-render PDF page DPI')}
+						title={tr('Re-render this PDF page in-place at a different DPI')}
+						disabled={pdfRerendering}
+						value={
+							[72, 150, 300, 600].includes(selectedPdfSource.dpi) ? selectedPdfSource.dpi : 150
+						}
+						onChange={(e) => void rerenderPdfPageLayers('selected', Number(e.target.value))}
+						className="font-mono-num bg-surface border-border-subtle h-4.5 rounded border px-1 text-[10px]"
+					>
+						<option value={72}>{tr('72 DPI')}</option>
+						<option value={150}>{tr('150 DPI')}</option>
+						<option value={300}>{tr('300 DPI')}</option>
+						<option value={600}>{tr('600 DPI')}</option>
+					</select>
+					{docPdfPageCount > 1 && (
+						<button
+							type="button"
+							disabled={pdfRerendering}
+							title={`Apply ${selectedPdfSource.dpi} DPI to all ${docPdfPageCount} PDF pages`}
+							onClick={() => void rerenderPdfPageLayers('all-pages', selectedPdfSource.dpi)}
+							className="hover:bg-hover text-ink-muted hover:text-ink rounded px-1 text-[10px] whitespace-nowrap disabled:opacity-40"
+						>
+							{pdfRerendering ? '…' : tr('All')}
+						</button>
+					)}
+				</div>
+			)}
 			{selectedIds.length > 0 && (
 				<>
 					<div className="ds-segmented">
@@ -454,7 +516,7 @@ export function SelectOptions() {
 				type="button"
 				aria-pressed={snapEnabled}
 				onClick={() => setSnapEnabled(!snapEnabled)}
-				title="Smart Guides & Magnetic Snapping (hold Alt while dragging to bypass)"
+				title={tr('Smart Guides & Magnetic Snapping (hold Alt while dragging to bypass)')}
 				className={`flex h-[22px] items-center gap-1 rounded border px-1.5 text-[11px] whitespace-nowrap ${
 					snapEnabled
 						? 'bg-accent-soft text-accent-ink border-transparent font-medium'

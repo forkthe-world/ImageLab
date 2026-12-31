@@ -8,8 +8,10 @@ import { DOMAIN_PROFILES } from '../../../lib/domainProfiles'
 import { formatShortModelLabel } from '../../../lib/openRouterModels'
 import { formatUsd } from '../../../lib/pricing'
 import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
+import { useTr } from '../../../lib/i18n'
 
 export function BatchGridStage() {
+	const tr = useTr()
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const batchCount = useStudioStore((s) => s.batchCount)
 	const batchSweepMode = useStudioStore((s) => s.batchSweepMode)
@@ -39,7 +41,7 @@ export function BatchGridStage() {
 			{/* Top Contact-Sheet Strip */}
 			<div className="bg-toolbar border-border-subtle flex h-8 shrink-0 items-center justify-between gap-2 border-b px-3 text-[11px]">
 				<div className="flex items-center gap-2">
-					<span className="text-ink-muted font-medium">Batch</span>
+					<span className="text-ink-muted font-medium">{tr('Batch')}</span>
 					<div className="ds-segmented">
 						{([1, 2, 4] as const).map((cnt) => (
 							<button
@@ -61,7 +63,7 @@ export function BatchGridStage() {
 							onClick={() => setBatchOptions({ sweepMode: 'seed' })}
 							className="ds-segmented-btn h-5 px-2 text-[10.5px]"
 						>
-							Seed Sweep
+							{tr('Seed Sweep')}
 						</button>
 						<button
 							type="button"
@@ -69,7 +71,8 @@ export function BatchGridStage() {
 							onClick={() => setBatchOptions({ sweepMode: 'models' })}
 							className="ds-segmented-btn h-5 px-2 text-[10.5px]"
 						>
-							Model Shootout ({pinnedShootoutModels.length})
+							{tr('Model Shootout (')}
+							{pinnedShootoutModels.length})
 						</button>
 					</div>
 
@@ -81,7 +84,7 @@ export function BatchGridStage() {
 								onClick={() => setBatchOptions({ showRaw: false })}
 								className="ds-segmented-btn h-5 px-2 text-[10.5px]"
 							>
-								Pixel Grid
+								{tr('Pixel Grid')}
 							</button>
 							<button
 								type="button"
@@ -89,7 +92,7 @@ export function BatchGridStage() {
 								onClick={() => setBatchOptions({ showRaw: true })}
 								className="ds-segmented-btn h-5 px-2 text-[10.5px]"
 							>
-								Raw HD
+								{tr('Raw HD')}
 							</button>
 						</div>
 					)}
@@ -103,7 +106,10 @@ export function BatchGridStage() {
 							className="border-border-subtle bg-surface hover:bg-hover flex h-6 items-center gap-1 rounded border px-2 text-[10.5px] font-medium"
 						>
 							<Layers className="h-3 w-3" aria-hidden="true" />
-							<span>Promote All ({readyCandidates.length})</span>
+							<span>
+								{tr('Promote All (')}
+								{readyCandidates.length})
+							</span>
 						</button>
 					)}
 					<button
@@ -111,7 +117,7 @@ export function BatchGridStage() {
 						onClick={() => setGenerateStageMode('canvas')}
 						className="border-border-subtle bg-surface hover:bg-hover h-6 rounded border px-2 text-[10.5px]"
 					>
-						Canvas View
+						{tr('Canvas View')}
 					</button>
 				</div>
 			</div>
@@ -122,7 +128,8 @@ export function BatchGridStage() {
 					<div className="border-border-subtle bg-panel flex max-w-sm flex-col items-center gap-2.5 rounded-lg border p-5 text-center shadow-sm">
 						<Sparkles className="text-accent h-6 w-6" aria-hidden="true" />
 						<div className="text-xs font-semibold">
-							{batchCount}× {batchSweepMode === 'models' ? 'Model Shootout' : 'Seed Sweep'} Ready
+							{batchCount}× {batchSweepMode === 'models' ? tr('Model Shootout') : tr('Seed Sweep')}{' '}
+							{tr('Ready')}
 						</div>
 						<div className="text-ink-muted font-mono text-[10.5px]">
 							{batchSweepMode === 'models'
@@ -135,14 +142,14 @@ export function BatchGridStage() {
 								onClick={() => activateDockPanel('ai', { expandIfIcons: true, unhideColumn: true })}
 								className="ds-btn ds-btn-primary h-7 px-3 text-[11px]"
 							>
-								Focus Prompt Panel
+								{tr('Focus Prompt Panel')}
 							</button>
 							<button
 								type="button"
 								onClick={() => setGenerateStageMode('canvas')}
 								className="ds-btn ds-btn-secondary h-7 px-3 text-[11px]"
 							>
-								Return to Canvas
+								{tr('Return to Canvas')}
 							</button>
 						</div>
 					</div>
@@ -183,11 +190,13 @@ export function BatchGridStage() {
 									{cand.status === 'running' || cand.status === 'pending' ? (
 										<div className="text-ink-muted flex flex-col items-center gap-1.5 text-[11px]">
 											<Loader2 className="text-accent h-5 w-5 animate-spin" aria-hidden="true" />
-											<span>Generating {modelLabel}…</span>
+											<span>
+												{tr('Generating')} {modelLabel}…
+											</span>
 										</div>
 									) : cand.status === 'error' ? (
 										<div className="text-danger max-w-xs px-3 text-center text-[11px]">
-											{cand.error || 'Generation failed'}
+											{cand.error || tr('Generation failed')}
 										</div>
 									) : imgSrc ? (
 										<img
@@ -217,7 +226,7 @@ export function BatchGridStage() {
 														: ''
 												}`
 											: cand.status === 'done'
-												? 'HD Raster'
+												? tr('HD Raster')
 												: cand.status}
 									</span>
 									{cand.status === 'done' && (
@@ -229,18 +238,18 @@ export function BatchGridStage() {
 											}}
 											className={`flex h-6 items-center gap-1 rounded px-2 text-[10.5px] font-medium ${
 												cand.promotedLayerId
-													? 'bg-accent-soft text-accent border-transparent border'
+													? 'bg-accent-soft text-accent border border-transparent'
 													: 'ds-btn ds-btn-primary'
 											}`}
 										>
 											{cand.promotedLayerId ? (
 												<>
 													<CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-													<span>In Layers</span>
+													<span>{tr('In Layers')}</span>
 												</>
 											) : (
 												<>
-													<span>Promote to Layer</span>
+													<span>{tr('Promote to Layer')}</span>
 													<ArrowUpRight className="h-3 w-3" aria-hidden="true" />
 												</>
 											)}

@@ -5,6 +5,7 @@
 // non-destructive .ilb sidecars.
 
 import {
+	ArrowUpRight,
 	Check,
 	ChevronLeft,
 	ChevronRight,
@@ -20,7 +21,7 @@ import {
 	X
 } from 'lucide-react'
 import { useEffect } from 'react'
-import { useT } from '../../lib/i18n'
+import { useT, useTr } from '../../lib/i18n'
 import {
 	filterAndSortShootItems,
 	isDirectoryPickerSupported,
@@ -72,6 +73,7 @@ function RatingStars({
 }
 
 function ShootToolbar({ isGrid }: { isGrid: boolean }) {
+	const tr = useTr()
 	const t = useT()
 	const folderName = useShootStore((s) => s.folderName)
 	const dirHandle = useShootStore((s) => s.dirHandle)
@@ -92,6 +94,7 @@ function ShootToolbar({ isGrid }: { isGrid: boolean }) {
 	const copyLookFromActiveDoc = useShootStore((s) => s.copyLookFromActiveDoc)
 	const applyCopiedLookToItems = useShootStore((s) => s.applyCopiedLookToItems)
 	const saveActiveSidecar = useShootStore((s) => s.saveActiveSidecar)
+	const sendItemToCompose = useShootStore((s) => s.sendItemToCompose)
 	const closeLibrary = useShootStore((s) => s.closeLibrary)
 
 	const visible = filterAndSortShootItems(items, filter)
@@ -113,12 +116,12 @@ function ShootToolbar({ isGrid }: { isGrid: boolean }) {
 					type="search"
 					value={filter.query}
 					onChange={(e) => setFilter({ query: e.target.value })}
-					placeholder="Filter shots…"
-					aria-label="Filter shots"
+					placeholder={tr('Filter shots…')}
+					aria-label={tr('Filter shots')}
 					className="bg-surface border-border-subtle h-6 w-28 rounded border px-1.5 text-[11px]"
 				/>
 
-				<div role="group" aria-label="Flag filter" className="ds-segmented">
+				<div role="group" aria-label={tr('Flag filter')} className="ds-segmented">
 					{(
 						[
 							['all', t('filterAll')],
@@ -138,7 +141,7 @@ function ShootToolbar({ isGrid }: { isGrid: boolean }) {
 					))}
 				</div>
 
-				<div className="flex items-center gap-0.5" title="Minimum star rating">
+				<div className="flex items-center gap-0.5" title={tr('Minimum star rating')}>
 					{([0, 1, 2, 3, 4, 5] as const).map((r) => (
 						<button
 							key={r}
@@ -151,13 +154,13 @@ function ShootToolbar({ isGrid }: { isGrid: boolean }) {
 									: 'text-ink-muted hover:bg-hover'
 							}`}
 						>
-							{r === 0 ? 'All★' : `${r}★+`}
+							{r === 0 ? tr('All★') : `${r}★+`}
 						</button>
 					))}
 				</div>
 
 				<select
-					aria-label="Sort shots"
+					aria-label={tr('Sort shots')}
 					value={filter.sortBy}
 					onChange={(e) => setFilter({ sortBy: e.target.value as ShootSortBy })}
 					className="bg-surface border-border-subtle h-6 rounded border px-1.5 text-[10.5px]"
@@ -179,7 +182,7 @@ function ShootToolbar({ isGrid }: { isGrid: boolean }) {
 							className={`ds-btn h-6 gap-1 px-2 text-[10.5px] ${
 								liveWatch ? 'ds-btn-primary' : 'ds-btn-secondary'
 							}`}
-							title="Watch folder every 2s for newly saved shots"
+							title={tr('Watch folder every 2s for newly saved shots')}
 						>
 							<Radio className={`h-3 w-3 ${liveWatch ? 'animate-pulse' : ''}`} aria-hidden="true" />
 							<span>{t('shootLiveWatch')}</span>
@@ -198,8 +201,8 @@ function ShootToolbar({ isGrid }: { isGrid: boolean }) {
 							type="button"
 							disabled={scanning}
 							onClick={() => void refreshFolder(false)}
-							title="Rescan folder"
-							aria-label="Rescan folder"
+							title={tr('Rescan folder')}
+							aria-label={tr('Rescan folder')}
 							className="ds-btn ds-btn-secondary h-6 w-6 justify-center p-0 disabled:opacity-40"
 						>
 							<RefreshCw
@@ -216,7 +219,7 @@ function ShootToolbar({ isGrid }: { isGrid: boolean }) {
 					type="button"
 					onClick={copyLookFromActiveDoc}
 					className="ds-btn ds-btn-secondary h-6 gap-1 px-2 text-[10.5px]"
-					title="Copy Darkroom grading & Relight 3D from active frame"
+					title={tr('Copy Darkroom grading & Relight 3D from active frame')}
 				>
 					<ClipboardCopy className="h-3 w-3" aria-hidden="true" />
 					<span>{t('shootCopyLook')}</span>
@@ -226,7 +229,7 @@ function ShootToolbar({ isGrid }: { isGrid: boolean }) {
 					disabled={!copiedLook || targetIds.length === 0}
 					onClick={() => void applyCopiedLookToItems(targetIds)}
 					className="ds-btn ds-btn-secondary h-6 gap-1 px-2 text-[10.5px] disabled:opacity-40"
-					title="Apply copied look to selected shot(s)"
+					title={tr('Apply copied look to selected shot(s)')}
 				>
 					<ClipboardPaste className="h-3 w-3" aria-hidden="true" />
 					<span>
@@ -239,10 +242,22 @@ function ShootToolbar({ isGrid }: { isGrid: boolean }) {
 						type="button"
 						onClick={() => void saveActiveSidecar()}
 						className="ds-btn ds-btn-secondary h-6 gap-1 px-2 text-[10.5px]"
-						title="Save non-destructive .ilb sidecar into shoot folder"
+						title={tr('Save non-destructive .ilb sidecar into shoot folder')}
 					>
 						<Save className="h-3 w-3" aria-hidden="true" />
 						<span>{t('shootSaveSidecar')}</span>
+					</button>
+				)}
+
+				{targetIds.length > 0 && (
+					<button
+						type="button"
+						onClick={() => void sendItemToCompose(targetIds[0])}
+						className="ds-btn ds-btn-primary h-6 gap-1 px-2 text-[10.5px]"
+						title={t('shootSendToCompose')}
+					>
+						<ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+						<span>{t('shootSendToCompose')}</span>
 					</button>
 				)}
 
@@ -270,9 +285,9 @@ function ShootToolbar({ isGrid }: { isGrid: boolean }) {
 					type="button"
 					onClick={() => setViewMode('closed')}
 					className="ds-btn ds-btn-ghost h-6 px-1.5 text-[10.5px]"
-					title="Collapse shoot library"
+					title={tr('Collapse shoot library')}
 				>
-					Hide
+					{tr('Hide')}
 				</button>
 				<button
 					type="button"
@@ -297,6 +312,7 @@ function ShootFlagBadge({
 	onTogglePick: () => void
 	onToggleReject: () => void
 }) {
+	const tr = useTr()
 	return (
 		<div
 			className="flex items-center gap-0.5"
@@ -305,8 +321,8 @@ function ShootFlagBadge({
 		>
 			<button
 				type="button"
-				title="Pick (P)"
-				aria-label="Pick"
+				title={tr('Pick (P)')}
+				aria-label={tr('Pick')}
 				aria-pressed={item.flag === 'pick'}
 				onClick={onTogglePick}
 				className={`flex h-4 w-4 items-center justify-center rounded border text-[9px] ${
@@ -319,8 +335,8 @@ function ShootFlagBadge({
 			</button>
 			<button
 				type="button"
-				title="Reject (X)"
-				aria-label="Reject"
+				title={tr('Reject (X)')}
+				aria-label={tr('Reject')}
 				aria-pressed={item.flag === 'reject'}
 				onClick={onToggleReject}
 				className={`flex h-4 w-4 items-center justify-center rounded border text-[9px] ${
@@ -336,6 +352,7 @@ function ShootFlagBadge({
 }
 
 export function ShootContactSheet({ forceVisible = false }: { forceVisible?: boolean } = {}) {
+	const tr = useTr()
 	const t = useT()
 	const folderName = useShootStore((s) => s.folderName)
 	const viewMode = useShootStore((s) => s.viewMode)
@@ -362,7 +379,10 @@ export function ShootContactSheet({ forceVisible = false }: { forceVisible?: boo
 		return (
 			<div className="bg-well absolute inset-0 z-30 flex flex-col overflow-hidden p-4 select-none">
 				<div className="border-border-subtle mb-3 flex items-center justify-between border-b pb-2 text-xs">
-					<span className="font-semibold">Open Studio Shots ({documents.length})</span>
+					<span className="font-semibold">
+						{tr('Open Studio Shots (')}
+						{documents.length})
+					</span>
 					<div className="flex items-center gap-2">
 						{isDirectoryPickerSupported() && (
 							<button
@@ -371,7 +391,7 @@ export function ShootContactSheet({ forceVisible = false }: { forceVisible?: boo
 								className="ds-btn ds-btn-primary h-7 px-3 text-[11px]"
 							>
 								<FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-								<span>Open Shoot Folder…</span>
+								<span>{tr('Open Shoot Folder…')}</span>
 							</button>
 						)}
 						<button
@@ -379,7 +399,7 @@ export function ShootContactSheet({ forceVisible = false }: { forceVisible?: boo
 							onClick={() => setShootStageMode('loupe')}
 							className="ds-btn ds-btn-secondary h-7 px-2.5 text-[11px]"
 						>
-							Loupe View
+							{tr('Loupe View')}
 						</button>
 					</div>
 				</div>
@@ -409,7 +429,7 @@ export function ShootContactSheet({ forceVisible = false }: { forceVisible?: boo
 											className="max-h-full max-w-full object-contain"
 										/>
 									) : (
-										<span className="text-ink-faint text-[11px]">Blank Canvas</span>
+										<span className="text-ink-faint text-[11px]">{tr('Blank Canvas')}</span>
 									)}
 								</div>
 								<div className="border-border-subtle flex w-full items-center justify-between border-t px-2 py-1.5 text-[11px]">
@@ -460,7 +480,7 @@ export function ShootContactSheet({ forceVisible = false }: { forceVisible?: boo
 										isActive
 											? 'border-border-strong ring-border-strong ring-1'
 											: isSelected
-												? 'border-transparent bg-accent-soft'
+												? 'bg-accent-soft border-transparent'
 												: 'border-border-subtle hover:border-border-strong'
 									} ${item.flag === 'reject' ? 'opacity-50' : ''}`}
 								>
@@ -474,7 +494,7 @@ export function ShootContactSheet({ forceVisible = false }: { forceVisible?: boo
 											/>
 										) : (
 											<div className="text-ink-faint flex h-full w-full items-center justify-center text-[10px]">
-												Loading…
+												{tr('Loading…')}
 											</div>
 										)}
 										<div className="absolute top-1.5 left-1.5">
@@ -498,15 +518,15 @@ export function ShootContactSheet({ forceVisible = false }: { forceVisible?: boo
 												className="bg-surface/90 text-accent border-border-strong font-mono-num absolute bottom-1.5 left-1.5 rounded border px-1 py-0.5 text-[8.5px] font-semibold tracking-tight backdrop-blur-xs"
 											>
 												{item.rawFormat ?? 'RAW'}
-												{item.hasPairedJpeg ? '+JPG' : ''}
+												{item.hasPairedJpeg ? tr('+JPG') : ''}
 											</span>
 										)}
 										{item.hasSidecar && (
 											<span
-												title="Has .ilb sidecar"
+												title={tr('Has .ilb sidecar')}
 												className="bg-accent text-on-accent absolute top-1.5 right-1.5 rounded px-1 py-0.5 text-[9px] font-semibold"
 											>
-												IL
+												{tr('IL')}
 											</span>
 										)}
 									</div>
@@ -531,6 +551,7 @@ export function ShootContactSheet({ forceVisible = false }: { forceVisible?: boo
 }
 
 export function ShootFilmstripDrawer() {
+	const tr = useTr()
 	const t = useT()
 	const folderName = useShootStore((s) => s.folderName)
 	const dirHandle = useShootStore((s) => s.dirHandle)
@@ -569,7 +590,7 @@ export function ShootFilmstripDrawer() {
 		if (workspaceMode !== 'shoot' || shootStageMode === 'grid') return null
 		return (
 			<section
-				aria-label="Shoot Filmstrip"
+				aria-label={tr('Shoot Filmstrip')}
 				className="bg-panel border-border-subtle flex h-[68px] shrink-0 items-center justify-between gap-3 border-t px-3 text-[11px] select-none"
 			>
 				<div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-1">
@@ -609,7 +630,7 @@ export function ShootFilmstripDrawer() {
 						className="ds-btn ds-btn-secondary h-6 shrink-0 gap-1.5 px-2.5 text-[10.5px]"
 					>
 						<FolderOpen className="text-accent h-3 w-3" aria-hidden="true" />
-						<span>Open Shoot Folder…</span>
+						<span>{tr('Open Shoot Folder…')}</span>
 					</button>
 				)}
 			</section>
@@ -624,7 +645,9 @@ export function ShootFilmstripDrawer() {
 				<div className="flex items-center gap-2">
 					<FolderOpen className="text-accent h-3.5 w-3.5" aria-hidden="true" />
 					<span className="font-medium">{folderName}</span>
-					<span className="font-mono-num text-ink-muted">{items.length} shots</span>
+					<span className="font-mono-num text-ink-muted">
+						{items.length} {tr('shots')}
+					</span>
 				</div>
 				<div className="flex items-center gap-1.5">
 					<button
@@ -668,8 +691,8 @@ export function ShootFilmstripDrawer() {
 			<div className="flex h-[106px] items-center gap-1.5 px-2 py-1.5">
 				<button
 					type="button"
-					aria-label="Previous shot"
-					title="Previous shot (Alt+Left)"
+					aria-label={tr('Previous shot')}
+					title={tr('Previous shot (Alt+Left)')}
 					onClick={() => void stepShootItem(-1)}
 					className="ds-btn ds-btn-secondary h-16 w-6 shrink-0 justify-center p-0"
 				>
@@ -700,7 +723,7 @@ export function ShootFilmstripDrawer() {
 										isActive
 											? 'border-border-strong ring-border-strong ring-1'
 											: isSelected
-												? 'border-transparent bg-accent-soft'
+												? 'bg-accent-soft border-transparent'
 												: 'border-border-subtle hover:border-border-strong'
 									} ${item.flag === 'reject' ? 'opacity-45' : ''}`}
 								>
@@ -738,15 +761,15 @@ export function ShootFilmstripDrawer() {
 												className="bg-surface/90 text-accent border-border-strong font-mono-num absolute bottom-1 left-1 rounded border px-1 text-[8px] font-semibold tracking-tight backdrop-blur-xs"
 											>
 												{item.rawFormat ?? 'RAW'}
-												{item.hasPairedJpeg ? '+JPG' : ''}
+												{item.hasPairedJpeg ? tr('+JPG') : ''}
 											</span>
 										)}
 										{item.hasSidecar && (
 											<span
-												title="Has .ilb sidecar"
+												title={tr('Has .ilb sidecar')}
 												className="bg-accent text-on-accent absolute top-1 right-1 rounded px-1 text-[8.5px] font-semibold"
 											>
-												IL
+												{tr('IL')}
 											</span>
 										)}
 									</div>
@@ -768,8 +791,8 @@ export function ShootFilmstripDrawer() {
 
 				<button
 					type="button"
-					aria-label="Next shot"
-					title="Next shot (Alt+Right)"
+					aria-label={tr('Next shot')}
+					title={tr('Next shot (Alt+Right)')}
 					onClick={() => void stepShootItem(1)}
 					className="ds-btn ds-btn-secondary h-16 w-6 shrink-0 justify-center p-0"
 				>

@@ -25,6 +25,7 @@ import {
 	type VectorScene,
 	type VectorTargetRef
 } from '../../../lib/vector'
+import { useTr } from '../../../lib/i18n'
 
 interface VectorSceneTreeRowsProps {
 	layerId: string
@@ -51,6 +52,7 @@ export function VectorSceneTreeRows({
 	onReorderNode,
 	onExtractNode
 }: VectorSceneTreeRowsProps) {
+	const tr = useTr()
 	const [collapsedSubIds, setCollapsedSubIds] = useState<Record<string, boolean>>({})
 	const [renamingNodeId, setRenamingNodeId] = useState<string | null>(null)
 	const [renameVal, setRenameVal] = useState('')
@@ -97,7 +99,7 @@ export function VectorSceneTreeRows({
 						{isGroup ? (
 							<button
 								type="button"
-								aria-label={isCollapsed ? 'Expand subgroup' : 'Collapse subgroup'}
+								aria-label={isCollapsed ? tr('Expand subgroup') : tr('Collapse subgroup')}
 								onClick={(e) => {
 									e.stopPropagation()
 									setCollapsedSubIds((prev) => ({ ...prev, [node.id]: !prev[node.id] }))
@@ -175,8 +177,8 @@ export function VectorSceneTreeRows({
 								<button
 									type="button"
 									disabled={isTop}
-									title="Bring forward"
-									aria-label="Bring forward"
+									title={tr('Bring forward')}
+									aria-label={tr('Bring forward')}
 									onClick={(e) => {
 										e.stopPropagation()
 										onReorderNode(node.id, 'up')
@@ -188,8 +190,8 @@ export function VectorSceneTreeRows({
 								<button
 									type="button"
 									disabled={isBottom}
-									title="Send backward"
-									aria-label="Send backward"
+									title={tr('Send backward')}
+									aria-label={tr('Send backward')}
 									onClick={(e) => {
 										e.stopPropagation()
 										onReorderNode(node.id, 'down')
@@ -200,8 +202,8 @@ export function VectorSceneTreeRows({
 								</button>
 								<button
 									type="button"
-									title="Promote to standalone layer"
-									aria-label="Promote to standalone layer"
+									title={tr('Promote to standalone layer')}
+									aria-label={tr('Promote to standalone layer')}
 									onClick={(e) => {
 										e.stopPropagation()
 										onExtractNode(node.id)
@@ -215,8 +217,8 @@ export function VectorSceneTreeRows({
 
 						<button
 							type="button"
-							title={node.locked ? 'Unlock vector object' : 'Lock vector object'}
-							aria-label="Toggle vector object lock"
+							title={node.locked ? tr('Unlock vector object') : tr('Lock vector object')}
+							aria-label={tr('Toggle vector object lock')}
 							onClick={(e) => {
 								e.stopPropagation()
 								onToggleLock(node.id)
@@ -234,8 +236,8 @@ export function VectorSceneTreeRows({
 
 						<button
 							type="button"
-							title={node.visible ? 'Hide vector object' : 'Show vector object'}
-							aria-label="Toggle vector object visibility"
+							title={node.visible ? tr('Hide vector object') : tr('Show vector object')}
+							aria-label={tr('Toggle vector object visibility')}
 							onClick={(e) => {
 								e.stopPropagation()
 								onToggleVisible(node.id)

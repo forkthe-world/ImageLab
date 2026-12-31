@@ -21,17 +21,79 @@ import {
 	Sparkles,
 	Trash2
 } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import {
 	getDefaultFilterParams,
 	getFilterCatalogEntry,
 	type FilterParamDef
 } from '../../../lib/filterCatalog'
+import { useT, useTr } from '../../../lib/i18n'
 import type { Layer, LayerFilterNode } from '../../../lib/types'
 import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
 import { GroupedBlendSelect } from '../BlendModePicker'
 import { StudioSlider } from '../StudioSlider'
 import { getActiveCompositor } from '../Viewport'
+
+function FilterColorControl({
+	label,
+	hex,
+	onChange,
+	onCommit
+}: {
+	label: string
+	hex: string
+	onChange: (val: string) => void
+	onCommit: () => void
+}) {
+	const [draft, setDraft] = useState(hex.toUpperCase())
+	useEffect(() => {
+		setDraft(hex.toUpperCase())
+	}, [hex])
+	const commitHex = (raw: string) => {
+		const clean = raw.trim().replace(/^#?/, '#')
+		if (/^#[0-9a-f]{6}$/i.test(clean)) {
+			onChange(clean.toLowerCase())
+			onCommit()
+		} else {
+			setDraft(hex.toUpperCase())
+		}
+	}
+	return (
+		<div className="flex items-center justify-between gap-2">
+			<span className="text-ink-muted text-[10.5px]">{label}</span>
+			<div className="border-border-subtle bg-surface flex h-5 items-center gap-1 rounded border px-1 text-[10px]">
+				<input
+					type="color"
+					aria-label={label}
+					value={hex}
+					onChange={(e) => onChange(e.target.value)}
+					onBlur={onCommit}
+					className="h-3.5 w-3.5 cursor-pointer border-0 bg-transparent p-0"
+				/>
+				<input
+					type="text"
+					aria-label={`${label} HEX`}
+					value={draft}
+					maxLength={7}
+					onChange={(e) => {
+						const v = e.target.value
+						setDraft(v)
+						const clean = v.trim().replace(/^#?/, '#')
+						if (/^#[0-9a-f]{6}$/i.test(clean)) onChange(clean.toLowerCase())
+					}}
+					onBlur={() => commitHex(draft)}
+					onKeyDown={(e) => {
+						if (e.key === 'Enter') {
+							commitHex(draft)
+							e.currentTarget.blur()
+						}
+					}}
+					className="font-mono-num text-ink w-[54px] bg-transparent text-[10px] uppercase focus:outline-none"
+				/>
+			</div>
+		</div>
+	)
+}
 
 function FilterParamControl({
 	def,
@@ -46,15 +108,17 @@ function FilterParamControl({
 	onCommit: () => void
 	trailing?: ReactNode
 }) {
+	const tr = useTr()
+	const paramLabel = tr(def.label)
 	if (def.kind === 'select') {
 		const numVal = typeof value === 'number' ? value : def.defaultValue
-		const totalChars = def.options.reduce((sum, opt) => sum + opt.label.length, 0)
-		const fitsSegmented = def.options.length <= 2 && totalChars <= 14
+		const totalChars = def.options.reduce((sum, opt) => sum + tr(opt.label).length, 0)
+		const fitsSegmented = def.options.length <= 2 && totalChars <= 16
 
 		if (fitsSegmented) {
 			return (
 				<div className="flex min-w-0 items-center justify-between gap-2">
-					<span className="text-ink-muted shrink-0 text-[10.5px]">{def.label}</span>
+					<span className="text-ink-muted shrink-0 text-[10.5px]">{paramLabel}</span>
 					<div className="ds-segmented min-w-0">
 						{def.options.map((opt) => (
 							<button
@@ -67,7 +131,7 @@ function FilterParamControl({
 								}}
 								className="ds-segmented-btn h-5 px-2 text-[10px]"
 							>
-								{opt.label}
+								{tr(opt.label)}
 							</button>
 						))}
 					</div>
@@ -77,9 +141,9 @@ function FilterParamControl({
 
 		return (
 			<label className="flex min-w-0 items-center justify-between gap-2">
-				<span className="text-ink-muted shrink-0 text-[10.5px]">{def.label}</span>
+				<span className="text-ink-muted shrink-0 text-[10.5px]">{paramLabel}</span>
 				<select
-					aria-label={def.label}
+					aria-label={paramLabel}
 					value={Math.round(numVal)}
 					onChange={(e) => {
 						onChange(Number(e.target.value))
@@ -89,7 +153,7 @@ function FilterParamControl({
 				>
 					{def.options.map((opt) => (
 						<option key={opt.value} value={opt.value}>
-							{opt.label}
+							{tr(opt.label)}
 						</option>
 					))}
 				</select>
@@ -100,19 +164,12 @@ function FilterParamControl({
 	if (def.kind === 'color') {
 		const hex = typeof value === 'string' ? value : def.defaultValue
 		return (
-			<div className="flex items-center justify-between gap-2">
-				<span className="text-ink-muted text-[10.5px]">{def.label}</span>
-				<label className="border-border-subtle bg-surface flex h-5 cursor-pointer items-center gap-1.5 rounded border px-1.5 text-[10px]">
-					<input
-						type="color"
-						value={hex}
-						onChange={(e) => onChange(e.target.value)}
-						onBlur={onCommit}
-						className="h-3.5 w-3.5 cursor-pointer border-0 bg-transparent p-0"
-					/>
-					<span className="font-mono-num text-ink-muted uppercase">{hex}</span>
-				</label>
-			</div>
+			<FilterColorControl
+				label={paramLabel}
+				hex={hex}
+				onChange={(val) => onChange(val)}
+				onCommit={onCommit}
+			/>
 		)
 	}
 
@@ -123,7 +180,7 @@ function FilterParamControl({
 		: undefined
 	return (
 		<StudioSlider
-			label={def.label}
+			label={paramLabel}
 			min={def.min}
 			max={def.max}
 			step={def.step}
@@ -157,6 +214,8 @@ export function FilterStackControls({
 	layer: Layer
 	compact?: boolean
 }) {
+	const tr = useTr()
+	const t = useT()
 	const focusedFilterId = useStudioStore((s) => s.focusedFilterId)
 	const pickingFilterTarget = useStudioStore((s) => s.pickingFilterTarget)
 	const setPickingFilterTarget = useStudioStore((s) => s.setPickingFilterTarget)
@@ -218,24 +277,24 @@ export function FilterStackControls({
 					className="ds-btn ds-btn-secondary h-6 gap-1 px-2 text-[10.5px]"
 				>
 					<Plus className="h-3 w-3" aria-hidden="true" />
-					<span>Filter Gallery…</span>
+					<span>{t('menuFilterGallery')}</span>
 				</button>
 				{filters.length > 0 && (
 					<div className="flex items-center gap-1">
 						<button
 							type="button"
 							disabled={baking}
-							title="Bake live filters permanently into raster pixels"
+							title={tr('Bake live filters permanently into raster pixels')}
 							onClick={() => void handleBake()}
 							className="border-border-subtle bg-surface hover:bg-hover flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] font-medium disabled:opacity-45"
 						>
 							<Layers className="h-3 w-3" aria-hidden="true" />
-							<span>{baking ? 'Baking…' : 'Bake'}</span>
+							<span>{baking ? t('filterBaking') : t('filterBake')}</span>
 						</button>
 						<button
 							type="button"
-							title="Remove all filters from layer"
-							aria-label="Clear filters"
+							title={tr('Remove all filters from layer')}
+							aria-label={tr('Clear filters')}
 							onClick={() => clearLayerFilters(layer.id)}
 							className="hover:bg-hover text-ink-muted hover:text-danger flex h-6 w-6 items-center justify-center rounded"
 						>
@@ -247,7 +306,7 @@ export function FilterStackControls({
 
 			{!compact && filters.length === 0 && (
 				<div className="border-border-subtle bg-well/50 text-ink-faint rounded border border-dashed px-2.5 py-2 text-center text-[10.5px]">
-					No live filters on this layer
+					{t('filterNoLive')}
 				</div>
 			)}
 
@@ -291,7 +350,7 @@ export function FilterStackControls({
 									<button
 										type="button"
 										aria-pressed={node.enabled}
-										title={node.enabled ? 'Disable filter' : 'Enable filter'}
+										title={node.enabled ? tr('Disable filter') : tr('Enable filter')}
 										onClick={() =>
 											updateLayerFilter(layer.id, node.id, { enabled: !node.enabled }, true)
 										}
@@ -310,7 +369,7 @@ export function FilterStackControls({
 										onClick={() => toggleExpand(node.id, open)}
 										className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
 									>
-										<span className="truncate text-[11px] font-medium">{entry.name}</span>
+										<span className="truncate text-[11px] font-medium">{tr(entry.name)}</span>
 										{entry.tier === '3d' && (
 											<span className="bg-accent-soft text-accent-ink shrink-0 rounded px-1 text-[9px] font-semibold">
 												3D
@@ -325,8 +384,8 @@ export function FilterStackControls({
 											<button
 												type="button"
 												disabled={idx === 0}
-												title="Move filter up"
-												aria-label="Move filter up"
+												title={tr('Move filter up')}
+												aria-label={tr('Move filter up')}
 												onClick={() => reorderLayerFilter(layer.id, idx, idx - 1)}
 												className="hover:bg-hover text-ink-muted hover:text-ink flex h-5 w-5 items-center justify-center rounded disabled:opacity-30"
 											>
@@ -335,8 +394,8 @@ export function FilterStackControls({
 											<button
 												type="button"
 												disabled={idx === filters.length - 1}
-												title="Move filter down"
-												aria-label="Move filter down"
+												title={tr('Move filter down')}
+												aria-label={tr('Move filter down')}
 												onClick={() => reorderLayerFilter(layer.id, idx, idx + 1)}
 												className="hover:bg-hover text-ink-muted hover:text-ink flex h-5 w-5 items-center justify-center rounded disabled:opacity-30"
 											>
@@ -346,8 +405,8 @@ export function FilterStackControls({
 									)}
 									<button
 										type="button"
-										title="Duplicate filter"
-										aria-label="Duplicate filter"
+										title={tr('Duplicate filter')}
+										aria-label={tr('Duplicate filter')}
 										onClick={() => duplicateLayerFilter(layer.id, node.id)}
 										className="hover:bg-hover text-ink-muted hover:text-ink flex h-5 w-5 items-center justify-center rounded"
 									>
@@ -355,8 +414,8 @@ export function FilterStackControls({
 									</button>
 									<button
 										type="button"
-										title="Remove filter"
-										aria-label="Remove filter"
+										title={tr('Remove filter')}
+										aria-label={tr('Remove filter')}
 										onClick={() => removeLayerFilter(layer.id, node.id)}
 										className="hover:bg-hover text-ink-muted hover:text-danger flex h-5 w-5 items-center justify-center rounded"
 									>
@@ -372,12 +431,12 @@ export function FilterStackControls({
 										<div className="flex items-center justify-between gap-1.5">
 											<span className="text-ink-faint truncate text-[10px]">
 												{missingNormals
-													? 'Fallback normals'
+													? tr('Fallback normals')
 													: missingDepth
-														? 'Fallback depth'
+														? tr('Fallback depth')
 														: entry.usesNormals
-															? '3D Normals'
-															: '3D Depth'}
+															? tr('3D Normals')
+															: tr('3D Depth')}
 											</span>
 											<div className="flex shrink-0 items-center gap-1">
 												{!missingNormals && !missingDepth && (
@@ -392,7 +451,7 @@ export function FilterStackControls({
 														className="border-border-subtle bg-panel hover:bg-hover text-ink-muted hover:text-ink flex h-5 items-center gap-1 rounded border px-1.5 text-[10px]"
 													>
 														<Eye className="h-2.5 w-2.5" aria-hidden="true" />
-														<span>View</span>
+														<span>{tr('View')}</span>
 													</button>
 												)}
 												<button
@@ -423,12 +482,14 @@ export function FilterStackControls({
 													{missingNormals || missingDepth ? (
 														<>
 															<Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
-															<span>{missingNormals ? 'Generate Normals' : 'Generate Depth'}</span>
+															<span>
+																{missingNormals ? tr('Generate Normals') : tr('Generate Depth')}
+															</span>
 														</>
 													) : (
 														<>
 															<RefreshCw className="h-2.5 w-2.5" aria-hidden="true" />
-															<span>Rerun</span>
+															<span>{tr('Rerun')}</span>
 														</>
 													)}
 												</button>
@@ -474,7 +535,7 @@ export function FilterStackControls({
 																		aria-pressed={isPicking}
 																		title={
 																			pickKind === 'center-xy'
-																				? 'Click canvas to pick Center (X, Y)'
+																				? tr('Click canvas to pick Center (X, Y)')
 																				: `Click canvas to pick ${def.label}`
 																		}
 																		aria-label={`Pick ${def.label} on canvas`}
@@ -534,11 +595,11 @@ export function FilterStackControls({
 															) : (
 																<ChevronRight className="h-3 w-3 shrink-0" aria-hidden="true" />
 															)}
-															<span>More options</span>
+															<span>{tr('More options')}</span>
 															{advModified && (
 																<span
 																	className="bg-accent h-1.5 w-1.5 rounded-full"
-																	aria-label="Modified"
+																	aria-label={tr('Modified')}
 																/>
 															)}
 														</button>
@@ -584,8 +645,8 @@ export function FilterStackControls({
 											/>
 											<button
 												type="button"
-												aria-label="Reset filter parameters"
-												title="Reset filter parameters"
+												aria-label={tr('Reset filter parameters')}
+												title={tr('Reset filter parameters')}
 												onClick={() =>
 													updateLayerFilter(
 														layer.id,
@@ -619,23 +680,27 @@ export function FilterStackControls({
 										<div className="grid grid-cols-2 gap-1 pt-0.5">
 											<button
 												type="button"
-												title="Duplicate layer above with only this live filter (disables it on source)"
+												title={tr(
+													'Duplicate layer above with only this live filter (disables it on source)'
+												)}
 												onClick={() => extractFilterToLayer(layer.id, node.id)}
 												className="border-border-subtle bg-panel hover:bg-hover text-ink-muted hover:text-ink flex h-5 min-w-0 items-center justify-center gap-1 rounded border px-1.5 text-[10px]"
 											>
 												<Layers className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-												<span className="truncate">Split Copy</span>
+												<span className="truncate">{tr('Split Copy')}</span>
 											</button>
 											<button
 												type="button"
-												title="Extract as clipped copy above source without copying its mask (disables filter on source)"
+												title={tr(
+													'Extract as clipped copy above source without copying its mask (disables filter on source)'
+												)}
 												onClick={() =>
 													extractFilterToLayer(layer.id, node.id, { clippedToBelow: true })
 												}
 												className="border-border-subtle bg-panel hover:bg-hover text-ink-muted hover:text-ink flex h-5 min-w-0 items-center justify-center gap-1 rounded border px-1.5 text-[10px]"
 											>
 												<CornerDownRight className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-												<span className="truncate">Clip Copy</span>
+												<span className="truncate">{tr('Clip Copy')}</span>
 											</button>
 										</div>
 									</div>

@@ -5,6 +5,7 @@ import {
 	insertAiFilterLayerAbove
 } from '../../lib/aiLayerStack'
 import { requestStudioConfirm } from '../../lib/confirmDialog'
+import { translatePhrase } from '../../lib/i18n/core'
 import { DEFAULT_ADJUSTMENTS } from '../../lib/demoProjects'
 import { buildDomainGuidedPrompt, DOMAIN_PROFILES } from '../../lib/domainProfiles'
 import { makeId } from '../../lib/id'
@@ -21,6 +22,7 @@ import {
 	alphaBufferToMaskPngDataUrl,
 	buildExpandedSourceDataUrl,
 	buildOutpaintExpandPlan,
+	computeHighResRoiCrop,
 	dilateSelectionMaskForRemoval,
 	isCropExpandingCanvas
 } from '../../lib/magicOps'
@@ -94,14 +96,20 @@ async function confirmPaidSpendIfNeeded(
 ): Promise<boolean> {
 	const threshold = settings.spendConfirmThresholdUsd ?? 0.25
 	if (threshold <= 0 || estimatedCostUsd < threshold) return true
-	const isFr = settings.locale === 'fr'
+	const loc = settings.locale
 	const decision = await requestStudioConfirm({
-		title: isFr ? 'Confirmer le coût API' : 'Confirm API Spend',
-		message: isFr
-			? `${actionLabel} est estimé à ~${formatUsd(estimatedCostUsd)} (seuil : ${formatUsd(threshold)}). Lancer la requête ?`
-			: `${actionLabel} is estimated at ~${formatUsd(estimatedCostUsd)} (threshold: ${formatUsd(threshold)}). Continue?`,
-		confirmLabel: isFr ? 'Lancer' : 'Continue',
-		cancelLabel: isFr ? 'Annuler' : 'Cancel'
+		title: translatePhrase(loc, 'Confirm API Spend'),
+		message: translatePhrase(
+			loc,
+			'{action} is estimated at ~{cost} (threshold: {threshold}). Continue?',
+			{
+				action: actionLabel,
+				cost: formatUsd(estimatedCostUsd),
+				threshold: formatUsd(threshold)
+			}
+		),
+		confirmLabel: translatePhrase(loc, 'Continue'),
+		cancelLabel: translatePhrase(loc, 'Cancel')
 	})
 	return decision === 'confirm'
 }
@@ -862,7 +870,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 				viewChannel: 'composite',
 				toast: {
 					id: Date.now(),
-					message: `${st.settings.locale === 'fr' ? 'Objet extrait' : 'Extracted object'} (${picked.sampledHex}, $0)`,
+					message: `${translatePhrase(st.settings.locale, 'Extracted object')} (${picked.sampledHex}, $0)`,
 					tone: 'success'
 				}
 			}))
@@ -889,7 +897,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 			viewChannel: 'composite',
 			toast: {
 				id: Date.now(),
-				message: `${st.settings.locale === 'fr' ? 'Masque appliqué' : 'Mask applied'} (${picked.sampledHex}, $0)`,
+				message: `${translatePhrase(st.settings.locale, 'Mask applied')} (${picked.sampledHex}, $0)`,
 				tone: 'success'
 			}
 		}))
@@ -1650,8 +1658,73 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 				rasterized.bufH
 			)
 
-			const prep = await prepareAlignedSource(compositeDataUrl, 'auto-black')
-			const maskPrep = prep.padded ? await prepareAlignedSource(maskDataUrl, 'black') : null
+			// Native 1:1 High-Res ROI Cropping for 24-45 MP photos: avoids downsampling skin pores & metal grain
+			const roiPlan = computeHighResRoiCrop(
+				doc.width,
+				doc.height,
+				dilatedAlpha,
+				rasterized.bufW,
+				rasterized.bufH,
+				1536
+			)
+
+			let sourceForModel = compositeDataUrl
+			let maskForModel = maskDataUrl
+			let fullCompositeImg: HTMLImageElement | null = null
+			if (roiPlan) {
+				const loadImg = (url: string) =>
+					new Promise<HTMLImageElement>((resolve, reject) => {
+						const im = new Image()
+						im.onload = () => resolve(im)
+						im.onerror = () => reject(new Error('Failed to decode composite for ROI crop'))
+						im.src = url
+					})
+				const [compImg, maskImg] = await Promise.all([
+					loadImg(compositeDataUrl),
+					loadImg(maskDataUrl)
+				])
+				fullCompositeImg = compImg
+				const cropComp = document.createElement('canvas')
+				cropComp.width = roiPlan.width
+				cropComp.height = roiPlan.height
+				cropComp
+					.getContext('2d')!
+					.drawImage(
+						compImg,
+						roiPlan.x,
+						roiPlan.y,
+						roiPlan.width,
+						roiPlan.height,
+						0,
+						0,
+						roiPlan.width,
+						roiPlan.height
+					)
+				sourceForModel = cropComp.toDataURL('image/png')
+
+				const cropMask = document.createElement('canvas')
+				cropMask.width = roiPlan.width
+				cropMask.height = roiPlan.height
+				const mxScale = rasterized.bufW / Math.max(1, doc.width)
+				const myScale = rasterized.bufH / Math.max(1, doc.height)
+				cropMask
+					.getContext('2d')!
+					.drawImage(
+						maskImg,
+						roiPlan.x * mxScale,
+						roiPlan.y * myScale,
+						roiPlan.width * mxScale,
+						roiPlan.height * myScale,
+						0,
+						0,
+						roiPlan.width,
+						roiPlan.height
+					)
+				maskForModel = cropMask.toDataURL('image/png')
+			}
+
+			const prep = await prepareAlignedSource(sourceForModel, 'auto-black')
+			const maskPrep = prep.padded ? await prepareAlignedSource(maskForModel, 'black') : null
 			if (ac.signal.aborted) {
 				set({ busyJob: null, abortController: null })
 				return
@@ -1668,7 +1741,7 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 					webSearch: false,
 					sourceImageDataUrl: prep.preparedDataUrl,
 					sourcePadded: prep.padded,
-					maskImageDataUrl: maskPrep?.preparedDataUrl ?? maskDataUrl,
+					maskImageDataUrl: maskPrep?.preparedDataUrl ?? maskForModel,
 					references: [],
 					conversation: [],
 					continueConversation: false
@@ -1680,14 +1753,39 @@ export const createAiSlice: StudioSliceCreator<AiSlice> = (set, get) => ({
 			if (!rawOut) throw new Error('No image returned from Magic Remove')
 
 			const unpadded = await unpadImageResult(rawOut, prep)
-			const preserved = await applyBytePreservingMask(
-				compositeDataUrl,
-				unpadded.dataUrl,
-				maskDataUrl,
-				doc.width,
-				doc.height,
-				{ featherPx: 4 }
-			)
+			let preserved: string
+			if (roiPlan && fullCompositeImg) {
+				const roiPreservedUrl = await applyBytePreservingMask(
+					sourceForModel,
+					unpadded.dataUrl,
+					maskForModel,
+					roiPlan.width,
+					roiPlan.height,
+					{ featherPx: 4 }
+				)
+				const roiImg = await new Promise<HTMLImageElement>((resolve, reject) => {
+					const im = new Image()
+					im.onload = () => resolve(im)
+					im.onerror = () => reject(new Error('Failed to decode ROI composite'))
+					im.src = roiPreservedUrl
+				})
+				const merged = document.createElement('canvas')
+				merged.width = doc.width
+				merged.height = doc.height
+				const mctx = merged.getContext('2d')!
+				mctx.drawImage(fullCompositeImg, 0, 0, doc.width, doc.height)
+				mctx.drawImage(roiImg, roiPlan.x, roiPlan.y, roiPlan.width, roiPlan.height)
+				preserved = merged.toDataURL('image/png')
+			} else {
+				preserved = await applyBytePreservingMask(
+					compositeDataUrl,
+					unpadded.dataUrl,
+					maskDataUrl,
+					doc.width,
+					doc.height,
+					{ featherPx: 4 }
+				)
+			}
 
 			const newId = makeId('layer')
 			const ledgerEntry: UsageLedgerEntry = {

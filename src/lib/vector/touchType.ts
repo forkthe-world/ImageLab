@@ -46,8 +46,18 @@ function sampleSubPathByArcLength(sp: VectorSubPath, stepsPerSeg = 32): ArcSampl
 			const pt = evalCubic(p0, p1, p2, p3, t)
 			const d = evalCubicDeriv(p0, p1, p2, p3, t)
 			const dLen = Math.hypot(d.x, d.y)
-			const tx = dLen > 1e-5 ? d.x / dLen : Math.hypot(b.x - a.x, b.y - a.y) > 1e-5 ? (b.x - a.x) / Math.hypot(b.x - a.x, b.y - a.y) : 1
-			const ty = dLen > 1e-5 ? d.y / dLen : Math.hypot(b.x - a.x, b.y - a.y) > 1e-5 ? (b.y - a.y) / Math.hypot(b.x - a.x, b.y - a.y) : 0
+			const tx =
+				dLen > 1e-5
+					? d.x / dLen
+					: Math.hypot(b.x - a.x, b.y - a.y) > 1e-5
+						? (b.x - a.x) / Math.hypot(b.x - a.x, b.y - a.y)
+						: 1
+			const ty =
+				dLen > 1e-5
+					? d.y / dLen
+					: Math.hypot(b.x - a.x, b.y - a.y) > 1e-5
+						? (b.y - a.y) / Math.hypot(b.x - a.x, b.y - a.y)
+						: 0
 			if (out.length > 0) accLen += Math.hypot(pt.x - prevX, pt.y - prevY)
 			prevX = pt.x
 			prevY = pt.y
@@ -89,12 +99,7 @@ export interface LayoutGlyph {
 }
 
 export type TouchTypeHandlePart =
-	| 'move'
-	| 'rotate'
-	| 'scale-tl'
-	| 'scale-tr'
-	| 'scale-br'
-	| 'scale-bl'
+	'move' | 'rotate' | 'scale-tl' | 'scale-tr' | 'scale-br' | 'scale-bl'
 
 export interface TouchTypeHitResult {
 	glyphIndex: number
@@ -403,9 +408,7 @@ export function layoutTextGlyphs(
 				const tr = transforms[i] ?? DEFAULT_GLYPH_TRANSFORM
 				const adv = advances[i]!
 				const effW = adv * Math.max(0.15, tr.scaleX)
-				const midDist = opts.flipSide
-					? endDist - (consumed + effW * 0.5)
-					: cursorDist + effW * 0.5
+				const midDist = opts.flipSide ? endDist - (consumed + effW * 0.5) : cursorDist + effW * 0.5
 				const pt = samplePathArcAt(samples, totalLen, midDist, sp.closed)
 				let tx = pt.tx
 				let ty = pt.ty
@@ -457,14 +460,7 @@ export function layoutTextGlyphs(
 		const innerH = Math.max(linePx, logicalH - inset * 2)
 		const colW = Math.max(24, (innerW - gutter * (cols - 1)) / cols)
 		const maxLinesPerCol = Math.max(1, Math.floor(innerH / linePx))
-		const wrapped = wrapAreaTextLines(
-			style.text,
-			colW,
-			maxLinesPerCol,
-			cols,
-			tracking,
-			measure
-		)
+		const wrapped = wrapAreaTextLines(style.text, colW, maxLinesPerCol, cols, tracking, measure)
 
 		const linesByCol: WrappedLine[][] = Array.from({ length: cols }, () => [])
 		for (const wl of wrapped) linesByCol[wl.column]?.push(wl)
@@ -675,8 +671,8 @@ export function renderProTextToCanvas(
 
 /** Computes the 4 oriented corner scale handles + top rotation lollipop handle of a laid-out glyph. */
 export function getGlyphHandles(glyph: LayoutGlyph, rotateStemPx = 22): GlyphHandleSet {
-	const hw = Math.max(4, (glyph.advance * Math.abs(glyph.scaleX)) * 0.5)
-	const hh = Math.max(6, (glyph.height * Math.abs(glyph.scaleY)) * 0.5)
+	const hw = Math.max(4, glyph.advance * Math.abs(glyph.scaleX) * 0.5)
+	const hh = Math.max(6, glyph.height * Math.abs(glyph.scaleY) * 0.5)
 	const rad = (glyph.rotationDeg * Math.PI) / 180
 	const cos = Math.cos(rad)
 	const sin = Math.sin(rad)
@@ -741,8 +737,8 @@ export function hitTestTouchTypeGlyph(
 		const rad = (-g.rotationDeg * Math.PI) / 180
 		const rx = dx * Math.cos(rad) - dy * Math.sin(rad)
 		const ry = dx * Math.sin(rad) + dy * Math.cos(rad)
-		const hw = Math.max(6, (g.advance * Math.abs(g.scaleX)) * 0.5 + 2)
-		const hh = Math.max(8, (g.height * Math.abs(g.scaleY)) * 0.5 + 2)
+		const hw = Math.max(6, g.advance * Math.abs(g.scaleX) * 0.5 + 2)
+		const hh = Math.max(8, g.height * Math.abs(g.scaleY) * 0.5 + 2)
 		if (Math.abs(rx) <= hw && Math.abs(ry) <= hh) {
 			return { glyphIndex: g.index, part: 'move', glyph: g }
 		}
@@ -768,4 +764,3 @@ export function patchGlyphTransform(
 		}
 	}
 }
-

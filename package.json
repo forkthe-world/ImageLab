@@ -14,7 +14,10 @@
 		"tauri:check": "cargo check --manifest-path src-tauri/Cargo.toml",
 		"tauri:dev": "tauri dev",
 		"tauri:build": "tauri build",
-		"test:unit": "node scripts/run-unit-tests.mjs"
+		"test:unit": "node scripts/run-unit-tests.mjs",
+		"recette:validate": "node .agent/skills/recette-qa/scripts/validate-recette.mjs",
+		"recette:build": "node .agent/skills/recette-qa/scripts/build-recette-html.mjs",
+		"recette:sync": "node .agent/skills/recette-qa/scripts/serve-workbench.mjs"
 	},
 	"dependencies": {
 		"@astrojs/react": "^7.1.9",
@@ -32,6 +35,7 @@
 		"fflate": "^0.8.2",
 		"lucide-react": "^1.77.0",
 		"opentype.js": "^2.0.2",
+		"pdfjs-dist": "^6.5.438",
 		"rawconvert-wasm": "^0.1.1",
 		"react": "^19.1.0",
 		"react-dom": "^19.1.0",

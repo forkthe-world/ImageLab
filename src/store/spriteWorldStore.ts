@@ -12,10 +12,9 @@
 import { create } from 'zustand'
 import { getEffectiveKey, runNanoBanana } from '../lib/aiClient'
 import { ASSET_KEYS } from '../lib/cloverpatch/assets'
-import { DEFAULT_ADJUSTMENTS } from '../lib/demoProjects'
 import { DOMAIN_PROFILES } from '../lib/domainProfiles'
+import { clearDocFileHandle } from '../lib/fileHandles'
 import { makeId } from '../lib/id'
-import { nextDerivedLayerName } from '../lib/layerNaming'
 import {
 	DEFAULT_COZY_16_STYLE_BIBLE,
 	flattenStyleBiblePalette,
@@ -30,6 +29,14 @@ import {
 	type RgbaBuffer
 } from '../lib/pixelPipeline'
 import { saveBinaryFile } from '../lib/platform'
+import { blitOverRgba } from '../lib/spriteBlueprint'
+import {
+	applyCloseSpriteEditDoc,
+	applyOpenSpriteEditDoc,
+	createIsolatedSpriteDocument,
+	type SpriteEditSession
+} from '../lib/spriteEditSession'
+export type { SpriteEditSession }
 import {
 	ACTIVE_CROPS,
 	type CatalogItem,
@@ -106,14 +113,15 @@ import {
 } from '../lib/spriteWorldQa'
 import { buildCloverpatchPackZip, dataUrlToBytes } from '../lib/spriteWorldZip'
 import type {
-	Layer,
 	LayerPixelSpec,
 	PixelPostProcessParams,
 	ReferenceSlot,
 	StyleBible,
 	UsageLedgerEntry
 } from '../lib/types'
-import { getActiveDocument, pushDocHistory, updateActiveDoc } from './studioHelpers'
+import { syncLayoutWithDocuments } from '../lib/viewportLayout'
+import { getActiveCompositor } from '../components/studio/viewport/viewportRegistry'
+import { getActiveDocument } from './studioHelpers'
 import { useStudioStore } from './studioStore'
 
 function utcNowMs(): number {
@@ -302,6 +310,7 @@ export interface SpriteWorldState {
 	previewRev: number
 	hydrated: boolean
 	lastSavedAt: string | null
+	spriteEditSession: SpriteEditSession | null
 
 	// UI & Project Controls
 	setActiveTab: (tab: SpriteWorldTab) => void
@@ -334,12 +343,14 @@ export interface SpriteWorldState {
 	revertRaw: (itemId: string, subId?: string | null) => Promise<void>
 	exportPackZip: (includeFallback?: boolean) => Promise<void>
 
-	// Studio Bridge
+	// Studio Bridge (Isolated Sprite Edit Session with Validate / Discard)
 	openSlotOnCanvas: (
 		itemId: string,
 		subId?: string | null,
 		opts?: { switchToCompose?: boolean }
 	) => Promise<void>
+	commitSpriteEditSession: (compositedDataUrl?: string | null) => Promise<void>
+	discardSpriteEditSession: () => void
 	sendStudioLayerToForge: (layerId: string) => Promise<void>
 	syncCanvasLayerToForge: (linkId: string, dataUrl: string) => Promise<void>
 }
@@ -560,7 +571,7 @@ export const useSpriteWorldStore = create<SpriteWorldState>((set, get) => {
 
 	return {
 		activeTab: 'heroes',
-		packName: 'Cloverpatch Pack',
+		packName: 'Sunmill Pack',
 		worldLore: '',
 		defaultGuideMode: 'blueprint',
 		moodboardAfterHeroes: 'non_conflicting',
@@ -579,6 +590,7 @@ export const useSpriteWorldStore = create<SpriteWorldState>((set, get) => {
 		previewRev: 0,
 		hydrated: false,
 		lastSavedAt: null,
+		spriteEditSession: null,
 
 		setActiveTab: (activeTab) => {
 			set({ activeTab })
@@ -624,7 +636,7 @@ export const useSpriteWorldStore = create<SpriteWorldState>((set, get) => {
 			batchCancelFlag = true
 			await clearWorldIdb()
 			set({
-				packName: 'Cloverpatch Pack',
+				packName: 'Sunmill Pack',
 				worldLore: '',
 				selectedAssetId: null,
 				selectedSubId: null,
@@ -636,9 +648,10 @@ export const useSpriteWorldStore = create<SpriteWorldState>((set, get) => {
 				batchLabel: null,
 				batchProgress: null,
 				previewRev: get().previewRev + 1,
-				lastSavedAt: null
+				lastSavedAt: null,
+				spriteEditSession: null
 			})
-			useStudioStore.getState().showToast('Reset Cloverpatch pack to template defaults', 'info')
+			useStudioStore.getState().showToast('Reset Sunmill pack to template defaults', 'info')
 		},
 
 		hydrateFromStorage: async () => {
@@ -1751,7 +1764,7 @@ export const useSpriteWorldStore = create<SpriteWorldState>((set, get) => {
 						'error'
 					)
 				} else {
-					studio.showToast(`Batch forged ${done} Cloverpatch assets.`, 'success')
+					studio.showToast(`Batch forged ${done} Sunmill assets.`, 'success')
 				}
 			} finally {
 				batchCancelFlag = false
@@ -2061,13 +2074,13 @@ export const useSpriteWorldStore = create<SpriteWorldState>((set, get) => {
 				includeFallback
 			})
 
-			const safeName = (get().packName.trim() || 'cloverpatch-pack')
+			const safeName = (get().packName.trim() || 'sunmill-pack')
 				.toLowerCase()
 				.replace(/[^a-z0-9-_]+/g, '-')
 			await saveBinaryFile({
 				filename: `${safeName}.zip`,
 				bytes: zipBytes,
-				description: 'Cloverpatch Sprite Pack ZIP',
+				description: 'Sunmill Sprite Pack ZIP',
 				mime: 'application/zip',
 				extensions: ['zip']
 			})
@@ -2083,8 +2096,8 @@ export const useSpriteWorldStore = create<SpriteWorldState>((set, get) => {
 
 			// Resolve current generated processed PNG or fall back to crisp template source
 			let dataUrl = get().images[worldImageKey('processed', item.id, subId)] ?? null
-			let width = sub ? sub.cols * sub.cellW : item.width
-			let height = sub ? sub.rows * sub.cellH : item.height
+			let width = sub ? (sub.cellW > 0 ? sub.cols * sub.cellW : sub.width) : item.width
+			let height = sub ? (sub.cellH > 0 ? sub.rows * sub.cellH : sub.height) : item.height
 
 			if (!dataUrl) {
 				const srcBuf = await getWorldSourceRgba(item, subId)
@@ -2124,7 +2137,7 @@ export const useSpriteWorldStore = create<SpriteWorldState>((set, get) => {
 						: slotParams.outlineOverride === 'pure_black'
 							? 'pure_black'
 							: 'tinted_dark',
-				outlineColor: '#1e191c',
+				outlineColor: '#221a18',
 				groundShadow: slotParams.addShadow,
 				shadowOpacity: slotParams.shadowOpacity,
 				seamlessTile: sub?.kind === 'tile_seamless',
@@ -2148,97 +2161,232 @@ export const useSpriteWorldStore = create<SpriteWorldState>((set, get) => {
 				params: canvasParams
 			}
 
+			const prevSession = get().spriteEditSession
+			const studioBefore = useStudioStore.getState()
+			const currentActiveDoc = getActiveDocument(studioBefore)
+			const returnDocId =
+				prevSession && studioBefore.documents.some((d) => d.id === prevSession.returnDocId)
+					? prevSession.returnDocId
+					: currentActiveDoc.id
+			const inheritedStyleBible =
+				studioBefore.documents.find((d) => d.id === returnDocId)?.styleBible ??
+				currentActiveDoc.styleBible ??
+				DEFAULT_COZY_16_STYLE_BIBLE
+			const returnForgeTab = prevSession?.returnForgeTab ?? get().activeTab
+
+			const { doc: spriteDoc, layerId: spriteLayerId } = createIsolatedSpriteDocument({
+				label,
+				width,
+				height,
+				dataUrl,
+				pixelSpec,
+				styleBible: inheritedStyleBible
+			})
+
+			const session: SpriteEditSession = {
+				docId: spriteDoc.id,
+				layerId: spriteLayerId,
+				itemId: item.id,
+				subId,
+				label,
+				width,
+				height,
+				returnDocId,
+				returnWorkspaceMode: 'generate',
+				returnGenerateStageMode: 'pixel',
+				returnForgeTab,
+				mode: opts.switchToCompose ? 'relight' : 'paint'
+			}
+			set({ spriteEditSession: session })
+
+			if (prevSession) clearDocFileHandle(prevSession.docId)
 			useStudioStore.setState((cur) => {
-				const doc = getActiveDocument(cur)
-				const existing = doc.layers.find((l) => l.pixelSpec?.spriteForgeCardId === linkId)
-				const targetId = existing?.id ?? makeId('layer')
-				const resizeCanvas =
-					doc.layers.length === 0 ||
-					(doc.layers.length === 1 && Boolean(doc.layers[0]?.pixelSpec?.spriteForgeCardId))
-				const nextW = resizeCanvas ? width : doc.width
-				const nextH = resizeCanvas ? height : doc.height
-
-				const nextLayers: Layer[] = existing
-					? doc.layers.map((l) =>
-							l.id === existing.id
-								? {
-										...l,
-										visible: true,
-										name: label,
-										width,
-										height,
-										x: resizeCanvas ? 0 : l.x,
-										y: resizeCanvas ? 0 : l.y,
-										pixelSampling: 'nearest' as const,
-										srcDataUrl: dataUrl!,
-										pixelSpec
-									}
-								: l
-						)
-					: [
-							...doc.layers,
-							{
-								id: targetId,
-								name: nextDerivedLayerName(label, '', doc.layers).trim() || label,
-								kind: 'raster',
-								visible: true,
-								locked: false,
-								opacity: 1,
-								blendMode: 'normal',
-								x: resizeCanvas ? 0 : Math.round((nextW - width) * 0.5),
-								y: resizeCanvas ? 0 : Math.round((nextH - height) * 0.5),
-								width,
-								height,
-								scaleX: 1,
-								scaleY: 1,
-								rotation: 0,
-								zDepth: 0.4,
-								pixelSampling: 'nearest',
-								srcDataUrl: dataUrl!,
-								pixelSpec,
-								maskInverted: false,
-								maskFeather: 0,
-								adjustments: { ...DEFAULT_ADJUSTMENTS },
-								perception: {}
-							}
-						]
-
+				const nextDocs = applyOpenSpriteEditDoc(cur.documents, prevSession, spriteDoc)
 				return {
-					...updateActiveDoc(cur, (d) =>
-						pushDocHistory(
-							{
-								...d,
-								width: nextW,
-								height: nextH,
-								pixelArtMode: true,
-								layers: nextLayers,
-								selectedLayerId: targetId,
-								modifiedAt: Date.now()
-							},
-							`Edit Sprite "${label}"`,
-							'layer'
-						)
+					documents: nextDocs,
+					activeDocId: spriteDoc.id,
+					viewportLayout: syncLayoutWithDocuments(
+						cur.viewportLayout,
+						nextDocs.map((d) => d.id),
+						spriteDoc.id
 					),
-					selectedLayerIds: [targetId],
+					selectedLayerIds: [spriteLayerId],
+					selectedVectorTargets: [],
+					vectorIsolation: null,
+					selectedLightId: spriteDoc.relight.lights[0]?.id ?? null,
+					cropRect: null,
 					workspaceMode: opts.switchToCompose ? 'compose' : 'generate',
 					generateStageMode: 'canvas',
 					activeTool: opts.switchToCompose ? 'select' : 'pixel-pencil',
+					pixelGridVisible: !opts.switchToCompose ? true : cur.pixelGridVisible,
 					inspectorTab: opts.switchToCompose ? 'relight' : cur.inspectorTab,
 					fitRequestSeq: cur.fitRequestSeq + 1,
 					toast: {
 						id: Date.now(),
 						message: opts.switchToCompose
-							? `Opened "${label}" in Compose for 3D Relight`
-							: `Editing "${label}" — pixel strokes sync live to Sprite Forge`,
+							? `Relighting "${label}" (${width}×${height}) — Validate to apply or Discard`
+							: `Editing "${label}" (${width}×${height}) — Validate to apply or Discard`,
 						tone: 'info'
 					}
 				}
 			})
 		},
 
+		commitSpriteEditSession: async (compositedDataUrl = null) => {
+			const session = get().spriteEditSession
+			if (!session) return
+			const item = WORLD_CATALOG_BY_ID[session.itemId]
+			const studioState = useStudioStore.getState()
+			const spriteDoc = studioState.documents.find((d) => d.id === session.docId)
+
+			// Close isolated session cleanly first so subscription never double-fires
+			set({ spriteEditSession: null })
+
+			let finalDataUrl: string | null = compositedDataUrl
+			if (!finalDataUrl && spriteDoc) {
+				const sole = spriteDoc.layers.length === 1 ? spriteDoc.layers[0] : null
+				const isPureSingleRaster = Boolean(
+					sole &&
+					sole.kind === 'raster' &&
+					sole.visible &&
+					sole.srcDataUrl &&
+					sole.opacity >= 0.999 &&
+					sole.scaleX === 1 &&
+					sole.scaleY === 1 &&
+					sole.rotation === 0 &&
+					!sole.maskDataUrl &&
+					!sole.effects &&
+					(!sole.filters || sole.filters.length === 0) &&
+					!spriteDoc.relight.enabled &&
+					!spriteDoc.postFx
+				)
+				if (isPureSingleRaster && sole?.srcDataUrl) {
+					if (
+						sole.x === 0 &&
+						sole.y === 0 &&
+						sole.width === session.width &&
+						sole.height === session.height
+					) {
+						finalDataUrl = sole.srcDataUrl
+					} else {
+						// Layer was moved or auto-expanded beyond sprite bounds — clip back to exact WxH canvas
+						const srcBuf = await decodeDataUrlToRgba(sole.srcDataUrl)
+						const clipped = makeEmptyRgba(session.width, session.height)
+						blitOverRgba(clipped, srcBuf, Math.round(sole.x), Math.round(sole.y))
+						finalDataUrl = encodeRgbaToDataUrl(clipped)
+					}
+				} else {
+					const comp = getActiveCompositor()
+					if (comp) {
+						try {
+							finalDataUrl = await comp.exportCanvasDataUrl(spriteDoc, false)
+						} catch {
+							// Fall back to visible base layer below
+						}
+					}
+					if (!finalDataUrl) {
+						const fallbackLayer =
+							spriteDoc.layers.find((l) => l.id === session.layerId && l.srcDataUrl) ??
+							spriteDoc.layers.find((l) => l.visible && l.srcDataUrl)
+						if (fallbackLayer?.srcDataUrl) {
+							const srcBuf = await decodeDataUrlToRgba(fallbackLayer.srcDataUrl)
+							const clipped = makeEmptyRgba(session.width, session.height)
+							blitOverRgba(
+								clipped,
+								srcBuf,
+								Math.round(fallbackLayer.x),
+								Math.round(fallbackLayer.y)
+							)
+							finalDataUrl = encodeRgbaToDataUrl(clipped)
+						}
+					}
+				}
+			}
+
+			if (item && finalDataUrl) {
+				const linkId = encodeForgeLinkId(item.id, session.subId)
+				await get().syncCanvasLayerToForge(linkId, finalDataUrl)
+			}
+
+			// Close only the ephemeral sprite document and restore user's original document & Sprite Forge view
+			clearDocFileHandle(session.docId)
+			useStudioStore.setState((cur) => {
+				const { documents: nextDocs, restoredDoc } = applyCloseSpriteEditDoc(cur.documents, session)
+				return {
+					documents: nextDocs,
+					activeDocId: restoredDoc.id,
+					viewportLayout: syncLayoutWithDocuments(
+						cur.viewportLayout,
+						nextDocs.map((d) => d.id),
+						restoredDoc.id
+					),
+					selectedLayerIds: restoredDoc.selectedLayerId ? [restoredDoc.selectedLayerId] : [],
+					selectedVectorTargets: [],
+					vectorIsolation: null,
+					selectedLightId: restoredDoc.relight.lights[0]?.id ?? null,
+					cropRect: null,
+					workspaceMode: 'generate',
+					generateStageMode: 'pixel',
+					fitRequestSeq: cur.fitRequestSeq + 1,
+					toast: {
+						id: Date.now(),
+						message: `Validated edits to "${session.label}"`,
+						tone: 'success'
+					}
+				}
+			})
+			set({
+				activeTab: session.returnForgeTab,
+				selectedAssetId: session.itemId,
+				selectedSubId: session.subId
+			})
+		},
+
+		discardSpriteEditSession: () => {
+			const session = get().spriteEditSession
+			if (!session) return
+			set({ spriteEditSession: null })
+			clearDocFileHandle(session.docId)
+			useStudioStore.setState((cur) => {
+				const { documents: nextDocs, restoredDoc } = applyCloseSpriteEditDoc(cur.documents, session)
+				return {
+					documents: nextDocs,
+					activeDocId: restoredDoc.id,
+					viewportLayout: syncLayoutWithDocuments(
+						cur.viewportLayout,
+						nextDocs.map((d) => d.id),
+						restoredDoc.id
+					),
+					selectedLayerIds: restoredDoc.selectedLayerId ? [restoredDoc.selectedLayerId] : [],
+					selectedVectorTargets: [],
+					vectorIsolation: null,
+					selectedLightId: restoredDoc.relight.lights[0]?.id ?? null,
+					cropRect: null,
+					workspaceMode: 'generate',
+					generateStageMode: 'pixel',
+					fitRequestSeq: cur.fitRequestSeq + 1,
+					toast: {
+						id: Date.now(),
+						message: `Discarded edits to "${session.label}"`,
+						tone: 'info'
+					}
+				}
+			})
+			set({
+				activeTab: session.returnForgeTab,
+				selectedAssetId: session.itemId,
+				selectedSubId: session.subId
+			})
+		},
+
 		sendStudioLayerToForge: async (layerId) => {
 			const studio = useStudioStore.getState()
 			const doc = getActiveDocument(studio)
+			const session = get().spriteEditSession
+			if (session && doc.id === session.docId) {
+				await get().commitSpriteEditSession()
+				return
+			}
 			const layer = doc.layers.find((l) => l.id === layerId)
 			if (!layer?.srcDataUrl) return
 
@@ -2271,14 +2419,51 @@ export const useSpriteWorldStore = create<SpriteWorldState>((set, get) => {
 			if (get().images[procKey] === dataUrl) return
 
 			const updates: Array<readonly [string, string]> = [[procKey, dataUrl]]
+			let decodedBuf: RgbaBuffer | null = null
+			try {
+				decodedBuf = await decodeDataUrlToRgba(dataUrl)
+			} catch {
+				decodedBuf = null
+			}
+
 			if (!subId && item.outputs.length === 1) {
 				updates.push([worldOutputKey(item.outputs[0]!), dataUrl])
+			} else if (!subId && item.family === 'vfx_strip' && item.outputs.length > 1 && decodedBuf) {
+				const fw = Math.max(1, Math.floor(decodedBuf.width / item.outputs.length))
+				for (let idx = 0; idx < item.outputs.length; idx++) {
+					const frameBuf = cropRgbaRect(
+						decodedBuf,
+						idx * fw,
+						0,
+						Math.min(decodedBuf.width, (idx + 1) * fw),
+						decodedBuf.height
+					)
+					updates.push([worldOutputKey(item.outputs[idx]!), encodeRgbaToDataUrl(frameBuf)])
+				}
 			}
+
 			setImages(updates)
+
+			let qa: WorldQAReport | undefined
+			if (decodedBuf) {
+				try {
+					const bible = getActiveStyleBible()
+					const srcForQa = await getWorldSourceRgba(item, subId).catch(() => null)
+					const effParams = getEffectiveSlotParams(item, get().assetStates[item.id], subId)
+					qa = evaluateSpriteQaRgba(decodedBuf, srcForQa, bible, {
+						alphaMode: item.alphaMode ?? 'binary',
+						hasProceduralShadow: Boolean(effParams.addShadow || item.defaultShadow)
+					})
+				} catch {
+					qa = undefined
+				}
+			}
+
 			setSlotMeta(item, subId, {
 				hasProcessed: true,
 				model: 'manual-edit',
-				status: subId ? undefined : 'manual'
+				status: subId ? undefined : 'manual',
+				...(qa ? { qa } : {})
 			})
 			if (subId) {
 				await get().materializeCompositeParent(item.id)
@@ -2286,17 +2471,45 @@ export const useSpriteWorldStore = create<SpriteWorldState>((set, get) => {
 			if (item.id === 'player--turnaround' || subId === 'turnaround') {
 				await cascadeTurnaroundDependents(item, subId)
 			}
+			if (!subId && WORLD_RECOLOR_CHILDREN[item.id]) {
+				for (const child of WORLD_RECOLOR_CHILDREN[item.id]!) {
+					const cst = get().assetStates[child.id]
+					if (!cst?.isRecolorOverridden) {
+						try {
+							await get().reprocessSlot(
+								child.id,
+								getEffectiveSlotParams(child, cst, null),
+								null,
+								false
+							)
+						} catch {
+							// ignore child derivation error
+						}
+					}
+				}
+			}
 		}
 	}
 })
 
-// Auto-hydrate on browser boot + live two-way sync from ImageLab Pixel Canvas!
+// Auto-hydrate on browser boot + clean session lifecycle / legacy non-session layer sync
 if (typeof window !== 'undefined') {
 	void useSpriteWorldStore.getState().hydrateFromStorage()
 
 	const lastSyncedByLayer = new Map<string, string>()
 	useStudioStore.subscribe((state) => {
+		const forgeState = useSpriteWorldStore.getState()
+		const session = forgeState.spriteEditSession
+
+		// If the user closed the ephemeral Sprite Edit tab via ×, clear session cleanly without mutating Forge
+		if (session && !state.documents.some((d) => d.id === session.docId)) {
+			useSpriteWorldStore.setState({ spriteEditSession: null })
+		}
+
 		const doc = getActiveDocument(state)
+		// Isolated Sprite Edit sessions are strictly transactional (Validate / Discard) — never auto-overwrite!
+		if (session && doc.id === session.docId) return
+
 		for (const layer of doc.layers) {
 			const linkId = layer.pixelSpec?.spriteForgeCardId
 			if (!linkId || !layer.srcDataUrl) continue

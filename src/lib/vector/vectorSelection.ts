@@ -31,21 +31,14 @@ import {
 	hitTestVectorSceneChildAt,
 	updateVectorNodeInScene
 } from './vectorRenderer'
-import type {
-	Matrix2D,
-	VectorGroupNode,
-	VectorNode,
-	VectorPaint,
-	VectorScene
-} from './vectorTypes'
+import type { Matrix2D, VectorGroupNode, VectorNode, VectorPaint, VectorScene } from './vectorTypes'
 
 /**
  * Unified vector selection reference: targets either a standalone vector `Layer` or a specific
  * `VectorNode` (path, primitive, text, or nested sub-group) inside any `VectorScene` layer.
  */
 export type VectorTargetRef =
-	| { kind: 'layer'; layerId: string }
-	| { kind: 'node'; layerId: string; nodeId: string }
+	{ kind: 'layer'; layerId: string } | { kind: 'node'; layerId: string; nodeId: string }
 
 export function vectorTargetKey(ref: VectorTargetRef): string {
 	return ref.kind === 'layer' ? `layer:${ref.layerId}` : `node:${ref.layerId}:${ref.nodeId}`
@@ -266,15 +259,7 @@ export function pierceHitTestVectorTarget(
 		const pt = applyMatrixToPoint(artToScene, artX, artY)
 		const sceneScale = computeMatrixScaleFactor(artToScene)
 		const sceneTol = Math.max(0.5, toleranceArtPx * sceneScale)
-		const hitLeaf = hitTestVectorSceneChildAt(
-			scene,
-			[],
-			pt.x,
-			pt.y,
-			sceneTol,
-			outlineOnly,
-			true
-		)
+		const hitLeaf = hitTestVectorSceneChildAt(scene, [], pt.x, pt.y, sceneTol, outlineOnly, true)
 		if (!hitLeaf) continue
 		if (isVectorGroupLayer(layer) || countVectorSceneLeaves(scene.root) > 1) {
 			return { kind: 'node', layerId: layer.id, nodeId: hitLeaf.id }
@@ -290,6 +275,38 @@ export function countVectorSceneLeaves(node: VectorNode): number {
 	let total = 0
 	for (const ch of node.children) total += countVectorSceneLeaves(ch)
 	return total
+}
+
+/** Collects visible, unlocked drawable leaf nodes (`path` / `primitive`) inside a Vector Group as `VectorTargetRef[]`. */
+export function collectVectorSceneLeafTargets(layer: Layer): VectorTargetRef[] {
+	if (!layer.vectorScene || layer.locked) return []
+	const out: VectorTargetRef[] = []
+	const walk = (node: VectorNode) => {
+		if (!node.visible || node.locked) return
+		if (node.type === 'group') {
+			for (const ch of node.children) walk(ch)
+			return
+		}
+		if (node.type === 'path' || node.type === 'primitive') {
+			out.push({ kind: 'node', layerId: layer.id, nodeId: node.id })
+		}
+	}
+	walk(layer.vectorScene.root)
+	return out
+}
+
+/** Recursively removes empty nested sub-groups after leaf nodes are pruned from a `VectorScene`. */
+export function pruneEmptyVectorGroups(group: VectorGroupNode): VectorGroupNode {
+	const nextChildren: VectorNode[] = []
+	for (const ch of group.children) {
+		if (ch.type === 'group') {
+			const cleaned = pruneEmptyVectorGroups(ch)
+			if (cleaned.children.length > 0) nextChildren.push(cleaned)
+		} else {
+			nextChildren.push(ch)
+		}
+	}
+	return { ...group, children: nextChildren }
 }
 
 /** Builds synchronized `vectorScene`, `svgMarkup`, and `srcDataUrl` fields for a Vector Group layer. */
@@ -325,8 +342,14 @@ export function reframeVectorSceneLayer(layer: Layer, nextScene: VectorScene, pa
 
 	const vbMinX = bounds.minX - padSceneX
 	const vbMinY = bounds.minY - padSceneY
-	const vbNewW = Math.max(16 / Math.max(1e-4, oldScaleToPxX), bounds.maxX - bounds.minX + padSceneX * 2)
-	const vbNewH = Math.max(16 / Math.max(1e-4, oldScaleToPxY), bounds.maxY - bounds.minY + padSceneY * 2)
+	const vbNewW = Math.max(
+		16 / Math.max(1e-4, oldScaleToPxX),
+		bounds.maxX - bounds.minX + padSceneX * 2
+	)
+	const vbNewH = Math.max(
+		16 / Math.max(1e-4, oldScaleToPxY),
+		bounds.maxY - bounds.minY + padSceneY * 2
+	)
 
 	const newW = Math.max(16, vbNewW * oldScaleToPxX)
 	const newH = Math.max(16, vbNewH * oldScaleToPxY)
@@ -414,9 +437,7 @@ export function recolorVectorNode(
 		const hasStroke = node.appearance.strokes.length > 0
 		const nextStrokes = hasStroke
 			? node.appearance.strokes.map((st, idx) =>
-					idx === 0
-						? { ...st, visible: true, paint: { kind: 'solid' as const, color: hex } }
-						: st
+					idx === 0 ? { ...st, visible: true, paint: { kind: 'solid' as const, color: hex } } : st
 				)
 			: [
 					{
@@ -437,9 +458,7 @@ export function recolorVectorNode(
 	const hasFill = node.appearance.fills.length > 0
 	const nextFills = hasFill
 		? node.appearance.fills.map((fl, idx) =>
-				idx === 0
-					? { ...fl, visible: true, paint: { kind: 'solid' as const, color: hex } }
-					: fl
+				idx === 0 ? { ...fl, visible: true, paint: { kind: 'solid' as const, color: hex } } : fl
 			)
 		: [
 				{
@@ -483,4 +502,3 @@ export function getPrimaryVectorNodeColor(node: VectorNode): string | null {
 	)
 	return paintToSwatchHex(stroke?.paint)
 }
-

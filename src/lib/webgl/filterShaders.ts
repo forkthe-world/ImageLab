@@ -161,14 +161,17 @@ void main() {
 			float accA = orig.a;
 			float wSum = 1.0;
 			float boost = uP1.x;
-			float jitterAng = fltHash12(gl_FragCoord.xy) * 6.2831853;
-			const int TS_TAPS = 48;
+			float softMix = smoothstep(4.0, 18.0, rPx) * 0.82;
+			float jitterAng = fltHash12(gl_FragCoord.xy) * 0.65;
+			const int TS_TAPS = 56;
 			for (int i = 0; i < TS_TAPS; i++) {
 				float rNorm = sqrt((float(i) + 0.5) / float(TS_TAPS));
 				float tapAng = float(i) * 2.39996323 + jitterAng;
 				vec2 offset = vec2(cos(tapAng), sin(tapAng)) * rNorm * stepUv;
 				vec2 suv = clamp(vFboUv + offset, halfPx, vec2(1.0) - halfPx);
-				vec4 s = texture(uSrcTex, suv);
+				vec4 sSharp = texture(uSrcTex, suv);
+				vec4 sSoft = texture(uAuxTex, suv);
+				vec4 s = mix(sSharp, sSoft, softMix);
 				float hi = pow(max(fltLuma(s.rgb), 0.01), 3.0) * boost * 3.2;
 				float w = (1.0 + hi) * (0.4 + 0.6 * s.a);
 				accRgb += s.rgb * s.a * w;
@@ -229,12 +232,12 @@ void main() {
 		if (uP0.w > 0.01) {
 			float sx = max(4.0, uP0.z * 2.2) * invRes.x;
 			float wNorm = 0.0;
-			for (int i = -16; i <= 16; i++) {
-				float fi = float(i) / 16.0;
+			for (int i = -24; i <= 24; i++) {
+				float fi = float(i) / 24.0;
 				vec2 suv = clamp(vFboUv + vec2(fi * sx, 0.0), halfPx, vec2(1.0) - halfPx);
 				vec4 ssSharp = texture(uSrcTex, suv);
 				vec4 ssSoft = texture(uAuxTex, suv);
-				vec3 sRgb = mix(ssSoft.rgb, max(ssSoft.rgb, ssSharp.rgb), 0.45);
+				vec3 sRgb = mix(ssSoft.rgb, max(ssSoft.rgb, ssSharp.rgb), 0.16);
 				float sA = max(ssSoft.a, ssSharp.a);
 				float sL = fltLuma(sRgb);
 				float wt = exp(-fi * fi * 2.6);
@@ -281,16 +284,16 @@ void main() {
 			vec2 dir = vec2(cos(ang), -sin(ang)) * invRes;
 			vec3 axisSum = vec3(0.0);
 			vec3 axisPeak = vec3(0.0);
-			for (int s = -28; s <= 28; s++) {
+			for (int s = -36; s <= 36; s++) {
 				if (s == 0) continue;
-				float t = float(s) / 28.0;
+				float t = float(s) / 36.0;
 				float at = abs(t);
 				float distPx = t * lenPx;
 				vec2 suv = clamp(vFboUv + dir * distPx, halfPx, vec2(1.0) - halfPx);
 				vec4 smpSharp = texture(uSrcTex, suv);
 				vec4 smpSoft = texture(uAuxTex, suv);
 				// Favor smooth pre-blurred highlight envelope so long spikes never bead into dots
-				vec3 smpRgb = mix(smpSoft.rgb, max(smpSharp.rgb, smpSoft.rgb), 0.35);
+				vec3 smpRgb = mix(smpSoft.rgb, max(smpSharp.rgb, smpSoft.rgb), 0.22);
 				float smpA = max(smpSoft.a, smpSharp.a);
 				float peakVal = mix(fltLuma(smpRgb), max(smpRgb.r, max(smpRgb.g, smpRgb.b)), 0.6);
 				float hi = smoothstep(thr, min(0.999, thr + 0.14), peakVal) * smpA;
@@ -304,7 +307,7 @@ void main() {
 				axisSum += contrib;
 				axisPeak = max(axisPeak, contrib);
 			}
-			starSum += axisSum / 22.0;
+			starSum += axisSum / 28.0;
 			starPeak = max(starPeak, axisPeak);
 		}
 		vec3 combinedRay = (starSum / float(axes)) * 0.65 + starPeak * 0.65;
@@ -449,14 +452,14 @@ void main() {
 			float halfSeg = blades >= 3.0 ? 3.14159265 / blades : 0.0;
 			float seg = halfSeg * 2.0;
 			vec2 halfPx = 0.5 * invRes;
-			float softMix = smoothstep(6.0, 26.0, rPx) * 0.72;
-			float jitterAng = fltHash12(gl_FragCoord.xy) * 0.28;
+			float softMix = smoothstep(5.0, 22.0, rPx) * 0.90;
+			float jitterAng = fltHash12(gl_FragCoord.xy) * 0.22;
 
 			vec3 accRgb = vec3(0.0);
 			vec3 wSum = vec3(0.0);
 			float accA = 0.0;
 			float aNorm = 0.0;
-			const int TAPS = 84;
+			const int TAPS = 108;
 			for (int i = 0; i < TAPS; i++) {
 				float fi = (float(i) + 0.5) / float(TAPS);
 				float rNorm = sqrt(fi);
@@ -1431,16 +1434,20 @@ void main() {
 		res = vec4(mix(mono, tinted, uP0.z), orig.a);
 	} else if (uMode == 7) {
 		// Organic Silver Film Grain: uP0.x=amount, uP0.y=size, uP0.z=chroma
-		// Smooth multi-octave value noise eliminates square mosaic blocking at high Grain Scale (5x–10x)
+		// Rotated multi-octave value noise eliminates square mosaic blocking & lattice axes at high Grain Scale (5x–12x)
 		vec2 gp = vFboUv * uResolution / max(1.0, uP0.y);
-		float nFine = fltValueNoise(gp * 1.45) - 0.5;
-		float nMid = fltValueNoise(gp * 0.68 + vec2(17.1, 31.7)) - 0.5;
+		const mat2 rot37 = mat2(0.7986355, -0.6018150, 0.6018150, 0.7986355);
+		const mat2 rot71 = mat2(0.3255682, -0.9455186, 0.9455186, 0.3255682);
+		vec2 gp1 = rot37 * gp * 1.45;
+		vec2 gp2 = rot71 * gp * 0.74 + vec2(17.1, 31.7);
+		float nFine = fltValueNoise(gp1) - 0.5;
+		float nMid = fltValueNoise(gp2) - 0.5;
 		float nMicro = fltHash12(floor(vFboUv * uResolution) + vec2(4.2, 9.8)) - 0.5;
 		float nL = (nFine * 0.65 + nMid * 0.55 + nMicro * 0.22) * 1.9;
 		vec3 nC = vec3(
-			(fltValueNoise(gp * 1.35 + vec2(3.7, 9.2)) - 0.5) * 1.8 + nMid * 0.4,
-			(fltValueNoise(gp * 1.35 + vec2(27.4, 5.1)) - 0.5) * 1.8 + nMid * 0.4,
-			(fltValueNoise(gp * 1.35 + vec2(11.3, 41.9)) - 0.5) * 1.8 + nMid * 0.4
+			(fltValueNoise(gp1 + vec2(3.7, 9.2)) - 0.5) * 1.8 + nMid * 0.4,
+			(fltValueNoise(gp2 * 1.6 + vec2(27.4, 5.1)) - 0.5) * 1.8 + nMid * 0.4,
+			(fltValueNoise(gp1 * 0.92 + vec2(11.3, 41.9)) - 0.5) * 1.8 + nMid * 0.4
 		);
 		vec3 grain = mix(vec3(nL), nC, uP0.z);
 		float luma = fltLuma(orig.rgb);

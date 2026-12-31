@@ -6,7 +6,12 @@
 
 import type { CanvasWrapMode, Layer, SymmetryMode } from '../types'
 import { useBrushLibraryStore } from './brushLibraryStore'
-import { type BrushPreset, type VectorBrushNode, type VectorBrushStroke } from './brushTypes'
+import {
+	type BrushPreset,
+	type DocumentPaperSubstrate,
+	type VectorBrushNode,
+	type VectorBrushStroke
+} from './brushTypes'
 import { GpuBrushEngine } from './gpuBrushEngine'
 import { pointerEventToRawSample, StrokeInputStream } from './strokeInput'
 import {
@@ -15,6 +20,7 @@ import {
 	eraseVectorStrokeToIntersection,
 	pinchVectorStrokeWidth
 } from './vectorStrokeEngine'
+import type { WetPaperStatus } from './wetPaperSim'
 
 export interface ActiveGpuBrushSession {
 	engine: GpuBrushEngine
@@ -33,6 +39,153 @@ let sharedEngine: GpuBrushEngine | null = null
 let activeSession: ActiveGpuBrushSession | null = null
 let lastLoadedColorKey: string | null = null
 let lastLoadedImpastoKey: string | null = null
+
+// Tier-2 Live Wet-Paper Simulation Ticker & HUD Subscriptions
+export interface ViewportWetPaperStatus extends WetPaperStatus {
+	layerId: string | null
+}
+
+let wetSimLayerId: string | null = null
+let wetSimRafId: number | null = null
+let wetSimLastTs = 0
+let wetSimHandlers: {
+	onFrame: (layerId: string, canvas: HTMLCanvasElement) => void
+	onSettled: (layerId: string, srcDataUrl: string, cleanCanvas: HTMLCanvasElement | null) => void
+} | null = null
+const wetStatusListeners = new Set<(st: ViewportWetPaperStatus) => void>()
+
+function emitWetStatus(): void {
+	const st = getViewportWetPaperStatus()
+	for (const cb of wetStatusListeners) cb(st)
+}
+
+export function getViewportWetPaperStatus(): ViewportWetPaperStatus {
+	const raw = sharedEngine?.getWetPaperStatus() ?? {
+		active: false,
+		wetnessPct: 0,
+		paused: false,
+		keepWet: false,
+		showWaterSheen: true
+	}
+	return { ...raw, layerId: raw.active ? wetSimLayerId : null }
+}
+
+export function subscribeViewportWetPaperStatus(
+	cb: (st: ViewportWetPaperStatus) => void
+): () => void {
+	wetStatusListeners.add(cb)
+	cb(getViewportWetPaperStatus())
+	return () => {
+		wetStatusListeners.delete(cb)
+	}
+}
+
+export function registerViewportWetPaperHandlers(
+	handlers: {
+		onFrame: (layerId: string, canvas: HTMLCanvasElement) => void
+		onSettled: (layerId: string, srcDataUrl: string, cleanCanvas: HTMLCanvasElement | null) => void
+	} | null
+): void {
+	wetSimHandlers = handlers
+}
+
+function stopWetSimTicker(): void {
+	if (wetSimRafId !== null && typeof window !== 'undefined') {
+		window.cancelAnimationFrame(wetSimRafId)
+		wetSimRafId = null
+	}
+}
+
+function startWetSimTicker(layerId: string): void {
+	wetSimLayerId = layerId
+	if (wetSimRafId !== null || typeof window === 'undefined') {
+		emitWetStatus()
+		return
+	}
+	wetSimLastTs = performance.now()
+	const tick = (now: number) => {
+		wetSimRafId = null
+		if (!sharedEngine || !sharedEngine.isWetSimActive() || !wetSimLayerId) {
+			wetSimLayerId = null
+			emitWetStatus()
+			return
+		}
+		// Never auto-settle or mutate FBOs mid-stroke while user is actively painting into the wet puddle
+		if (activeSession) {
+			wetSimLastTs = now
+			wetSimRafId = window.requestAnimationFrame(tick)
+			return
+		}
+		const dtSec = Math.max(0.004, Math.min(0.05, (now - wetSimLastTs) / 1000))
+		wetSimLastTs = now
+		const res = sharedEngine.stepWetPaper(dtSec)
+		if (res === 'settled') {
+			const lid = wetSimLayerId
+			wetSimLayerId = null
+			const clean = sharedEngine.getLastCleanCanvas()
+			const srcDataUrl = sharedEngine.exportColorDataUrl()
+			lastLoadedColorKey = `${lid}\0${srcDataUrl}`
+			wetSimHandlers?.onSettled(lid, srcDataUrl, clean)
+			emitWetStatus()
+			return
+		}
+		wetSimHandlers?.onFrame(wetSimLayerId, sharedEngine.canvas)
+		emitWetStatus()
+		wetSimRafId = window.requestAnimationFrame(tick)
+	}
+	emitWetStatus()
+	wetSimRafId = window.requestAnimationFrame(tick)
+}
+
+export function dryActiveWetPaperNow(): boolean {
+	stopWetSimTicker()
+	if (!sharedEngine || !sharedEngine.isWetSimActive() || !wetSimLayerId) {
+		wetSimLayerId = null
+		emitWetStatus()
+		return false
+	}
+	const lid = wetSimLayerId
+	wetSimLayerId = null
+	const clean = sharedEngine.bakeWetPaperNow()
+	const srcDataUrl = sharedEngine.exportColorDataUrl()
+	lastLoadedColorKey = `${lid}\0${srcDataUrl}`
+	wetSimHandlers?.onSettled(lid, srcDataUrl, clean)
+	emitWetStatus()
+	return true
+}
+
+export function reWetActiveLayerPaper(
+	layerId: string,
+	amount = 0.42,
+	paperSubstrate?: DocumentPaperSubstrate
+): void {
+	if (!sharedEngine) return
+	sharedEngine.reWetPaper(amount, paperSubstrate)
+	startWetSimTicker(layerId)
+}
+
+export function setViewportWetPaperPaused(paused: boolean): void {
+	sharedEngine?.setWetPaperPaused(paused)
+	emitWetStatus()
+}
+
+export function setViewportWetPaperKeepWet(keepWet: boolean): void {
+	sharedEngine?.setWetPaperKeepWet(keepWet)
+	emitWetStatus()
+}
+
+export function setViewportWetPaperShowSheen(show: boolean): void {
+	if (!sharedEngine) return
+	sharedEngine.setWetPaperShowSheen(show)
+	if (sharedEngine.isWetSimActive() && wetSimLayerId) {
+		wetSimHandlers?.onFrame(wetSimLayerId, sharedEngine.canvas)
+	}
+	emitWetStatus()
+}
+
+export function getActiveWetSimCanvas(): HTMLCanvasElement | null {
+	return sharedEngine?.isWetSimActive() ? sharedEngine.canvas : null
+}
 
 export function getSharedGpuBrushEngine(width = 1024, height = 1024): GpuBrushEngine {
 	if (!sharedEngine) {
@@ -73,6 +226,7 @@ export async function beginViewportGpuBrushStroke(opts: {
 	ly: number
 	event: {
 		pressure?: number
+		buttons?: number
 		tiltX?: number
 		tiltY?: number
 		twist?: number
@@ -89,6 +243,7 @@ export async function beginViewportGpuBrushStroke(opts: {
 	wrapMode: CanvasWrapMode
 	selectionMaskCanvas: HTMLCanvasElement | null
 	flattenedUnderlayCanvas?: HTMLCanvasElement | null
+	paperSubstrate?: DocumentPaperSubstrate
 }): Promise<HTMLCanvasElement | null> {
 	const lib = useBrushLibraryStore.getState()
 	const preset = lib.getEffectiveBrushForTool(opts.isErase && !lib.quickEraseHeld)
@@ -102,6 +257,11 @@ export async function beginViewportGpuBrushStroke(opts: {
 		}
 	}
 
+	// If a different layer still has live wet diffusion running, settle & dry it cleanly before switching layers
+	if (wetSimLayerId && wetSimLayerId !== opts.layer.id) {
+		dryActiveWetPaperNow()
+	}
+
 	const engine = getSharedGpuBrushEngine(opts.layer.width, opts.layer.height)
 	await engine.preloadPresetAssets(preset)
 
@@ -110,8 +270,11 @@ export async function beginViewportGpuBrushStroke(opts: {
 		Boolean(opts.flattenedUnderlayCanvas) &&
 		preset.wet.enabled &&
 		preset.wet.sampleAllLayers
+	const keepLiveWetBuffer = Boolean(wetSimLayerId === opts.layer.id && engine.isWetSimActive())
 	const colorKey = opts.layer.srcDataUrl ? `${opts.layer.id}\0${opts.layer.srcDataUrl}` : null
-	if (isSampleAllWet && opts.flattenedUnderlayCanvas) {
+	if (keepLiveWetBuffer) {
+		// Painting wet-into-wet on the same active damp layer: keep workFbo + live wet buffer intact!
+	} else if (isSampleAllWet && opts.flattenedUnderlayCanvas) {
 		engine.clear()
 		engine.loadPickupSource(opts.flattenedUnderlayCanvas)
 		lastLoadedColorKey = null
@@ -144,7 +307,7 @@ export async function beginViewportGpuBrushStroke(opts: {
 
 	const seed = Math.floor(Math.random() * 100000)
 	const stream = new StrokeInputStream(preset.stabilization, seed)
-	const sample = pointerEventToRawSample(opts.lx, opts.ly, opts.event, lib.calibration)
+	const sample = pointerEventToRawSample(opts.lx, opts.ly, opts.event, lib.calibration, true)
 
 	engine.beginStroke({
 		preset,
@@ -159,7 +322,8 @@ export async function beginViewportGpuBrushStroke(opts: {
 		wrapMode: opts.wrapMode,
 		strokeSeed: seed,
 		hasSelection: Boolean(opts.selectionMaskCanvas),
-		tiltSensitivity: lib.calibration.tiltSensitivity
+		tiltSensitivity: lib.calibration.tiltSensitivity,
+		paperSubstrate: opts.paperSubstrate
 	})
 
 	const firstDabs = stream.begin(
@@ -203,6 +367,7 @@ export function moveViewportGpuBrushStroke(opts: {
 	ly: number
 	event: {
 		pressure?: number
+		buttons?: number
 		tiltX?: number
 		tiltY?: number
 		twist?: number
@@ -213,7 +378,7 @@ export function moveViewportGpuBrushStroke(opts: {
 }): boolean {
 	if (!activeSession) return false
 	const lib = useBrushLibraryStore.getState()
-	const sample = pointerEventToRawSample(opts.lx, opts.ly, opts.event, lib.calibration)
+	const sample = pointerEventToRawSample(opts.lx, opts.ly, opts.event, lib.calibration, true)
 	const dabs = activeSession.stream.push(
 		sample,
 		opts.overrideSize,
@@ -253,6 +418,8 @@ export interface FinishedGpuBrushStroke {
 	impastoNormalDataUrl?: string
 	impastoNormalCanvas?: HTMLCanvasElement
 	newVectorStroke?: VectorBrushStroke
+	isWetSimActive?: boolean
+	wetCanvas?: HTMLCanvasElement
 	label: string
 }
 
@@ -265,6 +432,11 @@ export function endViewportGpuBrushStroke(overrideSize: number): FinishedGpuBrus
 	if (tailDabs.length > 0) sess.engine.stampDabs(tailDabs, true)
 	sess.engine.endStroke()
 	sess.engine.attachSelectionMask(null)
+
+	const isWetSimActive = sess.engine.isWetSimActive()
+	if (isWetSimActive) {
+		startWetSimTicker(sess.layerId)
+	}
 
 	const cleanCanvas = sess.engine.getLastCleanCanvas() ?? undefined
 	const srcDataUrl = sess.engine.exportColorDataUrl()
@@ -301,13 +473,17 @@ export function endViewportGpuBrushStroke(overrideSize: number): FinishedGpuBrus
 		impastoNormalDataUrl,
 		impastoNormalCanvas,
 		newVectorStroke,
+		isWetSimActive,
+		wetCanvas: isWetSimActive ? sess.engine.canvas : undefined,
 		label: sess.isErase
 			? 'Erase Stroke'
 			: sess.preset.impasto.enabled
 				? `Impasto · ${sess.preset.name}`
-				: sess.preset.wet.enabled
-					? `Wet Mix · ${sess.preset.name}`
-					: sess.preset.name
+				: sess.preset.watercolor?.enabled
+					? `Watercolor · ${sess.preset.name}`
+					: sess.preset.wet.enabled
+						? `Wet Mix · ${sess.preset.name}`
+						: sess.preset.name
 	}
 }
 

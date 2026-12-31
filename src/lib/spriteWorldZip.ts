@@ -78,15 +78,15 @@ export function buildCloverpatchManifest(
 	const generatedCount = Object.keys(opts.outputsByRelPath).length
 	const theme = opts.grassTheme
 	const grassRamp = opts.styleBible?.paletteRamps.find((r) => r.name === 'grass')
-	const grassHex = theme?.grassHex ?? grassRamp?.colors[2] ?? '#75a743'
-	const grassDarkHex = theme?.grassDarkHex ?? grassRamp?.colors[1] ?? '#5a8a35'
-	const grassLightHex = theme?.grassLightHex ?? grassRamp?.colors[3] ?? '#8ec455'
-	const borderHex = theme?.borderHex ?? '#3d6328'
+	const grassHex = theme?.grassHex ?? grassRamp?.colors[2] ?? '#748c4d'
+	const grassDarkHex = theme?.grassDarkHex ?? grassRamp?.colors[1] ?? '#647b3d'
+	const grassLightHex = theme?.grassLightHex ?? grassRamp?.colors[3] ?? '#849d5d'
+	const borderHex = theme?.borderHex ?? '#465926'
 	const shadowHex = theme?.shadowHex ?? '#161c22'
 
 	return {
 		version: 1,
-		name: opts.packName.trim() || 'Cloverpatch Pack',
+		name: opts.packName.trim() || 'Sunmill Pack',
 		worldLore: opts.worldLore,
 		generatedCount,
 		totalCount: TOTAL_WORLD_PNG_COUNT,

@@ -253,7 +253,8 @@ export async function createTextOutlinesScene(
 	height: number,
 	fontOverride?: Font | null
 ): Promise<VectorScene | null> {
-	const font = fontOverride ?? (await loadOpenTypeFont(style.fontFamily, style.fontWeight, style.italic))
+	const font =
+		fontOverride ?? (await loadOpenTypeFont(style.fontFamily, style.fontWeight, style.italic))
 	if (!font) return null
 
 	const fontSize = Math.max(6, style.fontSize)
@@ -313,7 +314,12 @@ export async function createTextOutlinesScene(
 
 	return {
 		version: 1,
-		viewBox: { x: 0, y: 0, width: Math.max(16, Math.round(width)), height: Math.max(16, Math.round(height)) },
+		viewBox: {
+			x: 0,
+			y: 0,
+			width: Math.max(16, Math.round(width)),
+			height: Math.max(16, Math.round(height))
+		},
 		sourceKind: 'native',
 		root: {
 			id: makeId('vroot'),
@@ -328,4 +334,3 @@ export async function createTextOutlinesScene(
 		}
 	}
 }
-

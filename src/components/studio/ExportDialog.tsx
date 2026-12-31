@@ -1,13 +1,14 @@
-// Live Export Studio <dialog>
-// ---------------------------
-// Description: Unified single-format Export Studio with zoomable/pannable live preview,
-// draggable Original vs Compressed split comparator, progressive format controls
-// (PNG/WebP/JPEG/AVIF, .ilb, Layered .psd, .svg, Layers ZIP, 3D AOV Pack),
-// binary DPI metadata injection, transparent-bounds trim, and inline AI Upscale.
+// Live Export Studio <dialog> (Modular Atelier Orchestrator — M1 + Cross-Platform WebKit)
+// ---------------------------------------------------------------------------------------
+// Description: Streamlined Export Studio uniting preset & 1-click format pills, honest WebP/AVIF
+// capability probes (pure-Rust WebP fallback on macOS/Linux Tauri), synchronous-gesture Copy PNG
+// to Clipboard (Safari/WKWebView safe), Export Scope (Canvas/Page, Selected Layers, Active
+// Selection), Filename Token Templates, optional Multi-Output Queue, Print PDF 1.7, Layered PSD,
+// 16-bit PNG/TIFF, SVG, Packs, and Browser/Tauri Folder delivery.
 
 import { strToU8, zipSync } from 'fflate'
-import { Columns2, Download, Link2, Link2Off, Sparkles, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { Download, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { getEffectiveKey } from '../../lib/aiClient'
 import { buildAovPackZip } from '../../lib/aovExport'
 import {
@@ -18,21 +19,60 @@ import {
 import { dataUrlToBytes, IMAGELAB_MIMETYPE, PROJECT_FILE_EXT } from '../../lib/container'
 import { saveProjectContainerAsync } from '../../lib/containerClient'
 import {
+	exportDocumentToPrintPdf,
+	getEffectivePrintSettings,
+	isEditorialDocument,
+	parsePageRange,
+	runEditorialPreflight,
+	type CmykProfileId,
+	type PdfColorSpace,
+	type PdfExportMode,
+	type PdfImageCompression,
+	type PdfTextMode
+} from '../../lib/editorial'
+import {
+	deduplicateExportFilenames,
+	deleteCustomExportPreset,
+	formatExportFilename,
+	getAllExportPresets,
+	loadLastExportConfig,
+	readDocExportRecipe,
+	saveCustomExportPreset,
+	saveLastExportConfig,
+	type ExportOutputRow,
+	type ExportPreset,
+	type ExportPresetConfig,
+	type ExportScopeKind,
+	type ExportTarget
+} from '../../lib/exportPresets'
+import { applySelectionMaskToCanvas, buildScopedExportDocument } from '../../lib/exportScope'
+import {
 	computeCustomAspectDim,
 	computeOpaqueAlphaBounds,
 	computeScaledExportDims,
 	detectAvifEncodeSupport,
+	detectWebpEncodeSupport,
 	formatByteSize,
 	formatExtensionForMime,
-	formatSavingsDelta,
 	processExportCanvas,
 	type ExportImageFormat,
 	type ExportResampleMode,
-	type ExportScale
+	type ExportScale,
+	type WebpEncodeSupport
 } from '../../lib/exportUtils'
-import { useT } from '../../lib/i18n'
+import { useT, useTr } from '../../lib/i18n'
+import { normalizeSelectedIds } from '../../lib/layerSelection'
 import { saveBytesWithPicker } from '../../lib/localFiles'
-import { estimateRequestCost, formatUsd } from '../../lib/pricing'
+import {
+	buildSinglePageExportDocument,
+	computeBatchPageTargetDims,
+	resolveExportPageEntries,
+	saveEntriesToPickedFolder,
+	supportsDirectoryExportPicker,
+	type ExportPageScope,
+	type MultiPageDeliveryMode
+} from '../../lib/multiPageExport'
+import { copyImagePromiseToClipboard, formatRuntimeError } from '../../lib/platform'
 import { renderProceduralSvgMarkup } from '../../lib/proceduralSvg'
 import { exportDocumentToPsd } from '../../lib/psdInterop'
 import { decodeRawLinearBuffer } from '../../lib/raw/rawDecoder'
@@ -46,27 +86,19 @@ import {
 import { getCachedRawBuffer } from '../../lib/raw/rawTextureCache'
 import { buildDocumentSvgMarkup } from '../../lib/svgParser'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
-import { StudioSlider } from './StudioSlider'
+import { ExportFormatPanels, type ExportDocStats } from './export/ExportFormatPanels'
+import { ExportMultiOutputQueue } from './export/ExportMultiOutputQueue'
+import { ExportPresetBar } from './export/ExportPresetBar'
+import { ExportPreviewStage } from './export/ExportPreviewStage'
 import { useNativeDialog } from './useNativeDialog'
 import { getActiveCompositor } from './Viewport'
 
-type ExportTarget =
-	| ExportImageFormat
-	| 'png-16'
-	| 'tiff-16'
-	| 'imagelab'
-	| 'psd'
-	| 'svg'
-	| 'layers-zip'
-	| 'aov-zip'
-	| 'artboards-zip'
-
-type PreviewBackdrop = 'checker' | 'light' | 'dark'
-type ZoomPreset = 'fit' | 0.5 | 1 | 2 | 4
-
-const SCALE_PRESETS: readonly ExportScale[] = [0.25, 0.5, 1, 2, 3]
-const DPI_PRESETS = [72, 150, 300] as const
 const MAX_SAFE_EXPORT_PIXELS = 67_108_864 // 8192 × 8192 safety ceiling
+
+const DEFAULT_OUTPUT_ROWS: ExportOutputRow[] = [
+	{ id: 'row-1x-webp', format: 'image/webp', scale: 1, quality: 0.86, suffix: '' },
+	{ id: 'row-2x-png', format: 'image/png', scale: 2, quality: 1, suffix: '@2x' }
+]
 
 function isRasterTarget(target: ExportTarget): target is ExportImageFormat {
 	return (
@@ -74,6 +106,16 @@ function isRasterTarget(target: ExportTarget): target is ExportImageFormat {
 		target === 'image/webp' ||
 		target === 'image/jpeg' ||
 		target === 'image/avif'
+	)
+}
+
+function targetSupportsScope(target: ExportTarget): boolean {
+	return (
+		target !== 'imagelab' &&
+		target !== 'print-pdf' &&
+		target !== 'layers-zip' &&
+		target !== 'aov-zip' &&
+		target !== 'artboards-zip'
 	)
 }
 
@@ -92,22 +134,45 @@ async function decodeBlobToCanvas(blob: Blob): Promise<HTMLCanvasElement> {
 }
 
 export function ExportDialog() {
+	const tr = useTr()
 	const t = useT()
 	const open = useStudioStore((s) => s.exportOpen)
+	const exportInitialScope = useStudioStore((s) => s.exportInitialScope)
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
+	const rawSelectedLayerIds = useStudioStore((s) => s.selectedLayerIds)
+	const activeSelection = useStudioStore((s) => s.activeSelection)
 	const settings = useStudioStore((s) => s.settings)
 	const setExportOpen = useStudioStore((s) => s.setExportOpen)
 	const setSettingsOpen = useStudioStore((s) => s.setSettingsOpen)
+	const setActiveDocExportRecipe = useStudioStore((s) => s.setActiveDocExportRecipe)
 	const executeAiAction = useStudioStore((s) => s.executeAiAction)
 	const setStatusMessage = useStudioStore((s) => s.setStatusMessage)
+	const showToast = useStudioStore((s) => s.showToast)
 	const hasKey = Boolean(getEffectiveKey(settings.provider, settings))
 
 	const dialogRef = useRef<HTMLDialogElement>(null)
 	useNativeDialog(dialogRef, open, () => setExportOpen(false))
 
-	// --- Unified export target & format options ---
+	const selectedLayerIds = useMemo(
+		() =>
+			normalizeSelectedIds(
+				activeDoc.layers.map((l) => l.id),
+				rawSelectedLayerIds,
+				activeDoc.selectedLayerId
+			),
+		[activeDoc.layers, activeDoc.selectedLayerId, rawSelectedLayerIds]
+	)
+	const hasSelection = Boolean(
+		activeSelection && activeSelection.width >= 1 && activeSelection.height >= 1
+	)
+
+	// --- Presets, Scope, Target & Format Options ---
+	const [presets, setPresets] = useState<ExportPreset[]>(() => getAllExportPresets())
+	const [activePresetId, setActivePresetId] = useState<string | null>(null)
 	const [target, setTarget] = useState<ExportTarget>('image/png')
+	const [scope, setScope] = useState<ExportScopeKind>('document')
 	const [avifSupported, setAvifSupported] = useState(false)
+	const [webpSupport, setWebpSupport] = useState<WebpEncodeSupport>('canvas')
 	const [quality, setQuality] = useState(0.9)
 	const [scale, setScale] = useState<ExportScale | null>(1)
 	const [targetWidth, setTargetWidth] = useState(activeDoc.width)
@@ -120,6 +185,11 @@ export function ExportDialog() {
 	)
 	const [trimTransparent, setTrimTransparent] = useState(false)
 	const [resampleMode, setResampleMode] = useState<ExportResampleMode>('high')
+	const [filenameTemplate, setFilenameTemplate] = useState('')
+
+	// --- Multi-Output Queue ---
+	const [multiOutputEnabled, setMultiOutputEnabled] = useState(false)
+	const [outputRows, setOutputRows] = useState<ExportOutputRow[]>(DEFAULT_OUTPUT_ROWS)
 
 	// --- Layered PSD options ---
 	const [psdComposite, setPsdComposite] = useState(true)
@@ -130,15 +200,47 @@ export function ExportDialog() {
 	const [psdIncludeMasks, setPsdIncludeMasks] = useState(true)
 	const [psdIncludeGroups, setPsdIncludeGroups] = useState(true)
 
-	// --- Export for Screens (Multi-Artboards) options ---
+	// --- Multi-Page & Legacy Artboards options ---
 	const effectiveArtboards = useMemo(() => getEffectiveArtboards(activeDoc), [activeDoc])
+	const isMultiPage = effectiveArtboards.length > 1
+	const [previewPageIndex, setPreviewPageIndex] = useState(0)
+	const [pageScope, setPageScope] = useState<ExportPageScope>('current')
+	const [pageRangeInput, setPageRangeInput] = useState('1-2')
+	const [deliveryMode, setDeliveryMode] = useState<MultiPageDeliveryMode>('zip')
+	const [batchProgress, setBatchProgress] = useState<{
+		done: number
+		total: number
+		label: string
+	} | null>(null)
+	const canSaveToFolder = useMemo(() => supportsDirectoryExportPicker(), [])
+
 	const [selectedArtboardIds, setSelectedArtboardIds] = useState<string[]>([])
-	const [screensFormat, setScreensFormat] = useState<'image/png' | 'image/webp' | 'svg'>(
-		'image/png'
-	)
+	const [screensFormat, setScreensFormat] = useState<
+		'image/png' | 'image/webp' | 'image/jpeg' | 'svg'
+	>('image/png')
 	const [screensScales, setScreensScales] = useState<Array<1 | 2 | 3>>([1, 2])
 
-	// --- Preview & split comparator state ---
+	// --- Print PDF 1.7 options ---
+	const [pdfMode, setPdfMode] = useState<PdfExportMode>('pages')
+	const [pdfRange, setPdfRange] = useState('all')
+	const [pdfColorSpace, setPdfColorSpace] = useState<PdfColorSpace>('cmyk')
+	const [pdfCmykProfile, setPdfCmykProfile] = useState<Exclude<CmykProfileId, 'none'>>('fogra39')
+	const [pdfTextMode, setPdfTextMode] = useState<PdfTextMode>('selectable')
+	const [pdfRasterDpi, setPdfRasterDpi] = useState<number>(300)
+	const [pdfImageCompression, setPdfImageCompression] = useState<PdfImageCompression>('lossless')
+	const [pdfImageQuality, setPdfImageQuality] = useState<number>(0.88)
+	const [pdfIncludeBleed, setPdfIncludeBleed] = useState(true)
+	const [pdfCropMarks, setPdfCropMarks] = useState(true)
+	const [pdfBleedMarks, setPdfBleedMarks] = useState(false)
+	const [pdfRegMarks, setPdfRegMarks] = useState(true)
+	const [pdfColorBars, setPdfColorBars] = useState(false)
+	const [pdfPageInfo, setPdfPageInfo] = useState(true)
+	const pdfPreflight = useMemo(
+		() => (open && target === 'print-pdf' ? runEditorialPreflight(activeDoc) : null),
+		[open, target, activeDoc]
+	)
+
+	// --- Preview & Clipboard state ---
 	const [sourceCanvas, setSourceCanvas] = useState<HTMLCanvasElement | null>(null)
 	const [sourcePreviewUrl, setSourcePreviewUrl] = useState<string | null>(null)
 	const [sourceCompareUrl, setSourceCompareUrl] = useState<string | null>(null)
@@ -150,89 +252,270 @@ export function ExportDialog() {
 		height: activeDoc.height
 	})
 	const [previewLoading, setPreviewLoading] = useState(false)
-	const [busy, setBusy] = useState(false)
-
-	const [backdrop, setBackdrop] = useState<PreviewBackdrop>('checker')
 	const [splitCompare, setSplitCompare] = useState(false)
-	const [splitRatio, setSplitRatio] = useState(0.5)
-	const [zoomMode, setZoomMode] = useState<ZoomPreset>('fit')
-	const [customZoom, setCustomZoom] = useState<number | null>(null)
-	const [pan, setPan] = useState({ x: 0, y: 0 })
-	const [stageSize, setStageSize] = useState({ width: 520, height: 420 })
+	const [copiedFeedback, setCopiedFeedback] = useState(false)
+	const [busy, setBusy] = useState(false)
+	const [exportError, setExportError] = useState<string | null>(null)
+	const copyTimerRef = useRef<number | null>(null)
 
-	const stageRef = useRef<HTMLDivElement>(null)
-	const panDragRef = useRef<{
-		pointerId: number
-		startX: number
-		startY: number
-		origX: number
-		origY: number
-	} | null>(null)
-	const splitDragRef = useRef<number | null>(null)
+	useEffect(() => {
+		if (open) setExportError(null)
+	}, [open])
 
+	const reportExportError = (prefix: string, err: unknown) => {
+		const msg = `${prefix}: ${formatRuntimeError(err)}`
+		setExportError(msg)
+		setStatusMessage(msg)
+		showToast(msg, 'error')
+	}
+
+	const reportExportSuccess = (msg: string) => {
+		setExportError(null)
+		setStatusMessage(msg)
+		showToast(msg, 'success')
+	}
+
+	useEffect(() => {
+		return () => {
+			if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
+		}
+	}, [])
+
+	const hasDocRecipe = Boolean(readDocExportRecipe(activeDoc))
 	const isRaster = isRasterTarget(target)
 	const rasterFormat: ExportImageFormat = isRaster ? target : 'image/png'
+	const effectiveScope: ExportScopeKind =
+		scope === 'selected-layers' && selectedLayerIds.length === 0
+			? 'document'
+			: scope === 'selection' && !hasSelection
+				? 'document'
+				: scope
+	const safePreviewPageIdx = Math.max(0, Math.min(effectiveArtboards.length - 1, previewPageIndex))
 
-	// Probe browser AVIF encoding capability once
+	// Build scoped preview document (`document` / `selected-layers` / `selection`)
+	const scopedPreview = useMemo(
+		() =>
+			buildScopedExportDocument(activeDoc, {
+				scope: effectiveScope,
+				pageIndex: safePreviewPageIdx,
+				selectedLayerIds,
+				selection: activeSelection
+			}),
+		[activeDoc, effectiveScope, safePreviewPageIdx, selectedLayerIds, activeSelection]
+	)
+	const refPageW = scopedPreview.doc.width
+	const refPageH = scopedPreview.doc.height
+
+	const supportsPerPageScope =
+		isMultiPage &&
+		effectiveScope === 'document' &&
+		(multiOutputEnabled ||
+			isRaster ||
+			target === 'png-16' ||
+			target === 'tiff-16' ||
+			target === 'svg' ||
+			target === 'psd')
+
+	const resolvedPages = useMemo(
+		() =>
+			resolveExportPageEntries(activeDoc, {
+				scope: supportsPerPageScope ? pageScope : 'current',
+				rangeInput: pageRangeInput,
+				currentPageIndex: safePreviewPageIdx
+			}),
+		[activeDoc, pageRangeInput, pageScope, safePreviewPageIdx, supportsPerPageScope]
+	)
+	const isMultiPageBatch = supportsPerPageScope && resolvedPages.entries.length > 1
+
+	// Probe browser AVIF & WebP encoding capability once
 	useEffect(() => {
 		let active = true
 		void detectAvifEncodeSupport().then((ok) => {
 			if (active) setAvifSupported(ok)
+		})
+		void detectWebpEncodeSupport().then((mode) => {
+			if (active) {
+				setWebpSupport(mode)
+				if (mode === 'none') {
+					setTarget((prev) => (prev === 'image/webp' ? 'image/png' : prev))
+				}
+			}
 		})
 		return () => {
 			active = false
 		}
 	}, [])
 
-	// Sync document defaults when dialog opens or active document changes
+	const applyPresetConfig = (cfg: ExportPresetConfig, baseW: number, baseH: number) => {
+		setTarget(cfg.target === 'image/webp' && webpSupport === 'none' ? 'image/png' : cfg.target)
+		if (cfg.scope) setScope(cfg.scope)
+		setQuality(cfg.quality)
+		setDpi(cfg.dpi)
+		setTransparentBg(cfg.transparentBg)
+		setTrimTransparent(cfg.trimTransparent)
+		setResampleMode(cfg.resampleMode)
+		if (cfg.filenameTemplate !== undefined) setFilenameTemplate(cfg.filenameTemplate)
+		if (cfg.deliveryMode) setDeliveryMode(cfg.deliveryMode)
+		if (cfg.multiOutputEnabled && cfg.outputRows && cfg.outputRows.length > 0) {
+			setMultiOutputEnabled(true)
+			setOutputRows(cfg.outputRows.map((r) => ({ ...r })))
+		} else {
+			setMultiOutputEnabled(false)
+		}
+		if (cfg.maxEdgePx && cfg.maxEdgePx > 0) {
+			setScale(null)
+			const longEdge = Math.max(baseW, baseH)
+			if (longEdge > cfg.maxEdgePx) {
+				const ratio = cfg.maxEdgePx / longEdge
+				setTargetWidth(Math.max(1, Math.round(baseW * ratio)))
+				setTargetHeight(Math.max(1, Math.round(baseH * ratio)))
+			} else {
+				setTargetWidth(baseW)
+				setTargetHeight(baseH)
+			}
+		} else {
+			const nextScale = cfg.scale ?? 1
+			setScale(nextScale)
+			const dims = computeScaledExportDims(baseW, baseH, nextScale)
+			setTargetWidth(dims.width)
+			setTargetHeight(dims.height)
+		}
+		if (cfg.pdfMode) setPdfMode(cfg.pdfMode)
+		if (cfg.pdfColorSpace) setPdfColorSpace(cfg.pdfColorSpace)
+		if (cfg.pdfCmykProfile) setPdfCmykProfile(cfg.pdfCmykProfile)
+		if (cfg.pdfTextMode) setPdfTextMode(cfg.pdfTextMode)
+		if (cfg.pdfRasterDpi !== undefined) setPdfRasterDpi(cfg.pdfRasterDpi)
+		if (cfg.pdfImageCompression) setPdfImageCompression(cfg.pdfImageCompression)
+		if (cfg.pdfImageQuality !== undefined) setPdfImageQuality(cfg.pdfImageQuality)
+		if (cfg.pdfIncludeBleed !== undefined) setPdfIncludeBleed(cfg.pdfIncludeBleed)
+		if (cfg.pdfCropMarks !== undefined) setPdfCropMarks(cfg.pdfCropMarks)
+		if (cfg.pdfBleedMarks !== undefined) setPdfBleedMarks(cfg.pdfBleedMarks)
+		if (cfg.pdfRegMarks !== undefined) setPdfRegMarks(cfg.pdfRegMarks)
+		if (cfg.pdfColorBars !== undefined) setPdfColorBars(cfg.pdfColorBars)
+		if (cfg.pdfPageInfo !== undefined) setPdfPageInfo(cfg.pdfPageInfo)
+		if (cfg.psdComposite !== undefined) setPsdComposite(cfg.psdComposite)
+		if (cfg.psdIncludeBackground !== undefined) setPsdIncludeBackground(cfg.psdIncludeBackground)
+		if (cfg.psdPreserveText !== undefined) setPsdPreserveText(cfg.psdPreserveText)
+		if (cfg.psdIncludeMasks !== undefined) setPsdIncludeMasks(cfg.psdIncludeMasks)
+		if (cfg.psdIncludeGroups !== undefined) setPsdIncludeGroups(cfg.psdIncludeGroups)
+	}
+
+	const collectCurrentConfig = (): ExportPresetConfig => ({
+		target,
+		scope: effectiveScope,
+		quality,
+		scale,
+		dpi,
+		transparentBg,
+		trimTransparent,
+		resampleMode,
+		pageScope,
+		deliveryMode,
+		filenameTemplate: filenameTemplate.trim() || undefined,
+		multiOutputEnabled,
+		outputRows: outputRows.map((r) => ({ ...r })),
+		pdfMode,
+		pdfColorSpace,
+		pdfCmykProfile,
+		pdfTextMode,
+		pdfRasterDpi,
+		pdfImageCompression,
+		pdfImageQuality,
+		pdfIncludeBleed,
+		pdfCropMarks,
+		pdfBleedMarks,
+		pdfRegMarks,
+		pdfColorBars,
+		pdfPageInfo,
+		psdComposite,
+		psdIncludeBackground,
+		psdPreserveText,
+		psdIncludeMasks,
+		psdIncludeGroups
+	})
+
+	// Hydrate dialog state on open (initialScope -> .ilb recipe -> sticky config -> doc default)
 	useEffect(() => {
 		if (!open) return
-		setScale(1)
-		setTargetWidth(activeDoc.width)
-		setTargetHeight(activeDoc.height)
-		setDpi(activeDoc.dpi ?? 72)
-		setTransparentBg(activeDoc.backgroundColor === 'transparent')
+		setPresets(getAllExportPresets())
+		setActivePresetId(null)
+		setCopiedFeedback(false)
+		setBatchProgress(null)
+
+		const pages = getEffectiveArtboards(activeDoc)
+		const initialPageIdx = Math.max(
+			0,
+			pages.findIndex((p) => p.id === activeDoc.activeArtboardId)
+		)
+		const activeAb = pages[initialPageIdx]
+		const initW = activeAb?.width ?? activeDoc.width
+		const initH = activeAb?.height ?? activeDoc.height
+
+		setPreviewPageIndex(initialPageIdx)
+		setPageScope(pages.length > 1 ? 'all' : 'current')
+		setPageRangeInput(pages.length > 1 ? `1-${pages.length}` : '1')
+		setSelectedArtboardIds(pages.map((a) => a.id))
 		setPsdIncludeBackground(activeDoc.backgroundColor !== 'transparent')
 		if (activeDoc.backgroundColor !== 'transparent') {
 			setMatteColor(activeDoc.backgroundColor)
 		}
-		setZoomMode('fit')
-		setCustomZoom(null)
-		setPan({ x: 0, y: 0 })
-		setSelectedArtboardIds(getEffectiveArtboards(activeDoc).map((a) => a.id))
-		if (
-			useStudioStore.getState().activeTool === 'artboard' &&
-			activeDoc.artboards &&
-			activeDoc.artboards.length > 1
-		) {
-			setTarget('artboards-zip')
+		const ps = getEffectivePrintSettings(activeDoc)
+		if (ps.cmykSoftProof.profile !== 'none') {
+			setPdfCmykProfile(ps.cmykSoftProof.profile)
 		}
-	}, [
-		open,
-		activeDoc.id,
-		activeDoc.width,
-		activeDoc.height,
-		activeDoc.dpi,
-		activeDoc.backgroundColor
-	])
 
-	// Observe preview stage size for exact Fit zoom math
-	useEffect(() => {
-		const el = stageRef.current
-		if (!el || !open) return
-		const update = () => {
-			const rect = el.getBoundingClientRect()
-			if (rect.width > 10 && rect.height > 10) {
-				setStageSize({ width: rect.width, height: rect.height })
+		const docRecipe = readDocExportRecipe(activeDoc)
+		const stickyCfg = loadLastExportConfig()
+		const hydrated = docRecipe ?? stickyCfg
+
+		if (hydrated) {
+			applyPresetConfig(hydrated, initW, initH)
+		} else {
+			setMultiOutputEnabled(false)
+			setScale(1)
+			setTargetWidth(initW)
+			setTargetHeight(initH)
+			setDpi(activeDoc.dpi ?? 72)
+			setPdfRasterDpi(activeDoc.dpi && activeDoc.dpi <= 150 ? 150 : 300)
+			setTransparentBg(activeDoc.backgroundColor === 'transparent')
+			setDeliveryMode('zip')
+			if (
+				useStudioStore.getState().activeTool === 'artboard' &&
+				activeDoc.artboards &&
+				activeDoc.artboards.length > 1
+			) {
+				setTarget('artboards-zip')
+			} else if (isEditorialDocument(activeDoc)) {
+				setTarget('print-pdf')
+			} else {
+				setTarget('image/png')
 			}
 		}
-		update()
-		const ro = new ResizeObserver(update)
-		ro.observe(el)
-		return () => ro.disconnect()
-	}, [open])
 
-	// Capture lossless full-resolution WebGL2 composite ONCE per dialog open / doc edit
+		if (exportInitialScope) {
+			setScope(exportInitialScope)
+			if (exportInitialScope === 'selected-layers') {
+				setTransparentBg(true)
+			}
+			const currTarget = hydrated?.target ?? 'image/png'
+			if (!targetSupportsScope(currTarget)) {
+				setTarget('image/png')
+			}
+		} else {
+			setScope('document')
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [open, activeDoc.id, exportInitialScope])
+
+	// Keep target dimensions synced to active scoped bounds when using a scale preset
+	useEffect(() => {
+		if (!open || scale === null) return
+		const dims = computeScaledExportDims(refPageW, refPageH, scale)
+		setTargetWidth(dims.width)
+		setTargetHeight(dims.height)
+	}, [open, refPageW, refPageH, scale])
+
+	// Capture lossless WebGL2 composite for the current scoped preview document
 	useEffect(() => {
 		if (!open) {
 			setSourceCanvas(null)
@@ -258,27 +541,46 @@ export function ExportDialog() {
 			try {
 				const comp = getActiveCompositor()
 				if (!comp) return
-				const losslessBlob = await comp.exportCompositedBlob(activeDoc, 'image/png', 1, true)
+				const losslessBlob = await comp.exportCompositedBlob(
+					scopedPreview.doc,
+					'image/png',
+					1,
+					true
+				)
 				if (cancelled) return
-				const canvas = await decodeBlobToCanvas(losslessBlob)
+				let canvas = await decodeBlobToCanvas(losslessBlob)
+				canvas = await applySelectionMaskToCanvas(canvas, scopedPreview)
 				if (cancelled) return
-				const srcUrl = URL.createObjectURL(losslessBlob)
+
+				let displayBlob = losslessBlob
+				if (scopedPreview.effectiveScope === 'selection') {
+					const maskedBlob = await new Promise<Blob | null>((resolve) =>
+						canvas.toBlob((b) => resolve(b), 'image/png')
+					)
+					if (maskedBlob) displayBlob = maskedBlob
+				}
+				if (cancelled) return
+
+				const srcUrl = URL.createObjectURL(displayBlob)
 				setSourceCanvas(canvas)
-				setBaselinePngBytes(losslessBlob.size)
+				setBaselinePngBytes(displayBlob.size)
+				setPreviewDims({ width: canvas.width, height: canvas.height })
 				setSourcePreviewUrl((prev) => {
 					if (prev) URL.revokeObjectURL(prev)
 					return srcUrl
 				})
+				setPreviewLoading(false)
 			} catch (err) {
 				console.warn('[ExportDialog] Failed to capture master composite:', err)
+				if (!cancelled) setPreviewLoading(false)
 			}
 		})()
 		return () => {
 			cancelled = true
 		}
-	}, [open, activeDoc.id, activeDoc.modifiedAt])
+	}, [open, scopedPreview, activeDoc.modifiedAt])
 
-	// Re-encode live preview whenever raster parameters change (debounced)
+	// Re-encode live compressed preview whenever raster parameters change (debounced)
 	useEffect(() => {
 		if (!open || !sourceCanvas || !isRaster) return
 		let cancelled = false
@@ -352,19 +654,15 @@ export function ExportDialog() {
 		splitCompare
 	])
 
-	const baseName =
-		activeDoc.name
-			.replace(/[^a-zA-Z0-9_-]+/g, '_')
-			.replace(/^_+|_+$/g, '')
-			.toLowerCase() || 'imagelab_export'
-
-	const docStats = useMemo(() => {
+	const docStats: ExportDocStats = useMemo(() => {
 		let rasterCount = 0
+		let vectorCount = 0
 		let textCount = 0
 		let maskCount = 0
 		let mapCount = 0
 		for (const layer of activeDoc.layers) {
 			if (layer.kind === 'text') textCount++
+			else if (layer.vectorScene || layer.shapeSpec || layer.kind === 'svg') vectorCount++
 			else rasterCount++
 			if (layer.maskDataUrl) maskCount++
 			if (layer.perception.normalDataUrl) mapCount++
@@ -374,6 +672,7 @@ export function ExportDialog() {
 		return {
 			total: activeDoc.layers.length,
 			rasterCount,
+			vectorCount,
 			textCount,
 			maskCount,
 			mapCount,
@@ -383,58 +682,38 @@ export function ExportDialog() {
 		}
 	}, [activeDoc.layers, activeDoc.groups, activeDoc.guides, activeDoc.history.length])
 
-	const stageImageDims = isRaster
-		? previewDims
-		: { width: activeDoc.width, height: activeDoc.height }
+	const stageImageDims = isRaster ? previewDims : { width: refPageW, height: refPageH }
 
-	const fitScale = useMemo(() => {
-		const pad = 32
-		const availW = Math.max(80, stageSize.width - pad)
-		const availH = Math.max(80, stageSize.height - pad)
-		const imgW = Math.max(1, stageImageDims.width)
-		const imgH = Math.max(1, stageImageDims.height)
-		return Math.min(availW / imgW, availH / imgH, 1)
-	}, [stageSize.width, stageSize.height, stageImageDims.width, stageImageDims.height])
-
-	const effectiveScale = customZoom ?? (zoomMode === 'fit' ? fitScale : zoomMode)
-	const effectiveScaleRef = useRef(effectiveScale)
-	effectiveScaleRef.current = effectiveScale
-
-	// Non-passive native wheel listener for smooth zoom without browser warnings
-	useEffect(() => {
-		const el = stageRef.current
-		if (!el || !open) return
-		const onWheel = (e: WheelEvent) => {
-			e.preventDefault()
-			const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15
-			const next = Math.max(0.1, Math.min(8, effectiveScaleRef.current * factor))
-			setCustomZoom(next)
+	const trimNotice = useMemo(() => {
+		if (!isRaster || !trimTransparent || !sourceCanvas) return null
+		const ctx = sourceCanvas.getContext('2d')
+		if (!ctx) return null
+		const bounds = computeOpaqueAlphaBounds(
+			ctx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height).data,
+			sourceCanvas.width,
+			sourceCanvas.height
+		)
+		if (!bounds) return 'Fully transparent'
+		if (bounds.width === sourceCanvas.width && bounds.height === sourceCanvas.height) {
+			return 'No margins to trim'
 		}
-		el.addEventListener('wheel', onWheel, { passive: false })
-		return () => el.removeEventListener('wheel', onWheel)
-	}, [open])
-
-	// Map stage-space split divider X onto exact image-space clip percentage
-	const imgDispW = Math.max(1, stageImageDims.width * effectiveScale)
-	const imgLeftInStage = stageSize.width * 0.5 + pan.x - imgDispW * 0.5
-	const splitXInStage = splitRatio * stageSize.width
-	const imgSplitPct = Math.max(
-		0,
-		Math.min(100, ((splitXInStage - imgLeftInStage) / imgDispW) * 100)
-	)
+		return `${bounds.width}×${bounds.height} source bounds`
+	}, [isRaster, trimTransparent, sourceCanvas])
 
 	const handleSelectScale = (sc: ExportScale) => {
+		setActivePresetId(null)
 		setScale(sc)
-		const dims = computeScaledExportDims(activeDoc.width, activeDoc.height, sc)
+		const dims = computeScaledExportDims(refPageW, refPageH, sc)
 		setTargetWidth(dims.width)
 		setTargetHeight(dims.height)
 	}
 
 	const handleCustomWidth = (raw: number) => {
 		if (!Number.isFinite(raw) || raw < 1) return
+		setActivePresetId(null)
 		setScale(null)
 		if (aspectLocked) {
-			const next = computeCustomAspectDim('width', raw, activeDoc.width, activeDoc.height)
+			const next = computeCustomAspectDim('width', raw, refPageW, refPageH)
 			setTargetWidth(next.width)
 			setTargetHeight(next.height)
 		} else {
@@ -444,9 +723,10 @@ export function ExportDialog() {
 
 	const handleCustomHeight = (raw: number) => {
 		if (!Number.isFinite(raw) || raw < 1) return
+		setActivePresetId(null)
 		setScale(null)
 		if (aspectLocked) {
-			const next = computeCustomAspectDim('height', raw, activeDoc.width, activeDoc.height)
+			const next = computeCustomAspectDim('height', raw, refPageW, refPageH)
 			setTargetWidth(next.width)
 			setTargetHeight(next.height)
 		} else {
@@ -454,43 +734,245 @@ export function ExportDialog() {
 		}
 	}
 
-	const handleStagePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-		if (e.button !== 0) return
-		e.currentTarget.setPointerCapture(e.pointerId)
-		panDragRef.current = {
-			pointerId: e.pointerId,
-			startX: e.clientX,
-			startY: e.clientY,
-			origX: pan.x,
-			origY: pan.y
+	const handleChangeScope = (nextScope: ExportScopeKind) => {
+		setActivePresetId(null)
+		setScope(nextScope)
+		if (nextScope === 'selected-layers') {
+			setTransparentBg(true)
+		} else if (nextScope === 'document') {
+			setTransparentBg(activeDoc.backgroundColor === 'transparent')
 		}
 	}
 
-	const handleStagePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-		if (splitDragRef.current === e.pointerId && stageRef.current) {
-			const rect = stageRef.current.getBoundingClientRect()
-			const ratio = Math.max(0.05, Math.min(0.95, (e.clientX - rect.left) / rect.width))
-			setSplitRatio(ratio)
-			return
+	const handleCopyToClipboard = () => {
+		if (!sourceCanvas) return
+		const snapCanvas = sourceCanvas
+		const params = {
+			format: 'image/png' as const,
+			quality: 1,
+			targetWidth: isRaster ? targetWidth : snapCanvas.width,
+			targetHeight: isRaster ? targetHeight : snapCanvas.height,
+			transparentBg: isRaster ? transparentBg : true,
+			matteColor,
+			trimTransparent: isRaster ? trimTransparent : false,
+			resampleMode,
+			dpi: 0
 		}
-		const drag = panDragRef.current
-		if (!drag || drag.pointerId !== e.pointerId) return
-		setPan({
-			x: drag.origX + (e.clientX - drag.startX),
-			y: drag.origY + (e.clientY - drag.startY)
+		let copyDims = { width: params.targetWidth, height: params.targetHeight }
+		// Call navigator.clipboard.write synchronously inside the click gesture (required by Safari/WKWebView)
+		const blobPromise = processExportCanvas(snapCanvas, params).then((res) => {
+			copyDims = { width: res.width, height: res.height }
+			return res.blob
 		})
+		void copyImagePromiseToClipboard(blobPromise, 'image/png')
+			.then((ok) => {
+				if (ok) {
+					setCopiedFeedback(true)
+					setStatusMessage(`Copied PNG to clipboard (${copyDims.width}×${copyDims.height})`)
+					if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
+					copyTimerRef.current = window.setTimeout(() => setCopiedFeedback(false), 1800)
+				} else {
+					setStatusMessage('Clipboard image copy unavailable in this browser context.')
+				}
+			})
+			.catch((err) => {
+				setStatusMessage(
+					`Clipboard copy failed: ${err instanceof Error ? err.message : 'Unknown error'}`
+				)
+			})
 	}
 
-	const handleStagePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
-		if (splitDragRef.current === e.pointerId) splitDragRef.current = null
-		if (panDragRef.current?.pointerId === e.pointerId) panDragRef.current = null
+	const deliverBatchEntries = async (
+		files: ReadonlyArray<{ fileName: string; bytes: Uint8Array }>,
+		zipFileName: string,
+		zipDescription: string
+	): Promise<boolean> => {
+		const unique = deduplicateExportFilenames([...files])
+		if (deliveryMode === 'folder' && canSaveToFolder) {
+			const res = await saveEntriesToPickedFolder(unique)
+			if (!res.saved) return false
+			reportExportSuccess(
+				`Exported ${res.count} file${res.count === 1 ? '' : 's'} into "${res.folderName ?? 'folder'}"`
+			)
+			return true
+		}
+		const zipMap: Record<string, Uint8Array> = {}
+		for (const f of unique) zipMap[f.fileName] = f.bytes
+		const zipBytes = zipSync(zipMap, { level: 6 })
+		const ok = await saveBytesWithPicker(zipFileName, zipBytes, zipDescription, 'application/zip', [
+			'.zip'
+		])
+		if (!ok) return false
+		reportExportSuccess(
+			`Exported ${unique.length} file${unique.length === 1 ? '' : 's'} to ${zipFileName} (${formatByteSize(zipBytes.byteLength)})`
+		)
+		return true
 	}
 
-	// --- Unified Export Action ---
+	const buildStem = (opts?: {
+		pageNumber?: number
+		totalPages?: number
+		pageName?: string
+		scale?: number | null
+		suffix?: string
+		width?: number
+		height?: number
+	}) =>
+		formatExportFilename(filenameTemplate, {
+			docName: activeDoc.name,
+			pageNumber: opts?.pageNumber,
+			totalPages: opts?.totalPages,
+			pageName: opts?.pageName,
+			scale: opts?.scale,
+			suffix: opts?.suffix,
+			width: opts?.width ?? stageImageDims.width,
+			height: opts?.height ?? stageImageDims.height
+		})
 
 	const handlePrimaryExport = async () => {
+		setExportError(null)
+		if (supportsPerPageScope && (resolvedPages.error || resolvedPages.entries.length === 0)) {
+			const msg = resolvedPages.error ?? 'Select at least one page to export.'
+			setExportError(msg)
+			setStatusMessage(msg)
+			return
+		}
+
+		// Persist sticky last-used export settings before dispatching export
+		saveLastExportConfig(collectCurrentConfig())
+
+		const renderProc = (layer: (typeof activeDoc.layers)[number]) =>
+			layer.proceduralSpec
+				? renderProceduralSvgMarkup(
+						layer.proceduralSpec,
+						layer.width,
+						layer.height,
+						activeDoc.brandKit
+					)
+				: null
+
+		// --- Multi-Output Pack Runner ---
+		if (multiOutputEnabled && outputRows.length > 0) {
+			const comp = getActiveCompositor()
+			if (!comp) {
+				setStatusMessage('Compositor unavailable for Multi-Output export.')
+				return
+			}
+			setBusy(true)
+			try {
+				const outFiles: Array<{ fileName: string; bytes: Uint8Array }> = []
+				const pagesToRun =
+					isMultiPageBatch && effectiveScope === 'document'
+						? resolvedPages.entries
+						: [
+								{
+									pageIndex: safePreviewPageIdx,
+									pageNumber: safePreviewPageIdx + 1,
+									artboard: effectiveArtboards[safePreviewPageIdx]!,
+									fileSlug: buildStem()
+								}
+							]
+
+				const totalJobs = pagesToRun.length * outputRows.length
+				let doneJobs = 0
+
+				for (const pageEntry of pagesToRun) {
+					const pageScoped =
+						effectiveScope === 'document'
+							? buildScopedExportDocument(activeDoc, {
+									scope: 'document',
+									pageIndex: pageEntry.pageIndex
+								})
+							: scopedPreview
+					const pDoc = pageScoped.doc
+					let pageCanvas: HTMLCanvasElement | null = null
+
+					for (const row of outputRows) {
+						doneJobs += 1
+						setBatchProgress({
+							done: doneJobs - 1,
+							total: totalJobs,
+							label: `Exporting ${doneJobs}/${totalJobs}…`
+						})
+
+						const scaledDims = computeScaledExportDims(pDoc.width, pDoc.height, row.scale)
+						const outW = row.format === 'svg' ? pDoc.width : scaledDims.width
+						const outH = row.format === 'svg' ? pDoc.height : scaledDims.height
+						const stem = buildStem({
+							pageNumber:
+								isMultiPage && effectiveScope === 'document' ? pageEntry.pageNumber : undefined,
+							totalPages: effectiveScope === 'document' ? effectiveArtboards.length : 1,
+							pageName: pageEntry.artboard?.name,
+							scale: row.scale,
+							suffix: row.suffix,
+							width: outW,
+							height: outH
+						})
+
+						if (row.format === 'svg') {
+							const svg = buildDocumentSvgMarkup(pDoc, { renderProceduralSvg: renderProc })
+							outFiles.push({ fileName: `${stem}.svg`, bytes: strToU8(svg) })
+							continue
+						}
+
+						if (!pageCanvas) {
+							if (
+								pageEntry.pageIndex === safePreviewPageIdx &&
+								sourceCanvas &&
+								(effectiveScope !== 'document' || pagesToRun.length === 1)
+							) {
+								pageCanvas = sourceCanvas
+							} else {
+								const rawBlob = await comp.exportCompositedBlob(pDoc, 'image/png', 1, true)
+								pageCanvas = await applySelectionMaskToCanvas(
+									await decodeBlobToCanvas(rawBlob),
+									pageScoped
+								)
+							}
+						}
+
+						if (outW * outH > MAX_SAFE_EXPORT_PIXELS) {
+							throw new Error(`${stem} (${outW}×${outH}) exceeds 67 MP browser memory limit.`)
+						}
+						const res = await processExportCanvas(pageCanvas, {
+							format: row.format,
+							quality: row.quality,
+							targetWidth: outW,
+							targetHeight: outH,
+							transparentBg,
+							matteColor,
+							trimTransparent,
+							resampleMode,
+							dpi: dpi * row.scale
+						})
+						const actualExt = formatExtensionForMime(
+							(res.actualMime as ExportImageFormat) || row.format
+						)
+						outFiles.push({
+							fileName: `${stem}.${actualExt}`,
+							bytes: res.bytes
+						})
+					}
+				}
+
+				const saved = await deliverBatchEntries(
+					outFiles,
+					`${buildStem()}-pack.zip`,
+					'Multi-Output Export Pack'
+				)
+				if (saved) dialogRef.current?.close()
+			} catch (err) {
+				reportExportError('Multi-Output export failed', err)
+			} finally {
+				setBusy(false)
+				setBatchProgress(null)
+			}
+			return
+		}
+
+		// --- Raster Export (PNG / WebP / JPEG / AVIF) ---
 		if (isRaster) {
-			if (!sourceCanvas) return
+			if (!isMultiPageBatch && !sourceCanvas) return
 			if (targetWidth * targetHeight > MAX_SAFE_EXPORT_PIXELS) {
 				setStatusMessage(
 					`Export size ${targetWidth}×${targetHeight} exceeds the 67 MP (8192×8192) browser memory limit.`
@@ -499,86 +981,304 @@ export function ExportDialog() {
 			}
 			setBusy(true)
 			try {
-				const res = await processExportCanvas(sourceCanvas, {
-					format: rasterFormat,
-					quality,
-					targetWidth,
-					targetHeight,
-					transparentBg,
-					matteColor,
-					trimTransparent,
-					resampleMode,
-					dpi
-				})
 				const ext = formatExtensionForMime(rasterFormat)
-				const scaleSuffix = scale && scale !== 1 ? `@${scale}x` : ''
-				const fileName = `${baseName}${scaleSuffix}.${ext}`
-				await saveBytesWithPicker(fileName, res.bytes, 'Image Export', res.actualMime, [`.${ext}`])
-				setStatusMessage(
-					`Exported ${fileName} (${res.width}×${res.height} · ${formatByteSize(res.bytes.byteLength)})`
+
+				if (!isMultiPageBatch) {
+					const singleEntry = resolvedPages.entries[0]
+					let pageCanvas = sourceCanvas!
+					if (
+						effectiveScope === 'document' &&
+						singleEntry &&
+						singleEntry.pageIndex !== safePreviewPageIdx
+					) {
+						const comp = getActiveCompositor()
+						if (!comp) throw new Error('Compositor unavailable')
+						const pageDoc = buildSinglePageExportDocument(activeDoc, singleEntry.pageIndex)
+						const blob = await comp.exportCompositedBlob(pageDoc, 'image/png', 1, true)
+						pageCanvas = await decodeBlobToCanvas(blob)
+					}
+					const singleDims =
+						effectiveScope === 'document' && singleEntry
+							? computeBatchPageTargetDims(
+									singleEntry.artboard.width,
+									singleEntry.artboard.height,
+									{
+										scalePreset: scale,
+										refPageWidth: refPageW,
+										refPageHeight: refPageH,
+										refTargetWidth: targetWidth,
+										refTargetHeight: targetHeight
+									}
+								)
+							: { width: targetWidth, height: targetHeight }
+					const res = await processExportCanvas(pageCanvas, {
+						format: rasterFormat,
+						quality,
+						targetWidth: singleDims.width,
+						targetHeight: singleDims.height,
+						transparentBg,
+						matteColor,
+						trimTransparent,
+						resampleMode,
+						dpi
+					})
+					const stem = buildStem({
+						pageNumber:
+							isMultiPage && effectiveScope === 'document' ? singleEntry?.pageNumber : undefined,
+						totalPages: effectiveScope === 'document' ? effectiveArtboards.length : 1,
+						pageName: singleEntry?.artboard.name,
+						scale,
+						width: res.width,
+						height: res.height
+					})
+					const actualExt = formatExtensionForMime(
+						(res.actualMime as ExportImageFormat) || rasterFormat
+					)
+					const fileName = `${stem}.${actualExt}`
+					const saved = await saveBytesWithPicker(
+						fileName,
+						res.bytes,
+						'Image Export',
+						res.actualMime,
+						[`.${actualExt}`]
+					)
+					if (saved) {
+						reportExportSuccess(
+							`Exported ${fileName} (${res.width}×${res.height} · ${formatByteSize(res.bytes.byteLength)})`
+						)
+						dialogRef.current?.close()
+					}
+					return
+				}
+
+				const comp = getActiveCompositor()
+				if (!comp) throw new Error('Compositor unavailable for multi-page export')
+				const entries = resolvedPages.entries
+				const outFiles: Array<{ fileName: string; bytes: Uint8Array }> = []
+				for (let i = 0; i < entries.length; i++) {
+					const entry = entries[i]!
+					setBatchProgress({
+						done: i,
+						total: entries.length,
+						label: `Exporting page ${entry.pageNumber} (${i + 1}/${entries.length})…`
+					})
+					const pageDoc = buildSinglePageExportDocument(activeDoc, entry.pageIndex)
+					const blob = await comp.exportCompositedBlob(pageDoc, 'image/png', 1, true)
+					const pageCanvas = await decodeBlobToCanvas(blob)
+					const pageDims = computeBatchPageTargetDims(entry.artboard.width, entry.artboard.height, {
+						scalePreset: scale,
+						refPageWidth: refPageW,
+						refPageHeight: refPageH,
+						refTargetWidth: targetWidth,
+						refTargetHeight: targetHeight
+					})
+					if (pageDims.width * pageDims.height > MAX_SAFE_EXPORT_PIXELS) {
+						throw new Error(`Page ${entry.pageNumber} exceeds 67 MP browser memory limit.`)
+					}
+					const res = await processExportCanvas(pageCanvas, {
+						format: rasterFormat,
+						quality,
+						targetWidth: pageDims.width,
+						targetHeight: pageDims.height,
+						transparentBg,
+						matteColor,
+						trimTransparent,
+						resampleMode,
+						dpi
+					})
+					const stem = buildStem({
+						pageNumber: entry.pageNumber,
+						totalPages: effectiveArtboards.length,
+						pageName: entry.artboard.name,
+						scale,
+						width: res.width,
+						height: res.height
+					})
+					const actualExt = formatExtensionForMime(
+						(res.actualMime as ExportImageFormat) || rasterFormat
+					)
+					outFiles.push({ fileName: `${stem}.${actualExt}`, bytes: res.bytes })
+				}
+				const saved = await deliverBatchEntries(
+					outFiles,
+					`${buildStem()}-pages-${ext}.zip`,
+					'Multi-Page Image Export'
 				)
-				dialogRef.current?.close()
+				if (saved) dialogRef.current?.close()
 			} catch (err) {
-				setStatusMessage(`Export failed: ${err instanceof Error ? err.message : 'Unknown error'}`)
+				reportExportError('Export failed', err)
 			} finally {
 				setBusy(false)
+				setBatchProgress(null)
 			}
 			return
 		}
 
+		// --- Layered Photoshop (.psd) ---
 		if (target === 'psd') {
 			setBusy(true)
 			try {
-				let compositeImageData:
-					{ width: number; height: number; data: Uint8ClampedArray } | undefined
-				if (psdComposite && sourceCanvas) {
-					const flatCanvas = document.createElement('canvas')
-					flatCanvas.width = activeDoc.width
-					flatCanvas.height = activeDoc.height
-					const fctx = flatCanvas.getContext('2d')!
-					if (activeDoc.backgroundColor && activeDoc.backgroundColor !== 'transparent') {
-						fctx.fillStyle = activeDoc.backgroundColor
-						fctx.fillRect(0, 0, flatCanvas.width, flatCanvas.height)
+				const comp = getActiveCompositor()
+				const renderPsdForDoc = async (
+					pageDoc: typeof activeDoc,
+					cachedCanvas?: HTMLCanvasElement | null
+				) => {
+					let compositeImageData:
+						{ width: number; height: number; data: Uint8ClampedArray } | undefined
+					if (psdComposite) {
+						let src = cachedCanvas ?? null
+						if (!src && comp) {
+							const blob = await comp.exportCompositedBlob(pageDoc, 'image/png', 1, true)
+							src = await decodeBlobToCanvas(blob)
+						}
+						if (src) {
+							const flatCanvas = document.createElement('canvas')
+							flatCanvas.width = pageDoc.width
+							flatCanvas.height = pageDoc.height
+							const fctx = flatCanvas.getContext('2d')!
+							if (pageDoc.backgroundColor && pageDoc.backgroundColor !== 'transparent') {
+								fctx.fillStyle = pageDoc.backgroundColor
+								fctx.fillRect(0, 0, flatCanvas.width, flatCanvas.height)
+							}
+							fctx.drawImage(src, 0, 0, flatCanvas.width, flatCanvas.height)
+							const img = fctx.getImageData(0, 0, flatCanvas.width, flatCanvas.height)
+							compositeImageData = { width: img.width, height: img.height, data: img.data }
+						}
 					}
-					fctx.drawImage(sourceCanvas, 0, 0, flatCanvas.width, flatCanvas.height)
-					const img = fctx.getImageData(0, 0, flatCanvas.width, flatCanvas.height)
-					compositeImageData = { width: img.width, height: img.height, data: img.data }
+					return exportDocumentToPsd(pageDoc, {
+						includeComposite: psdComposite,
+						includeBackground: psdIncludeBackground,
+						preserveText: psdPreserveText,
+						includeMasks: psdIncludeMasks,
+						includeGroups: psdIncludeGroups,
+						dpi,
+						compositeImageData
+					})
 				}
-				const psdBytes = await exportDocumentToPsd(activeDoc, {
-					includeComposite: psdComposite,
-					includeBackground: psdIncludeBackground,
-					preserveText: psdPreserveText,
-					includeMasks: psdIncludeMasks,
-					includeGroups: psdIncludeGroups,
-					dpi,
-					compositeImageData
-				})
-				await saveBytesWithPicker(
-					`${baseName}.psd`,
-					psdBytes,
-					'Adobe Photoshop Document',
-					'image/vnd.adobe.photoshop',
-					['.psd']
+
+				if (!isMultiPageBatch) {
+					const singleEntry = resolvedPages.entries[0]
+					const pageDoc =
+						effectiveScope !== 'document'
+							? scopedPreview.doc
+							: isMultiPage && singleEntry
+								? buildSinglePageExportDocument(activeDoc, singleEntry.pageIndex)
+								: activeDoc
+					const useCached =
+						effectiveScope !== 'document' ||
+						!singleEntry ||
+						singleEntry.pageIndex === safePreviewPageIdx
+					const psdBytes = await renderPsdForDoc(pageDoc, useCached ? sourceCanvas : null)
+					const stem = buildStem({
+						pageNumber:
+							isMultiPage && effectiveScope === 'document' ? singleEntry?.pageNumber : undefined,
+						totalPages: effectiveScope === 'document' ? effectiveArtboards.length : 1,
+						pageName: singleEntry?.artboard.name,
+						width: pageDoc.width,
+						height: pageDoc.height
+					})
+					const fileName = `${stem}.psd`
+					const saved = await saveBytesWithPicker(
+						fileName,
+						psdBytes,
+						'Adobe Photoshop Document',
+						'image/vnd.adobe.photoshop',
+						['.psd']
+					)
+					if (saved) {
+						reportExportSuccess(
+							`Exported ${fileName} (${pageDoc.layers.length} layers · ${formatByteSize(psdBytes.byteLength)})`
+						)
+						dialogRef.current?.close()
+					}
+					return
+				}
+
+				const entries = resolvedPages.entries
+				const outFiles: Array<{ fileName: string; bytes: Uint8Array }> = []
+				for (let i = 0; i < entries.length; i++) {
+					const entry = entries[i]!
+					setBatchProgress({
+						done: i,
+						total: entries.length,
+						label: `Exporting PSD page ${entry.pageNumber} (${i + 1}/${entries.length})…`
+					})
+					const pageDoc = buildSinglePageExportDocument(activeDoc, entry.pageIndex)
+					const psdBytes = await renderPsdForDoc(pageDoc, null)
+					const stem = buildStem({
+						pageNumber: entry.pageNumber,
+						totalPages: effectiveArtboards.length,
+						pageName: entry.artboard.name,
+						width: pageDoc.width,
+						height: pageDoc.height
+					})
+					outFiles.push({ fileName: `${stem}.psd`, bytes: psdBytes })
+				}
+				const saved = await deliverBatchEntries(
+					outFiles,
+					`${buildStem()}-pages-psd.zip`,
+					'Multi-Page PSD Export'
 				)
-				setStatusMessage(
-					`Exported ${baseName}.psd (${activeDoc.layers.length} layers · ${formatByteSize(psdBytes.byteLength)})`
-				)
-				dialogRef.current?.close()
+				if (saved) dialogRef.current?.close()
 			} catch (err) {
-				setStatusMessage(
-					`PSD export failed: ${err instanceof Error ? err.message : 'Unknown error'}`
-				)
+				reportExportError('PSD export failed', err)
 			} finally {
 				setBusy(false)
+				setBatchProgress(null)
 			}
 			return
 		}
 
+		// --- 16-bit PNG / TIFF ---
 		if (target === 'png-16' || target === 'tiff-16') {
 			setBusy(true)
 			try {
+				const isTiff = target === 'tiff-16'
+				const ext = isTiff ? 'tif' : 'png'
+
+				if (isMultiPageBatch) {
+					const comp = getActiveCompositor()
+					if (!comp) throw new Error('Compositor unavailable for multi-page 16-bit export')
+					const entries = resolvedPages.entries
+					const outFiles: Array<{ fileName: string; bytes: Uint8Array }> = []
+					for (let i = 0; i < entries.length; i++) {
+						const entry = entries[i]!
+						setBatchProgress({
+							done: i,
+							total: entries.length,
+							label: `Encoding 16-bit page ${entry.pageNumber} (${i + 1}/${entries.length})…`
+						})
+						const pageDoc = buildSinglePageExportDocument(activeDoc, entry.pageIndex)
+						const blob = await comp.exportCompositedBlob(pageDoc, 'image/png', 1, true)
+						const pageCanvas = await decodeBlobToCanvas(blob)
+						const pctx = pageCanvas.getContext('2d')!
+						const imgData = pctx.getImageData(0, 0, pageCanvas.width, pageCanvas.height)
+						const rgb16 = rgba8ToRgb16(imgData.data, pageCanvas.width, pageCanvas.height)
+						const bytes = isTiff
+							? encodeTiff16Rgb(pageCanvas.width, pageCanvas.height, rgb16, dpi)
+							: encodePng16(pageCanvas.width, pageCanvas.height, rgb16, 3, dpi)
+						const stem = buildStem({
+							pageNumber: entry.pageNumber,
+							totalPages: effectiveArtboards.length,
+							pageName: entry.artboard.name,
+							width: pageCanvas.width,
+							height: pageCanvas.height
+						})
+						outFiles.push({ fileName: `${stem}.${ext}`, bytes })
+					}
+					const saved = await deliverBatchEntries(
+						outFiles,
+						`${buildStem()}-pages-${ext}16.zip`,
+						'Multi-Page 16-bit Export'
+					)
+					if (saved) dialogRef.current?.close()
+					return
+				}
+
 				const visibleLayers = activeDoc.layers.filter((l) => l.visible && !l.isAiGuide)
 				const singleRawLayer =
+					effectiveScope === 'document' &&
+					!isMultiPage &&
 					visibleLayers.length === 1 &&
 					visibleLayers[0]?.rawSpec &&
 					!activeDoc.relight.enabled &&
@@ -596,7 +1296,6 @@ export function ExportDialog() {
 					outW = cached?.width ?? singleRawLayer.rawSpec.workingWidth
 					outH = cached?.height ?? singleRawLayer.rawSpec.workingHeight
 
-					// Re-develop full sensor resolution from original RAW source when available
 					const nativePath = cached?.sourceNativePath ?? singleRawLayer.rawSpec.sourceNativePath
 					const sourceFile = cached?.sourceFile
 					if (nativePath || sourceFile) {
@@ -650,70 +1349,138 @@ export function ExportDialog() {
 					throw new Error('Composite buffer is still loading')
 				}
 
-				const isTiff = target === 'tiff-16'
 				const bytes = isTiff
 					? encodeTiff16Rgb(outW, outH, rgb16, dpi)
 					: encodePng16(outW, outH, rgb16, 3, dpi)
-				const ext = isTiff ? 'tif' : 'png'
-				await saveBytesWithPicker(
-					`${baseName}.${ext}`,
+				const singleEntry = resolvedPages.entries[0]
+				const stem = buildStem({
+					pageNumber:
+						isMultiPage && effectiveScope === 'document' ? singleEntry?.pageNumber : undefined,
+					totalPages: effectiveScope === 'document' ? effectiveArtboards.length : 1,
+					pageName: singleEntry?.artboard.name,
+					width: outW,
+					height: outH
+				})
+				const fileName = `${stem}.${ext}`
+				const saved = await saveBytesWithPicker(
+					fileName,
 					bytes,
 					isTiff ? '16-bit TIFF Image' : '16-bit PNG Image',
 					isTiff ? 'image/tiff' : 'image/png',
 					[`.${ext}`]
 				)
-				setStatusMessage(
-					`Exported ${baseName}.${ext} (16-bit · ${outW}×${outH} · ${formatByteSize(bytes.byteLength)})`
-				)
-				dialogRef.current?.close()
+				if (saved) {
+					reportExportSuccess(
+						`Exported ${fileName} (16-bit · ${outW}×${outH} · ${formatByteSize(bytes.byteLength)})`
+					)
+					dialogRef.current?.close()
+				}
 			} catch (err) {
-				setStatusMessage(
-					`16-bit export failed: ${err instanceof Error ? err.message : 'Unknown error'}`
-				)
+				reportExportError('16-bit export failed', err)
 			} finally {
 				setBusy(false)
+				setBatchProgress(null)
 			}
 			return
 		}
 
+		// --- ImageLab Archive (.ilb) ---
 		if (target === 'imagelab') {
 			setBusy(true)
 			try {
 				const bytes = await saveProjectContainerAsync(activeDoc)
-				await saveBytesWithPicker(
-					`${baseName}.${PROJECT_FILE_EXT}`,
+				const fileName = `${buildStem()}.${PROJECT_FILE_EXT}`
+				const saved = await saveBytesWithPicker(
+					fileName,
 					bytes,
 					'ImageLab Project',
 					IMAGELAB_MIMETYPE,
 					[`.${PROJECT_FILE_EXT}`]
 				)
-				setStatusMessage(`Saved ${baseName}.${PROJECT_FILE_EXT}`)
-				dialogRef.current?.close()
+				if (saved) {
+					reportExportSuccess(`Saved ${fileName}`)
+					dialogRef.current?.close()
+				}
+			} catch (err) {
+				reportExportError('Save failed', err)
 			} finally {
 				setBusy(false)
 			}
 			return
 		}
 
+		// --- Layered SVG ---
 		if (target === 'svg') {
-			const svgDoc = buildDocumentSvgMarkup(activeDoc, {
-				renderProceduralSvg: (layer) =>
-					layer.proceduralSpec
-						? renderProceduralSvgMarkup(
-								layer.proceduralSpec,
-								layer.width,
-								layer.height,
-								activeDoc.brandKit
-							)
-						: null
-			})
-			const bytes = strToU8(svgDoc)
-			await saveBytesWithPicker(`${baseName}.svg`, bytes, 'Layered SVG', 'image/svg+xml', ['.svg'])
-			setStatusMessage(`Exported ${baseName}.svg`)
-			dialogRef.current?.close()
+			setBusy(true)
+			try {
+				if (!isMultiPageBatch) {
+					const singleEntry = resolvedPages.entries[0]
+					const targetSvgDoc =
+						effectiveScope !== 'document'
+							? scopedPreview.doc
+							: isMultiPage && singleEntry
+								? buildSinglePageExportDocument(activeDoc, singleEntry.pageIndex)
+								: activeDoc
+					const svgDoc = buildDocumentSvgMarkup(targetSvgDoc, { renderProceduralSvg: renderProc })
+					const stem = buildStem({
+						pageNumber:
+							isMultiPage && effectiveScope === 'document' ? singleEntry?.pageNumber : undefined,
+						totalPages: effectiveScope === 'document' ? effectiveArtboards.length : 1,
+						pageName: singleEntry?.artboard.name,
+						width: targetSvgDoc.width,
+						height: targetSvgDoc.height
+					})
+					const fileName = `${stem}.svg`
+					const saved = await saveBytesWithPicker(
+						fileName,
+						strToU8(svgDoc),
+						'Layered SVG',
+						'image/svg+xml',
+						['.svg']
+					)
+					if (saved) {
+						reportExportSuccess(`Exported ${fileName}`)
+						dialogRef.current?.close()
+					}
+					return
+				}
+
+				const entries = resolvedPages.entries
+				const outFiles: Array<{ fileName: string; bytes: Uint8Array }> = []
+				for (let i = 0; i < entries.length; i++) {
+					const entry = entries[i]!
+					setBatchProgress({
+						done: i,
+						total: entries.length,
+						label: `Exporting SVG page ${entry.pageNumber} (${i + 1}/${entries.length})…`
+					})
+					const pageDoc = buildSinglePageExportDocument(activeDoc, entry.pageIndex)
+					const svg = buildDocumentSvgMarkup(pageDoc, { renderProceduralSvg: renderProc })
+					const stem = buildStem({
+						pageNumber: entry.pageNumber,
+						totalPages: effectiveArtboards.length,
+						pageName: entry.artboard.name,
+						width: pageDoc.width,
+						height: pageDoc.height
+					})
+					outFiles.push({ fileName: `${stem}.svg`, bytes: strToU8(svg) })
+				}
+				const saved = await deliverBatchEntries(
+					outFiles,
+					`${buildStem()}-pages-svg.zip`,
+					'Multi-Page SVG Export'
+				)
+				if (saved) dialogRef.current?.close()
+			} catch (err) {
+				reportExportError('SVG export failed', err)
+			} finally {
+				setBusy(false)
+				setBatchProgress(null)
+			}
 			return
 		}
 
+		// --- Layers + Perception Maps ZIP ---
 		if (target === 'layers-zip') {
 			setBusy(true)
 			try {
@@ -752,25 +1519,27 @@ export function ExportDialog() {
 					}
 				}
 				const zipBytes = zipSync(files, { level: 6 })
-				await saveBytesWithPicker(
-					`${baseName}_layers.zip`,
+				const fileName = `${buildStem()}_layers.zip`
+				const saved = await saveBytesWithPicker(
+					fileName,
 					zipBytes,
 					'ZIP Archive',
 					'application/zip',
 					['.zip']
 				)
-				setStatusMessage(`Exported ${baseName}_layers.zip`)
-				dialogRef.current?.close()
+				if (saved) {
+					reportExportSuccess(`Exported ${fileName}`)
+					dialogRef.current?.close()
+				}
 			} catch (err) {
-				setStatusMessage(
-					`Layers ZIP export failed: ${err instanceof Error ? err.message : 'Unknown error'}`
-				)
+				reportExportError('Layers ZIP export failed', err)
 			} finally {
 				setBusy(false)
 			}
 			return
 		}
 
+		// --- 3D AOV Render-Pass Pack ---
 		if (target === 'aov-zip') {
 			const comp = getActiveCompositor()
 			if (!comp) return
@@ -782,25 +1551,69 @@ export function ExportDialog() {
 				const beautyBytes = new Uint8Array(await beautyBlob.arrayBuffer())
 				const unlitBytes = new Uint8Array(await unlitBlob.arrayBuffer())
 				const zipBytes = buildAovPackZip(activeDoc, beautyBytes, unlitBytes)
-				await saveBytesWithPicker(
-					`${baseName}-aov-pack.zip`,
+				const fileName = `${buildStem()}-aov-pack.zip`
+				const saved = await saveBytesWithPicker(
+					fileName,
 					zipBytes,
 					'AOV Render-Pass Pack',
 					'application/zip',
 					['.zip']
 				)
-				setStatusMessage(`Exported ${baseName}-aov-pack.zip`)
-				dialogRef.current?.close()
+				if (saved) {
+					reportExportSuccess(`Exported ${fileName}`)
+					dialogRef.current?.close()
+				}
 			} catch (err) {
-				setStatusMessage(
-					`AOV export failed: ${err instanceof Error ? err.message : 'Unknown error'}`
-				)
+				reportExportError('AOV export failed', err)
 			} finally {
 				setBusy(false)
 			}
 			return
 		}
 
+		// --- Commercial Print PDF 1.7 ---
+		if (target === 'print-pdf') {
+			setBusy(true)
+			try {
+				const res = await exportDocumentToPrintPdf(activeDoc, {
+					exportMode: pdfMode,
+					pageRange: pdfRange,
+					colorSpace: pdfColorSpace,
+					cmykProfile: pdfCmykProfile,
+					textMode: pdfTextMode,
+					includeBleed: pdfIncludeBleed,
+					cropMarks: pdfCropMarks,
+					bleedMarks: pdfBleedMarks,
+					registrationMarks: pdfRegMarks,
+					colorBars: pdfColorBars,
+					pageInfo: pdfPageInfo,
+					rasterDpi: pdfRasterDpi > 0 ? pdfRasterDpi : undefined,
+					imageCompression: pdfImageCompression,
+					imageQuality: pdfImageQuality
+				})
+				const fileName = `${buildStem()}.pdf`
+				const saved = await saveBytesWithPicker(
+					fileName,
+					res.bytes,
+					'Print PDF 1.7',
+					'application/pdf',
+					['.pdf']
+				)
+				if (saved) {
+					reportExportSuccess(
+						`Exported ${fileName} (${res.pdfPageCount}P · ${formatByteSize(res.bytes.byteLength)})`
+					)
+					dialogRef.current?.close()
+				}
+			} catch (err) {
+				reportExportError('Print PDF export failed', err)
+			} finally {
+				setBusy(false)
+			}
+			return
+		}
+
+		// --- Artboards Screens ZIP ---
 		if (target === 'artboards-zip') {
 			setBusy(true)
 			try {
@@ -816,35 +1629,16 @@ export function ExportDialog() {
 					const slug = `${String(i + 1).padStart(2, '0')}-${sanitizeArtboardFileSlug(ab.name)}`
 					if (screensFormat === 'svg') {
 						const svg = buildArtboardSvgMarkup(activeDoc, ab, {
-							renderProceduralSvg: (layer) =>
-								layer.proceduralSpec
-									? renderProceduralSvgMarkup(layer.proceduralSpec, layer.width, layer.height)
-									: null
+							renderProceduralSvg: renderProc
 						})
 						entries[`${slug}.svg`] = strToU8(svg)
 						continue
 					}
 					if (!comp) throw new Error('Compositor unavailable for screen export')
-					const abDoc = {
-						...activeDoc,
-						width: Math.max(1, Math.round(ab.width)),
-						height: Math.max(1, Math.round(ab.height)),
-						backgroundColor: ab.backgroundColor ?? activeDoc.backgroundColor,
-						artboards: undefined,
-						layers: activeDoc.layers.map((l) => ({
-							...l,
-							x: l.x - ab.x,
-							y: l.y - ab.y
-						}))
-					}
-					const baseBlob = await comp.exportCompositedBlob(
-						abDoc,
-						'image/png',
-						1,
-						transparentBg
-					)
+					const abIdx = effectiveArtboards.findIndex((a) => a.id === ab.id)
+					const abDoc = buildSinglePageExportDocument(activeDoc, Math.max(0, abIdx))
+					const baseBlob = await comp.exportCompositedBlob(abDoc, 'image/png', 1, transparentBg)
 					const abCanvas = await decodeBlobToCanvas(baseBlob)
-					const ext = formatExtensionForMime(screensFormat)
 					for (const sc of scales) {
 						const outW = Math.min(8192, Math.max(1, Math.round(ab.width * sc)))
 						const outH = Math.min(8192, Math.max(1, Math.round(ab.height * sc)))
@@ -859,125 +1653,156 @@ export function ExportDialog() {
 							trimTransparent: false,
 							resampleMode
 						})
-						const bytes = new Uint8Array(await processed.blob.arrayBuffer())
-						entries[`${slug}${sc > 1 ? `@${sc}x` : ''}.${ext}`] = bytes
+						const ext = formatExtensionForMime(
+							(processed.actualMime as ExportImageFormat) || screensFormat
+						)
+						entries[`${slug}${sc > 1 ? `@${sc}x` : ''}.${ext}`] = processed.bytes
 					}
 				}
 
 				const zipBytes = zipSync(entries, { level: 6 })
-				await saveBytesWithPicker(
-					`${baseName}-screens.zip`,
+				const fileName = `${buildStem()}-screens.zip`
+				const saved = await saveBytesWithPicker(
+					fileName,
 					zipBytes,
 					'Artboards Export for Screens',
 					'application/zip',
 					['.zip']
 				)
-				setStatusMessage(
-					`Exported ${Object.keys(entries).length} screen asset(s) to ${baseName}-screens.zip`
-				)
-				dialogRef.current?.close()
+				if (saved) {
+					reportExportSuccess(
+						`Exported ${Object.keys(entries).length} screen asset(s) to ${fileName}`
+					)
+					dialogRef.current?.close()
+				}
 			} catch (err) {
-				setStatusMessage(
-					`Screens export failed: ${err instanceof Error ? err.message : 'Unknown error'}`
-				)
+				reportExportError('Screens export failed', err)
 			} finally {
 				setBusy(false)
 			}
 		}
 	}
 
-	// Readout & naming helpers
-	const formatBadge = isRaster
-		? formatExtensionForMime(rasterFormat).toUpperCase()
-		: target === 'png-16'
-			? 'PNG 16-BIT'
-			: target === 'tiff-16'
-				? 'TIFF 16-BIT'
-				: target === 'imagelab'
-					? 'IMAGELAB'
-					: target === 'psd'
-						? 'PSD'
-						: target === 'svg'
-							? 'SVG'
-								: target === 'aov-zip'
-									? 'AOV ZIP'
-									: target === 'artboards-zip'
-										? 'SCREENS ZIP'
-										: 'LAYERS ZIP'
+	// --- Readout, Badge & Primary CTA Labels ---
+	const formatBadge = multiOutputEnabled
+		? `${outputRows.length}× PACK`
+		: isRaster
+			? formatExtensionForMime(rasterFormat).toUpperCase()
+			: target === 'png-16'
+				? 'PNG 16-BIT'
+				: target === 'tiff-16'
+					? 'TIFF 16-BIT'
+					: target === 'print-pdf'
+						? 'PDF 1.7'
+						: target === 'imagelab'
+							? 'IMAGELAB'
+							: target === 'psd'
+								? 'PSD'
+								: target === 'svg'
+									? 'SVG'
+									: target === 'aov-zip'
+										? 'AOV ZIP'
+										: target === 'artboards-zip'
+											? 'SCREENS ZIP'
+											: 'LAYERS ZIP'
 
-	const activeFileName = isRaster
-		? `${baseName}${scale && scale !== 1 ? `@${scale}x` : ''}.${formatExtensionForMime(rasterFormat)}`
-		: target === 'png-16'
-			? `${baseName}.png`
-			: target === 'tiff-16'
-				? `${baseName}.tif`
-				: target === 'imagelab'
-					? `${baseName}.${PROJECT_FILE_EXT}`
-					: target === 'psd'
-						? `${baseName}.psd`
-						: target === 'svg'
-							? `${baseName}.svg`
-							: target === 'aov-zip'
-								? `${baseName}-aov-pack.zip`
-								: target === 'artboards-zip'
-									? `${baseName}-screens.zip`
-									: `${baseName}_layers.zip`
+	const batchCount = resolvedPages.entries.length
+	const batchSuffixLabel = deliveryMode === 'folder' && canSaveToFolder ? 'Folder' : '.zip'
+	const multiOutTotalFiles =
+		(isMultiPageBatch && effectiveScope === 'document' ? batchCount : 1) * outputRows.length
+
+	const activeFileNamePreview = multiOutputEnabled
+		? deliveryMode === 'folder' && canSaveToFolder
+			? `${multiOutTotalFiles} files → folder`
+			: `${buildStem()}-pack.zip (${multiOutTotalFiles})`
+		: isMultiPageBatch
+			? deliveryMode === 'folder' && canSaveToFolder
+				? `${batchCount} files → folder`
+				: `${buildStem()}-pages-${isRaster ? formatExtensionForMime(rasterFormat) : target}.zip`
+			: `${buildStem({
+					pageNumber:
+						isMultiPage && effectiveScope === 'document' ? safePreviewPageIdx + 1 : undefined,
+					totalPages: effectiveScope === 'document' ? effectiveArtboards.length : 1,
+					pageName: effectiveArtboards[safePreviewPageIdx]?.name,
+					scale: isRaster ? scale : 1,
+					width: stageImageDims.width,
+					height: stageImageDims.height
+				})}.${
+					isRaster
+						? formatExtensionForMime(rasterFormat)
+						: target === 'png-16'
+							? 'png'
+							: target === 'tiff-16'
+								? 'tif'
+								: target === 'print-pdf'
+									? 'pdf'
+									: target === 'imagelab'
+										? PROJECT_FILE_EXT
+										: target === 'psd'
+											? 'psd'
+											: target === 'svg'
+												? 'svg'
+												: 'zip'
+				}`
+
+	const pdfSelectedPageCount =
+		target === 'print-pdf' ? parsePageRange(pdfRange, effectiveArtboards.length).length : 0
 
 	const primaryCtaLabel = busy
-		? t('exportExporting')
-		: isRaster
-			? `${t('export')} ${formatBadge} (${previewDims.width}×${previewDims.height})`
-			: target === 'png-16' || target === 'tiff-16'
-				? `${t('export')} ${formatBadge}`
-				: target === 'imagelab'
-					? t('exportCtaSaveImagelab')
-					: target === 'psd'
-						? `${t('exportCtaPsd')} (${docStats.total}L)`
-						: target === 'svg'
-							? t('exportCtaSvg')
-							: target === 'aov-zip'
-								? t('exportCtaAov')
-								: target === 'artboards-zip'
-									? `Export ${selectedArtboardIds.length} Artboard${selectedArtboardIds.length === 1 ? '' : 's'} (.zip)`
-									: t('exportCtaLayersZip')
-
-	const savingsLabel =
-		isRaster && previewBytes !== null && rasterFormat !== 'image/png'
-			? formatSavingsDelta(previewBytes, baselinePngBytes)
-			: null
-	const physicalWIn = dpi > 0 ? (stageImageDims.width / dpi).toFixed(2) : null
-	const physicalHIn = dpi > 0 ? (stageImageDims.height / dpi).toFixed(2) : null
-
-	const stageBackdropClass =
-		backdrop === 'checker' ? 'checker-bg' : backdrop === 'light' ? 'bg-[#f4efe8]' : 'bg-[#17120e]'
+		? (batchProgress?.label ?? t('exportExporting'))
+		: multiOutputEnabled
+			? `Export ${multiOutTotalFiles} Output${multiOutTotalFiles === 1 ? '' : 's'} (${batchSuffixLabel})`
+			: isMultiPageBatch
+				? `Export ${batchCount} Pages · ${formatBadge} (${batchSuffixLabel})`
+				: isRaster
+					? `${t('export')} ${formatBadge} (${previewDims.width}×${previewDims.height})`
+					: target === 'png-16' || target === 'tiff-16'
+						? `${t('export')} ${formatBadge}`
+						: target === 'print-pdf'
+							? `Export Print PDF (${pdfSelectedPageCount}P · ${pdfColorSpace === 'cmyk' ? 'CMYK' : 'sRGB'})`
+							: target === 'imagelab'
+								? t('exportCtaSaveImagelab')
+								: target === 'psd'
+									? `${t('exportCtaPsd')} (${scopedPreview.doc.layers.length}L)`
+									: target === 'svg'
+										? t('exportCtaSvg')
+										: target === 'aov-zip'
+											? t('exportCtaAov')
+											: target === 'artboards-zip'
+												? `Export ${selectedArtboardIds.length} Artboard${selectedArtboardIds.length === 1 ? '' : 's'} (.zip)`
+												: t('exportCtaLayersZip')
 
 	const displayPreviewUrl = isRaster ? (previewUrl ?? sourcePreviewUrl) : sourcePreviewUrl
 	const compareLeftUrl = sourceCompareUrl ?? sourcePreviewUrl
-	const showSplit = isRaster && splitCompare && Boolean(compareLeftUrl && previewUrl)
-	const showMatteControl = rasterFormat === 'image/jpeg' || !transparentBg
+	const layeredMetaText =
+		target === 'psd'
+			? `${scopedPreview.doc.layers.length}L · ${docStats.groupCount}G · ${docStats.textCount}T · ${docStats.maskCount}M`
+			: target === 'imagelab'
+				? `${docStats.total}L · ${docStats.mapCount} maps · ${docStats.historyCount} hist`
+				: null
 
-	const trimNotice = useMemo(() => {
-		if (!isRaster || !trimTransparent || !sourceCanvas) return null
-		const ctx = sourceCanvas.getContext('2d')
-		if (!ctx) return null
-		const bounds = computeOpaqueAlphaBounds(
-			ctx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height).data,
-			sourceCanvas.width,
-			sourceCanvas.height
-		)
-		if (!bounds) return 'Fully transparent'
-		if (bounds.width === sourceCanvas.width && bounds.height === sourceCanvas.height) {
-			return 'No margins to trim'
-		}
-		return `${bounds.width}×${bounds.height} source bounds`
-	}, [isRaster, trimTransparent, sourceCanvas])
+	const primaryDisabled =
+		busy ||
+		(multiOutputEnabled && outputRows.length === 0) ||
+		(supportsPerPageScope &&
+			(Boolean(resolvedPages.error) || resolvedPages.entries.length === 0)) ||
+		(!multiOutputEnabled &&
+			isRaster &&
+			((!isMultiPageBatch && !sourceCanvas) ||
+				targetWidth * targetHeight > MAX_SAFE_EXPORT_PIXELS)) ||
+		(!multiOutputEnabled &&
+			(target === 'png-16' || target === 'tiff-16') &&
+			!isMultiPageBatch &&
+			!sourceCanvas) ||
+		(!multiOutputEnabled && target === 'artboards-zip' && selectedArtboardIds.length === 0) ||
+		(!multiOutputEnabled && target === 'print-pdf' && pdfSelectedPageCount === 0)
 
 	return (
 		<dialog
 			ref={dialogRef}
 			closedby="any"
 			aria-labelledby="export-dialog-title"
-			className="ds-dialog-shell w-[min(96vw,960px)]"
+			className="ds-dialog-shell w-[min(96vw,1000px)]"
 		>
 			{/* Header */}
 			<div className="border-border-subtle flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2.5">
@@ -989,963 +1814,362 @@ export function ExportDialog() {
 						{t('exportTitle')}
 					</h1>
 					<span className="text-ink-muted bg-panel border-border-subtle hidden truncate rounded border px-2 py-0.5 text-[11px] sm:inline-block">
-						{activeDoc.name} · {activeDoc.width}×{activeDoc.height} · {docStats.total}L
+						{activeDoc.name} · {refPageW}×{refPageH}
+						{effectiveScope === 'selected-layers'
+							? ` · ${scopedPreview.layerCount}L`
+							: effectiveScope === 'selection'
+								? tr(' · Selection')
+								: ` · ${docStats.total}L`}
 					</span>
 				</div>
-
 				<button
 					type="button"
-					aria-label={t('close')}
 					onClick={() => dialogRef.current?.close()}
-					className="hover:bg-hover rounded p-1"
+					aria-label={t('close')}
+					className="hover:bg-hover flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
 				>
 					<X className="h-4 w-4" aria-hidden="true" />
 				</button>
 			</div>
 
-			{/* Two-Column Body */}
-			<div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden md:grid-cols-[minmax(0,1fr)_348px]">
-				{/* Left Column — Interactive Live Preview Stage */}
-				<div className="bg-well flex min-h-0 flex-col overflow-hidden">
-					{/* Preview Controls Toolbar */}
-					<div className="bg-surface border-border-subtle flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-[11px]">
-						<div className="flex items-center gap-1.5">
-							<div role="group" aria-label="Preview Zoom" className="ds-segmented">
-								{(['fit', 0.5, 1, 2, 4] as const).map((z) => {
-									const isActive = customZoom === null && zoomMode === z
-									return (
-										<button
-											key={String(z)}
-											type="button"
-											aria-pressed={isActive}
-											onClick={() => {
-												setZoomMode(z)
-												setCustomZoom(null)
-												if (z === 'fit') setPan({ x: 0, y: 0 })
-											}}
-											className="ds-segmented-btn px-2 text-[10.5px]"
-										>
-											{z === 'fit' ? t('fitView') : `${Math.round(z * 100)}%`}
-										</button>
-									)
-								})}
-							</div>
-							{customZoom !== null && (
-								<span className="font-mono-num text-ink-muted text-[10.5px]">
-									{Math.round(effectiveScale * 100)}%
-								</span>
-							)}
-						</div>
+			{/* Main Two-Column Studio Workspace */}
+			<div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden md:grid-cols-[1fr_360px]">
+				{/* Left: Interactive Live Preview Stage */}
+				<ExportPreviewStage
+					open={open}
+					target={target}
+					isRaster={isRaster && !multiOutputEnabled}
+					rasterFormat={rasterFormat}
+					formatBadge={formatBadge}
+					quality={quality}
+					dpi={dpi}
+					resampleMode={resampleMode}
+					isMultiPage={isMultiPage && effectiveScope === 'document'}
+					pageCount={effectiveArtboards.length}
+					previewPageIndex={safePreviewPageIdx}
+					onChangePreviewPage={setPreviewPageIndex}
+					stageImageDims={stageImageDims}
+					displayPreviewUrl={displayPreviewUrl}
+					compareLeftUrl={compareLeftUrl}
+					compressedPreviewUrl={previewUrl}
+					previewBytes={previewBytes}
+					baselinePngBytes={baselinePngBytes}
+					previewLoading={previewLoading}
+					splitCompare={splitCompare}
+					onToggleSplitCompare={() => setSplitCompare((v) => !v)}
+					canvasBgColor={
+						!isRaster &&
+						effectiveScope === 'document' &&
+						activeDoc.backgroundColor !== 'transparent'
+							? activeDoc.backgroundColor
+							: undefined
+					}
+					layeredMetaText={layeredMetaText}
+					canCopyClipboard={Boolean(sourceCanvas) && !busy}
+					copiedFeedback={copiedFeedback}
+					onCopyToClipboard={handleCopyToClipboard}
+				/>
 
-						<div className="flex items-center gap-2">
-							{isRaster && (
-								<button
-									type="button"
-									aria-pressed={splitCompare}
-									onClick={() => setSplitCompare((v) => !v)}
-									title="Compare lossless original vs compressed output"
-									className={`flex h-6 items-center gap-1.5 rounded border px-2 text-[10.5px] font-medium transition-colors ${
-										splitCompare
-											? 'border-transparent bg-accent-soft text-accent'
-											: 'border-border-subtle bg-panel text-ink-muted hover:bg-hover'
-									}`}
-								>
-									<Columns2 className="h-3 w-3" aria-hidden="true" />
-									<span>{t('exportCompare')}</span>
-								</button>
-							)}
-
-							<div role="group" aria-label="Preview Backdrop" className="ds-segmented">
-								{(
-									[
-										['checker', t('exportBackdropGrid')],
-										['light', t('exportBackdropLight')],
-										['dark', t('exportBackdropDark')]
-									] as const
-								).map(([id, label]) => (
-									<button
-										key={id}
-										type="button"
-										aria-pressed={backdrop === id}
-										onClick={() => setBackdrop(id)}
-										className="ds-segmented-btn px-2 text-[10.5px]"
-									>
-										{label}
-									</button>
-								))}
-							</div>
-						</div>
-					</div>
-
-					{/* Zoomable & Pannable Preview Canvas */}
-					<div
-						ref={stageRef}
-						onPointerDown={handleStagePointerDown}
-						onPointerMove={handleStagePointerMove}
-						onPointerUp={handleStagePointerUp}
-						onPointerCancel={handleStagePointerUp}
-						onDoubleClick={() => {
-							setZoomMode('fit')
-							setCustomZoom(null)
-							setPan({ x: 0, y: 0 })
+				{/* Right: Preset Bar + Format Controls + Multi-Output Queue + Sticky CTA */}
+				<div className="bg-surface border-border-subtle flex min-h-0 flex-col border-t md:border-t-0 md:border-l">
+					<ExportPresetBar
+						target={target}
+						multiOutputEnabled={multiOutputEnabled}
+						avifSupported={avifSupported}
+						webpSupport={webpSupport}
+						presets={presets}
+						activePresetId={activePresetId}
+						hasDocRecipe={hasDocRecipe}
+						onSelectTarget={(nextTarget) => {
+							setActivePresetId(null)
+							setMultiOutputEnabled(false)
+							setTarget(nextTarget)
+							if (!targetSupportsScope(nextTarget) && effectiveScope !== 'document') {
+								setScope('document')
+							}
 						}}
-						className={`relative min-h-0 flex-1 cursor-grab overflow-hidden select-none active:cursor-grabbing ${stageBackdropClass}`}
-						style={{ touchAction: 'none' }}
-					>
-						{displayPreviewUrl ? (
-							<div
-								className="pointer-events-none absolute top-1/2 left-1/2 shadow-lg"
-								style={{
-									width: `${Math.max(1, stageImageDims.width)}px`,
-									height: `${Math.max(1, stageImageDims.height)}px`,
-									transform: `translate(calc(-50% + ${pan.x}px), calc(-50% + ${pan.y}px)) scale(${effectiveScale})`,
-									transformOrigin: 'center center',
-									backgroundColor:
-										target === 'psd' &&
-										psdIncludeBackground &&
-										activeDoc.backgroundColor !== 'transparent'
-											? activeDoc.backgroundColor
-											: undefined
+						onApplyPreset={(preset) => {
+							setActivePresetId(preset.id)
+							applyPresetConfig(preset.config, refPageW, refPageH)
+						}}
+						onSaveCustomPreset={(name) => {
+							const saved = saveCustomExportPreset(name, collectCurrentConfig())
+							setPresets(getAllExportPresets())
+							const newest = saved[saved.length - 1]
+							if (newest) setActivePresetId(newest.id)
+							setStatusMessage(`Saved export preset "${name}"`)
+						}}
+						onDeleteCustomPreset={(presetId) => {
+							deleteCustomExportPreset(presetId)
+							setPresets(getAllExportPresets())
+							setActivePresetId(null)
+							setStatusMessage('Deleted custom export preset')
+						}}
+						onToggleDocRecipe={() => {
+							if (hasDocRecipe) {
+								setActiveDocExportRecipe(null)
+								setStatusMessage('Cleared pinned .ilb export recipe')
+							} else {
+								setActiveDocExportRecipe(collectCurrentConfig())
+								setStatusMessage('Pinned export recipe into this .ilb document')
+							}
+						}}
+					/>
+
+					<div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3.5 py-2.5">
+						<ExportFormatPanels
+							activeDoc={activeDoc}
+							docStats={docStats}
+							target={target}
+							isRaster={isRaster}
+							rasterFormat={rasterFormat}
+							webpSupport={webpSupport}
+							multiOutputEnabled={multiOutputEnabled}
+							scope={effectiveScope}
+							selectedLayerCount={selectedLayerIds.length}
+							hasSelection={hasSelection}
+							onChangeScope={handleChangeScope}
+							supportsPerPageScope={supportsPerPageScope}
+							effectiveArtboards={effectiveArtboards}
+							safePreviewPageIdx={safePreviewPageIdx}
+							pageScope={pageScope}
+							pageRangeInput={pageRangeInput}
+							resolvedPagesCount={resolvedPages.entries.length}
+							resolvedPagesError={resolvedPages.error}
+							isMultiPageBatch={isMultiPageBatch}
+							deliveryMode={deliveryMode}
+							canSaveToFolder={canSaveToFolder}
+							onChangePageScope={(v) => {
+								setActivePresetId(null)
+								setPageScope(v)
+							}}
+							onChangePageRangeInput={(v) => {
+								setActivePresetId(null)
+								setPageRangeInput(v)
+							}}
+							onChangeDeliveryMode={(v) => {
+								setActivePresetId(null)
+								setDeliveryMode(v)
+							}}
+							quality={quality}
+							scale={scale}
+							refPageW={refPageW}
+							refPageH={refPageH}
+							targetWidth={targetWidth}
+							targetHeight={targetHeight}
+							aspectLocked={aspectLocked}
+							dpi={dpi}
+							transparentBg={transparentBg}
+							matteColor={matteColor}
+							trimTransparent={trimTransparent}
+							trimNotice={trimNotice}
+							resampleMode={resampleMode}
+							hasKey={hasKey}
+							busy={busy}
+							onChangeQuality={(v) => {
+								setActivePresetId(null)
+								setQuality(v)
+							}}
+							onSelectScale={handleSelectScale}
+							onChangeCustomWidth={handleCustomWidth}
+							onChangeCustomHeight={handleCustomHeight}
+							onToggleAspectLocked={() => setAspectLocked((v) => !v)}
+							onChangeDpi={(v) => {
+								setActivePresetId(null)
+								setDpi(v)
+							}}
+							onChangeTransparentBg={(v) => {
+								setActivePresetId(null)
+								setTransparentBg(v)
+							}}
+							onChangeMatteColor={(v) => {
+								setActivePresetId(null)
+								setMatteColor(v)
+							}}
+							onChangeTrimTransparent={(v) => {
+								setActivePresetId(null)
+								setTrimTransparent(v)
+							}}
+							onChangeResampleMode={(v) => {
+								setActivePresetId(null)
+								setResampleMode(v)
+							}}
+							onAiUpscale={(tier) => {
+								dialogRef.current?.close()
+								void executeAiAction({
+									action: 'upscale',
+									prompt:
+										'Upscale and enhance crisp high-frequency textures while preserving exact composition and colors.',
+									resolution: tier,
+									aspectRatio: activeDoc.aspectRatio,
+									transparent: transparentBg,
+									effort: 'minimal',
+									webSearch: false,
+									continueConversation: false,
+									bytePreserveMask: false
+								})
+							}}
+							onOpenSettings={() => {
+								dialogRef.current?.close()
+								setSettingsOpen(true)
+							}}
+							filenameTemplate={filenameTemplate}
+							activeFileNamePreview={activeFileNamePreview}
+							onChangeFilenameTemplate={(v) => {
+								setActivePresetId(null)
+								setFilenameTemplate(v)
+							}}
+							pdfPreflight={pdfPreflight}
+							pdfMode={pdfMode}
+							pdfRange={pdfRange}
+							pdfColorSpace={pdfColorSpace}
+							pdfCmykProfile={pdfCmykProfile}
+							pdfTextMode={pdfTextMode}
+							pdfRasterDpi={pdfRasterDpi}
+							pdfImageCompression={pdfImageCompression}
+							pdfImageQuality={pdfImageQuality}
+							pdfIncludeBleed={pdfIncludeBleed}
+							pdfCropMarks={pdfCropMarks}
+							pdfBleedMarks={pdfBleedMarks}
+							pdfRegMarks={pdfRegMarks}
+							pdfColorBars={pdfColorBars}
+							pdfPageInfo={pdfPageInfo}
+							onChangePdfMode={(v) => {
+								setActivePresetId(null)
+								setPdfMode(v)
+							}}
+							onChangePdfRange={(v) => {
+								setActivePresetId(null)
+								setPdfRange(v)
+							}}
+							onChangePdfColorSpace={(v) => {
+								setActivePresetId(null)
+								setPdfColorSpace(v)
+							}}
+							onChangePdfCmykProfile={(v) => {
+								setActivePresetId(null)
+								setPdfCmykProfile(v)
+							}}
+							onChangePdfTextMode={(v) => {
+								setActivePresetId(null)
+								setPdfTextMode(v)
+							}}
+							onChangePdfRasterDpi={(v) => {
+								setActivePresetId(null)
+								setPdfRasterDpi(v)
+							}}
+							onChangePdfImageCompression={(v) => {
+								setActivePresetId(null)
+								setPdfImageCompression(v)
+							}}
+							onChangePdfImageQuality={(v) => {
+								setActivePresetId(null)
+								setPdfImageQuality(v)
+							}}
+							onChangePdfFlag={(flag, v) => {
+								setActivePresetId(null)
+								if (flag === 'bleed') setPdfIncludeBleed(v)
+								else if (flag === 'crop') setPdfCropMarks(v)
+								else if (flag === 'bleedMarks') setPdfBleedMarks(v)
+								else if (flag === 'reg') setPdfRegMarks(v)
+								else if (flag === 'bars') setPdfColorBars(v)
+								else if (flag === 'info') setPdfPageInfo(v)
+							}}
+							psdComposite={psdComposite}
+							psdIncludeBackground={psdIncludeBackground}
+							psdPreserveText={psdPreserveText}
+							psdIncludeMasks={psdIncludeMasks}
+							psdIncludeGroups={psdIncludeGroups}
+							onChangePsdFlag={(flag, v) => {
+								setActivePresetId(null)
+								if (flag === 'composite') setPsdComposite(v)
+								else if (flag === 'bg') setPsdIncludeBackground(v)
+								else if (flag === 'text') setPsdPreserveText(v)
+								else if (flag === 'masks') setPsdIncludeMasks(v)
+								else if (flag === 'groups') setPsdIncludeGroups(v)
+							}}
+							selectedArtboardIds={selectedArtboardIds}
+							screensFormat={screensFormat}
+							screensScales={screensScales}
+							onChangeSelectedArtboardIds={setSelectedArtboardIds}
+							onChangeScreensFormat={setScreensFormat}
+							onChangeScreensScales={setScreensScales}
+						/>
+
+						{/* Optional Multi-Output Queue (`+ Add Output`) */}
+						{(isRaster || target === 'svg' || multiOutputEnabled) && (
+							<ExportMultiOutputQueue
+								enabled={multiOutputEnabled}
+								rows={outputRows}
+								avifSupported={avifSupported}
+								webpSupport={webpSupport}
+								deliveryMode={deliveryMode}
+								canSaveToFolder={canSaveToFolder}
+								onToggleEnabled={(next) => {
+									setActivePresetId(null)
+									setMultiOutputEnabled(next)
+									if (next && outputRows.length === 0) {
+										setOutputRows(DEFAULT_OUTPUT_ROWS)
+									}
 								}}
-							>
-								<img
-									src={showSplit ? compareLeftUrl! : displayPreviewUrl}
-									alt={t('exportPreview')}
-									draggable={false}
-									className="block h-full w-full"
-									style={{
-										imageRendering:
-											resampleMode === 'pixelated' || effectiveScale >= 2 ? 'pixelated' : 'auto'
-									}}
-								/>
-
-								{showSplit && (
-									<img
-										src={previewUrl!}
-										alt="Compressed Export Preview"
-										draggable={false}
-										className="absolute inset-0 block h-full w-full"
-										style={{
-											imageRendering:
-												resampleMode === 'pixelated' || effectiveScale >= 2 ? 'pixelated' : 'auto',
-											clipPath: `inset(0 0 0 ${imgSplitPct.toFixed(2)}%)`
-										}}
-									/>
-								)}
-							</div>
-						) : (
-							<div className="text-ink-muted bg-surface/90 border-border-subtle absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded border px-3 py-1.5 text-xs">
-								{previewLoading ? t('exportRendering') : t('exportPreview')}
-							</div>
-						)}
-
-						{/* Draggable Split Comparator Handle */}
-						{showSplit && (
-							<>
-								<div
-									className="pointer-events-none absolute inset-y-0 z-10 w-[2px]"
-									style={{
-										left: `${splitRatio * 100}%`,
-										backgroundColor: 'var(--ds-accent)'
-									}}
-								/>
-								<button
-									type="button"
-									aria-label="Drag to compare Original vs Export"
-									onPointerDown={(e) => {
-										e.stopPropagation()
-										stageRef.current?.setPointerCapture(e.pointerId)
-										splitDragRef.current = e.pointerId
-									}}
-									className="ds-btn-primary absolute top-1/2 z-20 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize items-center justify-center rounded-full shadow-md"
-									style={{ left: `${splitRatio * 100}%` }}
-								>
-									<Columns2 className="h-3.5 w-3.5" aria-hidden="true" />
-								</button>
-								<div className="bg-surface/90 border-border-subtle text-ink pointer-events-none absolute top-2.5 left-2.5 z-10 rounded border px-2 py-0.5 text-[10px] font-medium backdrop-blur-xs">
-									{t('exportOriginalLossless')}
-								</div>
-								<div className="bg-surface/90 border-border-strong text-accent pointer-events-none absolute top-2.5 right-2.5 z-10 rounded border px-2 py-0.5 text-[10px] font-semibold backdrop-blur-xs">
-									{formatBadge}
-									{rasterFormat !== 'image/png' ? ` ${Math.round(quality * 100)}%` : ''}
-								</div>
-							</>
-						)}
-
-						{/* Compact Structure Readout for Layered Formats */}
-						{(target === 'psd' || target === 'imagelab') && (
-							<div className="bg-surface/92 border-border-subtle text-ink-muted pointer-events-none absolute right-2.5 bottom-2.5 left-2.5 flex flex-wrap items-center justify-between gap-2 rounded border px-2.5 py-1.5 text-[10.5px] backdrop-blur-xs">
-								<span className="text-ink font-semibold">{target === 'psd' ? 'PSD' : '.ilb'}</span>
-								<span className="font-mono-num">
-									{docStats.rasterCount} raster · {docStats.textCount} text · {docStats.groupCount}{' '}
-									groups · {docStats.maskCount} masks
-									{target === 'imagelab'
-										? ` · ${docStats.mapCount} maps`
-										: ` · ${docStats.guideCount} guides`}
-								</span>
-							</div>
-						)}
-					</div>
-
-					{/* Bottom Live Readout Bar */}
-					<div className="bg-surface border-border-subtle flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-3 py-2 text-[11px]">
-						<div className="font-mono-num flex items-center gap-2">
-							<span className="text-ink font-semibold">
-								{stageImageDims.width} × {stageImageDims.height} px
-							</span>
-							{physicalWIn && physicalHIn && (
-								<span className="text-ink-muted hidden sm:inline">
-									({physicalWIn} × {physicalHIn} in @ {dpi} DPI)
-								</span>
-							)}
-						</div>
-						<div className="font-mono-num flex items-center gap-2">
-							<span className="bg-panel border-border-subtle rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase">
-								{formatBadge}
-							</span>
-							{isRaster && (
-								<>
-									<span className="text-accent font-semibold">
-										{previewLoading
-											? t('exportEncoding')
-											: previewBytes !== null
-												? formatByteSize(previewBytes)
-												: '—'}
-									</span>
-									{savingsLabel && !previewLoading && (
-										<span
-											className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-												savingsLabel.startsWith('-')
-													? 'bg-accent-soft text-accent-ink'
-													: 'bg-panel text-ink-muted'
-											}`}
-										>
-											{savingsLabel}
-										</span>
-									)}
-								</>
-							)}
-						</div>
-					</div>
-				</div>
-
-				{/* Right Column — Single Unified Format Selector + Progressive Parameters */}
-				<div className="border-border-subtle bg-surface flex min-h-0 flex-col overflow-hidden border-t md:border-t-0 md:border-l">
-					<div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto p-4 text-xs">
-						{/* Single Format Selector */}
-						<label htmlFor="export-format-select" className="block space-y-1.5">
-							<span className="text-ink-muted block font-medium">{t('exportFormat')}</span>
-							<select
-								id="export-format-select"
-								name="exportFormat"
-								aria-label={t('exportFormat')}
-								value={target}
-								onChange={(e) => setTarget(e.target.value as ExportTarget)}
-								className="ds-select h-8 w-full px-2.5 text-xs font-medium"
-							>
-								<optgroup label={t('exportGroupImage')}>
-									<option value="image/png">PNG</option>
-									<option value="png-16">PNG (16-bit)</option>
-									<option value="tiff-16">TIFF (16-bit)</option>
-									<option value="image/webp">WebP</option>
-									<option value="image/jpeg">JPEG</option>
-									<option value="image/avif" disabled={!avifSupported}>
-										{avifSupported ? 'AVIF' : 'AVIF (Unavailable)'}
-									</option>
-								</optgroup>
-								<optgroup label={t('exportGroupLayeredVector')}>
-									<option value="imagelab">ImageLab (.ilb)</option>
-									<option value="psd">Photoshop (.psd)</option>
-									<option value="svg">SVG (.svg)</option>
-								</optgroup>
-								<optgroup label={t('exportGroupAssetPacks')}>
-									<option value="artboards-zip">
-										Artboards · Export for Screens ({effectiveArtboards.length}) (.zip)
-									</option>
-									<option value="layers-zip">Layers + Maps (.zip)</option>
-									<option value="aov-zip">3D AOV Pack (.zip)</option>
-								</optgroup>
-							</select>
-						</label>
-
-						{/* Raster Options */}
-						{isRaster && (
-							<>
-								{rasterFormat !== 'image/png' && (
-									<div className="space-y-1">
-										<span className="text-ink-muted block font-medium">{t('exportQuality')}</span>
-										<StudioSlider
-											ariaLabel={t('exportQuality')}
-											value={quality}
-											defaultValue={0.9}
-											min={0.1}
-											max={1}
-											step={0.01}
-											displayScale={100}
-											decimals={0}
-											unit="%"
-											onChange={(v) => setQuality(v)}
-											className="flex items-center gap-2 text-[11px]"
-											readoutClassName="font-mono-num w-9 text-right"
-										/>
-									</div>
-								)}
-
-								{/* Dimensions, Scale & Inline AI Upscale */}
-								<div className="bg-panel border-border-subtle space-y-2.5 rounded border p-3">
-									<div className="flex items-center justify-between">
-										<span className="text-ink-muted font-medium">{t('exportScaleAndSize')}</span>
-										<span className="font-mono-num text-ink-faint text-[10px]">
-											{activeDoc.width}×{activeDoc.height}
-										</span>
-									</div>
-
-									<div role="group" aria-label={t('exportScale')} className="ds-segmented w-full">
-										{SCALE_PRESETS.map((sc) => (
-											<button
-												key={sc}
-												type="button"
-												aria-pressed={scale === sc}
-												onClick={() => handleSelectScale(sc)}
-												className="ds-segmented-btn flex-1 px-1.5 text-[10.5px]"
-											>
-												{sc}×
-											</button>
-										))}
-									</div>
-
-									<div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2">
-										<label htmlFor="export-width" className="space-y-1">
-											<span className="text-ink-muted block text-[10.5px]">{t('exportWidth')}</span>
-											<input
-												id="export-width"
-												name="exportWidth"
-												type="number"
-												min={1}
-												max={16384}
-												value={targetWidth}
-												onChange={(e) => handleCustomWidth(Number(e.target.value))}
-												className="bg-surface border-border-strong text-ink focus:border-border-strong font-mono-num h-7 w-full rounded border px-2 text-xs focus:outline-none"
-											/>
-										</label>
-										<button
-											type="button"
-											aria-pressed={aspectLocked}
-											title={aspectLocked ? 'Unlock aspect ratio' : 'Lock aspect ratio'}
-											onClick={() => setAspectLocked((v) => !v)}
-											className={`mb-0.5 flex h-7 w-7 items-center justify-center rounded border ${
-												aspectLocked
-													? 'border-transparent bg-accent-soft text-accent'
-													: 'border-border-subtle bg-surface text-ink-muted hover:bg-hover'
-											}`}
-										>
-											{aspectLocked ? (
-												<Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-											) : (
-												<Link2Off className="h-3.5 w-3.5" aria-hidden="true" />
-											)}
-										</button>
-										<label htmlFor="export-height" className="space-y-1">
-											<span className="text-ink-muted block text-[10.5px]">
-												{t('exportHeight')}
-											</span>
-											<input
-												id="export-height"
-												name="exportHeight"
-												type="number"
-												min={1}
-												max={16384}
-												value={targetHeight}
-												onChange={(e) => handleCustomHeight(Number(e.target.value))}
-												className="bg-surface border-border-strong text-ink focus:border-border-strong font-mono-num h-7 w-full rounded border px-2 text-xs focus:outline-none"
-											/>
-										</label>
-									</div>
-
-									{targetWidth * targetHeight > MAX_SAFE_EXPORT_PIXELS && (
-										<p className="text-danger text-[10.5px] font-medium">
-											{`${((targetWidth * targetHeight) / 1_000_000).toFixed(1)} MP > 67 MP limit`}
-										</p>
-									)}
-
-									{/* Inline AI Upscale */}
-									<div className="border-border-subtle flex items-center justify-between gap-2 border-t pt-2">
-										<span className="text-ink-muted flex items-center gap-1 text-[10.5px] font-medium">
-											<Sparkles className="text-accent h-3 w-3" aria-hidden="true" />
-											<span>AI Upscale</span>
-										</span>
-										{hasKey ? (
-											<div className="flex items-center gap-1">
-												{(['2K', '4K', '8K'] as const).map((tier) => {
-													const cost = estimateRequestCost({
-														resolution: tier,
-														layerCount: 1,
-														effort: 'minimal',
-														webSearch: false
-													})
-													return (
-														<button
-															key={tier}
-															type="button"
-															disabled={busy}
-															title={`Upscale artwork to ${tier} (~${formatUsd(cost)})`}
-															onClick={() => {
-																dialogRef.current?.close()
-																void executeAiAction({
-																	action: 'upscale',
-																	prompt: '',
-																	resolution: tier,
-																	aspectRatio: activeDoc.aspectRatio,
-																	transparent: false,
-																	effort: 'minimal',
-																	webSearch: false,
-																	continueConversation: false,
-																	bytePreserveMask: false
-																})
-															}}
-															className="bg-surface border-border-strong hover:bg-hover font-mono-num rounded border px-1.5 py-0.5 text-[10px] font-semibold"
-														>
-															{tier}
-														</button>
-													)
-												})}
-											</div>
-										) : (
-											<button
-												type="button"
-												onClick={() => {
-													dialogRef.current?.close()
-													setSettingsOpen(true)
-												}}
-												className="text-accent text-[10.5px] underline"
-											>
-												API Key
-											</button>
-										)}
-									</div>
-								</div>
-
-								{/* Print DPI Metadata */}
-								<div className="space-y-1.5">
-									<div className="flex items-center justify-between">
-										<span className="text-ink-muted font-medium">{t('exportResDpi')}</span>
-										{(rasterFormat === 'image/png' || rasterFormat === 'image/jpeg') && (
-											<span className="text-ink-faint text-[10px]">
-												{rasterFormat === 'image/png' ? 'PNG pHYs' : 'JPEG JFIF'}
-											</span>
-										)}
-									</div>
-									<div className="flex items-center gap-2">
-										<div role="group" aria-label="DPI Presets" className="ds-segmented">
-											{DPI_PRESETS.map((preset) => (
-												<button
-													key={preset}
-													type="button"
-													aria-pressed={dpi === preset}
-													onClick={() => setDpi(preset)}
-													className="ds-segmented-btn px-2.5 text-[10.5px]"
-												>
-													{preset}
-												</button>
-											))}
-										</div>
-										<input
-											id="export-raster-dpi"
-											name="exportRasterDpi"
-											type="number"
-											min={1}
-											max={2400}
-											aria-label="Custom DPI"
-											value={dpi}
-											onChange={(e) => {
-												const val = Number(e.target.value)
-												if (Number.isFinite(val) && val > 0) {
-													setDpi(Math.max(1, Math.min(2400, Math.round(val))))
-												}
-											}}
-											className="bg-surface border-border-strong text-ink focus:border-border-strong font-mono-num h-7 w-20 rounded border px-2 text-xs focus:outline-none"
-										/>
-									</div>
-								</div>
-
-								{/* Background, Trim & Resampling */}
-								<div className="bg-panel border-border-subtle space-y-2.5 rounded border p-3">
-									<div className="flex items-center justify-between gap-2">
-										{rasterFormat !== 'image/jpeg' ? (
-											<label
-												htmlFor="export-transparent-bg"
-												className="flex cursor-pointer items-center gap-2"
-											>
-												<input
-													id="export-transparent-bg"
-													name="exportTransparentBg"
-													type="checkbox"
-													checked={transparentBg}
-													onChange={(e) => setTransparentBg(e.target.checked)}
-												/>
-												<span>{t('transparentRgba')}</span>
-											</label>
-										) : (
-											<span className="text-ink-muted">{t('exportMatte')}</span>
-										)}
-
-										{showMatteControl && (
-											<label htmlFor="export-matte-color" className="flex items-center gap-1.5">
-												<input
-													id="export-matte-color"
-													name="exportMatteColor"
-													type="color"
-													aria-label="Matte Background Color"
-													value={matteColor}
-													onChange={(e) => setMatteColor(e.target.value)}
-													className="border-border-strong h-6 w-7 cursor-pointer rounded border bg-transparent p-0.5"
-												/>
-												<span className="font-mono-num text-ink-muted text-[10.5px] uppercase">
-													{matteColor}
-												</span>
-											</label>
-										)}
-									</div>
-
-									<label
-										htmlFor="export-trim-transparent"
-										className="flex cursor-pointer items-center gap-2"
-									>
-										<input
-											id="export-trim-transparent"
-											name="exportTrimTransparent"
-											type="checkbox"
-											checked={trimTransparent}
-											onChange={(e) => setTrimTransparent(e.target.checked)}
-										/>
-										<span>{t('exportTrimMargins')}</span>
-									</label>
-									{trimNotice && (
-										<div className="text-ink-muted pl-5 text-[10.5px]">{trimNotice}</div>
-									)}
-
-									<div className="flex items-center justify-between gap-2 pt-0.5">
-										<span className="text-ink-muted font-medium">{t('exportResampling')}</span>
-										<div role="group" aria-label="Resampling Filter" className="ds-segmented">
-											<button
-												type="button"
-												aria-pressed={resampleMode === 'high'}
-												onClick={() => setResampleMode('high')}
-												className="ds-segmented-btn px-2.5 text-[10.5px]"
-											>
-												{t('exportResampleSmooth')}
-											</button>
-											<button
-												type="button"
-												aria-pressed={resampleMode === 'pixelated'}
-												onClick={() => setResampleMode('pixelated')}
-												className="ds-segmented-btn px-2.5 text-[10.5px]"
-											>
-												{t('exportResamplePixel')}
-											</button>
-										</div>
-									</div>
-								</div>
-							</>
-						)}
-
-						{/* 16-bit PNG / TIFF Options */}
-						{(target === 'png-16' || target === 'tiff-16') && (
-							<div className="space-y-1.5">
-								<div className="flex items-center justify-between">
-									<span className="text-ink-muted font-medium">{t('exportResDpi')}</span>
-									<span className="text-ink-faint text-[10px]">
-										{target === 'png-16' ? '16-bit RGB · pHYs' : '16-bit RGB · TIFF'}
-									</span>
-								</div>
-								<div className="flex items-center gap-2">
-									<div role="group" aria-label="16-bit DPI Presets" className="ds-segmented">
-										{DPI_PRESETS.map((preset) => (
-											<button
-												key={preset}
-												type="button"
-												aria-pressed={dpi === preset}
-												onClick={() => setDpi(preset)}
-												className="ds-segmented-btn px-2.5 text-[10.5px]"
-											>
-												{preset}
-											</button>
-										))}
-									</div>
-									<input
-										id="export-16bit-dpi"
-										name="export16BitDpi"
-										type="number"
-										min={1}
-										max={2400}
-										aria-label="Custom DPI"
-										value={dpi}
-										onChange={(e) => {
-											const val = Number(e.target.value)
-											if (Number.isFinite(val) && val > 0) {
-												setDpi(Math.max(1, Math.min(2400, Math.round(val))))
-											}
-										}}
-										className="bg-surface border-border-strong text-ink focus:border-border-strong font-mono-num h-7 w-20 rounded border px-2 text-xs focus:outline-none"
-									/>
-								</div>
-							</div>
-						)}
-
-						{/* Photoshop (.psd) Options */}
-						{target === 'psd' && (
-							<>
-								<div className="bg-panel border-border-subtle space-y-2.5 rounded border p-3">
-									<label
-										htmlFor="export-psd-bg"
-										className="flex cursor-pointer items-center justify-between gap-2"
-										title="Include a locked bottom Background layer matching the artboard canvas color"
-									>
-										<span className="flex items-center gap-2">
-											<input
-												id="export-psd-bg"
-												name="exportPsdBg"
-												type="checkbox"
-												checked={
-													psdIncludeBackground && activeDoc.backgroundColor !== 'transparent'
-												}
-												disabled={activeDoc.backgroundColor === 'transparent'}
-												onChange={(e) => setPsdIncludeBackground(e.target.checked)}
-											/>
-											<span
-												className={activeDoc.backgroundColor === 'transparent' ? 'opacity-50' : ''}
-											>
-												{t('exportPsdBgLayer')}
-											</span>
-										</span>
-										{activeDoc.backgroundColor !== 'transparent' && (
-											<span className="flex items-center gap-1">
-												<span
-													style={{ backgroundColor: activeDoc.backgroundColor }}
-													className="border-border-strong inline-block h-3 w-3 rounded-[2px] border"
-												/>
-												<span className="font-mono-num text-ink-faint text-[10px] uppercase">
-													{activeDoc.backgroundColor}
-												</span>
-											</span>
-										)}
-									</label>
-
-									<label
-										htmlFor="export-psd-composite"
-										className="flex cursor-pointer items-center gap-2"
-										title="Embed flattened WebGL2 composite with 3D relighting and Layer FX for thumbnail previews"
-									>
-										<input
-											id="export-psd-composite"
-											name="exportPsdComposite"
-											type="checkbox"
-											checked={psdComposite}
-											onChange={(e) => setPsdComposite(e.target.checked)}
-										/>
-										<span>{t('exportPsdFlatPreview')}</span>
-									</label>
-
-									<label
-										htmlFor="export-psd-text"
-										className="flex cursor-pointer items-center gap-2"
-									>
-										<input
-											id="export-psd-text"
-											name="exportPsdText"
-											type="checkbox"
-											checked={psdPreserveText}
-											onChange={(e) => setPsdPreserveText(e.target.checked)}
-										/>
-										<span>
-											{t('exportPsdEditableText')} ({docStats.textCount})
-										</span>
-									</label>
-
-									<label
-										htmlFor="export-psd-masks"
-										className="flex cursor-pointer items-center gap-2"
-									>
-										<input
-											id="export-psd-masks"
-											name="exportPsdMasks"
-											type="checkbox"
-											checked={psdIncludeMasks}
-											onChange={(e) => setPsdIncludeMasks(e.target.checked)}
-										/>
-										<span>
-											{t('exportPsdOpacityMasks')} ({docStats.maskCount})
-										</span>
-									</label>
-
-									<label
-										htmlFor="export-psd-groups"
-										className="flex cursor-pointer items-center gap-2"
-									>
-										<input
-											id="export-psd-groups"
-											name="exportPsdGroups"
-											type="checkbox"
-											checked={psdIncludeGroups}
-											onChange={(e) => setPsdIncludeGroups(e.target.checked)}
-										/>
-										<span>
-											{t('exportPsdGroups')} ({docStats.groupCount})
-										</span>
-									</label>
-								</div>
-
-								<div className="space-y-1.5">
-									<span className="text-ink-muted block font-medium">{t('exportResPpi')}</span>
-									<div className="flex items-center gap-2">
-										<div role="group" aria-label="PSD DPI Presets" className="ds-segmented">
-											{DPI_PRESETS.map((preset) => (
-												<button
-													key={preset}
-													type="button"
-													aria-pressed={dpi === preset}
-													onClick={() => setDpi(preset)}
-													className="ds-segmented-btn px-2.5 text-[10.5px]"
-												>
-													{preset}
-												</button>
-											))}
-										</div>
-										<input
-											id="export-psd-dpi"
-											name="exportPsdDpi"
-											type="number"
-											min={1}
-											max={2400}
-											aria-label="PSD Custom DPI"
-											value={dpi}
-											onChange={(e) => {
-												const val = Number(e.target.value)
-												if (Number.isFinite(val) && val > 0) {
-													setDpi(Math.max(1, Math.min(2400, Math.round(val))))
-												}
-											}}
-											className="bg-surface border-border-strong text-ink focus:border-border-strong font-mono-num h-7 w-20 rounded border px-2 text-xs focus:outline-none"
-										/>
-										<span className="text-ink-muted text-[11px]">PPI</span>
-									</div>
-								</div>
-							</>
-						)}
-
-						{/* ImageLab (.ilb) Summary */}
-						{target === 'imagelab' && (
-							<div className="bg-panel border-border-subtle grid grid-cols-2 gap-2 rounded border p-3 text-[11px]">
-								<div className="flex justify-between">
-									<span className="text-ink-muted">{t('dockLayers')}</span>
-									<span className="font-mono-num font-semibold">{docStats.total}</span>
-								</div>
-								<div className="flex justify-between">
-									<span className="text-ink-muted">{t('exportGroups')}</span>
-									<span className="font-mono-num font-semibold">{docStats.groupCount}</span>
-								</div>
-								<div className="flex justify-between">
-									<span className="text-ink-muted">{t('exportMasks')}</span>
-									<span className="font-mono-num font-semibold">{docStats.maskCount}</span>
-								</div>
-								<div className="flex justify-between">
-									<span className="text-ink-muted">{t('exportMaps3d')}</span>
-									<span className="font-mono-num font-semibold">{docStats.mapCount}</span>
-								</div>
-								<div className="flex justify-between">
-									<span className="text-ink-muted">{t('dockHistory')}</span>
-									<span className="font-mono-num font-semibold">{docStats.historyCount}</span>
-								</div>
-								<div className="flex justify-between">
-									<span className="text-ink-muted">{t('exportGuides')}</span>
-									<span className="font-mono-num font-semibold">{docStats.guideCount}</span>
-								</div>
-							</div>
-						)}
-
-						{/* SVG Summary */}
-						{target === 'svg' && (
-							<div className="bg-panel border-border-subtle divide-border-subtle grid grid-cols-2 divide-x rounded border p-2.5 text-[11px]">
-								<div className="flex items-center justify-between pr-3">
-									<span className="text-ink-muted">{t('exportTextLayers')}</span>
-									<span className="font-mono-num font-semibold">{docStats.textCount}</span>
-								</div>
-								<div className="flex items-center justify-between pl-3">
-									<span className="text-ink-muted">{t('exportRasterLayers')}</span>
-									<span className="font-mono-num font-semibold">{docStats.rasterCount}</span>
-								</div>
-							</div>
-						)}
-
-						{/* Layers + Maps ZIP Summary */}
-						{target === 'layers-zip' && (
-							<div className="bg-panel border-border-subtle grid grid-cols-2 gap-2 rounded border p-3 text-[11px]">
-								<div className="flex justify-between">
-									<span className="text-ink-muted">{t('dockLayers')}</span>
-									<span className="font-mono-num font-semibold">{docStats.total}</span>
-								</div>
-								<div className="flex justify-between">
-									<span className="text-ink-muted">{t('exportMasks')}</span>
-									<span className="font-mono-num font-semibold">{docStats.maskCount}</span>
-								</div>
-								<div className="flex justify-between">
-									<span className="text-ink-muted">{t('exportMaps3d')}</span>
-									<span className="font-mono-num font-semibold">{docStats.mapCount}</span>
-								</div>
-							</div>
-						)}
-
-						{/* 3D AOV Pack Options */}
-						{target === 'aov-zip' && (
-							<div className="bg-panel border-border-subtle space-y-2.5 rounded border p-3">
-								<label
-									htmlFor="export-aov-transparent"
-									className="flex cursor-pointer items-center gap-2"
-								>
-									<input
-										id="export-aov-transparent"
-										name="exportAovTransparent"
-										type="checkbox"
-										checked={transparentBg}
-										onChange={(e) => setTransparentBg(e.target.checked)}
-									/>
-									<span>{t('transparentRgba')}</span>
-								</label>
-								<div className="text-ink-muted font-mono-num text-[10.5px]">
-									beauty · unlit · normals · depth · layers ({docStats.total})
-								</div>
-							</div>
-						)}
-
-						{/* Artboards · Export for Screens */}
-						{target === 'artboards-zip' && (
-							<div className="bg-panel border-border-subtle space-y-3 rounded border p-3 text-[11px]">
-								<div className="flex items-center justify-between">
-									<span className="text-ink-muted font-medium">
-										Artboards ({selectedArtboardIds.length}/{effectiveArtboards.length})
-									</span>
-									<button
-										type="button"
-										onClick={() =>
-											setSelectedArtboardIds(
-												selectedArtboardIds.length === effectiveArtboards.length
-													? []
-													: effectiveArtboards.map((a) => a.id)
-											)
+								onAddRow={() => {
+									setActivePresetId(null)
+									setOutputRows((prev) => [
+										...prev,
+										{
+											id: `row-${Date.now().toString(36)}-${prev.length}`,
+											format: 'image/png',
+											scale: 2,
+											quality: 0.9,
+											suffix: '@2x'
 										}
-										className="text-accent hover:underline text-[10.5px]"
-									>
-										{selectedArtboardIds.length === effectiveArtboards.length
-											? 'Clear'
-											: 'Select All'}
-									</button>
-								</div>
-
-								<div className="max-h-36 space-y-1 overflow-y-auto pr-1">
-									{effectiveArtboards.map((ab, idx) => {
-										const checked = selectedArtboardIds.includes(ab.id)
-										return (
-											<label
-												key={ab.id}
-												className="hover:bg-hover flex cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1"
-											>
-												<span className="flex min-w-0 items-center gap-1.5">
-													<input
-														type="checkbox"
-														checked={checked}
-														onChange={(e) =>
-															setSelectedArtboardIds((prev) =>
-																e.target.checked
-																	? [...prev, ab.id]
-																	: prev.filter((id) => id !== ab.id)
-															)
-														}
-													/>
-													<span className="truncate font-medium">
-														{String(idx + 1).padStart(2, '0')} · {ab.name}
-													</span>
-												</span>
-												<span className="font-mono-num text-ink-faint shrink-0 text-[10px]">
-													{ab.width}×{ab.height}
-												</span>
-											</label>
-										)
-									})}
-								</div>
-
-								<div className="border-border-subtle space-y-2 border-t pt-2.5">
-									<div role="group" aria-label="Screens format" className="ds-segmented w-full">
-										{(
-											[
-												['image/png', 'PNG'],
-												['image/webp', 'WebP'],
-												['svg', 'SVG']
-											] as const
-										).map(([fmt, lbl]) => (
-											<button
-												key={fmt}
-												type="button"
-												aria-pressed={screensFormat === fmt}
-												onClick={() => setScreensFormat(fmt)}
-												className="ds-segmented-btn flex-1 px-2 text-[10.5px]"
-											>
-												{lbl}
-											</button>
-										))}
-									</div>
-
-									{screensFormat !== 'svg' && (
-										<div className="flex items-center justify-between gap-2">
-											<span className="text-ink-muted">Scales</span>
-											<div className="flex items-center gap-2">
-												{([1, 2, 3] as const).map((sc) => {
-													const on = screensScales.includes(sc)
-													return (
-														<label
-															key={sc}
-															className="flex cursor-pointer items-center gap-1 font-mono text-[10.5px]"
-														>
-															<input
-																type="checkbox"
-																checked={on}
-																onChange={(e) =>
-																	setScreensScales((prev) =>
-																		e.target.checked
-																			? [...prev, sc].sort()
-																			: prev.filter((v) => v !== sc)
-																	)
-																}
-															/>
-															<span>@{sc}x</span>
-														</label>
-													)
-												})}
-											</div>
-										</div>
-									)}
-								</div>
-							</div>
+									])
+								}}
+								onUpdateRow={(id, patch) => {
+									setActivePresetId(null)
+									setOutputRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)))
+								}}
+								onRemoveRow={(id) => {
+									setActivePresetId(null)
+									setOutputRows((prev) => prev.filter((r) => r.id !== id))
+								}}
+								onChangeDeliveryMode={(mode) => {
+									setActivePresetId(null)
+									setDeliveryMode(mode)
+								}}
+							/>
 						)}
 					</div>
 
-					{/* Sticky Unified Export Footer */}
-					<div className="border-border-subtle bg-panel shrink-0 space-y-2 border-t p-3">
-						<div className="text-ink-muted flex items-center justify-between text-[10.5px]">
-							<span className="font-mono-num truncate">{activeFileName}</span>
-							{isRaster && previewBytes !== null && (
-								<span className="font-mono-num text-ink shrink-0 pl-2 font-medium">
+					{/* Sticky Primary Export Footer */}
+					<div className="border-border-subtle bg-panel/60 shrink-0 space-y-1.5 border-t px-3.5 py-2.5">
+						{exportError && (
+							<div
+								role="alert"
+								className="border-danger/35 bg-danger/10 text-danger rounded border px-2 py-1 text-[10.5px] leading-snug break-words"
+							>
+								{exportError}
+							</div>
+						)}
+						<div className="flex items-center justify-between gap-2 text-[10.5px]">
+							<span className="text-ink-muted truncate font-mono" title={activeFileNamePreview}>
+								{activeFileNamePreview}
+							</span>
+							{!multiOutputEnabled && isRaster && previewBytes !== null && !previewLoading && (
+								<span className="font-mono-num text-ink-muted shrink-0">
 									{formatByteSize(previewBytes)}
 								</span>
 							)}
 						</div>
 						<button
 							type="button"
-							disabled={busy || (isRaster && !sourceCanvas)}
+							disabled={primaryDisabled}
 							onClick={() => void handlePrimaryExport()}
-							className="ds-btn-primary flex h-9 w-full items-center justify-center gap-2 rounded font-medium disabled:opacity-50"
+							data-export-primary-cta
+							className="ds-btn ds-btn-primary flex h-8.5 w-full items-center justify-center gap-1.5 text-xs font-semibold disabled:opacity-45"
 						>
-							<Download className="h-4 w-4" aria-hidden="true" />
-							<span>{primaryCtaLabel}</span>
+							<Download className="h-3.5 w-3.5" aria-hidden="true" />
+							<span className="truncate">{primaryCtaLabel}</span>
 						</button>
 					</div>
 				</div>

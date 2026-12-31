@@ -13,6 +13,7 @@ import { renderPatternSpecToCanvas } from './patternMaker'
 import { proceduralSvgToDataUrl, renderProceduralSvgMarkup } from './proceduralSvg'
 import { sanitizeSvgMarkup } from './svgParser'
 import type { Layer, LayerModuleId, StudioDocument, VectorShapeSpec } from './types'
+import { renderVectorSceneToCanvas } from './vector/vectorRenderer'
 import { buildVectorShapeSvg } from './vectorShapes'
 import { renderTextToCanvas } from './webgl/compositor'
 
@@ -135,6 +136,7 @@ export function buildRasterizedLayerRecord(
 	delete next.textStyle
 	delete next.svgMarkup
 	delete next.shapeSpec
+	delete next.vectorScene
 	delete next.proceduralSpec
 	delete next.patternSpec
 	delete next.smartSourceId
@@ -210,6 +212,14 @@ export async function renderLayerToCanvas(layer: Layer): Promise<HTMLCanvasEleme
 		}
 		const tileImg = tileUrl ? await loadImage(tileUrl).catch(() => null) : null
 		return renderPatternSpecToCanvas(layer.patternSpec, tileImg, w, h, canvas)
+	}
+
+	if (layer.vectorScene) {
+		const vecCanvas = renderVectorSceneToCanvas(layer.vectorScene, w, h)
+		if (vecCanvas) {
+			ctx.drawImage(vecCanvas, 0, 0, w, h)
+			return canvas
+		}
 	}
 
 	if (layer.kind === 'svg' && layer.svgMarkup) {

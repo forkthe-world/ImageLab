@@ -287,8 +287,15 @@ export const HEAL_MODES: ReadonlyArray<{
 	short: string
 	icon: ToolSubIconId
 }> = [
-	{ id: 'spot-heal', label: 'Spot Healing Brush ($0)', short: 'Spot Heal', icon: 'heal-spot' },
-	{ id: 'clone', label: 'Clone Stamp (Alt+Click)', short: 'Clone', icon: 'heal-clone' }
+	{ id: 'spot-heal', label: 'Spot Healing Brush ($0)', short: 'Spot', icon: 'heal-spot' },
+	{
+		id: 'heal-brush',
+		label: 'Healing Brush (Poisson Alt+Click)',
+		short: 'Heal',
+		icon: 'heal-brush'
+	},
+	{ id: 'remove', label: 'Remove Brush (Local $0 / AI)', short: 'Remove', icon: 'heal-remove' },
+	{ id: 'patch', label: 'Patch Tool (Source / Dest)', short: 'Patch', icon: 'heal-patch' }
 ]
 
 export const TONE_BRUSH_MODES: ReadonlyArray<{
@@ -307,7 +314,8 @@ export function cyclePixelPencilSize(current: 1 | 2): 1 | 2 {
 }
 
 export function cycleHealMode(current: HealToolMode): HealToolMode {
-	return current === 'spot-heal' ? 'clone' : 'spot-heal'
+	const idx = HEAL_MODES.findIndex((m) => m.id === current)
+	return HEAL_MODES[(idx + 1) % HEAL_MODES.length]!.id
 }
 
 export function cycleToneBrushMode(current: ToneBrushMode): ToneBrushMode {
@@ -455,6 +463,7 @@ export type ToolSubIconId =
 	| 'ai-explode'
 	| 'text-type'
 	| 'text-heading'
+	| 'text-on-path'
 	| 'touch-type'
 	| 'symbol-sprayer'
 	| 'artboard'
@@ -480,6 +489,9 @@ export type ToolSubIconId =
 	| 'pixel-2px'
 	| 'pixel-mirror'
 	| 'heal-spot'
+	| 'heal-brush'
+	| 'heal-remove'
+	| 'heal-patch'
 	| 'heal-clone'
 	| 'tone-dodge'
 	| 'tone-burn'
@@ -642,6 +654,29 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 			]
 
 		case 'marquee':
+			return [
+				...MARQUEE_KINDS.map((m, i) => ({
+					id: `marquee-${m.id}`,
+					label: m.label,
+					icon: m.icon,
+					hint: i === 0 ? 'M' : undefined,
+					active: ctx.activeTool === 'marquee' && ctx.marqueeKind === m.id,
+					onSelect: () => {
+						ctx.setMarqueeKind(m.id)
+						ctx.selectTool('marquee')
+					}
+				})),
+				{
+					id: 'vector-shape-builder',
+					label: 'Shape Builder Tool',
+					icon: 'shape-builder',
+					hint: 'Shift+M',
+					dividerBefore: true,
+					active: ctx.activeTool === 'shape-builder',
+					onSelect: () => ctx.selectTool('shape-builder')
+				}
+			]
+
 		case 'shape-builder':
 			return [
 				{
@@ -680,22 +715,12 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 			}))
 
 		case 'smart-select':
-		case 'blend':
 			return [
-				{
-					id: 'vector-blend-tool',
-					label: 'Blend Tool (Click A → B)',
-					icon: 'blend-tool',
-					hint: 'W / Shift+B',
-					active: ctx.activeTool === 'blend',
-					onSelect: () => ctx.selectTool('blend')
-				},
 				...SMART_SELECT_KINDS.map((m, i) => ({
 					id: `smart-${m.id}`,
 					label: m.label,
 					icon: m.icon,
 					hint: i === 0 ? 'W' : undefined,
-					dividerBefore: i === 0,
 					active: ctx.activeTool === 'smart-select' && ctx.smartSelectKind === m.id,
 					onSelect: () => {
 						ctx.setSmartSelectKind(m.id)
@@ -715,7 +740,36 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 								}
 							}
 						]
-					: [])
+					: []),
+				{
+					id: 'vector-blend-tool',
+					label: 'Blend Tool (Click A → B)',
+					icon: 'blend-tool',
+					hint: 'Shift+B',
+					dividerBefore: true,
+					active: ctx.activeTool === 'blend',
+					onSelect: () => ctx.selectTool('blend')
+				}
+			]
+
+		case 'blend':
+			return [
+				{
+					id: 'vector-blend-tool',
+					label: 'Blend Tool (Click A → B)',
+					icon: 'blend-tool',
+					hint: 'Shift+B',
+					active: ctx.activeTool === 'blend',
+					onSelect: () => ctx.selectTool('blend')
+				},
+				{
+					id: 'blend-to-smart',
+					label: 'Smart Select Tools',
+					icon: 'marquee-smart-object',
+					hint: 'W',
+					dividerBefore: true,
+					onSelect: () => ctx.selectTool('smart-select')
+				}
 			]
 
 		case 'crop':
@@ -731,14 +785,6 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 						ctx.setCropAspect('free')
 						ctx.selectTool('crop')
 					}
-				},
-				{
-					id: 'artboard-tool',
-					label: 'Artboard Tool (Multi-Artboards)',
-					icon: 'artboard',
-					hint: 'Shift+O',
-					active: ctx.activeTool === 'artboard',
-					onSelect: () => ctx.selectTool('artboard')
 				},
 				{
 					id: 'crop-1-1',
@@ -782,9 +828,26 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 				},
 				{
 					id: 'crop-resize-dialog',
-					label: 'Resize Canvas Dialog…',
+					label: 'Resize Canvas…',
 					icon: 'canvas-resize',
 					onSelect: ctx.openCropDialog
+				},
+				{
+					id: 'artboard-tool',
+					label: 'Artboard Tool (Multi-Artboards)',
+					icon: 'artboard',
+					hint: 'Shift+O',
+					dividerBefore: true,
+					active: ctx.activeTool === 'artboard',
+					onSelect: () => ctx.selectTool('artboard')
+				},
+				{
+					id: 'persp-grid-tool',
+					label: 'Perspective Grid (1/2/3-Pt)',
+					icon: 'perspective-grid',
+					hint: 'Shift+P',
+					active: ctx.activeTool === 'perspective-grid',
+					onSelect: () => ctx.selectTool('perspective-grid')
 				}
 			]
 
@@ -826,7 +889,6 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 			]
 
 		case 'heal':
-		case 'graph':
 			return [
 				...HEAL_MODES.map((m, i) => ({
 					id: `heal-${m.id}`,
@@ -839,6 +901,59 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 						ctx.selectTool('heal')
 					}
 				})),
+				{
+					id: 'heal-to-clone',
+					label: 'Clone Stamp Tool (Alt+Click)',
+					icon: 'heal-clone' as const,
+					hint: 'S',
+					dividerBefore: true,
+					active: ctx.activeTool === 'clone',
+					onSelect: () => ctx.selectTool('clone')
+				},
+				{
+					id: 'heal-to-graph',
+					label: 'Data Graph Tool',
+					icon: 'graph-column' as const,
+					hint: 'J (Vec)',
+					dividerBefore: true,
+					active: ctx.activeTool === 'graph',
+					onSelect: () => ctx.selectTool('graph')
+				}
+			]
+
+		case 'clone':
+			return [
+				{
+					id: 'clone-stamp-tool',
+					label: 'Clone Stamp Tool (Alt+Click)',
+					icon: 'heal-clone',
+					hint: 'S',
+					active: ctx.activeTool === 'clone',
+					onSelect: () => ctx.selectTool('clone')
+				},
+				{
+					id: 'clone-to-heal-brush',
+					label: 'Healing Brush (Poisson Alt+Click)',
+					icon: 'heal-brush',
+					hint: 'J',
+					onSelect: () => {
+						ctx.setHealMode?.('heal-brush')
+						ctx.selectTool('heal')
+					}
+				},
+				{
+					id: 'clone-to-symbols',
+					label: 'Symbol Sprayer Tool',
+					icon: 'symbol-sprayer',
+					hint: 'Shift+S',
+					dividerBefore: true,
+					active: ctx.activeTool === 'symbol-sprayer',
+					onSelect: () => ctx.selectTool('symbol-sprayer')
+				}
+			]
+
+		case 'graph':
+			return [
 				...(
 					[
 						{ id: 'column', label: 'Column / Bar Graph', icon: 'graph-column' as const },
@@ -852,8 +967,7 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 					id: `graph-${g.id}`,
 					label: g.label,
 					icon: g.icon,
-					hint: idx === 0 ? 'J (Vec)' : undefined,
-					dividerBefore: idx === 0,
+					hint: idx === 0 ? 'J' : undefined,
 					active: ctx.activeTool === 'graph' && (ctx.activeGraphKind ?? 'column') === g.id,
 					onSelect: () => {
 						ctx.setActiveGraphKind?.(g.id)
@@ -873,7 +987,14 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 								}
 							}
 						]
-					: [])
+					: []),
+				{
+					id: 'graph-to-heal',
+					label: 'Spot Heal / Clone Stamp',
+					icon: 'heal-spot' as const,
+					dividerBefore: true,
+					onSelect: () => ctx.selectTool('heal')
+				}
 			]
 
 		case 'perspective-grid':
@@ -911,6 +1032,29 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 			]
 
 		case 'tone-brush':
+			return [
+				...TONE_BRUSH_MODES.map((m, i) => ({
+					id: `tone-${m.id}`,
+					label: m.label,
+					icon: m.icon,
+					hint: i === 0 ? 'O' : undefined,
+					active: ctx.activeTool === 'tone-brush' && (ctx.toneBrushMode ?? 'dodge') === m.id,
+					onSelect: () => {
+						ctx.setToneBrushMode?.(m.id)
+						ctx.selectTool('tone-brush')
+					}
+				})),
+				{
+					id: 'vector-width-tool',
+					label: 'Variable Width Tool',
+					icon: 'width-tool',
+					hint: 'Shift+W',
+					dividerBefore: true,
+					active: ctx.activeTool === 'width',
+					onSelect: () => ctx.selectTool('width')
+				}
+			]
+
 		case 'width':
 			return [
 				{
@@ -921,18 +1065,13 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 					active: ctx.activeTool === 'width',
 					onSelect: () => ctx.selectTool('width')
 				},
-				...TONE_BRUSH_MODES.map((m, i) => ({
-					id: `tone-${m.id}`,
-					label: m.label,
-					icon: m.icon,
-					hint: i === 0 ? 'O' : 'Shift+O',
-					dividerBefore: i === 0,
-					active: ctx.activeTool === 'tone-brush' && (ctx.toneBrushMode ?? 'dodge') === m.id,
-					onSelect: () => {
-						ctx.setToneBrushMode?.(m.id)
-						ctx.selectTool('tone-brush')
-					}
-				}))
+				{
+					id: 'width-to-tone',
+					label: 'Dodge / Burn / Sponge',
+					icon: 'tone-dodge',
+					dividerBefore: true,
+					onSelect: () => ctx.selectTool('tone-brush')
+				}
 			]
 
 		case 'paint':
@@ -1044,7 +1183,7 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 				id: `pen-${m.id}`,
 				label: m.label,
 				icon: m.icon,
-				hint: i === 0 ? 'P' : 'Shift+P',
+				hint: i === 0 ? 'P' : undefined,
 				dividerBefore: m.id === 'pencil' || m.id === 'scissors' || m.id === 'add-anchor',
 				active: ctx.activeTool === 'pen' && ctx.penMode === m.id,
 				onSelect: () => {
@@ -1078,28 +1217,6 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 						else ctx.selectTool('intertwine')
 					}
 				},
-				...(ctx.applyRepeatKind
-					? [
-							{
-								id: 'shape-repeat-radial',
-								label: 'Live Repeat: Radial',
-								icon: 'repeat-radial' as const,
-								onSelect: () => ctx.applyRepeatKind?.('radial')
-							},
-							{
-								id: 'shape-repeat-grid',
-								label: 'Live Repeat: Grid',
-								icon: 'repeat-grid' as const,
-								onSelect: () => ctx.applyRepeatKind?.('grid')
-							},
-							{
-								id: 'shape-repeat-mirror',
-								label: 'Live Repeat: Mirror',
-								icon: 'repeat-mirror' as const,
-								onSelect: () => ctx.applyRepeatKind?.('mirror')
-							}
-						]
-					: []),
 				...(ctx.canApplyBoolean && ctx.applyVectorBoolean
 					? VECTOR_BOOLEAN_OPS.map((op, idx) => ({
 							id: `shape-bool-${op.id}`,
@@ -1167,7 +1284,7 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 							{
 								id: 'text-on-path',
 								label: 'Type on a Path',
-								icon: 'text-type' as const,
+								icon: 'text-on-path' as const,
 								dividerBefore: true,
 								onSelect: ctx.attachTypeOnPath
 							}
@@ -1228,26 +1345,24 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 								onSelect: ctx.openSymbolsPanel
 							}
 						]
-					: [])
+					: []),
+				{
+					id: 'sym-to-clone',
+					label: 'Clone Stamp Tool (Alt+Click)',
+					icon: 'heal-clone' as const,
+					hint: 'S',
+					dividerBefore: true,
+					onSelect: () => ctx.selectTool('clone')
+				}
 			]
 
 		case 'light':
-		case 'live-paint':
 			return [
-				{
-					id: 'vector-live-paint',
-					label: 'Live Paint Bucket',
-					icon: 'live-paint',
-					hint: 'K / Shift+K',
-					active: ctx.activeTool === 'live-paint',
-					onSelect: () => ctx.selectTool('live-paint')
-				},
 				{
 					id: 'light-point',
 					label: 'Point Light (3D)',
 					icon: 'light-point',
 					hint: 'K',
-					dividerBefore: true,
 					active: ctx.activeTool === 'light' && ctx.selectedLightKind === 'point',
 					onSelect: () => {
 						ctx.selectTool('light')
@@ -1283,6 +1398,35 @@ export function buildToolFlyoutOptions(tool: ToolId, ctx: ToolFlyoutContext): To
 						ctx.selectTool('light')
 						ctx.addLight()
 					}
+				},
+				{
+					id: 'vector-live-paint',
+					label: 'Live Paint Bucket',
+					icon: 'live-paint',
+					hint: 'Shift+K',
+					dividerBefore: true,
+					active: ctx.activeTool === 'live-paint',
+					onSelect: () => ctx.selectTool('live-paint')
+				}
+			]
+
+		case 'live-paint':
+			return [
+				{
+					id: 'vector-live-paint',
+					label: 'Live Paint Bucket',
+					icon: 'live-paint',
+					hint: 'Shift+K',
+					active: ctx.activeTool === 'live-paint',
+					onSelect: () => ctx.selectTool('live-paint')
+				},
+				{
+					id: 'live-paint-to-light',
+					label: '3D Light Tool',
+					icon: 'light-point',
+					hint: 'K',
+					dividerBefore: true,
+					onSelect: () => ctx.selectTool('light')
 				}
 			]
 

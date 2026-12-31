@@ -55,9 +55,119 @@ export function hasNonZeroTone(adj: Layer['adjustments']): boolean {
 		Math.abs(adj.saturation) > 1e-4 ||
 		Math.abs(adj.temperature) > 1e-4 ||
 		Math.abs(adj.tint) > 1e-4 ||
-		Math.abs(adj.vignette) > 1e-4
+		Math.abs(adj.vignette) > 1e-4 ||
+		Math.abs(adj.levelsBlack ?? 0) > 1e-4 ||
+		Math.abs((adj.levelsGamma ?? 1) - 1) > 1e-4 ||
+		Math.abs((adj.levelsWhite ?? 1) - 1) > 1e-4 ||
+		Math.abs(adj.vibrance ?? 0) > 1e-4 ||
+		Boolean(adj.bwEnabled) ||
+		Boolean(adj.gradientMapEnabled) ||
+		(adj.photoFilterDensity ?? 0) > 1e-4 ||
+		Boolean(adj.invert) ||
+		(adj.threshold ?? 0) > 0.005 ||
+		(adj.posterize ?? 0) >= 2
 	)
 }
+
+export interface AdjustmentLayerPreset {
+	id: string
+	name: string
+	i18nKey:
+		| 'adjPresetExposure'
+		| 'adjPresetCurves'
+		| 'adjPresetLevels'
+		| 'adjPresetVibrance'
+		| 'adjPresetBw'
+		| 'adjPresetGradientMap'
+		| 'adjPresetPhotoFilter'
+		| 'adjPresetInvert'
+		| 'adjPresetThreshold'
+		| 'adjPresetPosterize'
+	adjustments: Partial<Layer['adjustments']>
+}
+
+export const ADJUSTMENT_LAYER_PRESETS: readonly AdjustmentLayerPreset[] = [
+	{ id: 'exposure', name: 'Exposure & Tone', i18nKey: 'adjPresetExposure', adjustments: {} },
+	{
+		id: 'curves',
+		name: 'Tone Curves',
+		i18nKey: 'adjPresetCurves',
+		adjustments: { contrast: 0.08 }
+	},
+	{
+		id: 'levels',
+		name: 'Levels',
+		i18nKey: 'adjPresetLevels',
+		adjustments: { levelsBlack: 0.04, levelsGamma: 1, levelsWhite: 0.96 }
+	},
+	{
+		id: 'vibrance',
+		name: 'Vibrance & Color',
+		i18nKey: 'adjPresetVibrance',
+		adjustments: { vibrance: 0.3 }
+	},
+	{
+		id: 'bw',
+		name: 'Black & White',
+		i18nKey: 'adjPresetBw',
+		adjustments: { bwEnabled: true, bwFilterDeg: 45 }
+	},
+	{
+		id: 'gradient-map',
+		name: 'Gradient Map',
+		i18nKey: 'adjPresetGradientMap',
+		adjustments: {
+			gradientMapEnabled: true,
+			gradientMapShadow: '#1a120d',
+			gradientMapMid: '#c4681e',
+			gradientMapHighlight: '#f8f2e8'
+		}
+	},
+	{
+		id: 'photo-filter',
+		name: 'Photo Filter',
+		i18nKey: 'adjPresetPhotoFilter',
+		adjustments: { photoFilterColor: '#ec8a00', photoFilterDensity: 0.3 }
+	},
+	{
+		id: 'invert',
+		name: 'Invert',
+		i18nKey: 'adjPresetInvert',
+		adjustments: { invert: true }
+	},
+	{
+		id: 'threshold',
+		name: 'Threshold',
+		i18nKey: 'adjPresetThreshold',
+		adjustments: { threshold: 0.5 }
+	},
+	{
+		id: 'posterize',
+		name: 'Posterize',
+		i18nKey: 'adjPresetPosterize',
+		adjustments: { posterize: 6 }
+	}
+]
+
+export const GRADIENT_MAP_RAMPS = [
+	{ id: 'copper', label: 'Copper', shadow: '#1a120d', mid: '#c4681e', highlight: '#f8f2e8' },
+	{ id: 'selenium', label: 'Selenium', shadow: '#121316', mid: '#6e7680', highlight: '#f3efe8' },
+	{
+		id: 'teal-ochre',
+		label: 'Teal & Ochre',
+		shadow: '#0e2c30',
+		mid: '#3e6b58',
+		highlight: '#f2d08f'
+	},
+	{ id: 'sepia', label: 'Sepia Print', shadow: '#22150e', mid: '#8c5b34', highlight: '#f7ecda' }
+] as const
+
+export const PHOTO_FILTER_GELS = [
+	{ id: 'warm85', label: 'Warm 85', color: '#ec8a00' },
+	{ id: 'cool80', label: 'Cool 80', color: '#2b78c5' },
+	{ id: 'sepia', label: 'Sepia', color: '#ac7a33' },
+	{ id: 'emerald', label: 'Deep Pine', color: '#2f7a52' }
+] as const
 
 export function hasNonZeroDarkroom(adj: Layer['adjustments']): boolean {
 	return (

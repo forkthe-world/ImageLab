@@ -5,6 +5,10 @@
 
 import { Check, ChevronRight } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { DEFAULT_ADJUSTMENTS } from '../../lib/demoProjects'
+import { buildNeutralGrayRgba } from '../../lib/frequencySeparation'
+import { makeId } from '../../lib/id'
+import { nextNumberedLayerName } from '../../lib/layerNaming'
 import { requestStudioConfirm } from '../../lib/confirmDialog'
 import { isDockPanelVisible, type DockWorkspacePresetId } from '../../lib/dockLayout'
 import {
@@ -17,11 +21,13 @@ import { FX_CATALOG } from '../../lib/layerFx/fxSchema'
 import { readLayerClipboardFromStorage } from '../../lib/layerClipboard'
 import { ACTIVE_WORKFLOW_PERSONAS, WORKFLOW_CONFIGS } from '../../lib/toolRegistry'
 import { getPaneActiveTab } from '../../lib/viewportLayout'
-import { useT } from '../../lib/i18n'
+import { ADJUSTMENT_LAYER_PRESETS } from '../../lib/layerModules'
+import { useT, useTr } from '../../lib/i18n'
 import { normalizeSelectedIds } from '../../lib/layerSelection'
 import { clearAutosave, clearWorkspaceRecord } from '../../lib/localFiles'
-import { copyImageBlobToClipboard } from '../../lib/platform'
-import { formatShortcut } from '../../lib/shortcuts'
+import { executeQuickExport } from '../../lib/exportScope'
+import { copyImagePromiseToClipboard, formatRuntimeError } from '../../lib/platform'
+import { formatShortcut, isMacPlatform } from '../../lib/shortcuts'
 import { isDirectoryPickerSupported } from '../../lib/shootLibrary'
 import type { LayerModuleId } from '../../lib/types'
 import { useShootStore } from '../../store/shootStore'
@@ -59,6 +65,7 @@ interface MenuDefinition {
 
 export interface AppMenuBarProps {
 	onOpenFile: () => void
+	onImportBrushes: () => void
 	onSave: (forceSaveAs: boolean) => void
 	onFallbackFolderPick: () => void
 }
@@ -73,7 +80,13 @@ const MENU_ORDER: readonly MenuId[] = [
 	'window'
 ]
 
-export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenuBarProps) {
+export function AppMenuBar({
+	onOpenFile,
+	onImportBrushes,
+	onSave,
+	onFallbackFolderPick
+}: AppMenuBarProps) {
+	const tr = useTr()
 	const t = useT()
 	const barRef = useRef<HTMLDivElement>(null)
 	const triggerRefs = useRef<Partial<Record<MenuId, HTMLButtonElement | null>>>({})
@@ -86,8 +99,10 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 		menuId: MenuId
 		id: string
 		top: number
-		left: number
-		right: number
+		popTop: number
+		popLeft: number
+		popRight: number
+		popWidth: number
 	} | null>(null)
 
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
@@ -143,6 +158,9 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 	const fillSelectedRegion = useStudioStore((s) => s.fillSelectedRegion)
 	const clearSelectedRegion = useStudioStore((s) => s.clearSelectedRegion)
 	const duplicateSelectionToLayer = useStudioStore((s) => s.duplicateSelectionToLayer)
+	const cutSelectionToLayer = useStudioStore((s) => s.cutSelectionToLayer)
+	const copySelectionToClipboard = useStudioStore((s) => s.copySelectionToClipboard)
+	const cutSelectionToClipboard = useStudioStore((s) => s.cutSelectionToClipboard)
 	const applySelectionToMask = useStudioStore((s) => s.applySelectionToMask)
 	const invertActiveSelection = useStudioStore((s) => s.invertActiveSelection)
 	const expandContractActiveSelection = useStudioStore((s) => s.expandContractActiveSelection)
@@ -154,9 +172,20 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 	const rulersVisible = useStudioStore((s) => s.rulersVisible)
 	const extrasVisible = useStudioStore((s) => s.extrasVisible)
 	const guidesVisible = useStudioStore((s) => s.guidesVisible)
+	const floatingSelectionPillVisible = useStudioStore((s) => s.floatingSelectionPillVisible)
+	const viewportDisplayQuality = useStudioStore((s) => s.viewportDisplayQuality)
 	const pixelGridVisible = useStudioStore((s) => s.pixelGridVisible)
 	const outlineView = useStudioStore((s) => s.outlineView)
 	const pixelPreview = useStudioStore((s) => s.pixelPreview)
+	const printPreviewMode = useStudioStore((s) => s.printPreviewMode)
+	const togglePrintPreviewMode = useStudioStore((s) => s.togglePrintPreviewMode)
+	const flatplanViewOpen = useStudioStore((s) => s.flatplanViewOpen)
+	const toggleFlatplanView = useStudioStore((s) => s.toggleFlatplanView)
+	const toggleFlatplanOverlay = useStudioStore((s) => s.toggleFlatplanOverlay)
+	const createStoryFrame = useStudioStore((s) => s.createStoryFrame)
+	const createPictureFrame = useStudioStore((s) => s.createPictureFrame)
+	const createEditorialTableLayer = useStudioStore((s) => s.createEditorialTableLayer)
+	const setDataMergePanelOpen = useStudioStore((s) => s.setDataMergePanelOpen)
 	const makeCompoundPath = useStudioStore((s) => s.makeCompoundPath)
 	const releaseCompoundPath = useStudioStore((s) => s.releaseCompoundPath)
 	const makeVectorClippingMask = useStudioStore((s) => s.makeVectorClippingMask)
@@ -192,6 +221,8 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 	const toggleRulers = useStudioStore((s) => s.toggleRulers)
 	const toggleExtras = useStudioStore((s) => s.toggleExtras)
 	const toggleGuides = useStudioStore((s) => s.toggleGuides)
+	const toggleFloatingSelectionPill = useStudioStore((s) => s.toggleFloatingSelectionPill)
+	const setViewportDisplayQuality = useStudioStore((s) => s.setViewportDisplayQuality)
 	const togglePixelGrid = useStudioStore((s) => s.togglePixelGrid)
 	const toggleOutlineView = useStudioStore((s) => s.toggleOutlineView)
 	const togglePixelPreview = useStudioStore((s) => s.togglePixelPreview)
@@ -282,7 +313,12 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 			const trigger = triggerRefs.current[id]
 			if (!pop) continue
 			const shouldOpen = openMenu === id
-			const isPopOpen = pop.matches(':popover-open')
+			let isPopOpen = false
+			try {
+				isPopOpen = pop.matches(':popover-open')
+			} catch {
+				isPopOpen = pop.dataset.popoverOpen === 'true'
+			}
 			if (shouldOpen && !isPopOpen) {
 				if (trigger && typeof CSS !== 'undefined' && !CSS.supports('position-area', 'block-end')) {
 					const r = trigger.getBoundingClientRect()
@@ -290,13 +326,21 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 					pop.style.left = `${Math.max(4, Math.min(window.innerWidth - 236, Math.round(r.left)))}px`
 				}
 				try {
-					pop.showPopover()
+					if (typeof pop.showPopover === 'function') pop.showPopover()
+					else {
+						pop.style.display = 'block'
+						pop.dataset.popoverOpen = 'true'
+					}
 				} catch {
 					// Ignore if disconnected
 				}
 			} else if (!shouldOpen && isPopOpen) {
 				try {
-					pop.hidePopover()
+					if (typeof pop.hidePopover === 'function') pop.hidePopover()
+					else {
+						pop.style.display = 'none'
+						delete pop.dataset.popoverOpen
+					}
 				} catch {
 					// Ignore
 				}
@@ -396,13 +440,35 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 		showToast(t('workspaceResetDone'), 'info')
 	}
 
+	const filterCatLabels: Record<string, string> = {
+		blur: t('filterCatBlur'),
+		sharpen: t('filterCatSharpen'),
+		distort: t('filterCatDistort'),
+		stylize: t('filterCatStylize'),
+		film: t('filterCatFilm'),
+		'geometry-3d': t('filterCat3d')
+	}
+
 	const menus: MenuDefinition[] = [
 		{
 			id: 'file',
 			label: t('fileMenu'),
 			items: [
 				{ kind: 'item', id: 'new', label: t('newProject'), onSelect: () => setNewDocOpen(true) },
+				{
+					kind: 'item',
+					id: 'project-library',
+					label: t('menuProjectLibrary'),
+					shortcut: 'Ctrl+Shift+L',
+					onSelect: () => useStudioStore.getState().setProjectLibraryOpen(true)
+				},
 				{ kind: 'item', id: 'open', label: t('openFile'), onSelect: onOpenFile },
+				{
+					kind: 'item',
+					id: 'import-brushes',
+					label: t('importBrushes'),
+					onSelect: onImportBrushes
+				},
 				{
 					kind: 'item',
 					id: 'shoot',
@@ -430,6 +496,33 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 					label: t('exportProject'),
 					shortcut: 'Ctrl+Shift+E',
 					onSelect: () => setExportOpen(true)
+				},
+				{
+					kind: 'item',
+					id: 'quick-export',
+					label: t('quickExport'),
+					shortcut: 'Ctrl+Alt+E',
+					onSelect: () => {
+						const stNow = useStudioStore.getState()
+						const docNow = getActiveDocument(stNow)
+						void executeQuickExport(docNow, getActiveCompositor(), {
+							selectedLayerIds: normalizeSelectedIds(
+								docNow.layers.map((l) => l.id),
+								stNow.selectedLayerIds,
+								docNow.selectedLayerId
+							),
+							selection: stNow.activeSelection
+						})
+							.then((res) => {
+								if (res.saved) {
+									stNow.setStatusMessage(res.summary)
+									showToast(res.summary, 'success')
+								}
+							})
+							.catch((err) => {
+								showToast(formatRuntimeError(err, 'Quick Export failed'), 'error')
+							})
+					}
 				},
 				{ kind: 'separator', id: 'f-sep-samples' },
 				{
@@ -460,6 +553,12 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 							id: 'demo-sticker',
 							label: t('loadStickerDemo'),
 							onSelect: () => void initDemo('sticker')
+						},
+						{
+							kind: 'item',
+							id: 'demo-zine',
+							label: t('loadZineDemo'),
+							onSelect: () => void initDemo('zine')
 						}
 					]
 				},
@@ -497,18 +596,24 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 				{
 					kind: 'item',
 					id: 'copy-layer',
-					label: t('copyLayer'),
+					label: hasSelection ? t('copySelection') : t('copyLayer'),
 					shortcut: 'Ctrl+C',
 					disabled: selectedIds.length === 0,
-					onSelect: () => copySelectedLayers(selectedIds)
+					onSelect: () => {
+						if (hasSelection) void copySelectionToClipboard()
+						else copySelectedLayers(selectedIds)
+					}
 				},
 				{
 					kind: 'item',
 					id: 'cut-layer',
-					label: t('cutLayer'),
+					label: hasSelection ? t('cutSelection') : t('cutLayer'),
 					shortcut: 'Ctrl+X',
 					disabled: selectedIds.length === 0,
-					onSelect: () => cutSelectedLayers(selectedIds)
+					onSelect: () => {
+						if (hasSelection) void cutSelectionToClipboard()
+						else cutSelectedLayers(selectedIds)
+					}
 				},
 				{
 					kind: 'item',
@@ -526,12 +631,18 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 					onSelect: () => {
 						const comp = getActiveCompositor()
 						if (!comp) return
-						void comp
-							.exportCompositedBlob(activeDoc, 'image/png', 0.92, true)
-							.then(async (blob) => {
-								const ok = await copyImageBlobToClipboard(blob)
-								if (ok) showToast(t('copiedToClipboard'), 'success')
+						if (hasSelection) {
+							void comp.exportCanvasDataUrl(activeDoc, true).then((compUrl) => {
+								void copySelectionToClipboard({ merged: true, compositorDataUrl: compUrl })
 							})
+							return
+						}
+						void copyImagePromiseToClipboard(
+							comp.exportCompositedBlob(activeDoc, 'image/png', 0.92, true),
+							'image/png'
+						).then((ok) => {
+							if (ok) showToast(t('copiedToClipboard'), 'success')
+						})
 					}
 				},
 				{
@@ -541,6 +652,14 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 					shortcut: 'Alt+Del',
 					disabled: !hasSelection,
 					onSelect: () => void fillSelectedRegion()
+				},
+				{
+					kind: 'item',
+					id: 'content-aware-fill',
+					label: tr('Content-Aware Fill…'),
+					shortcut: 'Shift+Bksp',
+					disabled: !hasSelection,
+					onSelect: () => useStudioStore.getState().setContentAwareFillDialogOpen(true)
 				},
 				{
 					kind: 'item',
@@ -713,6 +832,85 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 				},
 				{
 					kind: 'item',
+					id: 'new-gray-db',
+					label: tr('New 50% Gray Dodge & Burn Layer'),
+					onSelect: () => {
+						const st = useStudioStore.getState()
+						const doc = getActiveDocument(st)
+						const gray = buildNeutralGrayRgba(doc.width, doc.height)
+						const canvas = document.createElement('canvas')
+						canvas.width = doc.width
+						canvas.height = doc.height
+						const view = new Uint8ClampedArray(
+							gray.buffer as ArrayBuffer,
+							gray.byteOffset,
+							gray.byteLength
+						)
+						canvas.getContext('2d')!.putImageData(new ImageData(view, doc.width, doc.height), 0, 0)
+						const url = canvas.toDataURL('image/png')
+						const id = makeId('layer')
+						st.replaceDocument({
+							...doc,
+							layers: [
+								...doc.layers,
+								{
+									id,
+									name: nextNumberedLayerName(doc.layers, 'Dodge & Burn (50% Gray)'),
+									kind: 'raster',
+									visible: true,
+									locked: false,
+									opacity: 1,
+									blendMode: 'soft-light',
+									x: 0,
+									y: 0,
+									width: doc.width,
+									height: doc.height,
+									scaleX: 1,
+									scaleY: 1,
+									rotation: 0,
+									zDepth: 0.45,
+									srcDataUrl: url,
+									maskInverted: false,
+									maskFeather: 0,
+									adjustments: { ...DEFAULT_ADJUSTMENTS },
+									perception: {}
+								}
+							],
+							selectedLayerId: id,
+							modifiedAt: Date.now()
+						})
+						getActiveCompositor()?.commitLayerSource(id, url, canvas)
+						showToast(tr('50% Gray Dodge & Burn layer added'), 'success')
+					}
+				},
+				{
+					kind: 'item',
+					id: 'frequency-separation',
+					label: tr('Frequency Separation…'),
+					disabled: activeDoc.layers.length === 0,
+					onSelect: () => useStudioStore.getState().setFrequencySeparationDialogOpen(true)
+				},
+				{
+					kind: 'submenu',
+					id: 'new-adjustment-sub',
+					label: t('menuNewAdjustmentLayer'),
+					items: ADJUSTMENT_LAYER_PRESETS.map((preset) => ({
+						kind: 'item' as const,
+						id: `new-adj-${preset.id}`,
+						label: t(preset.i18nKey),
+						onSelect: () => {
+							const st = useStudioStore.getState()
+							st.addAdjustmentLayer({
+								name: t(preset.i18nKey),
+								adjustments: preset.adjustments
+							})
+							st.setInspectorTab('layer')
+							st.setRightPanelOpen(true)
+						}
+					}))
+				},
+				{
+					kind: 'item',
 					id: 'new-ai-guide',
 					label: t('addAiGuide'),
 					onSelect: () => {
@@ -725,6 +923,24 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 					id: 'new-text',
 					label: t('addText'),
 					onSelect: () => addTextLayer('IMAGELAB')
+				},
+				{
+					kind: 'item',
+					id: 'new-story-frame',
+					label: t('menuNewStoryFrame'),
+					onSelect: () => createStoryFrame()
+				},
+				{
+					kind: 'item',
+					id: 'new-picture-frame',
+					label: t('menuNewPictureFrame'),
+					onSelect: () => createPictureFrame()
+				},
+				{
+					kind: 'item',
+					id: 'new-editorial-table',
+					label: t('menuNewTable'),
+					onSelect: () => createEditorialTableLayer()
 				},
 				{
 					kind: 'item',
@@ -955,21 +1171,21 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 					id: 'width-tool',
 					label: 'Variable-Width Stroke Tool',
 					shortcut: 'Shift+W',
-					disabled: !selectedLayer?.shapeSpec,
+					disabled: !selectedLayer?.shapeSpec && !selectedLayer?.vectorScene,
 					onSelect: () => toggleWidthTool()
 				},
 				{
 					kind: 'item',
 					id: 'offset-path',
 					label: 'Offset Path…',
-					disabled: !selectedLayer?.shapeSpec,
+					disabled: !selectedLayer?.shapeSpec && !selectedLayer?.vectorScene,
 					onSelect: () => setOffsetPathDialogOpen(true)
 				},
 				{
 					kind: 'item',
 					id: 'outline-stroke',
 					label: 'Outline Stroke',
-					disabled: !selectedLayer?.shapeSpec,
+					disabled: !selectedLayer?.shapeSpec && !selectedLayer?.vectorScene,
 					onSelect: () => {
 						if (selectedLayer) outlineLayerStroke(selectedLayer.id)
 					}
@@ -978,7 +1194,7 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 					kind: 'item',
 					id: 'expand-appearance',
 					label: 'Expand Appearance',
-					disabled: !selectedLayer?.shapeSpec,
+					disabled: !selectedLayer?.shapeSpec && !selectedLayer?.vectorScene,
 					onSelect: () => {
 						if (selectedLayer) expandLayerAppearance(selectedLayer.id)
 					}
@@ -993,7 +1209,7 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 					kind: 'item',
 					id: 'gradient-mesh',
 					label: 'Gradient Mesh Tool',
-					disabled: !selectedLayer?.shapeSpec,
+					disabled: !selectedLayer?.shapeSpec && !selectedLayer?.vectorScene,
 					onSelect: () => toggleVectorMeshMode()
 				},
 				{
@@ -1084,9 +1300,7 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 				{
 					kind: 'item',
 					id: 'perspective-grid-toggle',
-					label: activeDoc.perspectiveGrid?.visible
-						? 'Hide Perspective Grid'
-						: 'Perspective Grid…',
+					label: activeDoc.perspectiveGrid?.visible ? 'Hide Perspective Grid' : 'Perspective Grid…',
 					shortcut: 'Shift+P',
 					checked: Boolean(activeDoc.perspectiveGrid?.visible),
 					onSelect: () => {
@@ -1240,6 +1454,14 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 				},
 				{
 					kind: 'item',
+					id: 'sel-cut',
+					label: t('layerViaCut'),
+					shortcut: 'Ctrl+Shift+J',
+					disabled: !hasSelection || !hasLayer,
+					onSelect: () => void cutSelectionToLayer()
+				},
+				{
+					kind: 'item',
 					id: 'sel-mask-opacity',
 					label: t('selectionToOpacityMask'),
 					disabled: !hasSelection || !hasLayer,
@@ -1270,7 +1492,9 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 					id: 'flt-repeat-last',
 					label: (() => {
 						const last = useStudioStore.getState().lastUsedFilterType
-						return last ? `Repeat ${getFilterCatalogEntry(last).shortName}` : 'Repeat Last Filter'
+						return last
+							? `${t('menuRepeatFilterPrefix')} ${getFilterCatalogEntry(last).shortName}`
+							: t('menuRepeatLastFilter')
 					})(),
 					shortcut: formatShortcut('Ctrl+Alt+F'),
 					disabled: !hasLayer || !useStudioStore.getState().lastUsedFilterType,
@@ -1280,11 +1504,11 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 				...FILTER_CATEGORIES.map((cat): MenuEntry => ({
 					kind: 'submenu',
 					id: `flt-sub-${cat.id}`,
-					label: cat.label,
+					label: filterCatLabels[cat.id] ?? tr(cat.label),
 					items: getFiltersByCategory(cat.id).map((entry) => ({
 						kind: 'item',
 						id: `flt-gpu-${entry.id}`,
-						label: entry.name,
+						label: tr(entry.name),
 						disabled: !hasLayer,
 						onSelect: () => applyGpuFilterFromMenu(entry.id)
 					}))
@@ -1298,7 +1522,7 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 						{
 							kind: 'item',
 							id: 'flt-fx-studio',
-							label: 'Layer Style Studio…',
+							label: t('menuLayerStyleStudio'),
 							disabled: !hasLayer,
 							onSelect: () => {
 								if (selectedLayer) {
@@ -1310,7 +1534,7 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 						...FX_CATALOG.filter((entry) => !entry.modern).map((entry) => ({
 							kind: 'item' as const,
 							id: `flt-fx-${entry.kind}`,
-							label: entry.label,
+							label: tr(entry.label),
 							disabled: !hasLayer,
 							onSelect: () => {
 								if (!selectedLayer) return
@@ -1323,7 +1547,7 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 						...FX_CATALOG.filter((entry) => entry.modern).map((entry) => ({
 							kind: 'item' as const,
 							id: `flt-fx-${entry.kind}`,
-							label: entry.label,
+							label: tr(entry.label),
 							disabled: !hasLayer,
 							onSelect: () => {
 								if (!selectedLayer) return
@@ -1349,7 +1573,7 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 						{
 							kind: 'item',
 							id: 'flt-fx-copy',
-							label: 'Copy Layer Style',
+							label: t('menuCopyLayerStyle'),
 							disabled: !hasLayer,
 							onSelect: () => {
 								if (selectedLayer) useStudioStore.getState().copyLayerStyle(selectedLayer.id)
@@ -1358,7 +1582,7 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 						{
 							kind: 'item',
 							id: 'flt-fx-paste',
-							label: 'Paste Layer Style',
+							label: t('menuPasteLayerStyle'),
 							disabled: !hasLayer || !useStudioStore.getState().copiedLayerStyle,
 							onSelect: () => {
 								const st = useStudioStore.getState()
@@ -1369,7 +1593,7 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 						{
 							kind: 'item',
 							id: 'flt-fx-clear',
-							label: 'Clear Layer Style',
+							label: t('menuClearLayerStyle'),
 							disabled: !hasLayer,
 							onSelect: () => {
 								if (selectedLayer) useStudioStore.getState().clearLayerStyle(selectedLayer.id)
@@ -1579,6 +1803,7 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 								['generate-lab', t('menuPresetGenerateLab')],
 								['shoot-darkroom', t('menuPresetShootDarkroom')],
 								['painting', t('menuPresetPainting')],
+								['editorial', t('menuPresetEditorial')],
 								['classic', t('menuPresetClassic')],
 								['relight', t('menuPresetRelight')],
 								['focus', t('menuPresetFocus')]
@@ -1625,7 +1850,7 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 							kind: 'item',
 							id: 'view-extras',
 							label: 'Extras (Guides & Handles)',
-							shortcut: 'Ctrl+H',
+							shortcut: isMacPlatform() ? 'Cmd+Shift+H' : 'Ctrl+H',
 							checked: extrasVisible,
 							onSelect: toggleExtras
 						},
@@ -1653,6 +1878,35 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 							checked: pixelGridVisible,
 							onSelect: togglePixelGrid
 						},
+						{
+							kind: 'item',
+							id: 'view-floating-pill',
+							label: 'Floating Quick Bar',
+							checked: floatingSelectionPillVisible,
+							onSelect: toggleFloatingSelectionPill
+						},
+						{ kind: 'separator', id: 'ws-sep-quality' },
+						{
+							kind: 'item',
+							id: 'view-quality-high',
+							label: 'Display Quality: High (1:1)',
+							checked: viewportDisplayQuality === 'high',
+							onSelect: () => setViewportDisplayQuality('high')
+						},
+						{
+							kind: 'item',
+							id: 'view-quality-typical',
+							label: 'Display Quality: Typical',
+							checked: viewportDisplayQuality === 'typical',
+							onSelect: () => setViewportDisplayQuality('typical')
+						},
+						{
+							kind: 'item',
+							id: 'view-quality-fast',
+							label: 'Display Quality: Fast Draft',
+							checked: viewportDisplayQuality === 'fast',
+							onSelect: () => setViewportDisplayQuality('fast')
+						},
 						{ kind: 'separator', id: 'ws-sep-vec-view' },
 						{
 							kind: 'item',
@@ -1669,6 +1923,29 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 							shortcut: 'Alt+Ctrl+Y',
 							checked: pixelPreview,
 							onSelect: togglePixelPreview
+						},
+						{
+							kind: 'item',
+							id: 'view-print-preview',
+							label: t('printPreviewToggle'),
+							shortcut: 'Alt+W',
+							checked: printPreviewMode,
+							onSelect: () => togglePrintPreviewMode()
+						},
+						{
+							kind: 'item',
+							id: 'view-flatplan',
+							label: t('flatplanToggle'),
+							shortcut: 'Alt+Shift+F',
+							checked: flatplanViewOpen,
+							onSelect: () => toggleFlatplanView()
+						},
+						{
+							kind: 'item',
+							id: 'view-flatplan-overlay',
+							label: t('flatplanOverlayToggle'),
+							checked: Boolean(activeDoc.printSettings?.showFlatplanOverlay),
+							onSelect: () => toggleFlatplanOverlay()
 						},
 						{ kind: 'separator', id: 'ws-sep-modes' },
 						...ACTIVE_WORKFLOW_PERSONAS.map((modeId) => {
@@ -1700,6 +1977,29 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 					checked: pixelPreview,
 					onSelect: togglePixelPreview
 				},
+				{
+					kind: 'item',
+					id: 'win-print-preview',
+					label: t('printPreviewToggle'),
+					shortcut: 'Alt+W',
+					checked: printPreviewMode,
+					onSelect: () => togglePrintPreviewMode()
+				},
+				{
+					kind: 'item',
+					id: 'win-flatplan',
+					label: t('flatplanToggle'),
+					shortcut: 'Alt+Shift+F',
+					checked: flatplanViewOpen,
+					onSelect: () => toggleFlatplanView()
+				},
+				{
+					kind: 'item',
+					id: 'win-flatplan-overlay',
+					label: t('flatplanOverlayToggle'),
+					checked: Boolean(activeDoc.printSettings?.showFlatplanOverlay),
+					onSelect: () => toggleFlatplanOverlay()
+				},
 				{ kind: 'separator', id: 'w-sep-panels' },
 				{ kind: 'heading', id: 'w-panels-hdr', label: t('menuPanelsHeading') },
 				{
@@ -1715,6 +2015,33 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 					label: t('layersTitle'),
 					checked: isDockPanelVisible(dockLayout, 'layers'),
 					onSelect: () => toggleDockPanel('layers')
+				},
+				{
+					kind: 'item',
+					id: 'win-pages',
+					label: t('menuPanelPages'),
+					checked: isDockPanelVisible(dockLayout, 'pages'),
+					onSelect: () => toggleDockPanel('pages')
+				},
+				{
+					kind: 'item',
+					id: 'win-text-styles',
+					label: t('dockStylesFull'),
+					checked: isDockPanelVisible(dockLayout, 'text-styles'),
+					onSelect: () => toggleDockPanel('text-styles')
+				},
+				{
+					kind: 'item',
+					id: 'win-preflight',
+					label: t('dockPreflightFull'),
+					checked: isDockPanelVisible(dockLayout, 'preflight'),
+					onSelect: () => toggleDockPanel('preflight')
+				},
+				{
+					kind: 'item',
+					id: 'win-data-merge',
+					label: t('menuDataMerge'),
+					onSelect: () => setDataMergePanelOpen(true)
 				},
 				{
 					kind: 'item',
@@ -1882,7 +2209,7 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 	]
 
 	return (
-		<div ref={barRef} role="menubar" aria-label="Application menu">
+		<div ref={barRef} role="menubar" aria-label={tr('Application menu')}>
 			{menus.map((menu) => {
 				const isOpen = openMenu === menu.id
 				const anchorToken = `--imagelab-mb-${menu.id}`
@@ -1957,12 +2284,15 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 										if (subId) {
 											e.preventDefault()
 											const r = (document.activeElement as HTMLElement).getBoundingClientRect()
+											const popR = popoverRefs.current[menu.id]?.getBoundingClientRect()
 											setOpenSubmenu({
 												menuId: menu.id,
 												id: subId,
 												top: r.top,
-												left: r.left,
-												right: r.right
+												popTop: popR?.top ?? 36,
+												popLeft: popR?.left ?? r.left,
+												popRight: popR?.right ?? r.right,
+												popWidth: popR?.width ?? r.width
 											})
 											window.requestAnimationFrame(() => {
 												const firstSub =
@@ -2047,12 +2377,15 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 											const subOpen = openSubmenu?.menuId === menu.id && openSubmenu.id === entry.id
 											const openThisSubmenu = (el: HTMLElement) => {
 												const r = el.getBoundingClientRect()
+												const popR = popoverRefs.current[menu.id]?.getBoundingClientRect()
 												setOpenSubmenu({
 													menuId: menu.id,
 													id: entry.id,
 													top: r.top,
-													left: r.left,
-													right: r.right
+													popTop: popR?.top ?? 36,
+													popLeft: popR?.left ?? r.left,
+													popRight: popR?.right ?? r.right,
+													popWidth: popR?.width ?? r.width
 												})
 											}
 											return (
@@ -2137,13 +2470,21 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 										(e) => e.kind === 'item' && e.checked !== undefined
 									)
 									const estHeight = Math.min(540, subEntry.items.length * 28 + 16)
+									const estWidth = 256
 									const winW = typeof window !== 'undefined' ? window.innerWidth : 1280
 									const winH = typeof window !== 'undefined' ? window.innerHeight : 800
-									const openLeft = openSubmenu.right + 250 > winW
-									const left = openLeft
-										? Math.max(8, openSubmenu.left - 244)
-										: Math.min(winW - 244, openSubmenu.right + 2)
-									const top = Math.max(40, Math.min(winH - estHeight - 8, openSubmenu.top - 4))
+									const openLeft = openSubmenu.popRight + estWidth + 8 > winW
+									const viewportLeft = openLeft
+										? Math.max(8, openSubmenu.popLeft - estWidth + 2)
+										: Math.min(winW - estWidth - 8, openSubmenu.popRight - 2)
+									const viewportTop = Math.max(
+										40,
+										Math.min(winH - estHeight - 8, openSubmenu.top - 4)
+									)
+									// Position relative to the parent [popover] (which carries backdrop-filter and
+									// therefore acts as containing block for fixed/absolute descendants in CSS!)
+									const relLeft = Math.round(viewportLeft - openSubmenu.popLeft)
+									const relTop = Math.round(viewportTop - openSubmenu.popTop)
 									return (
 										<div
 											ref={submenuRef}
@@ -2188,7 +2529,7 @@ export function AppMenuBar({ onOpenFile, onSave, onFallbackFolderPick }: AppMenu
 													items[nextIdx]?.focus({ preventScroll: true })
 												}
 											}}
-											style={{ position: 'fixed', top, left, zIndex: 10 }}
+											style={{ position: 'absolute', top: relTop, left: relLeft, zIndex: 10 }}
 											className="bg-surface border-border-strong flex max-h-[calc(100dvh-48px)] w-max max-w-72 min-w-52 flex-col overflow-y-auto rounded-[6px] border p-1 text-xs shadow-[var(--ds-panel-shadow)]"
 										>
 											{subEntry.items.map((child) => {

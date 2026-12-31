@@ -5,6 +5,7 @@
 // pattern tile textures, Fill Opacity separation, and all 35 ImageLab blend modes.
 
 import { BLEND_MODE_INDEX } from '../blendModes'
+import { getCachedContentArtboardAabbIfReady } from '../contentBounds'
 import { hasNonDefaultBlendIf, packBlendIfRangeVec4 } from '../layerFx/blendIfMath'
 import { hexToRgb01 } from './compositorCanvas2d'
 import {
@@ -148,6 +149,16 @@ export class LayerFxGpuState {
 
 	public bumpDirtyTick(): number {
 		return ++this.dirtyTick
+	}
+
+	public invalidateLayer(layerId: string): void {
+		this.jfa.invalidateLayer(layerId)
+		const prefix = `${layerId}:`
+		for (const key of this.opaqueBoxCache.keys()) {
+			if (key.startsWith(prefix)) {
+				this.opaqueBoxCache.delete(key)
+			}
+		}
 	}
 
 	public ensureWhiteTex(gl: WebGL2RenderingContext): WebGLTexture | null {
@@ -598,6 +609,7 @@ export function runLayerFxStack(opts: RunLayerFxOptions): {
 	if (!fallbackTex) return { readBuf, writeBuf }
 
 	const buckets = partitionOrderedFxBuckets(items)
+	const preserveGlassContent = Boolean(buckets.liquidGlass?.preserveContent)
 
 	// 2. Adaptive scissor-bounded cached Jump-Flood SDF (rebuilt ONLY on geometry/pixel change or tier growth)
 	const reqSdfRadius = needsJumpFloodSdf(items) ? computeRequiredSdfRadiusPx(items, fboScale) : 0
@@ -615,6 +627,7 @@ export function runLayerFxStack(opts: RunLayerFxOptions): {
 					h: fboH,
 					useFloat: useFloatFbo,
 					radiusPx: reqSdfRadius,
+					threshold: preserveGlassContent ? 0.03 : layer.kind === 'raster' ? 0.12 : 0.45,
 					scissor: computeLayerSdfScissor(
 						layer,
 						fboW,
@@ -635,8 +648,16 @@ export function runLayerFxStack(opts: RunLayerFxOptions): {
 		layerW / Math.max(1, fboRect[2]),
 		layerH / Math.max(1, fboRect[3])
 	]
-	const needsOpaqueBox =
-		buckets.stickerDiecuts.length > 0 || buckets.depthGroundShadows.length > 0
+	const cachedContentAabb = getCachedContentArtboardAabbIfReady(layer)
+	const contentBoxUv: [number, number, number, number] = cachedContentAabb
+		? [
+				(cachedContentAabb.x - fboRect[0]) / Math.max(1, fboRect[2]),
+				(cachedContentAabb.y - fboRect[1]) / Math.max(1, fboRect[3]),
+				Math.max(1, cachedContentAabb.width) / Math.max(1, fboRect[2]),
+				Math.max(1, cachedContentAabb.height) / Math.max(1, fboRect[3])
+			]
+		: layerBoxUv
+	const needsOpaqueBox = buckets.stickerDiecuts.length > 0 || buckets.depthGroundShadows.length > 0
 	const opaqueBoxUv = needsOpaqueBox
 		? state.getOrComputeOpaqueBoxUv(
 				gl,
@@ -644,9 +665,9 @@ export function runLayerFxStack(opts: RunLayerFxOptions): {
 				fxSrc.fbo,
 				fboW,
 				fboH,
-				layerBoxUv
+				contentBoxUv
 			)
-		: layerBoxUv
+		: contentBoxUv
 
 	const bindTex = (unit: number, tex: WebGLTexture | null) => {
 		gl.activeTexture(gl.TEXTURE0 + unit)
@@ -667,10 +688,11 @@ export function runLayerFxStack(opts: RunLayerFxOptions): {
 		const isOuterG = item.kind === 'outer-glow'
 		const isInnerG = item.kind === 'inner-glow'
 		const sizeArt = Math.max(0, item.size)
+		const useSdfDrop = isDrop && preserveGlassContent && Boolean(sdf)
 		const useBlur =
-			isDrop ||
+			(isDrop && !useSdfDrop) ||
 			isInnerSh ||
-			item.technique === 'softer' ||
+			((isOuterG || isInnerG) && item.technique === 'softer') ||
 			(isInnerG && item.source === 'edge' && !sdf)
 		const alphaSrc =
 			useBlur && sizeArt > 0.15
@@ -730,7 +752,7 @@ export function runLayerFxStack(opts: RunLayerFxOptions): {
 		gl.uniform1f(loc('uRange'), isOuterG || isInnerG ? item.range : 0.5)
 		gl.uniform1i(
 			loc('uTechnique'),
-			isOuterG || isInnerG ? (item.technique === 'precise' ? 1 : 0) : 0
+			useSdfDrop ? 1 : isOuterG || isInnerG ? (item.technique === 'precise' ? 1 : 0) : 0
 		)
 		gl.uniform1i(loc('uSource'), isInnerG && item.source === 'center' ? 1 : 0)
 		gl.uniform1i(loc('uKnocksOut'), isDrop && item.layerKnocksOut !== false ? 1 : 0)
@@ -771,7 +793,13 @@ export function runLayerFxStack(opts: RunLayerFxOptions): {
 		gl.uniform1i(loc('uHasNormal'), normalTex ? 1 : 0)
 		gl.uniform1f(loc('uNormalMapMix'), item.normalMapMix ?? 0)
 		gl.uniform2f(loc('uTexelSize'), 1 / Math.max(1, fboW), 1 / Math.max(1, fboH))
-		gl.uniform4f(loc('uLayerBoxUv'), layerBoxUv[0], layerBoxUv[1], layerBoxUv[2], layerBoxUv[3])
+		gl.uniform4f(
+			loc('uLayerBoxUv'),
+			contentBoxUv[0],
+			contentBoxUv[1],
+			contentBoxUv[2],
+			contentBoxUv[3]
+		)
 		gl.uniform1i(loc('uPass'), pass)
 		gl.uniform1i(loc('uStyle'), bevelStyleIndex(item.style))
 		gl.uniform1i(loc('uTechnique'), bevelTechIndex(item.technique))
@@ -881,7 +909,13 @@ export function runLayerFxStack(opts: RunLayerFxOptions): {
 		gl.uniform1i(loc('uMode'), mode)
 		gl.uniform1i(loc('uSdfIsFloat'), sdf?.isFloat ? 1 : 0)
 		gl.uniform2f(loc('uResolution'), fboW, fboH)
-		gl.uniform4f(loc('uLayerBoxUv'), layerBoxUv[0], layerBoxUv[1], layerBoxUv[2], layerBoxUv[3])
+		gl.uniform4f(
+			loc('uLayerBoxUv'),
+			contentBoxUv[0],
+			contentBoxUv[1],
+			contentBoxUv[2],
+			contentBoxUv[3]
+		)
 		gl.uniform1i(
 			loc('uAlignWithLayer'),
 			item.kind === 'gradient-overlay' ? (item.alignWithLayer ? 1 : 0) : 1
@@ -1111,7 +1145,13 @@ export function runLayerFxStack(opts: RunLayerFxOptions): {
 			gl.uniform1i(loc('uSdfIsFloat'), sdf?.isFloat ? 1 : 0)
 			gl.uniform1i(loc('uHasSdf'), sdf ? 1 : 0)
 			gl.uniform2f(loc('uTexelSize'), 1 / Math.max(1, fboW), 1 / Math.max(1, fboH))
-			gl.uniform4f(loc('uLayerBoxUv'), opaqueBoxUv[0], opaqueBoxUv[1], opaqueBoxUv[2], opaqueBoxUv[3])
+			gl.uniform4f(
+				loc('uLayerBoxUv'),
+				opaqueBoxUv[0],
+				opaqueBoxUv[1],
+				opaqueBoxUv[2],
+				opaqueBoxUv[3]
+			)
 			gl.uniform3f(loc('uColorA'), colA[0], colA[1], colA[2])
 			gl.uniform1f(loc('uParam0'), p0)
 			gl.uniform1f(loc('uParam1'), p1)
@@ -1120,7 +1160,13 @@ export function runLayerFxStack(opts: RunLayerFxOptions): {
 			bindTex(1, fxSrc.tex)
 			gl.uniform1i(loc('uLayerTex'), 1)
 			gl.uniform2f(loc('uTexelSize'), 1 / Math.max(1, fboW), 1 / Math.max(1, fboH))
-			gl.uniform4f(loc('uLayerBoxUv'), opaqueBoxUv[0], opaqueBoxUv[1], opaqueBoxUv[2], opaqueBoxUv[3])
+			gl.uniform4f(
+				loc('uLayerBoxUv'),
+				opaqueBoxUv[0],
+				opaqueBoxUv[1],
+				opaqueBoxUv[2],
+				opaqueBoxUv[3]
+			)
 			gl.uniform3f(loc('uColorA'), colA[0], colA[1], colA[2])
 			gl.uniform1f(loc('uParam0'), p0)
 			gl.uniform1f(loc('uParam1'), p1)
@@ -1142,10 +1188,11 @@ export function runLayerFxStack(opts: RunLayerFxOptions): {
 	for (const bv of buckets.outerBevels) drawBevel(bv, 0)
 	for (const st of buckets.outsideStrokes) drawOverlayOrStroke(st)
 
-	// 2. Layer interior fill (or Liquid Glass backdrop refraction replacing flat fill)
+	// 2. Layer interior fill (or Liquid Glass backdrop refraction, optionally preserving foreground content)
 	if (buckets.liquidGlass) {
 		drawModern(buckets.liquidGlass)
-	} else if (fillOpacity > 0.001) {
+	}
+	if ((!buckets.liquidGlass || preserveGlassContent) && fillOpacity > 0.001) {
 		const fProg = ensureFillComposite(state, linkProgram)
 		if (fProg) {
 			const fLoc = (n: string) => getUniformLoc(fProg, n)

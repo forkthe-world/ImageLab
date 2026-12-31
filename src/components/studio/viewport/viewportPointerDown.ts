@@ -14,13 +14,34 @@ import {
 	computeAdaptiveSmartBrushMax,
 	resolvePressureScale
 } from '../../../lib/brushGeometry'
+import { updateCachedContentBoundsFromCanvas } from '../../../lib/contentBounds'
+import { countActiveLayerFx } from '../../../lib/layerFx/fxSchema'
+import { expandRasterLayerForPainting } from '../../../lib/rasterBounds'
 import { makeId } from '../../../lib/id'
+import {
+	hitTestStoryFramePoint,
+	layoutEditorialStory,
+	MASTER_LAYER_ID_PREFIX,
+	resolveAllDocumentMasterLayers,
+	resolvePictureFrameContentPlacement,
+	type RulerUnit
+} from '../../../lib/editorial'
+import { hitTestPictureFrameDonut, hitTestStoryPort, hitTestTableDivider } from './editorialOverlay'
 import { colorHexToMaskGray } from '../../../lib/maskOps'
 import { computeLayerScaleInfo } from '../../../lib/layerScaleBake'
 import { normalizeSelectedIds } from '../../../lib/layerSelection'
 import { hexToRgb } from '../../../lib/oklabPalette'
 import { decodeDataUrlToRgba, stampPixelBrush, type RgbaBuffer } from '../../../lib/pixelPipeline'
-import { applyCloneStampDab, applySpotHealDab, applyToneBrushDab } from '../../../lib/retouchEngine'
+import { pointInPolygon } from '../../../lib/inpaint/retouchMaskOps'
+import { autoSolvePinSourceOffset, hitTestRetouchPins } from '../../../lib/retouchPinEvaluator'
+import {
+	applyCloneStampDabRect,
+	applyHealingBrushDab,
+	applySpotHealDabRect,
+	applyToneBrushDabRect
+} from '../../../lib/retouchEngine'
+import { commitRetouchMaskStrokes } from './retouchInpaintRunner'
+import { buildRetouchSamplingBuffers, captureClonePreviewCanvas } from './retouchSampling'
 import {
 	clampSelectionToCanvas,
 	normalizeLassoSelection,
@@ -37,7 +58,6 @@ import type {
 import {
 	applyCurvatureAutoHandles,
 	collectVisibleHandleNodeIds,
-	convertShapeSpecToPath,
 	createCornerNode,
 	hitTestVectorPath,
 	insertAnchorOnSubPath,
@@ -45,34 +65,39 @@ import {
 } from '../../../lib/vectorPath'
 import {
 	addFreeformStop,
+	artToTargetLocal,
 	computeCornerWidgets,
 	createGradientMeshForBounds,
 	cycleCornerStyle,
 	DEFAULT_GLYPH_TRANSFORM,
-	ensureShapeSpecAppearance,
 	evaluateWidthAtT,
+	getEditableTargetLocalBounds,
 	hitTestArrangementCell,
 	hitTestLivePaintFace,
 	hitTestTouchTypeGlyph,
 	hitTestVectorSceneChildAt,
+	hitToleranceForTarget,
 	insertMeshIntersectionAt,
 	isVectorCapableLayer,
 	layoutTextGlyphs,
+	pickEditableVectorTargetAt,
 	pierceHitTestVectorTarget,
 	projectPointOntoPath,
 	removeWidthStopNear,
+	resolveActiveEditableVectorTarget,
 	resolveLayerVectorScene,
 	sameVectorTarget,
 	snapArtPointToPerspectiveGrid,
 	snapVectorArtPoint,
 	splitPathWithScissors,
+	targetLocalToArt,
 	updateCornerRadiusList,
+	type EditableVectorTarget,
 	type VectorTargetRef
 } from '../../../lib/vector'
 import {
 	getLayerActiveRepeat,
 	getPrimaryVectorFillPaint,
-	getShapeLocalBounds,
 	hitTestArtboards,
 	hitTestFreeformAnnotator,
 	hitTestGradientMeshAnnotator,
@@ -85,11 +110,11 @@ import {
 import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
 import {
 	artToLayerPx,
+	getLayerContentFrame,
 	getLayerGeometry,
 	getLayerHandles,
 	hitTestCropHandle,
 	isLightsVisible,
-	layerPxToArt,
 	resolveShapeBuilderSession,
 	RULER_PX
 } from './viewportGeometry'
@@ -174,10 +199,20 @@ export async function handleViewportPointerDown(
 		setPickingWhiteBalance,
 		applyNeutralWhiteBalanceSample,
 		healMode,
+		retouchSampleMode,
+		retouchBlendMode,
+		healDiffusion,
+		removeMode,
 		cloneSourcePt,
+		cloneAligned,
+		cloneLockedOffset,
+		cloneTransform,
+		retouchPinsMode,
+		addRetouchPin,
 		toneBrushMode,
 		toneBrushRange,
 		toneBrushStrength,
+		toneProtectTones,
 		spongeSaturate,
 		setRetouchOptions,
 		setSelectedLightId,
@@ -205,6 +240,29 @@ export async function handleViewportPointerDown(
 	draftRef.current.vectorSegmentHover = null
 	draftRef.current.hoverCornerWidget = null
 	const { sx, sy, ax, ay } = screenToArt(e.clientX, e.clientY)
+	const ensureExpandedRasterForStroke = async (layer: Layer, marginPx: number): Promise<Layer> => {
+		if (layer.kind !== 'raster' || layer.frameSpec) return layer
+		const expanded = await expandRasterLayerForPainting(layer, activeDoc.width, activeDoc.height, {
+			ax,
+			ay,
+			marginPx
+		})
+		if (!expanded) return layer
+		if (expanded.expandedCanvas && expanded.patch.srcDataUrl) {
+			compositorRef.current?.commitLayerSource(
+				layer.id,
+				expanded.patch.srcDataUrl,
+				expanded.expandedCanvas
+			)
+		}
+		updateLayer(layer.id, expanded.patch, false)
+		return (
+			getActiveDocument(useStudioStore.getState()).layers.find((l) => l.id === layer.id) ?? {
+				...layer,
+				...expanded.patch
+			}
+		)
+	}
 	const isBrushAdjustable =
 		activeTool === 'paint' ||
 		activeTool === 'eraser' ||
@@ -216,7 +274,9 @@ export async function handleViewportPointerDown(
 
 	if (isAltBrushResize) {
 		e.preventDefault()
-		if (e.button === 2) suppressNextContextMenuRef.current = true
+		if (e.button === 2 || (e.button === 0 && e.ctrlKey)) {
+			suppressNextContextMenuRef.current = true
+		}
 		e.currentTarget.setPointerCapture(e.pointerId)
 		const isSmart = isSelectionToolId(activeTool) && marqueeShape === 'smart-brush'
 		const startSz = isSmart ? smartBrushSize : brushSize
@@ -330,8 +390,20 @@ export async function handleViewportPointerDown(
 	}
 	e.currentTarget.setPointerCapture(e.pointerId)
 
+	// Click top-left ruler corner to cycle physical units (px -> mm -> cm -> in -> pt)
+	const rulersOn =
+		useStudioStore.getState().rulersVisible && !useStudioStore.getState().printPreviewMode
+	if (rulersOn && sx < RULER_PX && sy < RULER_PX) {
+		const order: readonly RulerUnit[] = ['px', 'mm', 'cm', 'in', 'pt']
+		const cur = activeDoc.printSettings?.rulerUnit ?? 'px'
+		const nextUnit = order[(order.indexOf(cur) + 1) % order.length]!
+		useStudioStore.getState().setRulerUnit(nextUnit)
+		showToast(`Ruler units: ${nextUnit}`, 'info')
+		pointerDownActiveRef.current = false
+		drawOverlay()
+		return
+	}
 	// Drag off horizontal/vertical rulers to create a new guide
-	const rulersOn = useStudioStore.getState().rulersVisible
 	if (rulersOn && sy < RULER_PX && sx >= RULER_PX) {
 		setIsDraggingOverlay(true)
 		dragStateRef.current = { kind: 'guide', guideId: null, axis: 'y', pos: ay }
@@ -380,11 +452,61 @@ export async function handleViewportPointerDown(
 	if (activeTool === 'eyedropper') {
 		const hex = compositorRef.current?.samplePixelHex(sx, sy)
 		if (hex) {
+			const stEye = useStudioStore.getState()
 			setEyedropperHex(hex)
 			if (layerEditTarget !== 'mask') {
 				setBrush({ color: hex })
+				setShapeOptions({ fill: hex })
 			}
-			showToast(`Sampled ${hex}`, 'info')
+			const editTarget = resolveActiveEditableVectorTarget(
+				activeDoc,
+				stEye.selectedVectorTargets,
+				stEye.vectorIsolation
+			)
+			if (editTarget && !editTarget.layer.locked && layerEditTarget !== 'mask') {
+				if (e.altKey) {
+					const nextApp = structuredClone(editTarget.appearance)
+					if (nextApp.strokes.length === 0) {
+						nextApp.strokes.push({
+							id: makeId('vstrk'),
+							visible: true,
+							opacity: 1,
+							blendMode: 'normal',
+							paint: { kind: 'solid', color: hex },
+							width: 2,
+							align: 'center',
+							cap: 'round',
+							join: 'round',
+							miterLimit: 4
+						})
+					} else {
+						nextApp.strokes[0] = {
+							...nextApp.strokes[0]!,
+							visible: true,
+							paint: { kind: 'solid', color: hex }
+						}
+					}
+					stEye.updateLayerVectorAppearance(
+						editTarget.layer.id,
+						nextApp,
+						true,
+						'Eyedropper Stroke',
+						editTarget.nodeId
+					)
+					showToast(`Sampled ${hex} → Stroke`, 'info')
+				} else {
+					stEye.updateLayerVectorFillPaint(
+						editTarget.layer.id,
+						{ kind: 'solid', color: hex },
+						true,
+						'Eyedropper Fill',
+						editTarget.nodeId
+					)
+					showToast(`Sampled ${hex} → Fill`, 'info')
+				}
+			} else {
+				showToast(`Sampled ${hex}`, 'info')
+			}
 		}
 		return
 	}
@@ -644,36 +766,89 @@ export async function handleViewportPointerDown(
 		}
 
 		if (activeTool === 'fill' && st.fillToolMode === 'bucket') {
+			const selForBucket = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId)
+			const clickedVec =
+				selForBucket?.kind !== 'raster'
+					? (pickEditableVectorTargetAt(
+							activeDoc,
+							ax,
+							ay,
+							8 / Math.max(0.25, camRef.current.zoom),
+							st.outlineView
+						) ??
+						resolveActiveEditableVectorTarget(
+							activeDoc,
+							st.selectedVectorTargets,
+							st.vectorIsolation
+						))
+					: null
+			if (clickedVec && !clickedVec.layer.locked) {
+				if (clickedVec.kind === 'scene-node' && clickedVec.nodeId) {
+					st.setSelectedVectorTargets([
+						{ kind: 'node', layerId: clickedVec.layer.id, nodeId: clickedVec.nodeId }
+					])
+				} else if (clickedVec.layer.id !== activeDoc.selectedLayerId) {
+					selectLayer(clickedVec.layer.id)
+				}
+				st.updateLayerVectorFillPaint(
+					clickedVec.layer.id,
+					{ kind: 'solid', color: st.brushColor },
+					true,
+					'Fill Vector Shape',
+					clickedVec.nodeId
+				)
+				drawOverlay()
+				return
+			}
 			void st.applyFloodFillAt(ax, ay)
 			return
 		}
 
-		// Phase 4 / M1: Gradient Mesh interactive editing (split lines on click, drag vertices & tangents)
-		let fillSel = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId)
-		if (isMeshTool && (!fillSel?.shapeSpec || fillSel.locked)) {
-			// Auto-pick unlocked vector shape under cursor if user clicked directly with Mesh tool
-			for (let i = activeDoc.layers.length - 1; i >= 0; i--) {
-				const cand = activeDoc.layers[i]!
-				if (!cand.visible || cand.locked || !cand.shapeSpec) continue
-				const { lx, ly } = artToLayerPx(cand, ax, ay)
-				if (lx >= -6 && lx <= cand.width + 6 && ly >= -6 && ly <= cand.height + 6) {
-					fillSel = cand
-					selectLayer(cand.id)
-					break
+		// Phase 4 / M1: Gradient Mesh interactive editing (supports BOTH standalone shapeSpec AND VectorGroup nodes!)
+		let fillTarget: EditableVectorTarget | null = resolveActiveEditableVectorTarget(
+			activeDoc,
+			st.selectedVectorTargets,
+			st.vectorIsolation
+		)
+		if (isMeshTool && !fillTarget) {
+			const picked = pickEditableVectorTargetAt(
+				activeDoc,
+				ax,
+				ay,
+				10 / Math.max(0.25, camRef.current.zoom),
+				st.outlineView
+			)
+			if (picked) {
+				fillTarget = picked
+				if (picked.kind === 'scene-node' && picked.nodeId) {
+					st.setSelectedVectorTargets([
+						{ kind: 'node', layerId: picked.layer.id, nodeId: picked.nodeId }
+					])
+				} else {
+					selectLayer(picked.layer.id)
 				}
 			}
 		}
-		if (isMeshTool && fillSel?.shapeSpec && !fillSel.locked) {
-			const bounds = getShapeLocalBounds(fillSel)
-			let mesh = fillSel.shapeSpec.mesh
+		if (isMeshTool && fillTarget && !fillTarget.layer.locked) {
+			const fillSel = fillTarget.layer
+			const bounds = getEditableTargetLocalBounds(fillTarget)
+			let mesh = fillTarget.mesh
 			if (!mesh) {
-				mesh = createGradientMeshForBounds(
-					bounds,
-					2,
-					2,
-					fillSel.shapeSpec.fillColor !== 'none' ? fillSel.shapeSpec.fillColor : '#c4681e'
+				const baseFill = fillTarget.appearance.fills[0]?.paint
+				const initColor =
+					baseFill?.kind === 'solid'
+						? baseFill.color
+						: fillSel.shapeSpec?.fillColor && fillSel.shapeSpec.fillColor !== 'none'
+							? fillSel.shapeSpec.fillColor
+							: '#c4681e'
+				mesh = createGradientMeshForBounds(bounds, 2, 2, initColor)
+				st.updateLayerGradientMesh(
+					fillSel.id,
+					mesh,
+					true,
+					'Create Gradient Mesh',
+					fillTarget.nodeId
 				)
-				st.updateLayerGradientMesh(fillSel.id, mesh, true, 'Create Gradient Mesh')
 			}
 			const hit = hitTestGradientMeshAnnotator(
 				fillSel,
@@ -681,13 +856,18 @@ export async function handleViewportPointerDown(
 				sx,
 				sy,
 				camRef.current,
-				st.selectedMeshVertexId
+				st.selectedMeshVertexId,
+				fillTarget.localToArt
 			)
 			if (hit) {
 				st.setSelectedMeshVertexId(hit.vertexId)
 				dragStateRef.current = {
 					kind: 'vector-mesh-drag',
 					layerId: fillSel.id,
+					sceneNodeId: fillTarget.nodeId,
+					origLayer: structuredClone(fillSel),
+					localToArt: fillTarget.localToArt,
+					artToLocal: fillTarget.artToLocal,
 					part: hit.part,
 					vertexId: hit.vertexId,
 					arm: hit.part === 'tangent' ? hit.arm : undefined,
@@ -698,16 +878,23 @@ export async function handleViewportPointerDown(
 				drawOverlay()
 				return
 			}
-			const { lx, ly } = artToLayerPx(fillSel, ax, ay)
+			const { lx, ly } = artToTargetLocal(fillTarget, ax, ay)
+			const padLocal = 6 * fillTarget.localUnitsPerArtPx
 			if (
-				lx >= bounds.minX - 6 &&
-				lx <= bounds.maxX + 6 &&
-				ly >= bounds.minY - 6 &&
-				ly <= bounds.maxY + 6
+				lx >= bounds.minX - padLocal &&
+				lx <= bounds.maxX + padLocal &&
+				ly >= bounds.minY - padLocal &&
+				ly <= bounds.maxY + padLocal
 			) {
 				const inserted = insertMeshIntersectionAt(mesh, lx, ly)
 				st.setSelectedMeshVertexId(inserted.vertexId)
-				st.updateLayerGradientMesh(fillSel.id, inserted.mesh, true, 'Add Mesh Point')
+				st.updateLayerGradientMesh(
+					fillSel.id,
+					inserted.mesh,
+					true,
+					'Add Mesh Point',
+					fillTarget.nodeId
+				)
 				drawOverlay()
 				return
 			}
@@ -717,10 +904,11 @@ export async function handleViewportPointerDown(
 			return
 		}
 
-		// Phase 4: Freeform Gradient interactive points & spread rings
-		if (fillSel?.shapeSpec && !fillSel.locked) {
-			const paint = getPrimaryVectorFillPaint(fillSel)
-			const bounds = getShapeLocalBounds(fillSel)
+		// Phase 4: Freeform Gradient & On-Canvas Gradient Annotator (shapeSpec AND VectorGroup nodes!)
+		if (fillTarget && !fillTarget.layer.locked) {
+			const fillSel = fillTarget.layer
+			const paint = fillTarget.appearance.fills[0]?.paint ?? null
+			const bounds = getEditableTargetLocalBounds(fillTarget)
 			if (paint?.kind === 'freeform-gradient') {
 				const hit = hitTestFreeformAnnotator(
 					fillSel,
@@ -729,7 +917,8 @@ export async function handleViewportPointerDown(
 					sx,
 					sy,
 					camRef.current,
-					st.selectedFreeformStopId
+					st.selectedFreeformStopId,
+					fillTarget.localToArt
 				)
 				if (hit) {
 					if (e.altKey && hit.part === 'point' && paint.points.length > 2) {
@@ -738,7 +927,13 @@ export async function handleViewportPointerDown(
 							points: paint.points.filter((p) => p.id !== hit.stopId)
 						}
 						st.setSelectedFreeformStopId(pruned.points[0]?.id ?? null)
-						st.updateLayerVectorFillPaint(fillSel.id, pruned, true, 'Remove Freeform Point')
+						st.updateLayerVectorFillPaint(
+							fillSel.id,
+							pruned,
+							true,
+							'Remove Freeform Point',
+							fillTarget.nodeId
+						)
 						drawOverlay()
 						return
 					}
@@ -746,36 +941,53 @@ export async function handleViewportPointerDown(
 					dragStateRef.current = {
 						kind: 'vector-freeform-drag',
 						layerId: fillSel.id,
+						sceneNodeId: fillTarget.nodeId,
+						origLayer: structuredClone(fillSel),
+						localToArt: fillTarget.localToArt,
+						artToLocal: fillTarget.artToLocal,
 						part: hit.part,
 						stopId: hit.stopId,
 						bounds,
-						baseAppearance: ensureShapeSpecAppearance(fillSel.shapeSpec),
+						baseAppearance: structuredClone(fillTarget.appearance),
 						nextPaint: structuredClone(paint),
 						moved: false
 					}
 					drawOverlay()
 					return
 				}
-				const { lx, ly } = artToLayerPx(fillSel, ax, ay)
+				const { lx, ly } = artToTargetLocal(fillTarget, ax, ay)
 				if (lx >= bounds.minX && lx <= bounds.maxX && ly >= bounds.minY && ly <= bounds.maxY) {
-					const u = (lx - bounds.minX) / Math.max(1, bounds.maxX - bounds.minX)
-					const v = (ly - bounds.minY) / Math.max(1, bounds.maxY - bounds.minY)
+					const u = (lx - bounds.minX) / Math.max(1e-4, bounds.maxX - bounds.minX)
+					const v = (ly - bounds.minY) / Math.max(1e-4, bounds.maxY - bounds.minY)
 					const added = addFreeformStop(paint, u, v, st.brushColor, 1)
 					st.setSelectedFreeformStopId(added.stopId)
-					st.updateLayerVectorFillPaint(fillSel.id, added.paint, true, 'Add Freeform Point')
+					st.updateLayerVectorFillPaint(
+						fillSel.id,
+						added.paint,
+						true,
+						'Add Freeform Point',
+						fillTarget.nodeId
+					)
 					drawOverlay()
 					return
 				}
 			}
 
-			// Phase 4: Linear / Radial / Conic On-Canvas Gradient Annotator
 			if (
 				paint &&
 				(paint.kind === 'linear-gradient' ||
 					paint.kind === 'radial-gradient' ||
 					paint.kind === 'conic-gradient')
 			) {
-				const hit = hitTestVectorGradientAnnotator(fillSel, paint, bounds, sx, sy, camRef.current)
+				const hit = hitTestVectorGradientAnnotator(
+					fillSel,
+					paint,
+					bounds,
+					sx,
+					sy,
+					camRef.current,
+					fillTarget.localToArt
+				)
 				if (hit) {
 					if (hit.part === 'bar') {
 						const nextStops = [
@@ -785,14 +997,24 @@ export async function handleViewportPointerDown(
 						const newIdx = nextStops.findIndex((s) => Math.abs(s.offset - hit.t) < 1e-5)
 						const nextPaint = { ...structuredClone(paint), stops: nextStops }
 						st.setSelectedGradientStopIndex(newIdx >= 0 ? newIdx : null)
-						st.updateLayerVectorFillPaint(fillSel.id, nextPaint, true, 'Add Gradient Stop')
+						st.updateLayerVectorFillPaint(
+							fillSel.id,
+							nextPaint,
+							true,
+							'Add Gradient Stop',
+							fillTarget.nodeId
+						)
 						dragStateRef.current = {
 							kind: 'vector-gradient-annotator',
 							layerId: fillSel.id,
+							sceneNodeId: fillTarget.nodeId,
+							origLayer: structuredClone(fillSel),
+							localToArt: fillTarget.localToArt,
+							artToLocal: fillTarget.artToLocal,
 							part: 'stop',
 							stopIndex: newIdx >= 0 ? newIdx : 1,
 							bounds,
-							baseAppearance: ensureShapeSpecAppearance(fillSel.shapeSpec),
+							baseAppearance: structuredClone(fillTarget.appearance),
 							nextPaint,
 							moved: false
 						}
@@ -809,10 +1031,14 @@ export async function handleViewportPointerDown(
 					dragStateRef.current = {
 						kind: 'vector-gradient-annotator',
 						layerId: fillSel.id,
+						sceneNodeId: fillTarget.nodeId,
+						origLayer: structuredClone(fillSel),
+						localToArt: fillTarget.localToArt,
+						artToLocal: fillTarget.artToLocal,
 						part: dragPart,
 						stopIndex: hit.part === 'stop' || hit.part === 'midpoint' ? hit.index : undefined,
 						bounds,
-						baseAppearance: ensureShapeSpecAppearance(fillSel.shapeSpec),
+						baseAppearance: structuredClone(fillTarget.appearance),
 						nextPaint: structuredClone(paint),
 						moved: false
 					}
@@ -856,11 +1082,24 @@ export async function handleViewportPointerDown(
 			drawOverlay()
 			return
 		}
-		// Clicking an existing vector layer selects it so the user can 1-click Project / Switch Plane
 		const picked = compositorRef.current?.hitTestLayerAt(activeDoc, ax, ay) ?? null
 		if (picked) {
 			selectLayer(picked.id)
+			if (!isVectorCapableLayer(picked, activeDoc.brandKit)) {
+				showToast(
+					picked.kind === 'text'
+						? 'Convert text to outlines (Ctrl+Shift+O) to project onto Perspective Grid'
+						: 'Perspective Grid projects vector shapes & groups — click a vector layer or drag grid handles',
+					'info'
+				)
+			}
 			drawOverlay()
+		} else if (!grid?.visible) {
+			useStudioStore.getState().togglePerspectiveGrid()
+			showToast(
+				'Perspective Grid shown — drag vanishing-point handles or select a vector to Project',
+				'info'
+			)
 		}
 		pointerDownActiveRef.current = false
 		return
@@ -955,51 +1194,115 @@ export async function handleViewportPointerDown(
 		}
 	}
 
+	// 3D Light Tool (K): clicking canvas never dead-clicks — enables Relight & places/moves light at cursor!
+	if (activeTool === 'light') {
+		const stLight = useStudioStore.getState()
+		const nx = Math.max(0.02, Math.min(0.98, ax / Math.max(1, activeDoc.width)))
+		const ny = Math.max(0.02, Math.min(0.98, ay / Math.max(1, activeDoc.height)))
+		if (!activeDoc.relight.enabled) {
+			stLight.updateRelight({ enabled: true })
+		}
+		const existingLights = getActiveDocument(useStudioStore.getState()).relight.lights
+		const activeLight =
+			existingLights.find((l) => l.id === stLight.selectedLightId) ?? existingLights[0]
+		const has3DMaps = activeDoc.layers.some((l) =>
+			Boolean(l.perception?.normalDataUrl || l.impastoHeightDataUrl)
+		)
+		if (activeLight && !e.shiftKey) {
+			setSelectedLightId(activeLight.id)
+			stLight.updateLight(activeLight.id, { x: nx, y: ny, enabled: true }, true)
+			dragStateRef.current = {
+				kind: 'light',
+				lightId: activeLight.id,
+				zMode: false,
+				startSy: sy,
+				origZ: activeLight.z
+			}
+			if (!has3DMaps) {
+				showToast(
+					'3D Light placed — generate Normals/Depth in Relight for full 3D surface shading',
+					'info'
+				)
+			}
+		} else {
+			stLight.addLight()
+			const afterLights = getActiveDocument(useStudioStore.getState()).relight.lights
+			const added = afterLights[afterLights.length - 1]
+			if (added) {
+				setSelectedLightId(added.id)
+				stLight.updateLight(added.id, { x: nx, y: ny, enabled: true }, true)
+				dragStateRef.current = {
+					kind: 'light',
+					lightId: added.id,
+					zMode: false,
+					startSy: sy,
+					origZ: added.z
+				}
+			}
+			showToast(
+				has3DMaps
+					? 'Added 3D Light at cursor'
+					: 'Added 3D Light — generate Normals/Depth in Relight for full 3D shading',
+				'info'
+			)
+		}
+		pushSceneToCompositor()
+		drawOverlay()
+		return
+	}
+
 	const selLayer = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId)
 
 	// Illustrator Cubic Bézier Pen Tool (P) + Pencil / Smooth / Path Eraser / Scissors / Knife
 	if (activeTool === 'pen') {
 		const d = draftRef.current
 
-		// Phase 2 Scissors Tool: click any anchor or segment to open/split path
+		// Phase 2 Scissors Tool: click any anchor or segment to open/split path (shapeSpec OR VectorGroup child!)
 		if (!d.penDraft && penMode === 'scissors') {
-			let targetVec: Layer | null =
-				selLayer && selLayer.kind === 'svg' && selLayer.shapeSpec && !selLayer.locked
-					? selLayer
-					: null
-			if (!targetVec) {
-				const picked = compositorRef.current?.hitTestLayerAt(activeDoc, ax, ay) ?? null
-				if (picked && picked.kind === 'svg' && picked.shapeSpec && !picked.locked) {
-					selectLayer(picked.id)
-					targetVec = picked
+			const stPen = useStudioStore.getState()
+			let targetEdit = resolveActiveEditableVectorTarget(
+				activeDoc,
+				stPen.selectedVectorTargets,
+				stPen.vectorIsolation
+			)
+			if (!targetEdit) {
+				targetEdit = pickEditableVectorTargetAt(
+					activeDoc,
+					ax,
+					ay,
+					12 / Math.max(0.25, camRef.current.zoom),
+					stPen.outlineView
+				)
+				if (targetEdit) {
+					if (targetEdit.kind === 'scene-node' && targetEdit.nodeId) {
+						stPen.setSelectedVectorTargets([
+							{ kind: 'node', layerId: targetEdit.layer.id, nodeId: targetEdit.nodeId }
+						])
+					} else {
+						selectLayer(targetEdit.layer.id)
+					}
 				}
 			}
-			if (!targetVec?.shapeSpec) {
+			if (!targetEdit || targetEdit.layer.locked) {
 				showToast('Click directly on a vector path to cut with Scissors', 'info')
 				return
 			}
-			const basePath: VectorPathSpec = targetVec.shapeSpec.path
-				? structuredClone(targetVec.shapeSpec.path)
-				: convertShapeSpecToPath(targetVec.shapeSpec)
-			const { lx, ly } = artToLayerPx(targetVec, ax, ay)
-			const minScale = Math.max(
-				0.1,
-				Math.min(Math.abs(targetVec.scaleX || 1), Math.abs(targetVec.scaleY || 1))
-			)
-			const tol = 12 / Math.max(0.1, camRef.current.zoom * minScale)
-			const res = splitPathWithScissors(basePath, lx, ly, tol)
+			const loc = artToTargetLocal(targetEdit, ax, ay)
+			const tol = hitToleranceForTarget(targetEdit, camRef.current.zoom, 12)
+			const res = splitPathWithScissors(targetEdit.path, loc.lx, loc.ly, tol)
 			if (!res.split) {
 				showToast('Click directly on a path edge or interior anchor to split', 'info')
 				return
 			}
 			setSelectedNodeIds(res.splitNodeId ? [res.splitNodeId] : [])
-			updateVectorPathSpec(targetVec.id, res.spec, {
+			updateVectorPathSpec(targetEdit.layer.id, res.spec, {
 				reframe: true,
 				commit: true,
-				label: 'Scissors Split'
+				label: 'Scissors Split',
+				sceneNodeId: targetEdit.nodeId
 			})
 			showToast(
-				res.spec.subPaths.length > basePath.subPaths.length
+				res.spec.subPaths.length > targetEdit.path.subPaths.length
 					? `Split into ${res.spec.subPaths.length} open paths`
 					: 'Opened closed path at cut point',
 				'success'
@@ -1017,23 +1320,47 @@ export async function handleViewportPointerDown(
 				penMode === 'path-eraser' ||
 				penMode === 'knife')
 		) {
-			if (
-				(penMode === 'smooth' || penMode === 'path-eraser') &&
-				(!selLayer?.shapeSpec || selLayer.locked)
-			) {
-				showToast(
-					penMode === 'smooth'
-						? 'Select an unlocked vector path first to Smooth'
-						: 'Select an unlocked vector path first for Path Eraser',
-					'info'
-				)
-				return
+			const stFree = useStudioStore.getState()
+			let freeTarget: EditableVectorTarget | null = null
+			if (penMode === 'smooth' || penMode === 'path-eraser') {
+				freeTarget =
+					resolveActiveEditableVectorTarget(
+						activeDoc,
+						stFree.selectedVectorTargets,
+						stFree.vectorIsolation
+					) ??
+					pickEditableVectorTargetAt(
+						activeDoc,
+						ax,
+						ay,
+						14 / Math.max(0.25, camRef.current.zoom),
+						stFree.outlineView
+					)
+				if (!freeTarget || freeTarget.layer.locked) {
+					showToast(
+						penMode === 'smooth'
+							? 'Select an unlocked vector path first to Smooth'
+							: 'Select an unlocked vector path first for Path Eraser',
+						'info'
+					)
+					return
+				}
+				if (freeTarget.kind === 'scene-node' && freeTarget.nodeId) {
+					stFree.setSelectedVectorTargets([
+						{ kind: 'node', layerId: freeTarget.layer.id, nodeId: freeTarget.nodeId }
+					])
+				} else if (freeTarget.layer.id !== activeDoc.selectedLayerId) {
+					selectLayer(freeTarget.layer.id)
+				}
 			}
 			const startPt = { x: ax, y: ay }
 			dragStateRef.current = {
 				kind: 'vector-freehand',
 				mode: penMode,
-				layerId: selLayer?.id ?? null,
+				layerId: freeTarget?.layer.id ?? selLayer?.id ?? null,
+				sceneNodeId: freeTarget?.nodeId,
+				artToLocal: freeTarget?.artToLocal,
+				localUnitsPerArtPx: freeTarget?.localUnitsPerArtPx,
 				artPoints: [startPt]
 			}
 			d.freehandVectorPts = [startPt]
@@ -1057,23 +1384,38 @@ export async function handleViewportPointerDown(
 			(penMode === 'add-anchor' || penMode === 'delete-anchor' || penMode === 'convert-anchor')
 
 		if (isEditSubMode) {
-			if (!selLayer || selLayer.kind !== 'svg' || !selLayer.shapeSpec) {
-				showToast('Select a vector layer first', 'info')
+			const stEdit = useStudioStore.getState()
+			let editTarget =
+				resolveActiveEditableVectorTarget(
+					activeDoc,
+					stEdit.selectedVectorTargets,
+					stEdit.vectorIsolation
+				) ??
+				pickEditableVectorTargetAt(
+					activeDoc,
+					ax,
+					ay,
+					10 / Math.max(0.25, camRef.current.zoom),
+					stEdit.outlineView
+				)
+			if (!editTarget) {
+				showToast('Click a vector path or group shape first', 'info')
 				return
 			}
-			if (selLayer.locked) {
-				showToast(`"${selLayer.name}" is locked`, 'info')
+			if (editTarget.layer.locked) {
+				showToast(`"${editTarget.layer.name}" is locked`, 'info')
 				return
 			}
-			const basePath: VectorPathSpec = selLayer.shapeSpec.path
-				? structuredClone(selLayer.shapeSpec.path)
-				: convertShapeSpecToPath(selLayer.shapeSpec)
-			const { lx, ly } = artToLayerPx(selLayer, ax, ay)
-			const minScale = Math.max(
-				0.1,
-				Math.min(Math.abs(selLayer.scaleX || 1), Math.abs(selLayer.scaleY || 1))
-			)
-			const tol = 10 / Math.max(0.1, camRef.current.zoom * minScale)
+			if (editTarget.kind === 'scene-node' && editTarget.nodeId) {
+				stEdit.setSelectedVectorTargets([
+					{ kind: 'node', layerId: editTarget.layer.id, nodeId: editTarget.nodeId }
+				])
+			} else if (editTarget.layer.id !== activeDoc.selectedLayerId) {
+				selectLayer(editTarget.layer.id)
+			}
+			const basePath = structuredClone(editTarget.path)
+			const { lx, ly } = artToTargetLocal(editTarget, ax, ay)
+			const tol = hitToleranceForTarget(editTarget, camRef.current.zoom, 10)
 			const visHandles = collectVisibleHandleNodeIds(basePath, selectedNodeIds)
 			const hit = hitTestVectorPath(basePath, lx, ly, tol, visHandles)
 			if (!hit) return
@@ -1090,10 +1432,11 @@ export async function handleViewportPointerDown(
 					})
 				}
 				if (insertedId) setSelectedNodeIds([insertedId])
-				updateVectorPathSpec(selLayer.id, nextPath, {
+				updateVectorPathSpec(editTarget.layer.id, nextPath, {
 					reframe: true,
 					commit: true,
-					label: 'Add Anchor'
+					label: 'Add Anchor',
+					sceneNodeId: editTarget.nodeId
 				})
 				d.vectorSegmentHover = null
 				drawOverlay()
@@ -1114,9 +1457,9 @@ export async function handleViewportPointerDown(
 				}
 				setSelectedNodeIds(selectedNodeIds.filter((id) => id !== hit.nodeId))
 				updateVectorPathSpec(
-					selLayer.id,
+					editTarget.layer.id,
 					{ ...basePath, subPaths: nextSubs },
-					{ reframe: true, commit: true, label: 'Delete Anchor' }
+					{ reframe: true, commit: true, label: 'Delete Anchor', sceneNodeId: editTarget.nodeId }
 				)
 				d.vectorSegmentHover = null
 				drawOverlay()
@@ -1128,7 +1471,11 @@ export async function handleViewportPointerDown(
 					setSelectedNodeIds([hit.nodeId])
 					dragStateRef.current = {
 						kind: 'vector-handle-drag',
-						layerId: selLayer.id,
+						layerId: editTarget.layer.id,
+						sceneNodeId: editTarget.nodeId,
+						origLayer: structuredClone(editTarget.layer),
+						localToArt: editTarget.localToArt,
+						artToLocal: editTarget.artToLocal,
 						subPathId: hit.subPathId,
 						nodeId: hit.nodeId,
 						which: hit.which,
@@ -1141,7 +1488,11 @@ export async function handleViewportPointerDown(
 					setSelectedNodeIds([hit.nodeId])
 					dragStateRef.current = {
 						kind: 'vector-handle-drag',
-						layerId: selLayer.id,
+						layerId: editTarget.layer.id,
+						sceneNodeId: editTarget.nodeId,
+						origLayer: structuredClone(editTarget.layer),
+						localToArt: editTarget.localToArt,
+						artToLocal: editTarget.artToLocal,
 						subPathId: hit.subPathId,
 						nodeId: hit.nodeId,
 						which: 'out',
@@ -1156,51 +1507,65 @@ export async function handleViewportPointerDown(
 			return
 		}
 
-		// Seamless Pen Reselection & Handle Editing on existing vector paths (when not mid-draft)
+		// Seamless Pen Reselection & Handle Editing on existing vector paths & VectorGroup child paths!
 		if (!d.penDraft) {
-			let targetVec: Layer | null =
-				selLayer && selLayer.kind === 'svg' && selLayer.shapeSpec && !selLayer.locked
-					? selLayer
-					: null
-			const hitTolFor = (layer: Layer) => {
-				const minScale = Math.max(
-					0.1,
-					Math.min(Math.abs(layer.scaleX || 1), Math.abs(layer.scaleY || 1))
-				)
-				return 10 / Math.max(0.1, camRef.current.zoom * minScale)
-			}
-			const tryHitLayer = (layer: Layer, selIdsForHandles: readonly string[]) => {
-				const bp: VectorPathSpec = layer.shapeSpec!.path
-					? structuredClone(layer.shapeSpec!.path)
-					: convertShapeSpecToPath(layer.shapeSpec!)
-				const loc = artToLayerPx(layer, ax, ay)
+			const stPenNow = useStudioStore.getState()
+			let targetEdit = resolveActiveEditableVectorTarget(
+				activeDoc,
+				stPenNow.selectedVectorTargets,
+				stPenNow.vectorIsolation
+			)
+			const tryHitTarget = (tgt: EditableVectorTarget, selIdsForHandles: readonly string[]) => {
+				const bp = structuredClone(tgt.path)
+				const loc = artToTargetLocal(tgt, ax, ay)
 				const vis = collectVisibleHandleNodeIds(bp, selIdsForHandles)
-				const h = hitTestVectorPath(bp, loc.lx, loc.ly, hitTolFor(layer), vis)
+				const h = hitTestVectorPath(
+					bp,
+					loc.lx,
+					loc.ly,
+					hitToleranceForTarget(tgt, camRef.current.zoom, 10),
+					vis
+				)
 				return { basePath: bp, localPt: loc, hit: h }
 			}
 
-			let res = targetVec ? tryHitLayer(targetVec, selectedNodeIds) : null
+			let res = targetEdit ? tryHitTarget(targetEdit, selectedNodeIds) : null
 
-			// Ctrl/Cmd+Click can also pick any unselected vector layer under the cursor
+			// Ctrl/Cmd+Click can also pick any unselected vector layer or VectorGroup child under cursor
 			if ((!res || !res.hit) && (e.ctrlKey || e.metaKey)) {
-				const picked = compositorRef.current?.hitTestLayerAt(activeDoc, ax, ay) ?? null
-				if (picked && picked.kind === 'svg' && picked.shapeSpec && !picked.locked) {
-					if (picked.id !== targetVec?.id) {
-						selectLayer(picked.id)
+				const picked = pickEditableVectorTargetAt(
+					activeDoc,
+					ax,
+					ay,
+					10 / Math.max(0.25, camRef.current.zoom),
+					stPenNow.outlineView
+				)
+				if (picked) {
+					if (picked.kind === 'scene-node' && picked.nodeId) {
+						stPenNow.setSelectedVectorTargets([
+							{ kind: 'node', layerId: picked.layer.id, nodeId: picked.nodeId }
+						])
+						setSelectedNodeIds([])
+					} else if (picked.layer.id !== targetEdit?.layer.id) {
+						selectLayer(picked.layer.id)
 						setSelectedNodeIds([])
 					}
-					targetVec = picked
-					res = tryHitLayer(picked, [])
+					targetEdit = picked
+					res = tryHitTarget(picked, [])
 				}
 			}
 
-			if (targetVec && res?.hit) {
+			if (targetEdit && res?.hit) {
 				const { basePath, localPt, hit } = res
 				if (hit.kind === 'handle') {
 					setSelectedNodeIds([hit.nodeId])
 					dragStateRef.current = {
 						kind: 'vector-handle-drag',
-						layerId: targetVec.id,
+						layerId: targetEdit.layer.id,
+						sceneNodeId: targetEdit.nodeId,
+						origLayer: structuredClone(targetEdit.layer),
+						localToArt: targetEdit.localToArt,
+						artToLocal: targetEdit.artToLocal,
 						subPathId: hit.subPathId,
 						nodeId: hit.nodeId,
 						which: hit.which,
@@ -1217,7 +1582,11 @@ export async function handleViewportPointerDown(
 						setSelectedNodeIds([hit.nodeId])
 						dragStateRef.current = {
 							kind: 'vector-handle-drag',
-							layerId: targetVec.id,
+							layerId: targetEdit.layer.id,
+							sceneNodeId: targetEdit.nodeId,
+							origLayer: structuredClone(targetEdit.layer),
+							localToArt: targetEdit.localToArt,
+							artToLocal: targetEdit.artToLocal,
 							subPathId: hit.subPathId,
 							nodeId: hit.nodeId,
 							which: 'out',
@@ -1229,15 +1598,21 @@ export async function handleViewportPointerDown(
 						return
 					}
 
-					// Clicking an open path endpoint (without Ctrl/Shift) resumes extending that open subpath
-					if (!e.ctrlKey && !e.metaKey && !e.shiftKey && (hit.isFirstOfOpen || hit.isLastOfOpen)) {
+					// Clicking an open path endpoint (standalone shapeSpec) resumes extending that open subpath
+					if (
+						targetEdit.kind === 'shape-spec' &&
+						!e.ctrlKey &&
+						!e.metaKey &&
+						!e.shiftKey &&
+						(hit.isFirstOfOpen || hit.isLastOfOpen)
+					) {
 						const origSub = basePath.subPaths.find((s) => s.id === hit.subPathId)
 						if (origSub && origSub.nodes.length >= 2) {
 							const orderedSub = hit.isFirstOfOpen ? reverseSubPath(origSub) : origSub
 							const artNodes = orderedSub.nodes.map((n) => {
-								const aPt = layerPxToArt(targetVec!, n.x, n.y)
-								const inTip = layerPxToArt(targetVec!, n.x + n.inX, n.y + n.inY)
-								const outTip = layerPxToArt(targetVec!, n.x + n.outX, n.y + n.outY)
+								const aPt = targetLocalToArt(targetEdit!, n.x, n.y)
+								const inTip = targetLocalToArt(targetEdit!, n.x + n.inX, n.y + n.inY)
+								const outTip = targetLocalToArt(targetEdit!, n.x + n.outX, n.y + n.outY)
 								return {
 									...n,
 									x: aPt.ax,
@@ -1253,7 +1628,7 @@ export async function handleViewportPointerDown(
 								nodes: artNodes,
 								cursor: { x: tail.x, y: tail.y },
 								nearStart: false,
-								resume: { layerId: targetVec.id, subPathId: origSub.id }
+								resume: { layerId: targetEdit.layer.id, subPathId: origSub.id }
 							}
 							setSelectedNodeIds([tail.id])
 							d.hudText = `Extend Path · ${artNodes.length} pts`
@@ -1286,7 +1661,11 @@ export async function handleViewportPointerDown(
 					}
 					dragStateRef.current = {
 						kind: 'vector-node-move',
-						layerId: targetVec.id,
+						layerId: targetEdit.layer.id,
+						sceneNodeId: targetEdit.nodeId,
+						origLayer: structuredClone(targetEdit.layer),
+						localToArt: targetEdit.localToArt,
+						artToLocal: targetEdit.artToLocal,
 						startLx: localPt.lx,
 						startLy: localPt.ly,
 						basePath,
@@ -1310,10 +1689,11 @@ export async function handleViewportPointerDown(
 							})
 						}
 						if (insertedId) setSelectedNodeIds([insertedId])
-						updateVectorPathSpec(targetVec.id, nextPath, {
+						updateVectorPathSpec(targetEdit.layer.id, nextPath, {
 							reframe: true,
 							commit: true,
-							label: 'Add Anchor'
+							label: 'Add Anchor',
+							sceneNodeId: targetEdit.nodeId
 						})
 						drawOverlay()
 						return
@@ -1326,7 +1706,11 @@ export async function handleViewportPointerDown(
 							setSelectedNodeIds([a.id, b.id])
 							dragStateRef.current = {
 								kind: 'vector-segment-bend',
-								layerId: targetVec.id,
+								layerId: targetEdit.layer.id,
+								sceneNodeId: targetEdit.nodeId,
+								origLayer: structuredClone(targetEdit.layer),
+								localToArt: targetEdit.localToArt,
+								artToLocal: targetEdit.artToLocal,
 								subPathId: hit.subPathId,
 								segIndex: hit.segIndex,
 								t: hit.t,
@@ -1556,7 +1940,10 @@ export async function handleViewportPointerDown(
 		}
 		const { lx, ly } = artToLayerPx(target, ax, ay)
 		const glyphs = layoutTextGlyphs(target.textStyle, target.width, target.height)
-		const minScale = Math.max(0.1, Math.min(Math.abs(target.scaleX || 1), Math.abs(target.scaleY || 1)))
+		const minScale = Math.max(
+			0.1,
+			Math.min(Math.abs(target.scaleX || 1), Math.abs(target.scaleY || 1))
+		)
 		const handleTol = 11 / Math.max(0.25, camRef.current.zoom * minScale)
 		const rotateStem = 20 / Math.max(0.25, camRef.current.zoom * minScale)
 		const hit = hitTestTouchTypeGlyph(glyphs, lx, ly, st.selectedGlyphIndex, handleTol, rotateStem)
@@ -1566,8 +1953,9 @@ export async function handleViewportPointerDown(
 			return
 		}
 		st.setSelectedGlyphIndex(hit.glyphIndex)
-		const baseTr =
-			target.textStyle.glyphTransforms?.[hit.glyphIndex] ?? { ...DEFAULT_GLYPH_TRANSFORM }
+		const baseTr = target.textStyle.glyphTransforms?.[hit.glyphIndex] ?? {
+			...DEFAULT_GLYPH_TRANSFORM
+		}
 		const startAngle = Math.atan2(ly - hit.glyph.cy, lx - hit.glyph.cx)
 		const startDist = Math.max(6, Math.hypot(lx - hit.glyph.cx, ly - hit.glyph.cy))
 		dragStateRef.current = {
@@ -1772,9 +2160,6 @@ export async function handleViewportPointerDown(
 			return
 		}
 
-		let vecLayer: Layer | null =
-			selLayer && selLayer.kind === 'svg' && selLayer.shapeSpec ? selLayer : null
-
 		// 1A. Direct-edit Live Blend Spine curve (`vectorScene.root.blendSpec.spine`)!
 		if (selLayer?.vectorScene?.root.blendSpec && !selLayer.locked) {
 			const spine = resolveBlendSpinePath(selLayer)
@@ -1827,30 +2212,42 @@ export async function handleViewportPointerDown(
 			}
 		}
 
-		// 1B. Variable-Width Stroke Tool (Shift+W): drag perpendicular to curve to sculpt width (Alt = asymmetric one side)
-		if (activeTool === 'width' && (!vecLayer || vecLayer.locked)) {
-			for (let i = activeDoc.layers.length - 1; i >= 0; i--) {
-				const cand = activeDoc.layers[i]!
-				if (!cand.visible || cand.locked || !cand.shapeSpec) continue
-				const { lx, ly } = artToLayerPx(cand, ax, ay)
-				if (lx >= -12 && lx <= cand.width + 12 && ly >= -12 && ly <= cand.height + 12) {
-					vecLayer = cand
-					selectLayer(cand.id)
-					break
+		// 1B. Variable-Width Stroke Tool (Shift+W): supports BOTH shapeSpec AND VectorGroup child paths!
+		const stDs = useStudioStore.getState()
+		let activeTarget: EditableVectorTarget | null = resolveActiveEditableVectorTarget(
+			activeDoc,
+			stDs.selectedVectorTargets,
+			stDs.vectorIsolation
+		)
+		if ((activeTool === 'width' || __store.widthToolActive) && !activeTarget) {
+			const pickedW = pickEditableVectorTargetAt(
+				activeDoc,
+				ax,
+				ay,
+				18 / Math.max(0.25, camRef.current.zoom),
+				stDs.outlineView
+			)
+			if (pickedW) {
+				activeTarget = pickedW
+				if (pickedW.kind === 'scene-node' && pickedW.nodeId) {
+					stDs.setSelectedVectorTargets([
+						{ kind: 'node', layerId: pickedW.layer.id, nodeId: pickedW.nodeId }
+					])
+				} else {
+					selectLayer(pickedW.layer.id)
 				}
 			}
 		}
 		if (
 			(activeTool === 'width' || __store.widthToolActive) &&
-			vecLayer?.shapeSpec &&
-			!vecLayer.locked
+			activeTarget &&
+			!activeTarget.layer.locked
 		) {
-			const wBasePath = vecLayer.shapeSpec.path ?? convertShapeSpecToPath(vecLayer.shapeSpec)
-			const { lx, ly } = artToLayerPx(vecLayer, ax, ay)
-			const proj = projectPointOntoPath(wBasePath, lx, ly)
-			const hitTol = Math.max(18, 28 / Math.max(0.25, camRef.current.zoom))
+			const { lx, ly } = artToTargetLocal(activeTarget, ax, ay)
+			const proj = projectPointOntoPath(activeTarget.path, lx, ly)
+			const hitTol = hitToleranceForTarget(activeTarget, camRef.current.zoom, 24)
 			if (proj && proj.dist <= hitTol) {
-				const app = ensureShapeSpecAppearance(vecLayer.shapeSpec)
+				const app = structuredClone(activeTarget.appearance)
 				if (app.strokes.length === 0) {
 					app.strokes.push({
 						id: makeId('vstrk'),
@@ -1860,11 +2257,12 @@ export async function handleViewportPointerDown(
 						paint: {
 							kind: 'solid',
 							color:
-								vecLayer.shapeSpec.strokeColor && vecLayer.shapeSpec.strokeColor !== 'none'
-									? vecLayer.shapeSpec.strokeColor
+								activeTarget.layer.shapeSpec?.strokeColor &&
+								activeTarget.layer.shapeSpec.strokeColor !== 'none'
+									? activeTarget.layer.shapeSpec.strokeColor
 									: '#201815'
 						},
-						width: Math.max(6, vecLayer.shapeSpec.strokeWidth || 6),
+						width: Math.max(6, activeTarget.layer.shapeSpec?.strokeWidth || 6),
 						align: 'center',
 						cap: 'round',
 						join: 'round',
@@ -1873,18 +2271,27 @@ export async function handleViewportPointerDown(
 				}
 				const stroke0 = app.strokes[0]!
 				if (stroke0.width < 1) stroke0.width = 6
-				// Double-click removes an existing width stop near t
 				if (e.detail === 2 && stroke0.widthProfile?.length) {
 					const nextProf = removeWidthStopNear(stroke0.widthProfile, proj.t, 0.05)
 					stroke0.widthProfile = nextProf
-					__store.updateLayerVectorAppearance(vecLayer.id, app, true, 'Remove Width Stop')
+					__store.updateLayerVectorAppearance(
+						activeTarget.layer.id,
+						app,
+						true,
+						'Remove Width Stop',
+						activeTarget.nodeId
+					)
 					drawOverlay()
 					return
 				}
 				const curW = evaluateWidthAtT(proj.t, stroke0.width, stroke0.widthProfile)
 				dragStateRef.current = {
 					kind: 'width-tool-drag',
-					layerId: vecLayer.id,
+					layerId: activeTarget.layer.id,
+					sceneNodeId: activeTarget.nodeId,
+					origLayer: structuredClone(activeTarget.layer),
+					localToArt: activeTarget.localToArt,
+					artToLocal: activeTarget.artToLocal,
 					t: proj.t,
 					originLx: proj.x,
 					originLy: proj.y,
@@ -1902,20 +2309,26 @@ export async function handleViewportPointerDown(
 				return
 			}
 		}
+		if (activeTool === 'width' && !activeTarget) {
+			showToast('Click a vector stroke or path inside a group to sculpt Variable Width', 'info')
+			return
+		}
 
-		// 2. Live Corners on-canvas widget hit-test (drag radius, Alt+Click cycles Round -> Inverted -> Chamfer)
-		if (vecLayer?.shapeSpec && !vecLayer.locked) {
-			const cornerBase = vecLayer.shapeSpec.cornerBasePath
-				? structuredClone(vecLayer.shapeSpec.cornerBasePath)
-				: convertShapeSpecToPath(vecLayer.shapeSpec)
+		// 2. Live Corners on-canvas widget hit-test (supports shapeSpec AND VectorGroup child paths!)
+		if (activeTarget && !activeTarget.layer.locked) {
+			const cornerBase = activeTarget.cornerBasePath
+				? structuredClone(activeTarget.cornerBasePath)
+				: structuredClone(activeTarget.path)
+			const widgetInsetLocal =
+				(16 / Math.max(0.25, camRef.current.zoom)) * activeTarget.localUnitsPerArtPx
 			const widgets = computeCornerWidgets(
 				cornerBase,
-				vecLayer.shapeSpec.cornerRadii,
+				activeTarget.cornerRadii,
 				selectedNodeIds,
-				16 / Math.max(0.25, camRef.current.zoom)
+				widgetInsetLocal
 			)
 			for (const wgt of widgets) {
-				const artW = layerPxToArt(vecLayer, wgt.widgetX, wgt.widgetY)
+				const artW = targetLocalToArt(activeTarget, wgt.widgetX, wgt.widgetY)
 				const wsx = camRef.current.panX + artW.ax * camRef.current.zoom
 				const wsy = camRef.current.panY + artW.ay * camRef.current.zoom
 				if (Math.hypot(sx - wsx, sy - wsy) <= 9.5) {
@@ -1925,7 +2338,7 @@ export async function handleViewportPointerDown(
 							: selectedNodeIds.length === 0
 								? widgets.map((w) => w.nodeId)
 								: [wgt.nodeId]
-					const baseRadii = vecLayer.shapeSpec.cornerRadii ?? []
+					const baseRadii = activeTarget.cornerRadii ?? []
 					if (e.altKey) {
 						const nextStyle = cycleCornerStyle(wgt.style)
 						const nextRadius = Math.max(wgt.radius, Math.min(wgt.maxRadius, 16))
@@ -1935,14 +2348,24 @@ export async function handleViewportPointerDown(
 							nextRadius,
 							nextStyle
 						)
-						__store.updateLayerLiveCorners(vecLayer.id, nextRadii, true)
+						__store.updateLayerLiveCorners(
+							activeTarget.layer.id,
+							nextRadii,
+							true,
+							activeTarget.nodeId
+						)
 						showToast(`Corner style: ${nextStyle}`, 'info')
 						drawOverlay()
 						return
 					}
 					dragStateRef.current = {
 						kind: 'live-corner-drag',
-						layerId: vecLayer.id,
+						layerId: activeTarget.layer.id,
+						sceneNodeId: activeTarget.nodeId,
+						origLayer: structuredClone(activeTarget.layer),
+						localToArt: activeTarget.localToArt,
+						artToLocal: activeTarget.artToLocal,
+						localUnitsPerArtPx: activeTarget.localUnitsPerArtPx,
 						basePath: cornerBase,
 						widget: wgt,
 						targetNodeIds,
@@ -1957,51 +2380,82 @@ export async function handleViewportPointerDown(
 			}
 		}
 
-		let basePath: VectorPathSpec | null = vecLayer?.shapeSpec
-			? vecLayer.shapeSpec.path
-				? structuredClone(vecLayer.shapeSpec.path)
-				: convertShapeSpecToPath(vecLayer.shapeSpec)
-			: null
+		// 3. Direct Select (A) anchor/handle/segment hit-test — works on standalone shapeSpec AND ANY child path inside ANY VectorGroup!
+		let basePath: VectorPathSpec | null = activeTarget ? structuredClone(activeTarget.path) : null
 		const visHandles = basePath ? collectVisibleHandleNodeIds(basePath, selectedNodeIds) : undefined
-		let localPt = vecLayer ? artToLayerPx(vecLayer, ax, ay) : null
+		let localPt = activeTarget ? artToTargetLocal(activeTarget, ax, ay) : null
 		let hit =
-			vecLayer && basePath && localPt
-				? hitTestVectorPath(basePath, localPt.lx, localPt.ly, hitToleranceFor(vecLayer), visHandles)
+			activeTarget && basePath && localPt
+				? hitTestVectorPath(
+						basePath,
+						localPt.lx,
+						localPt.ly,
+						hitToleranceForTarget(activeTarget, camRef.current.zoom, 10),
+						visHandles
+					)
 				: null
 
 		if (!hit) {
-			const hitLayer = compositorRef.current?.hitTestLayerAt(activeDoc, ax, ay) ?? null
-			if (hitLayer && hitLayer.kind === 'svg' && hitLayer.shapeSpec) {
-				if (hitLayer.id !== vecLayer?.id) {
-					selectLayer(hitLayer.id)
+			const picked = pickEditableVectorTargetAt(
+				activeDoc,
+				ax,
+				ay,
+				10 / Math.max(0.25, camRef.current.zoom),
+				stDs.outlineView
+			)
+			if (picked) {
+				const sameTarget =
+					activeTarget &&
+					picked.layer.id === activeTarget.layer.id &&
+					picked.nodeId === activeTarget.nodeId
+				if (!sameTarget) {
+					if (picked.kind === 'scene-node' && picked.nodeId) {
+						if (stDs.vectorIsolation?.layerId === picked.layer.id) {
+							stDs.selectIsolatedVectorNodes([picked.nodeId])
+						} else {
+							stDs.setSelectedVectorTargets([
+								{ kind: 'node', layerId: picked.layer.id, nodeId: picked.nodeId }
+							])
+						}
+					} else {
+						selectLayer(picked.layer.id)
+						if (stDs.selectedVectorTargets.length > 0) stDs.setSelectedVectorTargets([])
+					}
 					setSelectedNodeIds([])
 				}
-				vecLayer = hitLayer
-				basePath = hitLayer.shapeSpec.path
-					? structuredClone(hitLayer.shapeSpec.path)
-					: convertShapeSpecToPath(hitLayer.shapeSpec)
-				localPt = artToLayerPx(hitLayer, ax, ay)
+				activeTarget = picked
+				basePath = structuredClone(picked.path)
+				localPt = artToTargetLocal(picked, ax, ay)
 				hit = hitTestVectorPath(
 					basePath,
 					localPt.lx,
 					localPt.ly,
-					hitToleranceFor(hitLayer),
+					hitToleranceForTarget(picked, camRef.current.zoom, 10),
 					collectVisibleHandleNodeIds(basePath, [])
 				)
+				if (!hit) {
+					// Clicked inside the fill of a leaf/shape -> reveal ALL its anchors & handles immediately!
+					drawOverlay()
+					return
+				}
 			}
 		}
 
-		if (vecLayer && vecLayer.locked) {
-			showToast(`"${vecLayer.name}" is locked`, 'info')
+		if (activeTarget && activeTarget.layer.locked) {
+			showToast(`"${activeTarget.layer.name}" is locked`, 'info')
 			return
 		}
 
-		if (vecLayer && basePath && localPt && hit) {
+		if (activeTarget && basePath && localPt && hit) {
 			if (hit.kind === 'handle') {
 				setSelectedNodeIds([hit.nodeId])
 				dragStateRef.current = {
 					kind: 'vector-handle-drag',
-					layerId: vecLayer.id,
+					layerId: activeTarget.layer.id,
+					sceneNodeId: activeTarget.nodeId,
+					origLayer: structuredClone(activeTarget.layer),
+					localToArt: activeTarget.localToArt,
+					artToLocal: activeTarget.artToLocal,
 					subPathId: hit.subPathId,
 					nodeId: hit.nodeId,
 					which: hit.which,
@@ -2017,7 +2471,11 @@ export async function handleViewportPointerDown(
 					setSelectedNodeIds([hit.nodeId])
 					dragStateRef.current = {
 						kind: 'vector-handle-drag',
-						layerId: vecLayer.id,
+						layerId: activeTarget.layer.id,
+						sceneNodeId: activeTarget.nodeId,
+						origLayer: structuredClone(activeTarget.layer),
+						localToArt: activeTarget.localToArt,
+						artToLocal: activeTarget.artToLocal,
 						subPathId: hit.subPathId,
 						nodeId: hit.nodeId,
 						which: 'out',
@@ -2050,7 +2508,11 @@ export async function handleViewportPointerDown(
 				}
 				dragStateRef.current = {
 					kind: 'vector-node-move',
-					layerId: vecLayer.id,
+					layerId: activeTarget.layer.id,
+					sceneNodeId: activeTarget.nodeId,
+					origLayer: structuredClone(activeTarget.layer),
+					localToArt: activeTarget.localToArt,
+					artToLocal: activeTarget.artToLocal,
 					startLx: localPt.lx,
 					startLy: localPt.ly,
 					basePath,
@@ -2071,7 +2533,11 @@ export async function handleViewportPointerDown(
 					if (e.shiftKey) {
 						dragStateRef.current = {
 							kind: 'vector-node-move',
-							layerId: vecLayer.id,
+							layerId: activeTarget.layer.id,
+							sceneNodeId: activeTarget.nodeId,
+							origLayer: structuredClone(activeTarget.layer),
+							localToArt: activeTarget.localToArt,
+							artToLocal: activeTarget.artToLocal,
 							startLx: localPt.lx,
 							startLy: localPt.ly,
 							basePath,
@@ -2084,7 +2550,11 @@ export async function handleViewportPointerDown(
 					} else {
 						dragStateRef.current = {
 							kind: 'vector-segment-bend',
-							layerId: vecLayer.id,
+							layerId: activeTarget.layer.id,
+							sceneNodeId: activeTarget.nodeId,
+							origLayer: structuredClone(activeTarget.layer),
+							localToArt: activeTarget.localToArt,
+							artToLocal: activeTarget.artToLocal,
 							subPathId: hit.subPathId,
 							segIndex: hit.segIndex,
 							t: hit.t,
@@ -2100,10 +2570,12 @@ export async function handleViewportPointerDown(
 			}
 		}
 
-		if (vecLayer) {
+		if (activeTarget) {
 			dragStateRef.current = {
 				kind: 'vector-node-marquee',
-				layerId: vecLayer.id,
+				layerId: activeTarget.layer.id,
+				sceneNodeId: activeTarget.nodeId,
+				localToArt: activeTarget.localToArt,
 				startAx: ax,
 				startAy: ay,
 				additive: e.shiftKey,
@@ -2115,6 +2587,9 @@ export async function handleViewportPointerDown(
 		}
 		if (!e.shiftKey && selectedNodeIds.length > 0) {
 			setSelectedNodeIds([])
+		}
+		if (selLayer && selLayer.kind === 'raster' && !selLayer.vectorMask) {
+			showToast('Direct Select edits vector paths or vector masks — click a vector shape', 'info')
 		}
 		return
 	}
@@ -2163,6 +2638,7 @@ export async function handleViewportPointerDown(
 			}
 		}
 		if (!targetLayer) return
+		targetLayer = await ensureExpandedRasterForStroke(targetLayer, pixelPencilSize + 4)
 
 		let buf: RgbaBuffer
 		if (targetLayer.srcDataUrl) {
@@ -2204,12 +2680,16 @@ export async function handleViewportPointerDown(
 
 		if (!pointerDownActiveRef.current) {
 			draftRef.current.liveRasterOverride = null
-			updateLayer(
+			const outUrl = pCanvas.toDataURL('image/png')
+			compositorRef.current?.commitLayerSource(targetLayer.id, outUrl, pCanvas)
+			updateCachedContentBoundsFromCanvas(
 				targetLayer.id,
-				{ srcDataUrl: pCanvas.toDataURL('image/png') },
-				true,
-				'Pixel Pencil'
+				outUrl,
+				pCanvas,
+				targetLayer.width,
+				targetLayer.height
 			)
+			updateLayer(targetLayer.id, { srcDataUrl: outUrl }, true, 'Pixel Pencil')
 			pushSceneToCompositor()
 			drawOverlay()
 			return
@@ -2231,11 +2711,29 @@ export async function handleViewportPointerDown(
 		return
 	}
 
-	// Local $0 Photographic Retouch Tools: Spot Heal & Clone Stamp (J), Dodge / Burn / Sponge (O)
-	if (activeTool === 'heal' || activeTool === 'tone-brush') {
-		if (activeTool === 'heal' && healMode === 'clone' && e.altKey) {
-			setRetouchOptions({ cloneSourcePt: { x: ax, y: ay } })
-			showToast(`Clone source set (${Math.round(ax)}, ${Math.round(ay)})`, 'info')
+	// Local $0 Photographic Retouch Tools: Heal (J), Clone Stamp (S), Dodge / Burn / Sponge (O)
+	if (activeTool === 'heal' || activeTool === 'clone' || activeTool === 'tone-brush') {
+		const isCloneTool = activeTool === 'clone'
+		const isClassicHeal = activeTool === 'heal' && healMode === 'heal-brush'
+		const needsSourcePt = isCloneTool || isClassicHeal
+
+		if (needsSourcePt && e.altKey) {
+			setRetouchOptions({ cloneSourcePt: { x: ax, y: ay }, cloneLockedOffset: null })
+			void captureClonePreviewCanvas(
+				compositorRef.current,
+				activeDoc,
+				selLayer?.id ?? null,
+				retouchSampleMode
+			).then((prevCanvas) => {
+				if (prevCanvas) {
+					draftRef.current.clonePreviewCanvas = prevCanvas
+					drawOverlay()
+				}
+			})
+			showToast(
+				`${isCloneTool ? 'Clone' : 'Heal'} source set (${Math.round(ax)}, ${Math.round(ay)})`,
+				'info'
+			)
 			pointerDownActiveRef.current = false
 			drawOverlay()
 			return
@@ -2245,9 +2743,179 @@ export async function handleViewportPointerDown(
 			showToast(`"${selLayer.name}" is locked`, 'info')
 			return
 		}
-		if (activeTool === 'heal' && healMode === 'clone' && !cloneSourcePt) {
-			showToast('Alt+Click on the photo first to set Clone Stamp source', 'info')
+		if (needsSourcePt && !cloneSourcePt) {
+			showToast(
+				`Alt+Click on the photo first to set ${isCloneTool ? 'Clone Stamp' : 'Healing Brush'} source`,
+				'info'
+			)
 			pointerDownActiveRef.current = false
+			return
+		}
+
+		// M4 Hybrid Parametric Retouch Pins: hit-test existing target/source handles OR place a non-destructive pin
+		const useParametricPins =
+			(activeTool === 'clone' ||
+				(activeTool === 'heal' && (healMode === 'spot-heal' || healMode === 'heal-brush'))) &&
+			(retouchPinsMode || Boolean(selLayer.rawSpec))
+		if (useParametricPins && selLayer.kind === 'raster') {
+			const { lx, ly } = artToLayerPx(selLayer, ax, ay)
+			const existingPins = selLayer.retouchPins ?? []
+			const hit = hitTestRetouchPins(
+				existingPins,
+				lx,
+				ly,
+				Math.max(8, 10 / Math.max(0.2, camRef.current.zoom))
+			)
+			if (hit) {
+				const pin = existingPins.find((p) => p.id === hit.pinId)
+				if (pin) {
+					setRetouchOptions({ selectedRetouchPinId: pin.id })
+					dragStateRef.current = {
+						kind: 'retouch-pin-drag',
+						layerId: selLayer.id,
+						pinId: pin.id,
+						part: hit.part,
+						startLx: lx,
+						startLy: ly,
+						origPoints: pin.points.map((pt) => ({ ...pt })),
+						origOffset: { ...pin.sourceOffset }
+					}
+					drawOverlay()
+					return
+				}
+			}
+
+			// Create a new parametric pin (auto-solving cleanest donor offset for Spot Heal pins!)
+			const compRadius = Math.max(
+				3,
+				compensateLayerBrushSize(brushSize, selLayer.scaleX, selLayer.scaleY) * 0.5
+			)
+			let sourceOffset = { dx: Math.round(compRadius * 2.2), dy: 0 }
+			if (needsSourcePt && cloneSourcePt) {
+				const srcLocal = artToLayerPx(selLayer, cloneSourcePt.x, cloneSourcePt.y)
+				sourceOffset = { dx: srcLocal.lx - lx, dy: srcLocal.ly - ly }
+			} else if (selLayer.srcDataUrl) {
+				const baseBuf = await decodeDataUrlToRgba(selLayer.srcDataUrl)
+				sourceOffset = autoSolvePinSourceOffset(baseBuf, lx, ly, compRadius)
+			}
+			const pinKind: 'spot-heal' | 'heal-brush' | 'clone' = isCloneTool
+				? 'clone'
+				: isClassicHeal
+					? 'heal-brush'
+					: 'spot-heal'
+			const newPin: import('../../../lib/types').RetouchPinSpec = {
+				id: makeId('rpin'),
+				kind: pinKind,
+				enabled: true,
+				points: [{ x: lx, y: ly }],
+				radius: compRadius,
+				hardness: brushHardness,
+				opacity: brushOpacity,
+				diffusion: healDiffusion,
+				blendMode: retouchBlendMode,
+				sourceOffset,
+				...(cloneTransform.rotationDeg !== 0 ||
+				Math.abs(cloneTransform.scale - 1) > 0.005 ||
+				cloneTransform.flipX ||
+				cloneTransform.flipY
+					? {
+							sourceTransform: {
+								rotationDeg: cloneTransform.rotationDeg,
+								scale: cloneTransform.scale,
+								flipX: cloneTransform.flipX,
+								flipY: cloneTransform.flipY
+							}
+						}
+					: {})
+			}
+			addRetouchPin(selLayer.id, newPin)
+			pointerDownActiveRef.current = false
+			pushSceneToCompositor()
+			drawOverlay()
+			return
+		}
+
+		// M2 Interactive Patch Tool: click inside existing lasso -> drag Source/Dest; outside -> draw new lasso
+		if (activeTool === 'heal' && healMode === 'patch') {
+			const existingPatch = draftRef.current.patchDraft
+			if (
+				existingPatch &&
+				existingPatch.phase === 'drag' &&
+				existingPatch.points.length >= 3 &&
+				pointInPolygon(ax, ay, existingPatch.points)
+			) {
+				dragStateRef.current = {
+					kind: 'patch-drag',
+					layerId: selLayer.id,
+					points: existingPatch.points,
+					startAx: ax,
+					startAy: ay,
+					offsetX: 0,
+					offsetY: 0
+				}
+				existingPatch.offsetX = 0
+				existingPatch.offsetY = 0
+				drawOverlay()
+				return
+			}
+			const pts = [{ x: ax, y: ay }]
+			draftRef.current.patchDraft = {
+				phase: 'lasso',
+				points: pts,
+				offsetX: 0,
+				offsetY: 0,
+				previewCanvas: null
+			}
+			dragStateRef.current = {
+				kind: 'patch-lasso',
+				layerId: selLayer.id,
+				points: pts
+			}
+			drawOverlay()
+			return
+		}
+
+		// M2 Unified Stroke-Mask Spot Heal & Remove Brush: 120fps copper mask ribbon -> single Web Worker pass on lift!
+		if (activeTool === 'heal' && (healMode === 'spot-heal' || healMode === 'remove')) {
+			const eraseStroke = healMode === 'remove' && removeMode === 'multi-stroke' && e.altKey
+			const strokeObj = {
+				points: [{ x: ax, y: ay }],
+				radiusArt: Math.max(2, brushSize * 0.5),
+				erase: eraseStroke
+			}
+			if (healMode === 'spot-heal' || removeMode === 'auto') {
+				draftRef.current.retouchMaskStrokes = [strokeObj]
+			} else {
+				draftRef.current.retouchMaskStrokes = [...draftRef.current.retouchMaskStrokes, strokeObj]
+			}
+			const strokeIndex = draftRef.current.retouchMaskStrokes.length - 1
+			if (!pointerDownActiveRef.current) {
+				const pendingStrokes = draftRef.current.retouchMaskStrokes
+				if (healMode === 'spot-heal' || removeMode === 'auto') {
+					draftRef.current.retouchMaskStrokes = []
+					void commitRetouchMaskStrokes(
+						pendingStrokes,
+						healMode,
+						selLayer.id,
+						activeDoc,
+						compositorRef.current,
+						() => {
+							pushSceneToCompositor()
+							drawOverlay()
+						}
+					)
+				}
+				drawOverlay()
+				return
+			}
+			dragStateRef.current = {
+				kind: 'retouch-mask-stroke',
+				mode: healMode,
+				layerId: selLayer.id,
+				strokeIndex,
+				erase: eraseStroke
+			}
+			drawOverlay()
 			return
 		}
 
@@ -2259,18 +2927,43 @@ export async function handleViewportPointerDown(
 				showToast(`Rasterized "${origName}" · Ctrl+Z to undo`, 'info')
 			}
 		}
-		if (!targetLayer || !targetLayer.srcDataUrl) return
+		if (!targetLayer) return
+		if (!targetLayer.srcDataUrl) {
+			// Initialize blank transparent raster backing so blank-layer non-destructive retouching works on click 1
+			const blank = document.createElement('canvas')
+			blank.width = Math.max(1, Math.round(targetLayer.width || activeDoc.width))
+			blank.height = Math.max(1, Math.round(targetLayer.height || activeDoc.height))
+			const blankUrl = blank.toDataURL('image/png')
+			updateLayer(targetLayer.id, { srcDataUrl: blankUrl }, false)
+			targetLayer = { ...targetLayer, srcDataUrl: blankUrl }
+		}
+		targetLayer = await ensureExpandedRasterForStroke(targetLayer, brushSize)
+		if (!targetLayer.srcDataUrl) return
 
 		const buf = await decodeDataUrlToRgba(targetLayer.srcDataUrl)
-		const sourceSnapshot: RgbaBuffer = {
-			width: buf.width,
-			height: buf.height,
-			data: new Uint8ClampedArray(buf.data)
+		const sampling = await buildRetouchSamplingBuffers(
+			compositorRef.current,
+			activeDoc,
+			targetLayer,
+			buf,
+			retouchSampleMode
+		)
+		if (sampling.artCanvas) {
+			draftRef.current.clonePreviewCanvas = sampling.artCanvas
 		}
+
 		const rCanvas = document.createElement('canvas')
 		rCanvas.width = buf.width
 		rCanvas.height = buf.height
 		const rCtx = rCanvas.getContext('2d')!
+		const sharedView = new Uint8ClampedArray(
+			buf.data.buffer as ArrayBuffer,
+			buf.data.byteOffset,
+			buf.data.byteLength
+		)
+		const imgData = new ImageData(sharedView, buf.width, buf.height)
+		// Initial base copy before dab mutation
+		rCtx.putImageData(imgData, 0, 0)
 
 		const { lx, ly } = artToLayerPx(targetLayer, ax, ay)
 		const compRadius = Math.max(
@@ -2279,30 +2972,75 @@ export async function handleViewportPointerDown(
 		)
 		let cloneOffX = 0
 		let cloneOffY = 0
-		if (activeTool === 'heal' && healMode === 'clone' && cloneSourcePt) {
-			const srcLocal = artToLayerPx(targetLayer, cloneSourcePt.x, cloneSourcePt.y)
+		let artOffX = 0
+		let artOffY = 0
+		if (needsSourcePt && cloneSourcePt) {
+			if (cloneAligned && cloneLockedOffset) {
+				artOffX = cloneLockedOffset.dx
+				artOffY = cloneLockedOffset.dy
+			} else {
+				artOffX = cloneSourcePt.x - ax
+				artOffY = cloneSourcePt.y - ay
+				if (cloneAligned) {
+					setRetouchOptions({ cloneLockedOffset: { dx: artOffX, dy: artOffY } })
+				}
+			}
+			const srcLocal = artToLayerPx(targetLayer, ax + artOffX, ay + artOffY)
 			cloneOffX = srcLocal.lx - lx
 			cloneOffY = srcLocal.ly - ly
+			draftRef.current.cloneActiveSrcArt = { x: ax + artOffX, y: ay + artOffY }
 		}
 
-		if (activeTool === 'heal') {
-			if (healMode === 'clone') {
-				applyCloneStampDab(
+		let res: import('../../../lib/retouchEngine').RetouchDabResult = {
+			changed: false,
+			dirtyRect: null
+		}
+		if (isCloneTool) {
+			res = applyCloneStampDabRect(
+				buf,
+				sampling.sourceSnapshot,
+				lx,
+				ly,
+				lx + cloneOffX,
+				ly + cloneOffY,
+				compRadius,
+				{
+					hardness: brushHardness,
+					opacity: brushOpacity,
+					blendMode: retouchBlendMode,
+					transform: cloneTransform,
+					referenceBg: sampling.referenceBg
+				}
+			)
+		} else if (activeTool === 'heal') {
+			if (isClassicHeal) {
+				res = applyHealingBrushDab(
 					buf,
-					sourceSnapshot,
+					sampling.sourceSnapshot,
 					lx,
 					ly,
 					lx + cloneOffX,
 					ly + cloneOffY,
 					compRadius,
-					brushHardness,
-					brushOpacity
+					{
+						hardness: brushHardness,
+						opacity: brushOpacity,
+						diffusion: healDiffusion,
+						blendMode: retouchBlendMode,
+						transform: cloneTransform,
+						referenceBg: sampling.referenceBg
+					}
 				)
 			} else {
-				applySpotHealDab(buf, lx, ly, compRadius, brushHardness)
+				res = applySpotHealDabRect(buf, lx, ly, compRadius, {
+					hardness: brushHardness,
+					opacity: brushOpacity,
+					blendMode: retouchBlendMode,
+					sourceSnapshot: retouchSampleMode === 'current' ? undefined : sampling.sourceSnapshot
+				})
 			}
 		} else {
-			applyToneBrushDab(
+			res = applyToneBrushDabRect(
 				buf,
 				lx,
 				ly,
@@ -2311,23 +3049,43 @@ export async function handleViewportPointerDown(
 				toneBrushRange,
 				toneBrushStrength,
 				brushHardness,
-				spongeSaturate
+				spongeSaturate,
+				toneProtectTones
 			)
 		}
 
-		const flushCopy = new Uint8ClampedArray(buf.data.length)
-		flushCopy.set(buf.data)
-		rCtx.putImageData(new ImageData(flushCopy, buf.width, buf.height), 0, 0)
+		if (res.dirtyRect) {
+			rCtx.putImageData(
+				imgData,
+				0,
+				0,
+				res.dirtyRect.x,
+				res.dirtyRect.y,
+				res.dirtyRect.w,
+				res.dirtyRect.h
+			)
+		}
 
 		if (!pointerDownActiveRef.current) {
 			draftRef.current.liveRasterOverride = null
-			const opLabel =
-				activeTool === 'heal'
-					? healMode === 'clone'
-						? 'Clone Stamp'
+			draftRef.current.cloneActiveSrcArt = null
+			const outUrl = rCanvas.toDataURL('image/png')
+			compositorRef.current?.commitLayerSource(targetLayer.id, outUrl, rCanvas)
+			updateCachedContentBoundsFromCanvas(
+				targetLayer.id,
+				outUrl,
+				rCanvas,
+				targetLayer.width,
+				targetLayer.height
+			)
+			const opLabel = isCloneTool
+				? 'Clone Stamp'
+				: activeTool === 'heal'
+					? isClassicHeal
+						? 'Healing Brush'
 						: 'Spot Heal'
 					: 'Dodge & Burn'
-			updateLayer(targetLayer.id, { srcDataUrl: rCanvas.toDataURL('image/png') }, true, opLabel)
+			updateLayer(targetLayer.id, { srcDataUrl: outUrl }, true, opLabel)
 			pushSceneToCompositor()
 			drawOverlay()
 			return
@@ -2337,15 +3095,20 @@ export async function handleViewportPointerDown(
 		dragStateRef.current = {
 			kind: 'retouch',
 			tool: activeTool,
+			healMode,
 			layerId: targetLayer.id,
 			canvas: rCanvas,
+			imgData,
 			buf,
-			sourceSnapshot,
+			sourceSnapshot: sampling.sourceSnapshot,
+			referenceBg: sampling.referenceBg,
 			lastLx: lx,
 			lastLy: ly,
 			cloneOffX,
 			cloneOffY,
-			hasCloneSource: Boolean(cloneSourcePt)
+			hasCloneSource: Boolean(cloneSourcePt),
+			artOffX,
+			artOffY
 		}
 		pushSceneToCompositor()
 		drawOverlay()
@@ -2358,10 +3121,17 @@ export async function handleViewportPointerDown(
 			showToast(`"${selLayer.name}" is locked`, 'info')
 			return
 		}
+		const isLiveNonRaster = selLayer.kind !== 'raster'
 		const useMaskEraser =
-			eraserMode === 'mask' || (layerEditTarget === 'mask' && Boolean(selLayer.maskDataUrl))
+			eraserMode === 'mask' ||
+			(layerEditTarget === 'mask' && Boolean(selLayer.maskDataUrl)) ||
+			isLiveNonRaster
 
 		if (useMaskEraser) {
+			if (isLiveNonRaster && eraserMode !== 'mask' && !selLayer.maskDataUrl) {
+				const kindLabel = selLayer.kind === 'text' ? 'Text' : 'Vector'
+				showToast(`Erasing via Layer Mask on "${selLayer.name}" · ${kindLabel} kept live`, 'info')
+			}
 			const eng = maskEngineRef.current!
 			eng.resize(selLayer.width, selLayer.height, false)
 			if (selLayer.maskDataUrl) {
@@ -2457,6 +3227,7 @@ export async function handleViewportPointerDown(
 			}
 		}
 		if (!targetLayer) return
+		targetLayer = await ensureExpandedRasterForStroke(targetLayer, brushSize)
 
 		const { lx, ly } = artToLayerPx(targetLayer, ax, ay)
 		const libState = useBrushLibraryStore.getState()
@@ -2514,7 +3285,8 @@ export async function handleViewportPointerDown(
 			isErase: true,
 			symmetry: symmetryMode,
 			wrapMode: canvasWrapMode,
-			selectionMaskCanvas: clipCanvas
+			selectionMaskCanvas: clipCanvas,
+			paperSubstrate: activeDoc.paperSubstrate
 		})
 		if (useLine && gpuCanvas) {
 			moveViewportGpuBrushStroke({
@@ -2541,6 +3313,13 @@ export async function handleViewportPointerDown(
 					finished.layerId,
 					finished.srcDataUrl,
 					finished.cleanCanvas
+				)
+				updateCachedContentBoundsFromCanvas(
+					finished.layerId,
+					finished.srcDataUrl,
+					finished.cleanCanvas,
+					targetLayer.width,
+					targetLayer.height
 				)
 			}
 			if (
@@ -2744,17 +3523,38 @@ export async function handleViewportPointerDown(
 			return
 		}
 
-		// Target Mode 3: Layer pixel content (including non-exporting AI Guide layers)
+		// Target Mode 3: Layer pixel content — non-destructive Paint layer above live Vector / Text / Graph layers!
 		let targetLayer: Layer | null = selLayer ?? null
 		if (targetLayer?.locked) {
 			showToast(`"${targetLayer.name}" is locked`, 'info')
 			return
 		}
 		if (targetLayer && targetLayer.kind !== 'raster') {
-			const origName = targetLayer.name
-			targetLayer = await rasterizeLayer(targetLayer.id, false)
+			const origLayer = targetLayer
+			const origName = origLayer.name
+			const kindLabel = origLayer.kind === 'text' ? 'Text' : 'Vector'
+			const hasFxToInherit =
+				countActiveLayerFx(origLayer.effects) > 0 || (origLayer.effects?.blurRadius ?? 0) > 0.15
+			const newId = addBlankPaintLayer({ insertAboveLayerId: origLayer.id })
+			if (hasFxToInherit && origLayer.effects) {
+				updateLayer(
+					newId,
+					{
+						effects: structuredClone(origLayer.effects),
+						...(origLayer.fillOpacity !== undefined ? { fillOpacity: origLayer.fillOpacity } : {})
+					},
+					false
+				)
+			}
+			targetLayer =
+				getActiveDocument(useStudioStore.getState()).layers.find((l) => l.id === newId) ?? null
 			if (targetLayer) {
-				showToast(`Rasterized "${origName}" · Ctrl+Z to undo`, 'info')
+				showToast(
+					hasFxToInherit
+						? `Painting on new layer with inherited FX · ${kindLabel} kept live`
+						: `Painting on new layer above "${origName}" · ${kindLabel} kept live`,
+					'info'
+				)
 			}
 		} else if (!targetLayer) {
 			const newId = addBlankPaintLayer()
@@ -2775,6 +3575,7 @@ export async function handleViewportPointerDown(
 			}
 		}
 		if (!targetLayer) return
+		targetLayer = await ensureExpandedRasterForStroke(targetLayer, brushSize)
 
 		const { lx, ly } = artToLayerPx(targetLayer, ax, ay)
 		const libState = useBrushLibraryStore.getState()
@@ -2833,7 +3634,8 @@ export async function handleViewportPointerDown(
 			isErase: false,
 			symmetry: symmetryMode,
 			wrapMode: canvasWrapMode,
-			selectionMaskCanvas: clipCanvas
+			selectionMaskCanvas: clipCanvas,
+			paperSubstrate: activeDoc.paperSubstrate
 		})
 		if (useLine && gpuCanvas) {
 			moveViewportGpuBrushStroke({
@@ -2860,6 +3662,13 @@ export async function handleViewportPointerDown(
 					finished.layerId,
 					finished.srcDataUrl,
 					finished.cleanCanvas
+				)
+				updateCachedContentBoundsFromCanvas(
+					finished.layerId,
+					finished.srcDataUrl,
+					finished.cleanCanvas,
+					targetLayer.width,
+					targetLayer.height
 				)
 			}
 			if (
@@ -2925,10 +3734,43 @@ export async function handleViewportPointerDown(
 		return
 	}
 
-	// Select & Shape Builder tools: check Shape Builder (Shift+M), Live Repeat gizmo, Vector Isolation, then 8 handles
+	// Select & Shape Builder tools: check Ctrl+Shift+Click Master override, Shape Builder (Shift+M), Live Repeat gizmo, Vector Isolation, then 8 handles
 	if (activeTool === 'select' || activeTool === 'shape-builder') {
 		setIsDraggingOverlay(true)
 		const stNow = useStudioStore.getState()
+
+		// M1 Editorial: Ctrl+Shift+Click an inherited Master Page item to detach & edit locally on this page
+		if (
+			activeTool === 'select' &&
+			(e.ctrlKey || e.metaKey) &&
+			e.shiftKey &&
+			!stNow.editingMasterPageId &&
+			activeDoc.masterPages &&
+			activeDoc.masterPages.length > 0
+		) {
+			const masters = resolveAllDocumentMasterLayers(activeDoc)
+			const candidates = [...masters.above, ...masters.behind]
+			for (let i = candidates.length - 1; i >= 0; i--) {
+				const ml = candidates[i]!
+				const lw = ml.width * Math.abs(ml.scaleX || 1)
+				const lh = ml.height * Math.abs(ml.scaleY || 1)
+				if (ax >= ml.x - 6 && ax <= ml.x + lw + 6 && ay >= ml.y - 6 && ay <= ml.y + lh + 6) {
+					const suffix = ml.id.startsWith(MASTER_LAYER_ID_PREFIX)
+						? ml.id.slice(MASTER_LAYER_ID_PREFIX.length)
+						: ''
+					const sep = suffix.indexOf(':')
+					if (sep > 0) {
+						const pageId = suffix.slice(0, sep)
+						const masterLayerId = suffix.slice(sep + 1)
+						stNow.overrideMasterLayerOnPage(pageId, masterLayerId)
+						setIsDraggingOverlay(false)
+						pointerDownActiveRef.current = false
+						drawOverlay()
+						return
+					}
+				}
+			}
+		}
 
 		// Interactive Shape Builder (Shift+M): drag across elementary regions to merge, Alt+Click/Drag to erase!
 		if (activeTool === 'shape-builder' || stNow.shapeBuilderActive) {
@@ -3104,6 +3946,143 @@ export async function handleViewportPointerDown(
 			}
 		}
 
+		// M2 Editorial: Active Story Threading Mode (click target story frame to link, or drag empty space for new frame)
+		if (stNow.threadingStoryState) {
+			const { sourceLayerId, storyId } = stNow.threadingStoryState
+			const hitTarget = compositorRef.current?.hitTestLayerAt(activeDoc, ax, ay) ?? null
+			if (hitTarget && hitTarget.storyFrame && hitTarget.id !== sourceLayerId) {
+				stNow.threadStoryFrames(sourceLayerId, hitTarget.id)
+				drawOverlay()
+				return
+			}
+			dragStateRef.current = {
+				kind: 'story-thread-draw',
+				sourceLayerId,
+				storyId,
+				startAx: ax,
+				startAy: ay,
+				moved: false
+			}
+			draftRef.current.draftStoryFrameBox = { x0: ax, y0: ay, x1: ax, y1: ay }
+			drawOverlay()
+			return
+		}
+
+		// M2 Editorial: Clicking Story Frame Out-Port starts threading; clicking inside edited story moves caret
+		const portHit = hitTestStoryPort(activeDoc, sx, sy, camRef.current)
+		if (portHit && portHit.kind === 'out') {
+			stNow.setThreadingStoryState({
+				sourceLayerId: portHit.layerId,
+				storyId: portHit.storyId
+			})
+			showToast(
+				'Click another story frame or drag to draw a linked continuation frame · Esc cancel',
+				'info'
+			)
+			drawOverlay()
+			return
+		}
+
+		if (stNow.editingStoryState) {
+			const edLayer = activeDoc.layers.find((l) => l.id === stNow.editingStoryState!.frameLayerId)
+			const edStory = activeDoc.stories?.find((s) => s.id === stNow.editingStoryState!.storyId)
+			if (edLayer && edStory) {
+				const lw = edLayer.width * Math.abs(edLayer.scaleX || 1)
+				const lh = edLayer.height * Math.abs(edLayer.scaleY || 1)
+				if (ax >= edLayer.x && ax <= edLayer.x + lw && ay >= edLayer.y && ay <= edLayer.y + lh) {
+					const layout = layoutEditorialStory(activeDoc, edStory)
+					const fLayout = layout.framesById.get(edLayer.id)
+					if (fLayout) {
+						const off = hitTestStoryFramePoint(edLayer, fLayout, ax, ay)
+						stNow.setEditingStoryState({
+							...stNow.editingStoryState,
+							caretOffset: off,
+							anchorOffset: e.shiftKey ? stNow.editingStoryState.anchorOffset : off
+						})
+						drawOverlay()
+						return
+					}
+				}
+			}
+			stNow.setEditingStoryState(null)
+		}
+
+		// M2 Editorial: Picture Frame Content Grabber Donut (or inner-content edit mode) pans inner photo live
+		const donutLayer =
+			(stNow.editingPictureFrameLayerId
+				? activeDoc.layers.find((l) => l.id === stNow.editingPictureFrameLayerId)
+				: null) ?? (selLayer?.frameSpec ? selLayer : null)
+		if (
+			donutLayer &&
+			!donutLayer.locked &&
+			donutLayer.frameSpec &&
+			!donutLayer.frameSpec.emptyPlaceholder &&
+			donutLayer.srcDataUrl
+		) {
+			const inEditMode = stNow.editingPictureFrameLayerId === donutLayer.id
+			const hitDonut = hitTestPictureFrameDonut(donutLayer, sx, sy, camRef.current)
+			const lw = donutLayer.width * Math.abs(donutLayer.scaleX || 1)
+			const lh = donutLayer.height * Math.abs(donutLayer.scaleY || 1)
+			const insideFrame =
+				ax >= donutLayer.x &&
+				ax <= donutLayer.x + lw &&
+				ay >= donutLayer.y &&
+				ay <= donutLayer.y + lh
+			if (hitDonut || (inEditMode && insideFrame)) {
+				const placed = resolvePictureFrameContentPlacement(
+					donutLayer.frameSpec,
+					lw,
+					lh,
+					donutLayer.width,
+					donutLayer.height
+				)
+				stNow.setEditingPictureFrameLayerId(donutLayer.id)
+				selectLayer(donutLayer.id)
+				dragStateRef.current = {
+					kind: 'picture-frame-pan',
+					layerId: donutLayer.id,
+					startAx: ax,
+					startAy: ay,
+					origOffsetX: placed.offsetX,
+					origOffsetY: placed.offsetY,
+					origScaleX: placed.scaleX,
+					origScaleY: placed.scaleY,
+					moved: false
+				}
+				updateCursorStyle()
+				drawOverlay()
+				return
+			} else if (inEditMode) {
+				stNow.setEditingPictureFrameLayerId(null)
+			}
+		}
+
+		// M3 Editorial: Interactive on-canvas Table Column / Row Divider Dragging
+		if (selLayer?.tableSpec && !selLayer.locked) {
+			const divHit = hitTestTableDivider(selLayer, sx, sy, camRef.current)
+			if (divHit) {
+				const origSize =
+					divHit.axis === 'col'
+						? (selLayer.tableSpec.colWidths[divHit.index] ?? 120)
+						: (selLayer.tableSpec.rowHeights[divHit.index] ?? 38)
+				draftRef.current.hoverTableDivider = { layerId: selLayer.id, ...divHit }
+				dragStateRef.current = {
+					kind: 'table-divider',
+					layerId: selLayer.id,
+					axis: divHit.axis,
+					index: divHit.index,
+					startAx: ax,
+					startAy: ay,
+					origSpec: selLayer.tableSpec,
+					origSize,
+					moved: false
+				}
+				updateCursorStyle()
+				drawOverlay()
+				return
+			}
+		}
+
 		// Hit-test existing user guides
 		const stGuide = stNow
 		const guides = stGuide.extrasVisible && stGuide.guidesVisible ? (activeDoc.guides ?? []) : []
@@ -3134,14 +4113,27 @@ export async function handleViewportPointerDown(
 				const hy = camRef.current.panY + hp.ay * camRef.current.zoom
 				if (Math.hypot(sx - hx, sy - hy) <= 9) {
 					if (hp.kind === 'rot') {
-						const { cx, cy } = getLayerGeometry(selLayer)
+						const frame = getLayerContentFrame(selLayer)
+						const cx = frame ? frame.cx : getLayerGeometry(selLayer).cx
+						const cy = frame ? frame.cy : getLayerGeometry(selLayer).cy
+						const localRect = frame?.localRect ?? {
+							x: 0,
+							y: 0,
+							width: Math.max(1, selLayer.width),
+							height: Math.max(1, selLayer.height)
+						}
 						dragStateRef.current = {
 							kind: 'rotate',
 							layerId: selLayer.id,
 							cx,
 							cy,
 							startAngle: Math.atan2(ay - cy, ax - cx),
-							origRot: selLayer.rotation
+							origRot: selLayer.rotation,
+							origLayer: structuredClone(selLayer),
+							pivotLocal: {
+								lx: localRect.x + localRect.width * 0.5,
+								ly: localRect.y + localRect.height * 0.5
+							}
 						}
 					} else {
 						dragStateRef.current = {

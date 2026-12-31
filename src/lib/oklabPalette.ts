@@ -387,49 +387,52 @@ function makeSeededRamps(seeds: ReadonlyArray<[string, string[]]>): PaletteRamp[
 	}))
 }
 
-const DEFAULT_COZY_RAMPS = makeSeededRamps([
-	['grass', ['#324729', '#5b7444', '#8ea867']],
-	['dirt', ['#473325', '#76563e', '#ad8866']],
-	['soil', ['#35241d', '#5c4033', '#8a6450']],
-	['water', ['#24465c', '#3d738f', '#7cb7cc']],
-	['wood', ['#3e281c', '#6e4932', '#a87853']],
-	['stone', ['#33363d', '#5d626b', '#989ea6']],
-	['roof', ['#522824', '#8c473b', '#c4745e']],
-	['foliage', ['#263e28', '#466e42', '#7ba368']],
-	['skin', ['#7a4b3a', '#ba7e63', '#f0bfa3']],
-	['outfit', ['#3a3647', '#6c584c', '#c4681e']],
-	['accent', ['#6e3b16', '#c4681e', '#f2b66d']],
-	['outline', ['#181419', '#2b242b', '#473d45']]
+const DEFAULT_SUNMILL_RAMPS = makeSeededRamps([
+	['grass', ['#3b4d2b', '#697e46', '#a4b56d']],
+	['dirt', ['#573e2c', '#8c694a', '#c9a67d']],
+	['soil', ['#422c20', '#6d4a36', '#9c6f52']],
+	['water', ['#264c5e', '#3e7c91', '#7ec0cc']],
+	['wood', ['#4a2f20', '#7f5538', '#b9885c']],
+	['stone', ['#47413b', '#7d7469', '#bdb3a4']],
+	['roof', ['#692c1f', '#b04e32', '#db8258']],
+	['foliage', ['#284229', '#4c7342', '#86aa63']],
+	['skin', ['#7e4d3b', '#be8164', '#f2c3a6']],
+	['outfit', ['#3a4654', '#6d6255', '#c4681e']],
+	['accent', ['#703915', '#c4681e', '#f3bd6e']],
+	['outline', ['#221a18', '#382b27', '#594842']]
 ])
 
 export const DEFAULT_COZY_16_STYLE_BIBLE: StyleBible = {
-	name: 'Cloverpatch 16px Cozy',
+	name: 'Sunmill 16px Atelier',
 	summary:
-		'Warm pastoral 16x16 top-down RPG direction with hue-shifted 5-tone ramps, tinted dark outlines, and high silhouette readability.',
+		'Warm Provençal & Atelier pastoral 16x16 top-down RPG direction with terracotta and burnished copper roofs, sunlit limestone masonry, olive-sage meadows, hue-shifted 5-tone ramps, and warm tinted espresso outlines.',
 	pixelScaleHint: '16x16 native tile scale (characters ~18x24 px)',
 	perspectiveRule:
 		'Strict 3/4 top-down orthographic pixel art RPG (front face visible, flat horizontal baselines, zero isometric skew).',
 	outlineStyle: 'tinted_dark',
-	outlineColor: '#1e191c',
-	lightDirection: 'Soft top-left daylight with cool shadows and warm highlights.',
+	outlineColor: '#221a18',
+	lightDirection:
+		'Warm sunlit top-left Provençal daylight with cool olive-slate shadows and honey highlights.',
 	shadingRampLength: 5,
 	ditheringPolicy: 'Crisp 2–3 cel-shaded clusters per surface; minimal selective Bayer dithering.',
 	antiAliasingAllowed: false,
 	proportionNotes:
-		'Compact chibi RPG proportions: readable head/eyes, bold silhouette groupings, zero 1px micro-noise.',
+		'Compact chibi RPG proportions: readable head/eyes, bold rounded silhouette groupings, zero 1px micro-noise.',
 	simplificationRules: [
 		'Group details into 2px+ clusters at 16px tile scale',
-		'Keep eye pupils high-contrast 1x1 or 1x2 against clean face planes',
+		'Keep eye pupils high-contrast 1x1 or 1x2 against clean warm face planes',
+		'Use tinted warm espresso outlines (#221a18), never harsh pure #000000 black',
 		'Avoid gradients, soft drop-shadows, and sub-pixel mixels'
 	],
 	negativeRules: [
 		'isometric angled diamond tiles',
 		'anti-aliasing or smooth airbrush gradients',
+		'pure jet-black #000000 outlines',
 		'outer neon glow halos',
 		'mixels or inconsistent pixel grid density',
 		'text labels, UI frames, or grid lines'
 	],
-	paletteRamps: DEFAULT_COZY_RAMPS,
-	flatPalette: DEFAULT_COZY_RAMPS.flatMap((r) => r.colors),
+	paletteRamps: DEFAULT_SUNMILL_RAMPS,
+	flatPalette: DEFAULT_SUNMILL_RAMPS.flatMap((r) => r.colors),
 	contradictions: []
 }

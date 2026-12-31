@@ -247,6 +247,8 @@ export interface LiquidGlassFxItem extends FxItemBase {
 	specular: number // 0..1 Fresnel rim highlight
 	useGlobalLight: boolean
 	angle: number
+	/** When true, composites layer foreground pixels crisply on top of the refracted glass plate. */
+	preserveContent?: boolean
 }
 
 export type LongShadowMode = 'solid' | 'fade' | 'extrude'

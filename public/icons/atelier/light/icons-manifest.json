@@ -1,0 +1,201 @@
+{
+	"model": "google/gemini-nano-banana-3",
+	"icons": {
+		"shape-builder": {
+			"subject": "two overlapping dark smoked espresso frosted glass circles merging at their intersection with a glowing burnished copper lens and a tiny smoked espresso cursor arrow",
+			"theme": "light",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/light/shape-builder.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/light/shape-builder@32.png"
+				}
+			]
+		},
+		"width": {
+			"subject": "curved dark smoked espresso frosted glass S-ribbon thickening smoothly in the center with two beveled burnished copper width pinch handles on either side",
+			"theme": "light",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/light/width.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/light/width@32.png"
+				}
+			]
+		},
+		"blend": {
+			"subject": "three stepped geometric dark smoked espresso frosted glass shapes morphing diagonally from a small burnished copper square to a larger smoked glass circle",
+			"theme": "light",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/light/blend.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/light/blend@32.png"
+				}
+			]
+		},
+		"mesh": {
+			"subject": "curved translucent dark smoked espresso frosted glass 3x3 warp grid sheet with glowing burnished copper diamond nodes at the intersections",
+			"theme": "light",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/light/mesh.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/light/mesh@32.png"
+				}
+			]
+		},
+		"live-paint": {
+			"subject": "tilted dark smoked espresso frosted glass paint bucket pouring a single burnished copper droplet onto a small 2x2 smoked glass tile grid",
+			"theme": "light",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/light/live-paint.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/light/live-paint@32.png"
+				}
+			]
+		},
+		"intertwine": {
+			"subject": "two thick interlocking dark smoked espresso frosted glass and burnished copper circular rings woven cleanly over and under each other",
+			"theme": "light",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/light/intertwine.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/light/intertwine@32.png"
+				}
+			]
+		},
+		"touch-type": {
+			"subject": "serif capital letter A in dark smoked espresso frosted glass standing next to a tilted burnished copper capital letter T framed by subtle dark corner handles",
+			"theme": "light",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/light/touch-type.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/light/touch-type@32.png"
+				}
+			]
+		},
+		"symbol-sprayer": {
+			"subject": "sleek diagonal dark smoked espresso frosted glass airbrush spray nozzle with burnished copper barrel emitting a tight fan of three crisp burnished copper stars",
+			"theme": "light",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/light/symbol-sprayer.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/light/symbol-sprayer@32.png"
+				}
+			]
+		},
+		"artboard": {
+			"subject": "dark smoked espresso frosted glass rectangular studio artboard frame with four extended burnished copper crop corner ticks",
+			"theme": "light",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/light/artboard.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/light/artboard@32.png"
+				}
+			]
+		},
+		"perspective-grid": {
+			"subject": "translucent frosted glass two-point architectural perspective cube grid with two beveled burnished copper vanishing point diamonds",
+			"theme": "light",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/light/perspective-grid.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/light/perspective-grid@32.png"
+				}
+			]
+		},
+		"graph": {
+			"subject": "three ascending translucent frosted glass vertical bar chart columns with the tallest center column in burnished copper above a clean frosted baseline",
+			"theme": "light",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/light/graph.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/light/graph@32.png"
+				}
+			]
+		},
+		"poly-lasso": {
+			"subject": "crisp angular frosted glass polygonal selection outline with beveled burnished copper corner anchor nodes",
+			"theme": "light",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/light/poly-lasso.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/light/poly-lasso@32.png"
+				}
+			]
+		},
+		"magnetic-lasso": {
+			"subject": "curved frosted glass lasso loop paired with a tiny beveled burnished copper horseshoe magnet at its base",
+			"theme": "light",
+			"variant": "glyph",
+			"files": [
+				{
+					"size": 64,
+					"path": "public/icons/atelier/light/magnetic-lasso.png"
+				},
+				{
+					"size": 32,
+					"path": "public/icons/atelier/light/magnetic-lasso@32.png"
+				}
+			]
+		}
+	},
+	"updatedAt": "2026-12-26T22:42:45.954Z"
+}

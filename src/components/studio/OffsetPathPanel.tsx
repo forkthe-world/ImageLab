@@ -8,8 +8,10 @@ import { useRef, useState } from 'react'
 import type { VectorStrokeJoin } from '../../lib/vector'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
 import { StudioSlider } from './StudioSlider'
+import { useTr } from '../../lib/i18n'
 
 export function OffsetPathPanel() {
+	const tr = useTr()
 	const open = useStudioStore((s) => s.offsetPathDialogOpen)
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const setOffsetPathDialogOpen = useStudioStore((s) => s.setOffsetPathDialogOpen)
@@ -35,7 +37,7 @@ export function OffsetPathPanel() {
 	return (
 		<div
 			role="region"
-			aria-label="Offset Path"
+			aria-label={tr('Offset Path')}
 			style={{ transform: `translate(${pos.dx}px, ${pos.dy}px)` }}
 			className="floating-panel border-border-strong fixed top-24 right-[304px] z-40 flex w-[252px] flex-col overflow-hidden rounded-lg border text-[11px] shadow-xl select-none"
 		>
@@ -59,11 +61,11 @@ export function OffsetPathPanel() {
 			>
 				<div className="flex items-center gap-1.5">
 					<GripHorizontal className="text-ink-faint h-3.5 w-3.5" aria-hidden="true" />
-					<span className="text-ink font-semibold">Offset Path</span>
+					<span className="text-ink font-semibold">{tr('Offset Path')}</span>
 				</div>
 				<button
 					type="button"
-					aria-label="Close Offset Path"
+					aria-label={tr('Close Offset Path')}
 					onClick={() => setOffsetPathDialogOpen(false)}
 					className="text-ink-muted hover:bg-hover hover:text-ink rounded p-0.5"
 				>
@@ -87,7 +89,7 @@ export function OffsetPathPanel() {
 				/>
 
 				<div className="flex items-center justify-between gap-2">
-					<span className="text-ink-muted">Joins</span>
+					<span className="text-ink-muted">{tr('Joins')}</span>
 					<div className="ds-segmented">
 						{(['miter', 'round', 'bevel'] as const).map((j) => (
 							<button
@@ -119,7 +121,7 @@ export function OffsetPathPanel() {
 				)}
 
 				<div className="flex items-center justify-between gap-2">
-					<span className="text-ink-muted">Output</span>
+					<span className="text-ink-muted">{tr('Output')}</span>
 					<div className="ds-segmented">
 						<button
 							type="button"
@@ -127,7 +129,7 @@ export function OffsetPathPanel() {
 							onClick={() => setMode('new-layer')}
 							className="ds-segmented-btn h-5 px-2 text-[10px]"
 						>
-							New Layer
+							{tr('New Layer')}
 						</button>
 						<button
 							type="button"
@@ -135,7 +137,7 @@ export function OffsetPathPanel() {
 							onClick={() => setMode('replace')}
 							className="ds-segmented-btn h-5 px-2 text-[10px]"
 						>
-							Replace
+							{tr('Replace')}
 						</button>
 					</div>
 				</div>
@@ -146,19 +148,18 @@ export function OffsetPathPanel() {
 						onClick={() => setOffsetPathDialogOpen(false)}
 						className="ds-btn ds-btn-secondary h-7 px-3 text-[11px]"
 					>
-						Cancel
+						{tr('Cancel')}
 					</button>
 					<button
 						type="button"
-						disabled={!selectedLayer?.shapeSpec}
+						disabled={!selectedLayer || (!selectedLayer.shapeSpec && !selectedLayer.vectorScene)}
 						onClick={handleApply}
 						className="ds-btn ds-btn-primary h-7 px-3 text-[11px] disabled:opacity-40"
 					>
-						Apply
+						{tr('Apply')}
 					</button>
 				</div>
 			</div>
 		</div>
 	)
 }
-

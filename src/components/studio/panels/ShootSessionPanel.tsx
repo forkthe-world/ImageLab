@@ -4,6 +4,7 @@
 // auto-newest jump, culling counters, and 1-click Session Look presets & batch sync.
 
 import {
+	ArrowUpRight,
 	BookmarkPlus,
 	Check,
 	Copy,
@@ -14,6 +15,7 @@ import {
 	Trash2
 } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { useT, useTr } from '../../../lib/i18n'
 import { formatExifSummary } from '../../../lib/raw/rawFormats'
 import { isDirectoryPickerSupported, type ShootLookPreset } from '../../../lib/shootLibrary'
 import { useShootStore } from '../../../store/shootStore'
@@ -22,6 +24,8 @@ import { useTetherStore } from '../../../store/tetherStore'
 import { TetherDeckPanel } from './TetherDeckPanel'
 
 export function ShootSessionPanel() {
+	const tr = useTr()
+	const t = useT()
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const updateLayerAdjustments = useStudioStore((s) => s.updateLayerAdjustments)
 	const updateLayerRawDevelop = useStudioStore((s) => s.updateLayerRawDevelop)
@@ -50,6 +54,7 @@ export function ShootSessionPanel() {
 	const saveCurrentLookPreset = useShootStore((s) => s.saveCurrentLookPreset)
 	const deleteSavedLookPreset = useShootStore((s) => s.deleteSavedLookPreset)
 	const applyLookPresetToItems = useShootStore((s) => s.applyLookPresetToItems)
+	const sendItemToCompose = useShootStore((s) => s.sendItemToCompose)
 	const tetherConnected = useTetherStore((s) => s.cameraState.connected)
 	const tetherTransport = useTetherStore((s) => s.cameraState.device?.transport ?? null)
 	const isPhysicalTether = tetherConnected && tetherTransport !== 'virtual-demo'
@@ -123,21 +128,21 @@ export function ShootSessionPanel() {
 			<section className="space-y-2">
 				<div className="flex items-center justify-between">
 					<span className="text-ink-muted flex items-center gap-1.5 text-[10px] font-semibold tracking-wide uppercase">
-						<span>Capture Session</span>
+						<span>{tr('Capture Session')}</span>
 						{isPhysicalTether && folderName && (
 							<span
-								title="Camera tether automatically saves incoming RAW/JPEG shots here"
+								title={tr('Camera tether automatically saves incoming RAW/JPEG shots here')}
 								className="bg-accent-soft text-accent-ink rounded px-1 py-px text-[8.5px] font-semibold normal-case"
 							>
-								Auto-Linked
+								{tr('Auto-Linked')}
 							</span>
 						)}
 					</span>
 					{folderName && (
 						<button
 							type="button"
-							title="Rescan shoot folder"
-							aria-label="Rescan shoot folder"
+							title={tr('Rescan shoot folder')}
+							aria-label={tr('Rescan shoot folder')}
 							disabled={scanning}
 							onClick={() => void refreshFolder(false)}
 							className="hover:bg-hover text-ink-muted hover:text-ink rounded p-0.5 disabled:opacity-40"
@@ -153,21 +158,23 @@ export function ShootSessionPanel() {
 				<button
 					type="button"
 					title={
-						folderName ? `${folderName} — click to change folder` : 'Pick a Shoot Session folder'
+						folderName
+							? `${folderName} — click to change folder`
+							: tr('Pick a Shoot Session folder')
 					}
 					onClick={() => void handleOpenFolder()}
 					className="border-border-strong bg-surface hover:bg-hover flex h-7 w-full items-center justify-between gap-2 rounded border px-2.5 text-[11px] font-medium"
 				>
 					<span className="flex min-w-0 items-center gap-1.5">
 						<FolderOpen className="text-accent h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-						<span className="truncate">{folderName || 'Open Shoot Folder…'}</span>
+						<span className="truncate">{folderName || tr('Open Shoot Folder…')}</span>
 					</span>
 					{items.length > 0 ? (
 						<span className="font-mono-num text-ink-muted shrink-0 text-[10px]">
 							{items.length}
 						</span>
 					) : folderName ? (
-						<span className="text-ink-faint shrink-0 text-[9.5px]">Change</span>
+						<span className="text-ink-faint shrink-0 text-[9.5px]">{tr('Change')}</span>
 					) : null}
 				</button>
 
@@ -177,7 +184,7 @@ export function ShootSessionPanel() {
 							type="button"
 							aria-pressed={liveWatch}
 							disabled={!folderName}
-							title="Poll the open folder every 2s for photos written by external apps"
+							title={tr('Poll the open folder every 2s for photos written by external apps')}
 							onClick={() => setLiveWatch(!liveWatch)}
 							className={`flex h-6 flex-1 items-center justify-center gap-1 rounded border px-1.5 text-[10.5px] transition-colors disabled:opacity-45 ${
 								liveWatch
@@ -186,7 +193,7 @@ export function ShootSessionPanel() {
 							}`}
 						>
 							<Radio className={`h-3 w-3 ${liveWatch ? 'animate-pulse' : ''}`} aria-hidden="true" />
-							<span>Watch Folder</span>
+							<span>{tr('Watch Folder')}</span>
 						</button>
 						<label
 							htmlFor="shoot-auto-newest"
@@ -200,7 +207,7 @@ export function ShootSessionPanel() {
 								disabled={!folderName}
 								onChange={(e) => setAutoSelectNewest(e.target.checked)}
 							/>
-							<span>Auto-Newest</span>
+							<span>{tr('Auto-Newest')}</span>
 						</label>
 					</div>
 				)}
@@ -218,7 +225,7 @@ export function ShootSessionPanel() {
 						}`}
 					>
 						<span className="font-mono-num text-[11px]">{items.length}</span>
-						<span className="text-[9px]">All</span>
+						<span className="text-[9px]">{tr('All')}</span>
 					</button>
 					<button
 						type="button"
@@ -231,7 +238,7 @@ export function ShootSessionPanel() {
 						}`}
 					>
 						<span className="font-mono-num text-[11px]">{picksCount}</span>
-						<span className="text-[9px]">Picks (P)</span>
+						<span className="text-[9px]">{tr('Picks (P)')}</span>
 					</button>
 					<button
 						type="button"
@@ -252,12 +259,12 @@ export function ShootSessionPanel() {
 						onClick={() => setFilter({ flag: filter.flag === 'reject' ? 'all' : 'reject' })}
 						className={`flex flex-col items-center rounded border py-1 ${
 							filter.flag === 'reject'
-								? 'bg-accent-soft border-transparent text-accent font-semibold'
+								? 'bg-accent-soft text-accent border-transparent font-semibold'
 								: 'border-border-subtle bg-surface hover:bg-hover'
 						}`}
 					>
 						<span className="font-mono-num text-[11px]">{rejectedCount}</span>
-						<span className="text-[9px]">Rej (X)</span>
+						<span className="text-[9px]">{tr('Rej (X)')}</span>
 					</button>
 				</div>
 
@@ -272,10 +279,21 @@ export function ShootSessionPanel() {
 						{activeRawBadge && (
 							<span className="font-mono-num text-accent bg-accent-soft shrink-0 rounded px-1 py-0.5 text-[9px] font-semibold">
 								{activeRawBadge}
-								{activeShootItem?.hasPairedJpeg ? '+JPG' : ''}
+								{activeShootItem?.hasPairedJpeg ? tr('+JPG') : ''}
 							</span>
 						)}
 					</div>
+				)}
+
+				{items.length > 0 && (
+					<button
+						type="button"
+						onClick={() => void sendItemToCompose(activeItemId ?? selectedItemIds[0])}
+						className="ds-btn ds-btn-primary h-7 w-full justify-center gap-1.5 text-[11px]"
+					>
+						<ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+						<span>{t('shootSendToCompose')}</span>
+					</button>
 				)}
 			</section>
 
@@ -283,16 +301,17 @@ export function ShootSessionPanel() {
 			<section className="border-border-subtle space-y-2 border-t pt-2.5">
 				<div className="flex items-center justify-between">
 					<span className="text-ink-muted text-[10px] font-semibold tracking-wide uppercase">
-						Session Looks ({savedLooks.length})
+						{tr('Session Looks (')}
+						{savedLooks.length})
 					</span>
 					<button
 						type="button"
-						title="Save current layer grading as a reusable Session Look"
+						title={tr('Save current layer grading as a reusable Session Look')}
 						onClick={() => setAddingLook((v) => !v)}
 						className="border-border-subtle bg-surface hover:bg-hover flex h-5 items-center gap-1 rounded border px-1.5 text-[10px]"
 					>
 						<BookmarkPlus className="h-2.5 w-2.5" aria-hidden="true" />
-						<span>Save Look</span>
+						<span>{tr('Save Look')}</span>
 					</button>
 				</div>
 
@@ -303,17 +322,20 @@ export function ShootSessionPanel() {
 						className="border-border-subtle bg-surface hover:bg-hover flex h-6 flex-1 items-center justify-center gap-1 rounded border text-[10.5px]"
 					>
 						<Copy className="h-3 w-3" aria-hidden="true" />
-						<span>Copy Grade</span>
+						<span>{tr('Copy Grade')}</span>
 					</button>
 					<button
 						type="button"
 						disabled={!copiedLook || syncTargetIds.length === 0}
-						title="Sync copied grade to selected shots (or all Picks)"
+						title={tr('Sync copied grade to selected shots (or all Picks)')}
 						onClick={() => void applyCopiedLookToItems(syncTargetIds)}
 						className="ds-btn ds-btn-secondary h-6 flex-1 px-1.5 text-[10.5px] disabled:opacity-45"
 					>
 						<Check className="h-3 w-3" aria-hidden="true" />
-						<span>Sync ({syncTargetIds.length})</span>
+						<span>
+							{tr('Sync (')}
+							{syncTargetIds.length})
+						</span>
 					</button>
 				</div>
 
@@ -323,7 +345,7 @@ export function ShootSessionPanel() {
 							type="text"
 							value={lookName}
 							onChange={(e) => setLookName(e.target.value)}
-							placeholder="Look name…"
+							placeholder={tr('Look name…')}
 							className="bg-panel border-border-subtle h-6 min-w-0 flex-1 rounded border px-1.5 text-[10.5px]"
 						/>
 						<button
@@ -335,7 +357,7 @@ export function ShootSessionPanel() {
 							}}
 							className="ds-btn ds-btn-primary h-6 shrink-0 px-2 text-[10px]"
 						>
-							Save
+							{tr('Save')}
 						</button>
 					</div>
 				)}

@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight, Eye, EyeOff, Folder, Lock, Unlock } from 'lu
 import { useState } from 'react'
 import type { StudioDocument } from '../../../lib/types'
 import { StudioSlider } from '../StudioSlider'
+import { useTr } from '../../../lib/i18n'
 
 type LayerGroup = NonNullable<StudioDocument['groups']>[number]
 
@@ -36,6 +37,7 @@ export function LayerGroupHeader({
 	onUngroup,
 	ungroupLabel
 }: LayerGroupHeaderProps) {
+	const tr = useTr()
 	const [renaming, setRenaming] = useState(false)
 	const [draft, setDraft] = useState(group.name)
 
@@ -67,7 +69,7 @@ export function LayerGroupHeader({
 						e.stopPropagation()
 						onToggleCollapsed()
 					}}
-					aria-label={group.collapsed ? 'Expand folder' : 'Collapse folder'}
+					aria-label={group.collapsed ? tr('Expand folder') : tr('Collapse folder')}
 					className="hover:bg-hover rounded p-0.5"
 				>
 					{group.collapsed ? (
@@ -100,7 +102,7 @@ export function LayerGroupHeader({
 							setDraft(group.name)
 							setRenaming(true)
 						}}
-						title="Click to select group · Double-click to rename · Drop layer to move in"
+						title={tr('Click to select group · Double-click to rename · Drop layer to move in')}
 						className="min-w-0 flex-1 cursor-pointer truncate font-semibold"
 					>
 						{group.name}
@@ -111,8 +113,8 @@ export function LayerGroupHeader({
 				</span>
 				<button
 					type="button"
-					title="Toggle group visibility"
-					aria-label="Toggle group visibility"
+					title={tr('Toggle group visibility')}
+					aria-label={tr('Toggle group visibility')}
 					onClick={(e) => {
 						e.stopPropagation()
 						onToggleVisible()
@@ -127,8 +129,8 @@ export function LayerGroupHeader({
 				</button>
 				<button
 					type="button"
-					title="Toggle group lock"
-					aria-label="Toggle group lock"
+					title={tr('Toggle group lock')}
+					aria-label={tr('Toggle group lock')}
 					onClick={(e) => {
 						e.stopPropagation()
 						onToggleLocked()

@@ -135,6 +135,7 @@ interface SerializedProjectV1 {
 	schemaRevision?: string
 	width: number
 	height: number
+	dpi?: number
 	aspectRatio: StudioDocument['aspectRatio']
 	backgroundColor: StudioDocument['backgroundColor']
 	selectedLayerId: string | null
@@ -155,6 +156,13 @@ interface SerializedProjectV1 {
 	vectorSymbols?: StudioDocument['vectorSymbols']
 	artboards?: StudioDocument['artboards']
 	activeArtboardId?: StudioDocument['activeArtboardId']
+	printSettings?: StudioDocument['printSettings']
+	masterPages?: StudioDocument['masterPages']
+	stories?: StudioDocument['stories']
+	paragraphStyles?: StudioDocument['paragraphStyles']
+	characterStyles?: StudioDocument['characterStyles']
+	dataMerge?: StudioDocument['dataMerge']
+	paperSubstrate?: StudioDocument['paperSubstrate']
 	perspectiveGrid?: StudioDocument['perspectiveGrid']
 	conversation: StudioDocument['conversation']
 	timeline?: ProceduralTimelineState
@@ -452,6 +460,19 @@ export async function saveProjectContainer(
 				)) as DocumentSnapshot[])
 			: undefined
 
+	const serializedMasterPages =
+		doc.masterPages && doc.masterPages.length > 0
+			? ((await extractDataUrlsDeep(doc.masterPages, (dataUrl) =>
+					addContentAsset('assets', dataUrl)
+				)) as NonNullable<StudioDocument['masterPages']>)
+			: undefined
+
+	const serializedDataMerge = doc.dataMerge
+		? ((await extractDataUrlsDeep(doc.dataMerge, (dataUrl) =>
+				addContentAsset('assets', dataUrl)
+			)) as NonNullable<StudioDocument['dataMerge']>)
+		: undefined
+
 	const projectObj: SerializedProjectV1 = {
 		id: doc.id,
 		name: doc.name,
@@ -459,6 +480,7 @@ export async function saveProjectContainer(
 		schemaRevision: IMAGELAB_SCHEMA_REVISION,
 		width: doc.width,
 		height: doc.height,
+		...(typeof doc.dpi === 'number' ? { dpi: doc.dpi } : {}),
 		aspectRatio: doc.aspectRatio,
 		backgroundColor: doc.backgroundColor,
 		selectedLayerId: doc.selectedLayerId,
@@ -483,6 +505,17 @@ export async function saveProjectContainer(
 			: {}),
 		...(doc.artboards && doc.artboards.length > 0 ? { artboards: doc.artboards } : {}),
 		...(doc.activeArtboardId ? { activeArtboardId: doc.activeArtboardId } : {}),
+		...(doc.printSettings ? { printSettings: doc.printSettings } : {}),
+		...(serializedMasterPages ? { masterPages: serializedMasterPages } : {}),
+		...(doc.stories && doc.stories.length > 0 ? { stories: doc.stories } : {}),
+		...(doc.paragraphStyles && doc.paragraphStyles.length > 0
+			? { paragraphStyles: doc.paragraphStyles }
+			: {}),
+		...(doc.characterStyles && doc.characterStyles.length > 0
+			? { characterStyles: doc.characterStyles }
+			: {}),
+		...(serializedDataMerge ? { dataMerge: serializedDataMerge } : {}),
+		...(doc.paperSubstrate ? { paperSubstrate: doc.paperSubstrate } : {}),
 		...(doc.perspectiveGrid ? { perspectiveGrid: doc.perspectiveGrid } : {}),
 		conversation: doc.conversation,
 		...(serializedTimeline ? { timeline: serializedTimeline } : {}),
@@ -650,6 +683,16 @@ export async function loadProjectContainer(zipBytes: Uint8Array): Promise<Studio
 	const hydratedSnapshots = project.snapshots
 		? (hydrateDataUrlsDeep(project.snapshots, readRefDataUrl) as DocumentSnapshot[])
 		: undefined
+	const hydratedMasterPages = project.masterPages
+		? (hydrateDataUrlsDeep(project.masterPages, readRefDataUrl) as NonNullable<
+				StudioDocument['masterPages']
+			>)
+		: undefined
+	const hydratedDataMerge = project.dataMerge
+		? (hydrateDataUrlsDeep(project.dataMerge, readRefDataUrl) as NonNullable<
+				StudioDocument['dataMerge']
+			>)
+		: undefined
 
 	const containerExtras: Record<string, Uint8Array> = {}
 	for (const [path, bytes] of Object.entries(entries)) {
@@ -661,10 +704,22 @@ export async function loadProjectContainer(zipBytes: Uint8Array): Promise<Studio
 	const snapshot = {
 		width: project.width,
 		height: project.height,
+		...(typeof project.dpi === 'number' ? { dpi: project.dpi } : {}),
 		aspectRatio: project.aspectRatio,
 		backgroundColor: project.backgroundColor,
 		layers: structuredClone(layers),
 		...(hydratedSmartSources ? { smartSources: structuredClone(hydratedSmartSources) } : {}),
+		...(project.artboards ? { artboards: structuredClone(project.artboards) } : {}),
+		...(project.printSettings ? { printSettings: structuredClone(project.printSettings) } : {}),
+		...(hydratedMasterPages ? { masterPages: structuredClone(hydratedMasterPages) } : {}),
+		...(project.stories ? { stories: structuredClone(project.stories) } : {}),
+		...(project.paragraphStyles
+			? { paragraphStyles: structuredClone(project.paragraphStyles) }
+			: {}),
+		...(project.characterStyles
+			? { characterStyles: structuredClone(project.characterStyles) }
+			: {}),
+		...(hydratedDataMerge ? { dataMerge: structuredClone(hydratedDataMerge) } : {}),
 		selectedLayerId: project.selectedLayerId,
 		relight: structuredClone(project.relight),
 		depthFx: structuredClone(project.depthFx),
@@ -679,6 +734,7 @@ export async function loadProjectContainer(zipBytes: Uint8Array): Promise<Studio
 		schemaRevision: project.schemaRevision ?? IMAGELAB_SCHEMA_REVISION,
 		width: project.width,
 		height: project.height,
+		...(typeof project.dpi === 'number' ? { dpi: project.dpi } : {}),
 		aspectRatio: project.aspectRatio,
 		backgroundColor: project.backgroundColor,
 		layers,
@@ -699,6 +755,13 @@ export async function loadProjectContainer(zipBytes: Uint8Array): Promise<Studio
 		...(project.vectorSymbols ? { vectorSymbols: project.vectorSymbols } : {}),
 		...(project.artboards ? { artboards: project.artboards } : {}),
 		...(project.activeArtboardId ? { activeArtboardId: project.activeArtboardId } : {}),
+		...(project.printSettings ? { printSettings: project.printSettings } : {}),
+		...(hydratedMasterPages ? { masterPages: hydratedMasterPages } : {}),
+		...(project.stories ? { stories: project.stories } : {}),
+		...(project.paragraphStyles ? { paragraphStyles: project.paragraphStyles } : {}),
+		...(project.characterStyles ? { characterStyles: project.characterStyles } : {}),
+		...(hydratedDataMerge ? { dataMerge: hydratedDataMerge } : {}),
+		...(project.paperSubstrate ? { paperSubstrate: project.paperSubstrate } : {}),
 		...(project.perspectiveGrid ? { perspectiveGrid: project.perspectiveGrid } : {}),
 		conversation: project.conversation ?? [],
 		...(hydratedTimeline ? { timeline: hydratedTimeline } : {}),

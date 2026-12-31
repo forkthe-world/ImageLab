@@ -27,6 +27,7 @@ import {
 } from '../../lib/vector'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
 import { StudioSlider } from './StudioSlider'
+import { useTr } from '../../lib/i18n'
 
 const TARGET_LABEL: Record<LayerConvertTarget, string> = {
 	vector: 'Vectorize',
@@ -178,6 +179,7 @@ function loadImg(src: string): Promise<HTMLImageElement> {
 }
 
 export function ConvertLayerDialog() {
+	const tr = useTr()
 	const dialogRef = useRef<HTMLDialogElement>(null)
 	const previewCanvasRef = useRef<HTMLCanvasElement>(null)
 	const sourceImgRef = useRef<HTMLCanvasElement | null>(null)
@@ -746,8 +748,8 @@ export function ConvertLayerDialog() {
 						<div className="flex items-center gap-2">
 							<h2 id="convert-layer-title" className="text-[12.5px] font-semibold">
 								{target === 'vector' && !isDirectVectorSource
-									? 'Image Trace · Vectorize'
-									: 'Convert Layer'}
+									? tr('Image Trace · Vectorize')
+									: tr('Convert Layer')}
 							</h2>
 							<span className="bg-well border-border-subtle text-ink-muted rounded border px-1.5 py-0.5 font-mono text-[9.5px] uppercase">
 								{typeInfo.shortBadge}
@@ -758,7 +760,7 @@ export function ConvertLayerDialog() {
 						</div>
 						<button
 							type="button"
-							aria-label="Close"
+							aria-label={tr('Close')}
 							onClick={closeConvertLayerDialog}
 							className="text-ink-muted hover:text-ink hover:bg-hover rounded p-1"
 						>
@@ -771,7 +773,7 @@ export function ConvertLayerDialog() {
 						{/* Left Column: Interactive View Mode Bar + HiDPI Preview Canvas + Telemetry */}
 						<div className="flex min-h-0 flex-col gap-2">
 							<div className="flex flex-wrap items-center justify-between gap-1.5">
-								<div className="ds-segmented" role="group" aria-label="Preview view mode">
+								<div className="ds-segmented" role="group" aria-label={tr('Preview view mode')}>
 									{(target === 'vector'
 										? ([
 												['result', 'Result'],
@@ -798,7 +800,7 @@ export function ConvertLayerDialog() {
 									))}
 								</div>
 
-								<div className="ds-segmented" role="group" aria-label="Preview zoom">
+								<div className="ds-segmented" role="group" aria-label={tr('Preview zoom')}>
 									{(['fit', 1, 2, 4] as const).map((zm) => (
 										<button
 											key={String(zm)}
@@ -810,7 +812,7 @@ export function ConvertLayerDialog() {
 											}}
 											className="ds-segmented-btn font-mono-num h-6 px-1.5 text-[10px]"
 										>
-											{zm === 'fit' ? 'Fit' : `${zm * 100}%`}
+											{zm === 'fit' ? tr('Fit') : `${zm * 100}%`}
 										</button>
 									))}
 								</div>
@@ -832,14 +834,14 @@ export function ConvertLayerDialog() {
 
 								{!preview && !busy && isAiVectorize && (
 									<div className="bg-panel/90 border-border-subtle pointer-events-none absolute rounded border px-3 py-1.5 text-[11px]">
-										Click Run AI Preview
+										{tr('Click Run AI Preview')}
 									</div>
 								)}
 
 								{busy && (
 									<div className="bg-panel/90 border-border-subtle absolute right-2 bottom-2 flex items-center gap-1.5 rounded border px-2 py-1 text-[10.5px]">
 										<Loader2 className="text-accent h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-										<span>Tracing…</span>
+										<span>{tr('Tracing…')}</span>
 									</div>
 								)}
 							</div>
@@ -851,13 +853,13 @@ export function ConvertLayerDialog() {
 								) : vectorStats ? (
 									<div className="font-mono-num text-ink-muted flex items-center gap-3">
 										<span>
-											Paths <strong className="text-ink">{vectorStats.paths}</strong>
+											{tr('Paths')} <strong className="text-ink">{vectorStats.paths}</strong>
 										</span>
 										<span>
-											Anchors <strong className="text-ink">{vectorStats.anchors}</strong>
+											{tr('Anchors')} <strong className="text-ink">{vectorStats.anchors}</strong>
 										</span>
 										<span>
-											Colors <strong className="text-ink">{vectorStats.colors}</strong>
+											{tr('Colors')} <strong className="text-ink">{vectorStats.colors}</strong>
 										</span>
 									</div>
 								) : (
@@ -866,7 +868,7 @@ export function ConvertLayerDialog() {
 									</span>
 								)}
 								<span className="text-ink-faint font-mono-num shrink-0 text-[10px]">
-									{isAiVectorize ? 'NB3 API' : '$0 Local'}
+									{isAiVectorize ? tr('NB3 API') : tr('$0 Local')}
 								</span>
 							</div>
 						</div>
@@ -874,7 +876,11 @@ export function ConvertLayerDialog() {
 						{/* Right Column: Target Tabs + Illustrator Presets + Method & Params */}
 						<div className="flex flex-col gap-2.5 text-[11px]">
 							{/* Target Type Tabs */}
-							<div className="ds-segmented w-full" role="tablist" aria-label="Target layer type">
+							<div
+								className="ds-segmented w-full"
+								role="tablist"
+								aria-label={tr('Target layer type')}
+							>
 								{validTargets.map((tgt) => (
 									<button
 										key={tgt}
@@ -906,7 +912,7 @@ export function ConvertLayerDialog() {
 											{/* 1-Click Illustrator Trace Presets */}
 											<div className="space-y-1">
 												<span className="text-ink-faint block text-[9.5px] font-semibold tracking-wide uppercase">
-													Presets
+													{tr('Presets')}
 												</span>
 												<div className="grid grid-cols-4 gap-1">
 													{VECTOR_TRACE_PRESETS.map((p) => (
@@ -917,7 +923,7 @@ export function ConvertLayerDialog() {
 															onClick={() => applyPreset(p)}
 															className={`flex h-6 items-center justify-center gap-1 rounded border px-1 text-[10px] ${
 																activePresetId === p.id
-																	? 'bg-accent-soft border-transparent text-accent font-medium'
+																	? 'bg-accent-soft text-accent border-transparent font-medium'
 																	: 'border-border-subtle bg-surface hover:bg-hover text-ink-muted'
 															}`}
 														>
@@ -932,11 +938,11 @@ export function ConvertLayerDialog() {
 
 											{/* Color / Detection Mode */}
 											<div className="flex items-center justify-between gap-2">
-												<span className="text-ink-muted shrink-0">Mode</span>
+												<span className="text-ink-muted shrink-0">{tr('Mode')}</span>
 												<div
 													className="ds-segmented flex-1"
 													role="group"
-													aria-label="Trace color mode"
+													aria-label={tr('Trace color mode')}
 												>
 													{(
 														[
@@ -1080,7 +1086,7 @@ export function ConvertLayerDialog() {
 													}}
 													className="accent-accent"
 												/>
-												<span>Fills</span>
+												<span>{tr('Fills')}</span>
 											</label>
 											<label
 												htmlFor="convert-vec-strokes"
@@ -1098,12 +1104,12 @@ export function ConvertLayerDialog() {
 													}}
 													className="accent-accent"
 												/>
-												<span>Strokes</span>
+												<span>{tr('Strokes')}</span>
 											</label>
 											{!isDirectVectorSource && (
 												<label
 													htmlFor="convert-vec-ignore-white"
-													title="Skip near-white background pixels"
+													title={tr('Skip near-white background pixels')}
 													className="flex cursor-pointer items-center gap-1.5"
 												>
 													<input
@@ -1117,7 +1123,7 @@ export function ConvertLayerDialog() {
 														}}
 														className="accent-accent"
 													/>
-													<span>Ignore White</span>
+													<span>{tr('Ignore White')}</span>
 												</label>
 											)}
 											{!isDirectVectorSource && traceColorMode === 'bw' && (
@@ -1133,7 +1139,7 @@ export function ConvertLayerDialog() {
 														onChange={(e) => setInvertThreshold(e.target.checked)}
 														className="accent-accent"
 													/>
-													<span>Invert</span>
+													<span>{tr('Invert')}</span>
 												</label>
 											)}
 										</div>
@@ -1148,7 +1154,7 @@ export function ConvertLayerDialog() {
 										>
 											<Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
 											<span>
-												{hasApiKey ? 'Run AI Vectorize Preview' : 'Set API Key in Settings'}
+												{hasApiKey ? tr('Run AI Vectorize Preview') : tr('Set API Key in Settings')}
 											</span>
 										</button>
 									)}
@@ -1159,7 +1165,7 @@ export function ConvertLayerDialog() {
 							{target === 'raster' && (
 								<div className="space-y-2.5">
 									<div className="flex items-center justify-between gap-2">
-										<span className="text-ink-muted">Resolution Scale</span>
+										<span className="text-ink-muted">{tr('Resolution Scale')}</span>
 										<div className="ds-segmented">
 											{([1, 2, 4] as const).map((sc) => (
 												<button
@@ -1178,7 +1184,7 @@ export function ConvertLayerDialog() {
 										htmlFor="convert-raster-bake-adj"
 										className="flex cursor-pointer items-center justify-between"
 									>
-										<span className="text-ink-muted">Bake Exposure / Contrast / Sat</span>
+										<span className="text-ink-muted">{tr('Bake Exposure / Contrast / Sat')}</span>
 										<input
 											id="convert-raster-bake-adj"
 											name="convertRasterBakeAdj"
@@ -1209,7 +1215,7 @@ export function ConvertLayerDialog() {
 									/>
 									<div className="flex items-center justify-between gap-2">
 										<label htmlFor="convert-pixel-palette" className="text-ink-muted">
-											Palette
+											{tr('Palette')}
 										</label>
 										<select
 											id="convert-pixel-palette"
@@ -1218,7 +1224,7 @@ export function ConvertLayerDialog() {
 											onChange={(e) => setPaletteId(e.target.value as PixelQuantizePaletteId)}
 											className="bg-well border-border-subtle h-6 rounded border px-1.5 text-[10.5px]"
 										>
-											<option value="adaptive">Adaptive (K-Means)</option>
+											<option value="adaptive">{tr('Adaptive (K-Means)')}</option>
 											{Object.entries(PIXEL_QUANTIZE_PALETTES).map(([id, p]) => (
 												<option key={id} value={id}>
 													{p.label}
@@ -1241,7 +1247,7 @@ export function ConvertLayerDialog() {
 										/>
 									)}
 									<div className="flex items-center justify-between gap-2">
-										<span className="text-ink-muted">Dither</span>
+										<span className="text-ink-muted">{tr('Dither')}</span>
 										<div className="ds-segmented">
 											{(
 												[
@@ -1287,15 +1293,19 @@ export function ConvertLayerDialog() {
 
 							{/* Output Mode: Replace | Keep Original | Smart Container */}
 							<div className="border-border-subtle mt-auto flex items-center justify-between gap-2 border-t pt-2.5">
-								<span className="text-ink-muted">Output</span>
-								<div className="ds-segmented" role="group" aria-label="Conversion output mode">
+								<span className="text-ink-muted">{tr('Output')}</span>
+								<div
+									className="ds-segmented"
+									role="group"
+									aria-label={tr('Conversion output mode')}
+								>
 									<button
 										type="button"
 										aria-pressed={outputMode === 'replace'}
 										onClick={() => setOutputMode('replace')}
 										className="ds-segmented-btn px-2 text-[10.5px]"
 									>
-										Replace
+										{tr('Replace')}
 									</button>
 									<button
 										type="button"
@@ -1303,16 +1313,16 @@ export function ConvertLayerDialog() {
 										onClick={() => setOutputMode('duplicate')}
 										className="ds-segmented-btn px-2 text-[10.5px]"
 									>
-										Duplicate
+										{tr('Duplicate')}
 									</button>
 									<button
 										type="button"
 										aria-pressed={outputMode === 'smart'}
-										title="Keep original layer inside a reusable Smart Container"
+										title={tr('Keep original layer inside a reusable Smart Container')}
 										onClick={() => setOutputMode('smart')}
 										className="ds-segmented-btn px-2 text-[10.5px]"
 									>
-										Smart
+										{tr('Smart')}
 									</button>
 								</div>
 							</div>
@@ -1326,7 +1336,7 @@ export function ConvertLayerDialog() {
 							onClick={closeConvertLayerDialog}
 							className="border-border-subtle hover:bg-hover h-7 rounded border px-3 text-[11px]"
 						>
-							Cancel
+							{tr('Cancel')}
 						</button>
 						<button
 							type="button"
@@ -1335,10 +1345,10 @@ export function ConvertLayerDialog() {
 							className="ds-btn-primary h-7 rounded px-3.5 text-[11px] font-medium disabled:opacity-45"
 						>
 							{busy
-								? 'Tracing…'
+								? tr('Tracing…')
 								: target === 'vector' && !isDirectVectorSource
-									? 'Expand to Vector'
-									: 'Apply Conversion'}
+									? tr('Expand to Vector')
+									: tr('Apply Conversion')}
 						</button>
 					</div>
 				</>

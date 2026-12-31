@@ -480,7 +480,6 @@ export function isPureVisibilityOrToggleTransition(
 		from.backgroundColor !== to.backgroundColor ||
 		from.domainProfile !== to.domainProfile ||
 		from.pixelArtMode !== to.pixelArtMode ||
-		!deepEq(from.groups, to.groups) ||
 		!deepEq(from.postFx, to.postFx) ||
 		!deepEq(from.styleBible, to.styleBible) ||
 		!deepEq(from.depthFx, to.depthFx)
@@ -495,6 +494,19 @@ export function isPureVisibilityOrToggleTransition(
 	}
 
 	let anyToggleChange = false
+	if (!deepEq(from.groups, to.groups)) {
+		const prevG = from.groups ?? []
+		const nextG = to.groups ?? []
+		if (prevG.length !== nextG.length) return false
+		const normGroup = (g: NonNullable<DocumentContentSnapshot['groups']>[number]) => ({
+			...g,
+			visible: true,
+			locked: false
+		})
+		if (!deepEq(prevG.map(normGroup), nextG.map(normGroup))) return false
+		anyToggleChange = true
+	}
+
 	if (!deepEq(from.relight, to.relight)) {
 		const normRelight = (r: DocumentContentSnapshot['relight']) => ({
 			...r,
@@ -621,6 +633,20 @@ export function syncVisibilityToggleIntoTimeline(
 				}
 				return updated as unknown as Layer
 			})
+		}
+	}
+
+	if (!deepEq(from.groups, to.groups) && to.groups) {
+		let syncedGroups = false
+		for (let fi = rb - 1; fi >= 0; fi--) {
+			const origFeat = features[fi]!
+			if (origFeat.suppressed || !origFeat.payload.groups) continue
+			cloneFeatureAt(fi).payload.groups = cloneSmall(to.groups)
+			syncedGroups = true
+			break
+		}
+		if (!syncedGroups) {
+			ensureBaseMutable().groups = cloneSmall(to.groups)
 		}
 	}
 

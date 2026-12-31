@@ -5,7 +5,7 @@
 
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { useT } from '../../lib/i18n'
+import { useT, useTr } from '../../lib/i18n'
 import {
 	computeHistogramBins,
 	computeParadeBins,
@@ -40,6 +40,7 @@ export function ScopesPanel({
 	compositorRef?: RefObject<ImageLabCompositor | null>
 	docked?: boolean
 }) {
+	const tr = useTr()
 	const t = useT()
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const setScopesOpen = useStudioStore((s) => s.setScopesOpen)
@@ -104,7 +105,10 @@ export function ScopesPanel({
 			} else if (mode === 'parade') {
 				// Infer actual sampled square/aspect dimensions from RGBA byte length
 				const totalPx = rgba.length / 4
-				const sW = Math.max(1, Math.round(Math.sqrt(totalPx * (activeDoc.width / Math.max(1, activeDoc.height)))))
+				const sW = Math.max(
+					1,
+					Math.round(Math.sqrt(totalPx * (activeDoc.width / Math.max(1, activeDoc.height))))
+				)
 				const sH = Math.max(1, Math.round(totalPx / sW))
 				const parade = computeParadeBins(rgba, sW, sH, 56, 48)
 				const gap = 4
@@ -193,7 +197,12 @@ export function ScopesPanel({
 						const v = vec.density[py * s + px]!
 						if (v <= 0.02) continue
 						ctx.fillStyle = `rgba(229, 142, 69, ${Math.min(0.95, 0.22 + v * 0.78).toFixed(2)})`
-						ctx.fillRect(cx - rad + px * scale, cy - rad + py * scale, Math.max(1.2, scale), Math.max(1.2, scale))
+						ctx.fillRect(
+							cx - rad + px * scale,
+							cy - rad + py * scale,
+							Math.max(1.2, scale),
+							Math.max(1.2, scale)
+						)
 					}
 				}
 			}
@@ -206,7 +215,7 @@ export function ScopesPanel({
 
 	const body = (
 		<>
-			<div role="tablist" aria-label="Scope mode" className="ds-segmented mb-1.5 flex w-full">
+			<div role="tablist" aria-label={tr('Scope mode')} className="ds-segmented mb-1.5 flex w-full">
 				{(
 					[
 						['histogram', 'Histogram'],

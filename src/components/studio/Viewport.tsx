@@ -4,12 +4,21 @@
 // live 8-handle resize & rotate, snap guides, dynamic cursors, color loupe, 3D light Z-height,
 // live mask brush, inline text editing, and canvas context menu.
 
-import { Loader2, Maximize2, Minus, Plus, X } from 'lucide-react'
+import { Check, Loader2, Maximize2, Minus, Plus, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { computeArtboardsUnionBounds } from '../../lib/artboards'
-import { flushViewportGpuBrushFrame } from '../../lib/brush/viewportBrushSession'
+import { computeArtboardsUnionBounds, getEffectiveArtboards } from '../../lib/artboards'
+import {
+	subscribeContentBoundsUpdated,
+	updateCachedContentBoundsFromCanvas
+} from '../../lib/contentBounds'
+import { storyToPlainText, type RulerUnit } from '../../lib/editorial'
+import {
+	dryActiveWetPaperNow,
+	flushViewportGpuBrushFrame,
+	registerViewportWetPaperHandlers
+} from '../../lib/brush/viewportBrushSession'
 import { getHistoryStateAt } from '../../lib/historyDelta'
-import { useT } from '../../lib/i18n'
+import { useT, useTr } from '../../lib/i18n'
 import { makeId } from '../../lib/id'
 import { normalizeSelectedIds } from '../../lib/layerSelection'
 import { formatUsd } from '../../lib/pricing'
@@ -31,6 +40,7 @@ import {
 } from '../../lib/vectorPath'
 import { ImageLabCompositor, type InspectPixelSample } from '../../lib/webgl/compositor'
 import { StrokePaintEngine } from '../../lib/webgl/maskCanvas'
+import { useSpriteWorldStore } from '../../store/spriteWorldStore'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
 import { drawViewportOverlay } from './viewport/drawViewportOverlay'
 import { FloatingOpCard } from './viewport/FloatingOpCard'
@@ -41,6 +51,7 @@ import { VectorIsolationBar } from './viewport/VectorIsolationBar'
 import { SelectionFloatingPill } from './viewport/SelectionFloatingPill'
 import { hasToolQuickParams, ToolQuickPopover } from './viewport/ToolQuickPopover'
 import { ViewportContextMenu } from './viewport/ViewportContextMenu'
+import { commitRetouchMaskStrokes } from './viewport/retouchInpaintRunner'
 import { computeViewportCursorStyle } from './viewport/viewportCursor'
 import type { ViewportPointerContext } from './viewport/viewportPointerContext'
 import { handleViewportPointerDown } from './viewport/viewportPointerDown'
@@ -59,6 +70,8 @@ import {
 	computeWheelZoomFactor,
 	createInitialViewportDraft,
 	getWorkspaceBgHex,
+	normalizeWheelDelta,
+	RULER_PX,
 	type ViewportDraft,
 	type ViewportDragState
 } from './viewport/viewportGeometry'
@@ -79,6 +92,7 @@ export function Viewport({
 	onFocusPane,
 	onZoomChange
 }: ViewportProps = {}) {
+	const tr = useTr()
 	const t = useT()
 	const containerRef = useRef<HTMLDivElement>(null)
 	const glCanvasRef = useRef<HTMLCanvasElement>(null)
@@ -183,8 +197,20 @@ export function Viewport({
 	const rulersVisible = useStudioStore((s) => s.rulersVisible)
 	const extrasVisible = useStudioStore((s) => s.extrasVisible)
 	const guidesVisible = useStudioStore((s) => s.guidesVisible)
+	const floatingSelectionPillVisible = useStudioStore((s) => s.floatingSelectionPillVisible)
+	const viewportDisplayQuality = useStudioStore((s) => s.viewportDisplayQuality)
 	const outlineView = useStudioStore((s) => s.outlineView)
 	const pixelPreview = useStudioStore((s) => s.pixelPreview)
+	const printPreviewMode = useStudioStore((s) => s.printPreviewMode)
+	const editingMasterPageId = useStudioStore((s) => s.editingMasterPageId)
+	const exitMasterPageEdit = useStudioStore((s) => s.exitMasterPageEdit)
+	const editingStoryState = useStudioStore((s) => s.editingStoryState)
+	const threadingStoryState = useStudioStore((s) => s.threadingStoryState)
+	const editingPictureFrameLayerId = useStudioStore((s) => s.editingPictureFrameLayerId)
+	const setEditingStoryState = useStudioStore((s) => s.setEditingStoryState)
+	const setThreadingStoryState = useStudioStore((s) => s.setThreadingStoryState)
+	const setEditingPictureFrameLayerId = useStudioStore((s) => s.setEditingPictureFrameLayerId)
+	const updateStoryPlainText = useStudioStore((s) => s.updateStoryPlainText)
 	const vectorIsolation = useStudioStore((s) => s.vectorIsolation)
 	const selectedVectorTargets = useStudioStore((s) => s.selectedVectorTargets)
 	const showClippingZebras = useStudioStore((s) => s.showClippingZebras)
@@ -194,11 +220,21 @@ export function Viewport({
 	const setPickingWhiteBalance = useStudioStore((s) => s.setPickingWhiteBalance)
 	const healMode = useStudioStore((s) => s.healMode)
 	const cloneSourcePt = useStudioStore((s) => s.cloneSourcePt)
+	const cloneLockedOffset = useStudioStore((s) => s.cloneLockedOffset)
+	const cloneTransform = useStudioStore((s) => s.cloneTransform)
+	const retouchSampleMode = useStudioStore((s) => s.retouchSampleMode)
+	const visualizeSpots = useStudioStore((s) => s.visualizeSpots)
+	const retouchPinsMode = useStudioStore((s) => s.retouchPinsMode)
+	const selectedRetouchPinId = useStudioStore((s) => s.selectedRetouchPinId)
 	const fitRequestSeq = useStudioStore((s) => s.fitRequestSeq)
+	const focusSpreadSeq = useStudioStore((s) => s.focusSpreadSeq)
 	const activeOpCard = useStudioStore((s) => s.activeOpCard)
 	const busyJob = useStudioStore((s) => s.busyJob)
 	const compositorBackend = useStudioStore((s) => s.compositorBackend)
 	const settings = useStudioStore((s) => s.settings)
+	const spriteEditSession = useSpriteWorldStore((s) => s.spriteEditSession)
+	const commitSpriteEditSession = useSpriteWorldStore((s) => s.commitSpriteEditSession)
+	const discardSpriteEditSession = useSpriteWorldStore((s) => s.discardSpriteEditSession)
 
 	const setZoom = useStudioStore((s) => s.setZoom)
 	const setCompositorBackend = useStudioStore((s) => s.setCompositorBackend)
@@ -250,6 +286,7 @@ export function Viewport({
 		fontFamily: string
 	} | null>(null)
 	const inlineTextRef = useRef<HTMLTextAreaElement>(null)
+	const storyImeRef = useRef<HTMLTextAreaElement>(null)
 	useEffect(() => {
 		if (!inlineEdit?.layerId) return
 		const el = inlineTextRef.current
@@ -343,6 +380,7 @@ export function Viewport({
 			workspaceBgHex: getWorkspaceBgHex(st.settings.colorScheme),
 			wrapMode: st.canvasWrapMode,
 			showZebras: st.showClippingZebras,
+			visualizeSpots: st.visualizeSpots,
 			rawCompareAsShot: st.rawCompareAsShot,
 			blendPreview: st.blendPreview,
 			pixelArtMode: Boolean(
@@ -350,7 +388,10 @@ export function Viewport({
 				(st.workspaceMode === 'generate' && st.generateStageMode === 'pixel')
 			),
 			outlineView: st.outlineView,
-			pixelPreview: st.pixelPreview
+			pixelPreview: st.pixelPreview,
+			printPreviewMode: st.printPreviewMode,
+			editingMasterPageId: st.editingMasterPageId,
+			displayQuality: st.viewportDisplayQuality
 		})
 	}
 
@@ -665,8 +706,14 @@ export function Viewport({
 		rulersVisible,
 		extrasVisible,
 		guidesVisible,
+		viewportDisplayQuality,
 		outlineView,
 		pixelPreview,
+		printPreviewMode,
+		editingMasterPageId,
+		editingStoryState,
+		threadingStoryState,
+		editingPictureFrameLayerId,
 		vectorIsolation,
 		selectedVectorTargets,
 		showClippingZebras,
@@ -678,6 +725,12 @@ export function Viewport({
 		segPickAction,
 		healMode,
 		cloneSourcePt,
+		cloneLockedOffset,
+		cloneTransform,
+		retouchSampleMode,
+		visualizeSpots,
+		retouchPinsMode,
+		selectedRetouchPinId,
 		channelOverride,
 		settings.colorScheme
 	])
@@ -812,6 +865,47 @@ export function Viewport({
 			const tag = (document.activeElement as HTMLElement | null)?.tagName
 			if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
 
+			// Multi-stroke Remove Brush / Patch Tool Enter & Escape keyboard commit/cancel
+			if (draftRef.current.retouchMaskStrokes.length > 0) {
+				if (e.key === 'Escape') {
+					e.preventDefault()
+					e.stopPropagation()
+					draftRef.current.retouchMaskStrokes = []
+					drawOverlay()
+					return
+				}
+				if (e.key === 'Enter') {
+					e.preventDefault()
+					e.stopPropagation()
+					const st = useStudioStore.getState()
+					const doc = resolvePaneDoc(st)
+					const strokes = [...draftRef.current.retouchMaskStrokes]
+					draftRef.current.retouchMaskStrokes = []
+					if (doc.selectedLayerId) {
+						void commitRetouchMaskStrokes(
+							strokes,
+							'remove',
+							doc.selectedLayerId,
+							doc,
+							compositorRef.current,
+							() => {
+								pushSceneToCompositor()
+								drawOverlay()
+							}
+						)
+					}
+					drawOverlay()
+					return
+				}
+			}
+			if (draftRef.current.patchDraft && e.key === 'Escape') {
+				e.preventDefault()
+				e.stopPropagation()
+				draftRef.current.patchDraft = null
+				drawOverlay()
+				return
+			}
+
 			const penDraft = draftRef.current.penDraft
 			if (penDraft) {
 				if (e.key === 'Escape' || e.key === 'Enter') {
@@ -901,10 +995,15 @@ export function Viewport({
 		const ch = container.clientHeight
 		if (cw < 40 || ch < 40) return
 		const doc = resolvePaneDoc(useStudioStore.getState())
-		const hasMulti = Boolean(doc.artboards && doc.artboards.length > 1)
-		const bounds = hasMulti
-			? computeArtboardsUnionBounds(doc.artboards!)
-			: { minX: 0, minY: 0, width: doc.width, height: doc.height }
+		const masterEditId = useStudioStore.getState().editingMasterPageId
+		const editingMaster =
+			masterEditId && doc.masterPages ? doc.masterPages.find((m) => m.id === masterEditId) : null
+		const hasMulti = !editingMaster && Boolean(doc.artboards && doc.artboards.length > 1)
+		const bounds = editingMaster
+			? { minX: 0, minY: 0, width: editingMaster.width, height: editingMaster.height }
+			: hasMulti
+				? computeArtboardsUnionBounds(doc.artboards!)
+				: { minX: 0, minY: 0, width: doc.width, height: doc.height }
 		const availW = Math.max(180, cw - 80)
 		const availH = Math.max(160, ch - (hasMulti ? 96 : 64))
 		const rawFit = Math.min(availW / bounds.width, availH / bounds.height)
@@ -914,7 +1013,8 @@ export function Viewport({
 				? Math.min(isSmallSprite ? 28 : 12, Math.max(1, Math.floor(rawFit * 0.86)))
 				: Math.min(1.5, rawFit)
 		const panX = (cw - bounds.width * nextZoom) * 0.5 - bounds.minX * nextZoom
-		const panY = (ch - bounds.height * nextZoom) * 0.5 - bounds.minY * nextZoom + (hasMulti ? 12 : 0)
+		const panY =
+			(ch - bounds.height * nextZoom) * 0.5 - bounds.minY * nextZoom + (hasMulti ? 12 : 0)
 		userAdjustedCamRef.current = false
 		lastFitBoxRef.current = { w: cw, h: ch }
 		camRef.current = { panX, panY, zoom: nextZoom }
@@ -923,8 +1023,41 @@ export function Viewport({
 		drawOverlay()
 	}
 
+	const fitPaneToActiveSpread = () => {
+		const container = containerRef.current
+		if (!container) return
+		const cw = container.clientWidth
+		const ch = container.clientHeight
+		if (cw < 40 || ch < 40) return
+		const doc = resolvePaneDoc(useStudioStore.getState())
+		const pages = getEffectiveArtboards(doc)
+		const target = pages.find((p) => p.id === doc.activeArtboardId) ?? pages[0]
+		if (!target) {
+			fitPaneToArtboard()
+			return
+		}
+		const spreadPages =
+			doc.printSettings?.facingPages && target.spreadId
+				? pages.filter((p) => p.spreadId === target.spreadId)
+				: [target]
+		const bounds = computeArtboardsUnionBounds(spreadPages.length > 0 ? spreadPages : [target])
+		const availW = Math.max(180, cw - 96)
+		const availH = Math.max(160, ch - 96)
+		const rawFit = Math.min(availW / Math.max(1, bounds.width), availH / Math.max(1, bounds.height))
+		const nextZoom = clampViewportZoom(Math.min(1.6, rawFit))
+		const panX = (cw - bounds.width * nextZoom) * 0.5 - bounds.minX * nextZoom
+		const panY = (ch - bounds.height * nextZoom) * 0.5 - bounds.minY * nextZoom + 10
+		userAdjustedCamRef.current = true
+		camRef.current = { panX, panY, zoom: nextZoom }
+		commitPaneZoom(nextZoom)
+		pushSceneToCompositor()
+		drawOverlay()
+	}
+
 	const fitPaneRef = useRef(fitPaneToArtboard)
 	fitPaneRef.current = fitPaneToArtboard
+	const fitSpreadRef = useRef(fitPaneToActiveSpread)
+	fitSpreadRef.current = fitPaneToActiveSpread
 
 	// Fit artboard on doc change (always) or fitRequestSeq (active pane only)
 	const prevFitSeqRef = useRef(fitRequestSeq)
@@ -935,6 +1068,31 @@ export function Viewport({
 		fitPaneRef.current()
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [fitRequestSeq, activeDoc.id])
+
+	// Focus a specific facing spread tightly when jumping from Chemin de Fer or double-clicking a page
+	const prevFocusSpreadSeqRef = useRef(focusSpreadSeq)
+	useEffect(() => {
+		if (prevFocusSpreadSeqRef.current === focusSpreadSeq) return
+		prevFocusSpreadSeqRef.current = focusSpreadSeq
+		if (!isActivePaneRef.current) return
+		fitSpreadRef.current()
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [focusSpreadSeq])
+
+	// Sync hidden IME-safe <textarea> focus & selection whenever editingStoryState activates or moves caret
+	useEffect(() => {
+		if (!editingStoryState) return
+		const el = storyImeRef.current
+		if (!el) return
+		if (document.activeElement !== el) {
+			el.focus({ preventScroll: true })
+		}
+		const lo = Math.min(editingStoryState.anchorOffset, editingStoryState.caretOffset)
+		const hi = Math.max(editingStoryState.anchorOffset, editingStoryState.caretOffset)
+		if (el.selectionStart !== lo || el.selectionEnd !== hi) {
+			el.setSelectionRange(lo, hi)
+		}
+	}, [editingStoryState])
 
 	// Sync bottom status bar zoom whenever this pane becomes active
 	useEffect(() => {
@@ -1078,6 +1236,52 @@ export function Viewport({
 		})
 	}
 
+	// Tier-2 Live Wet-Paper Diffusion: stream 120 FPS wet frames to compositor & commit cleanly on Auto-Settle / Dry Now
+	useEffect(() => {
+		if (!isActivePane) return
+		registerViewportWetPaperHandlers({
+			onFrame: (layerId, canvas) => {
+				draftRef.current.liveRasterOverride = { layerId, canvas }
+				pushSceneToCompositor()
+				compositorRef.current?.flushRender()
+			},
+			onSettled: (layerId, srcDataUrl, cleanCanvas) => {
+				if (cleanCanvas) {
+					compositorRef.current?.commitLayerSource(layerId, srcDataUrl, cleanCanvas)
+					const curDoc = getActiveDocument(useStudioStore.getState())
+					const lyr = curDoc.layers.find((l) => l.id === layerId)
+					if (lyr) {
+						updateCachedContentBoundsFromCanvas(
+							layerId,
+							srcDataUrl,
+							cleanCanvas,
+							lyr.width,
+							lyr.height
+						)
+					}
+				}
+				draftRef.current.liveRasterOverride = null
+				useStudioStore.getState().updateLayer(layerId, { srcDataUrl }, false)
+				pushSceneToCompositor()
+				compositorRef.current?.flushRender()
+				drawOverlay()
+			}
+		})
+		return () => {
+			dryActiveWetPaperNow()
+			registerViewportWetPaperHandlers(null)
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [isActivePane])
+
+	// Redraw tight Move handles immediately once async raster content-bounds scans resolve
+	useEffect(() => {
+		return subscribeContentBoundsUpdated(() => {
+			drawOverlay()
+		})
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [])
+
 	const getPointerContext = (): ViewportPointerContext => ({
 		t,
 		containerRef,
@@ -1140,13 +1344,81 @@ export function Viewport({
 				return
 			}
 		}
-		const factor = computeWheelZoomFactor(e.deltaY, e.ctrlKey || e.metaKey)
+		const norm = normalizeWheelDelta(e)
+		if (norm.mode === 'trackpad-pan') {
+			userAdjustedCamRef.current = true
+			camRef.current = {
+				...camRef.current,
+				panX: camRef.current.panX - norm.dx,
+				panY: camRef.current.panY - norm.dy
+			}
+			pushSceneToCompositor()
+			drawOverlay()
+			return
+		}
+		const factor = computeWheelZoomFactor(norm.dy, norm.mode === 'pinch-zoom')
 		const nextZoom = clampViewportZoom(camRef.current.zoom * factor)
 		userAdjustedCamRef.current = true
 		camRef.current = { panX: sx - ax * nextZoom, panY: sy - ay * nextZoom, zoom: nextZoom }
 		commitPaneZoom(nextZoom)
 		pushSceneToCompositor()
 		drawOverlay()
+	}
+
+	const gesturePinchRef = useRef<{
+		baseZoom: number
+		sx: number
+		sy: number
+		ax: number
+		ay: number
+	} | null>(null)
+	const gestureHandlerRef = useRef<{
+		start: (e: Event) => void
+		change: (e: Event) => void
+		end: () => void
+	}>({ start: () => {}, change: () => {}, end: () => {} })
+	gestureHandlerRef.current = {
+		start: (e: Event) => {
+			e.preventDefault()
+			const ge = e as Event & { clientX?: number; clientY?: number }
+			const container = containerRef.current
+			const rect = container?.getBoundingClientRect()
+			const cx =
+				typeof ge.clientX === 'number' && ge.clientX > 0
+					? ge.clientX
+					: rect
+						? rect.left + rect.width * 0.5
+						: 0
+			const cy =
+				typeof ge.clientY === 'number' && ge.clientY > 0
+					? ge.clientY
+					: rect
+						? rect.top + rect.height * 0.5
+						: 0
+			const { sx, sy, ax, ay } = screenToArt(cx, cy)
+			gesturePinchRef.current = { baseZoom: camRef.current.zoom, sx, sy, ax, ay }
+		},
+		change: (e: Event) => {
+			e.preventDefault()
+			const ge = e as Event & { scale?: number }
+			const state = gesturePinchRef.current
+			if (!state || typeof ge.scale !== 'number' || !Number.isFinite(ge.scale) || ge.scale <= 0) {
+				return
+			}
+			const nextZoom = clampViewportZoom(state.baseZoom * ge.scale)
+			userAdjustedCamRef.current = true
+			camRef.current = {
+				panX: state.sx - state.ax * nextZoom,
+				panY: state.sy - state.ay * nextZoom,
+				zoom: nextZoom
+			}
+			commitPaneZoom(nextZoom)
+			pushSceneToCompositor()
+			drawOverlay()
+		},
+		end: () => {
+			gesturePinchRef.current = null
+		}
 	}
 
 	const applyStepZoom = (targetZoom: number, isAbsolute = false) => {
@@ -1171,7 +1443,13 @@ export function Viewport({
 		const overlay = overlayRef.current
 		if (!overlay) return
 		const onWheel = (e: WheelEvent) => wheelHandlerRef.current(e)
+		const onGestureStart = (e: Event) => gestureHandlerRef.current.start(e)
+		const onGestureChange = (e: Event) => gestureHandlerRef.current.change(e)
+		const onGestureEnd = () => gestureHandlerRef.current.end()
 		overlay.addEventListener('wheel', onWheel, { passive: false })
+		overlay.addEventListener('gesturestart', onGestureStart, { passive: false })
+		overlay.addEventListener('gesturechange', onGestureChange, { passive: false })
+		overlay.addEventListener('gestureend', onGestureEnd)
 
 		const entry: ViewportRegistryEntry = {
 			paneId,
@@ -1198,6 +1476,9 @@ export function Viewport({
 
 		return () => {
 			overlay.removeEventListener('wheel', onWheel)
+			overlay.removeEventListener('gesturestart', onGestureStart)
+			overlay.removeEventListener('gesturechange', onGestureChange)
+			overlay.removeEventListener('gestureend', onGestureEnd)
 			if (viewportRegistry.get(paneId) === entry) {
 				viewportRegistry.delete(paneId)
 			}
@@ -1271,7 +1552,7 @@ export function Viewport({
 						: undefined
 				}
 				tabIndex={0}
-				aria-label="Studio viewport canvas"
+				aria-label={tr('Studio viewport canvas')}
 				className="absolute inset-0 h-full w-full touch-none outline-none"
 				onPointerDown={(e) => void handlePointerDown(e)}
 				onPointerMove={handlePointerMove}
@@ -1306,7 +1587,7 @@ export function Viewport({
 					ref={inlineTextRef}
 					id="viewport-inline-text"
 					name="inlineTextContent"
-					aria-label="Edit text layer"
+					aria-label={tr('Edit text layer')}
 					autoFocus
 					value={inlineEdit.text}
 					onChange={(e) => {
@@ -1337,6 +1618,107 @@ export function Viewport({
 				/>
 			)}
 
+			{/* Hidden IME-Safe Textarea for On-Canvas Threaded Story Editing */}
+			{editingStoryState &&
+				(() => {
+					const activeStory = activeDoc.stories?.find((s) => s.id === editingStoryState.storyId)
+					if (!activeStory) return null
+					const plainVal = storyToPlainText(activeStory)
+					return (
+						<>
+							<textarea
+								ref={storyImeRef}
+								aria-label={tr('Editorial Story Editor')}
+								value={plainVal}
+								onChange={(e) => {
+									updateStoryPlainText(activeStory.id, e.target.value, false)
+									setEditingStoryState({
+										...editingStoryState,
+										caretOffset: e.target.selectionEnd ?? e.target.value.length,
+										anchorOffset: e.target.selectionStart ?? e.target.value.length
+									})
+								}}
+								onSelect={(e) => {
+									const el = e.currentTarget
+									setEditingStoryState({
+										...editingStoryState,
+										caretOffset: el.selectionEnd ?? 0,
+										anchorOffset: el.selectionStart ?? 0
+									})
+								}}
+								onKeyDown={(e) => {
+									if (e.key === 'Escape') {
+										e.preventDefault()
+										updateStoryPlainText(activeStory.id, e.currentTarget.value, true)
+										setEditingStoryState(null)
+									}
+								}}
+								onBlur={(e) => {
+									updateStoryPlainText(activeStory.id, e.currentTarget.value, true)
+								}}
+								style={{
+									position: 'fixed',
+									top: -9999,
+									left: -9999,
+									width: 1,
+									height: 1,
+									opacity: 0,
+									pointerEvents: 'none'
+								}}
+							/>
+							<div className="ds-glass-floating border-border-subtle pointer-events-auto absolute bottom-12 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border px-3 py-1 text-[11px] shadow-md">
+								<span className="bg-accent h-2 w-2 rounded-full" aria-hidden="true" />
+								<span className="font-medium">
+									{tr('Editing Story ·')} {activeStory.name}
+								</span>
+								<button
+									type="button"
+									onMouseDown={(e) => e.preventDefault()}
+									onClick={() => {
+										updateStoryPlainText(activeStory.id, plainVal, true)
+										setEditingStoryState(null)
+									}}
+									className="bg-accent-soft text-accent-ink hover:bg-accent/20 rounded-full px-2 py-0.5 text-[10px] font-medium"
+								>
+									{tr('Done (Esc)')}
+								</button>
+							</div>
+						</>
+					)
+				})()}
+
+			{/* Active Story Threading Mode Banner */}
+			{threadingStoryState && !printPreviewMode && (
+				<div className="ds-glass-floating border-border-subtle pointer-events-auto absolute bottom-12 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border px-3 py-1 text-[11px] shadow-md">
+					<span className="bg-accent h-2 w-2 rounded-full" aria-hidden="true" />
+					<span className="font-medium">
+						{tr('Thread Story · Click target frame or drag new frame')}
+					</span>
+					<button
+						type="button"
+						onClick={() => setThreadingStoryState(null)}
+						className="bg-accent-soft text-accent-ink hover:bg-accent/20 rounded-full px-2 py-0.5 text-[10px] font-medium"
+					>
+						{tr('Cancel (Esc)')}
+					</button>
+				</div>
+			)}
+
+			{/* Picture Frame Inner-Content Pan Mode Banner */}
+			{editingPictureFrameLayerId && !printPreviewMode && (
+				<div className="ds-glass-floating border-border-subtle pointer-events-auto absolute bottom-12 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border px-3 py-1 text-[11px] shadow-md">
+					<span className="bg-accent h-2 w-2 rounded-full" aria-hidden="true" />
+					<span className="font-medium">{tr('Picture Frame Content · Drag photo to pan')}</span>
+					<button
+						type="button"
+						onClick={() => setEditingPictureFrameLayerId(null)}
+						className="bg-accent-soft text-accent-ink hover:bg-accent/20 rounded-full px-2 py-0.5 text-[10px] font-medium"
+					>
+						{tr('Done (Esc)')}
+					</button>
+				</div>
+			)}
+
 			{/* Per-Tool Quick Parameter Helper OR Layer Context Menu */}
 			{contextMenu && contextMenu.kind === 'tool' && (
 				<ToolQuickPopover
@@ -1363,6 +1745,85 @@ export function Viewport({
 					compositorRef={compositorRef}
 					onClose={() => setContextMenu(null)}
 				/>
+			)}
+
+			{/* Accessible Top-Left Physical Ruler Unit Switcher Button */}
+			{rulersVisible && !printPreviewMode && (
+				<button
+					type="button"
+					onClick={() => {
+						const order: readonly RulerUnit[] = ['px', 'mm', 'cm', 'in', 'pt']
+						const cur = activeDoc.printSettings?.rulerUnit ?? 'px'
+						const nextUnit = order[(order.indexOf(cur) + 1) % order.length]!
+						useStudioStore.getState().setRulerUnit(nextUnit)
+						useStudioStore.getState().showToast(`Ruler units: ${nextUnit}`, 'info')
+					}}
+					title={`Ruler units: ${activeDoc.printSettings?.rulerUnit ?? 'px'} (click to cycle px / mm / cm / in / pt)`}
+					aria-label={`Ruler units: ${activeDoc.printSettings?.rulerUnit ?? 'px'}`}
+					style={{ width: `${RULER_PX}px`, height: `${RULER_PX}px` }}
+					className={`hover:bg-hover pointer-events-auto absolute top-0 left-0 z-20 flex items-center justify-center font-mono text-[8px] font-semibold tracking-tight ${
+						(activeDoc.printSettings?.rulerUnit ?? 'px') === 'px' ? 'text-ink-faint' : 'text-accent'
+					}`}
+				>
+					{activeDoc.printSettings?.rulerUnit ?? 'px'}
+				</button>
+			)}
+
+			{/* Isolated Sprite Forge Edit Commit Bar */}
+			{spriteEditSession && spriteEditSession.docId === activeDoc.id && (
+				<div
+					role="region"
+					aria-label={tr('Sprite Forge Edit Session')}
+					className="ds-glass-floating border-border-subtle pointer-events-auto absolute top-7 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border py-1 pr-1.5 pl-3 text-[11px] whitespace-nowrap shadow-md"
+				>
+					<span className="bg-accent h-2 w-2 shrink-0 rounded-full" aria-hidden="true" />
+					<span className="text-ink-muted shrink-0 text-[10px] font-medium">
+						{tr('Sprite Forge')}
+					</span>
+					<span className="text-ink max-w-56 truncate font-semibold">
+						{spriteEditSession.label}
+					</span>
+					<span className="text-ink-faint font-mono-num shrink-0 text-[10px]">
+						{spriteEditSession.width}×{spriteEditSession.height}
+					</span>
+					<button
+						type="button"
+						onClick={() => void commitSpriteEditSession()}
+						title={tr('Apply edits back to Sprite Forge and return (Ctrl+Enter)')}
+						className="ds-btn ds-btn-primary h-6 shrink-0 gap-1 rounded-full px-2.5 text-[10.5px]"
+					>
+						<Check className="h-3 w-3" aria-hidden="true" />
+						<span>{tr('Validate')}</span>
+					</button>
+					<button
+						type="button"
+						onClick={() => discardSpriteEditSession()}
+						title={tr('Discard edits and return to Sprite Forge')}
+						className="ds-btn ds-btn-secondary h-6 shrink-0 gap-1 rounded-full px-2 text-[10.5px]"
+					>
+						<X className="h-3 w-3" aria-hidden="true" />
+						<span>{tr('Discard')}</span>
+					</button>
+				</div>
+			)}
+
+			{/* Master Page Isolation Banner */}
+			{editingMasterPageId && activeDoc.masterPages && (
+				<div className="ds-glass-floating border-border-subtle pointer-events-auto absolute top-7 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border px-3 py-1 text-[11px] shadow-md">
+					<span className="bg-accent h-2 w-2 rounded-full" aria-hidden="true" />
+					<span className="font-medium">
+						{activeDoc.masterPages.find((m) => m.id === editingMasterPageId)?.name ??
+							tr('Master Page')}
+					</span>
+					<span className="text-ink-muted text-[10px]">{tr('Master Spread')}</span>
+					<button
+						type="button"
+						onClick={exitMasterPageEdit}
+						className="bg-accent-soft text-accent-ink hover:bg-accent/20 rounded-full px-2 py-0.5 text-[10px] font-medium"
+					>
+						{tr('Done')}
+					</button>
+				</div>
 			)}
 
 			{/* Smart Container Breadcrumb Isolation Bar */}
@@ -1446,7 +1907,9 @@ export function Viewport({
 			)}
 			{pickingFilterTarget && (
 				<div className="floating-panel border-border-strong text-accent-ink absolute top-8 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 border px-3 py-1 text-[11px] font-medium">
-					<span>Click canvas to set {pickingFilterTarget.label} (Esc to cancel)</span>
+					<span>
+						{tr('Click canvas to set')} {pickingFilterTarget.label} {tr('(Esc to cancel)')}
+					</span>
 					<button
 						type="button"
 						onClick={() => setPickingFilterTarget(null)}
@@ -1523,8 +1986,10 @@ export function Viewport({
 				</div>
 			)}
 
-			{/* Contextual Floating Selection Pill (active pane only) */}
+			{/* Contextual Floating Selection Pill (opt-in via Window → View → Floating Quick Bar; hidden by default) */}
 			{isActivePane &&
+				floatingSelectionPillVisible &&
+				!printPreviewMode &&
 				activeTool === 'select' &&
 				selectedIds.length === 1 &&
 				selectedLayer &&
@@ -1542,8 +2007,8 @@ export function Viewport({
 					/>
 				)}
 
-			{/* Fusion 360-style Floating Operation Parameter Card (active pane only) */}
-			{isActivePane && activeOpCard && !isDraggingOverlay && !busyJob && (
+			{/* Fusion 360-style Floating Operation Parameter Card (active pane only; suppressed in Alt+W Print Preview) */}
+			{isActivePane && !printPreviewMode && activeOpCard && !isDraggingOverlay && !busyJob && (
 				<FloatingOpCard
 					activeDoc={activeDoc}
 					selectedLayer={selectedLayer}
@@ -1553,10 +2018,10 @@ export function Viewport({
 			)}
 
 			{/* Bottom-Center Camera Pill */}
-			<div className="floating-panel absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 px-2 py-1 text-[11px]">
+			<div className="ds-glass-hud absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 px-2 py-1 text-[11px]">
 				<button
 					type="button"
-					aria-label="Zoom out"
+					aria-label={tr('Zoom out')}
 					onClick={() => applyStepZoom(0.8)}
 					className="hover:bg-hover rounded p-1"
 				>
@@ -1565,7 +2030,7 @@ export function Viewport({
 				<span className="font-mono-num w-11 text-center">{Math.round(paneZoom * 100)}%</span>
 				<button
 					type="button"
-					aria-label="Zoom in"
+					aria-label={tr('Zoom in')}
 					onClick={() => applyStepZoom(1.25)}
 					className="hover:bg-hover rounded p-1"
 				>

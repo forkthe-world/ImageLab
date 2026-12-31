@@ -425,4 +425,83 @@ describe('Alpha 0.1 — Procedural timeline & delta history fidelity', () => {
 		assert.equal(fltSync.features.length, 1)
 		assert.equal(evaluateProceduralTimeline(fltSync).layers[0]?.effects?.items?.[0]?.enabled, false)
 	})
+
+	it('makes layer, solo, and group visibility toggles 1:1 undoable via Ctrl+Z without adding timeline tiles', () => {
+		const layerA = makeLayer({ id: 'vis-a', name: 'Sketch', visible: true, groupId: 'grp-1' })
+		const layerB = makeLayer({ id: 'vis-b', name: 'Ink', visible: true })
+		let doc = makeBaseDoc([layerA, layerB])
+		doc.groups = [
+			{ id: 'grp-1', name: 'Drafts', collapsed: false, visible: true, locked: false, opacity: 1 }
+		]
+		doc.timeline = createInitialTimelineFromSnapshot(snapshotFromDoc(doc))
+		const seeded = commitDeltaHistory(
+			[],
+			-1,
+			snapshotFromDoc(doc),
+			{
+				id: 'op-0',
+				label: 'New Document',
+				kind: 'create',
+				timestamp: new Date().toISOString()
+			},
+			80
+		)
+		doc = { ...doc, history: seeded.history, historyIndex: seeded.historyIndex }
+		const baseFeatCount = doc.timeline!.features.length
+
+		// 1. Hide layerA -> recorded in undo history with detail "Hidden", 0 new timeline tiles
+		const hidA = pushDocHistory(
+			{ ...doc, layers: doc.layers.map((l) => (l.id === 'vis-a' ? { ...l, visible: false } : l)) },
+			'Visibility',
+			'layer'
+		)
+		assert.equal(hidA.history.length, 2)
+		assert.equal(hidA.historyIndex, 1)
+		assert.equal(hidA.history[1]?.detail, 'Hidden')
+		assert.equal(hidA.timeline!.features.length, baseFeatCount)
+		assert.equal(evaluateProceduralTimeline(hidA.timeline!).layers[0]?.visible, false)
+
+		// Ctrl+Z restores layerA visible = true
+		const undoneHide = getHistoryStateAt(hidA, 0)
+		assert.equal(undoneHide.layers[0]?.visible, true)
+
+		// 2. Show layerA again -> discrete undo entry so immediate Ctrl+Z toggles it hidden again
+		const shownA = pushDocHistory(
+			{ ...hidA, layers: hidA.layers.map((l) => (l.id === 'vis-a' ? { ...l, visible: true } : l)) },
+			'Visibility',
+			'layer'
+		)
+		assert.equal(shownA.history.length, 3)
+		assert.equal(shownA.history[2]?.detail, 'Shown')
+		assert.equal(shownA.timeline!.features.length, baseFeatCount)
+		assert.equal(getHistoryStateAt(shownA, 1).layers[0]?.visible, false)
+
+		// 3. Solo Layer (Alt+Click on vis-b) -> hides vis-a, undoable, 0 timeline tiles
+		const soloed = pushDocHistory(
+			{
+				...shownA,
+				layers: shownA.layers.map((l) => ({ ...l, visible: l.id === 'vis-b' })),
+				selectedLayerId: 'vis-b'
+			},
+			'Solo Layer',
+			'layer'
+		)
+		assert.equal(soloed.history.length, 4)
+		assert.equal(soloed.timeline!.features.length, baseFeatCount)
+		assert.equal(getHistoryStateAt(soloed, 2).layers[0]?.visible, true)
+
+		// 4. Group visibility toggle -> undoable, 0 new timeline tiles, preserved on replay
+		const hidGroup = pushDocHistory(
+			{
+				...soloed,
+				groups: soloed.groups!.map((g) => (g.id === 'grp-1' ? { ...g, visible: false } : g))
+			},
+			'Group Visibility',
+			'layer'
+		)
+		assert.equal(hidGroup.history.length, 5)
+		assert.equal(hidGroup.timeline!.features.length, baseFeatCount)
+		assert.equal(evaluateProceduralTimeline(hidGroup.timeline!).groups?.[0]?.visible, false)
+		assert.equal(getHistoryStateAt(hidGroup, 3).groups?.[0]?.visible, true)
+	})
 })

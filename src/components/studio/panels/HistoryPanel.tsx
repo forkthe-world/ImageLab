@@ -44,7 +44,8 @@ async function captureMiniSnapshotThumb(
 		canvas.height = h
 		canvas.getContext('2d')?.drawImage(bmp, 0, 0, w, h)
 		bmp.close()
-		return canvas.toDataURL('image/webp', 0.78)
+		const webp = canvas.toDataURL('image/webp', 0.78)
+		return webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/jpeg', 0.8)
 	} catch {
 		return undefined
 	}
@@ -153,7 +154,7 @@ export function HistoryPanel() {
 									key={snap.id}
 									className={`group flex items-center gap-1.5 rounded px-1.5 py-1 transition-colors ${
 										isComparing
-											? 'bg-accent-soft/80 border-transparent border'
+											? 'bg-accent-soft/80 border border-transparent'
 											: 'hover:bg-hover border border-transparent'
 									}`}
 								>
@@ -280,9 +281,9 @@ export function HistoryPanel() {
 							}}
 							className={`group flex items-center gap-1.5 rounded-r border-l-2 pr-1 pl-1.5 transition-colors ${
 								isCurrent
-									? 'border-transparent bg-accent-soft/85 text-ink font-semibold'
+									? 'bg-accent-soft/85 text-ink border-transparent font-semibold'
 									: isCrossHovered
-										? 'border-transparent bg-accent-soft/45 text-ink'
+										? 'bg-accent-soft/45 text-ink border-transparent'
 										: isFuture
 											? 'hover:bg-hover/60 border-transparent opacity-45 hover:opacity-75'
 											: 'hover:bg-hover text-ink border-transparent'

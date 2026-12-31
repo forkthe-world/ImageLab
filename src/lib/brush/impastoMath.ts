@@ -79,4 +79,3 @@ export function computeImpastoNormalBuffer(
 
 	return out
 }
-

@@ -5,7 +5,7 @@
 
 import { ImagePlus, Layers, Plus, Type, X } from 'lucide-react'
 import { useRef, useState } from 'react'
-import { useT } from '../../../lib/i18n'
+import { useT, useTr } from '../../../lib/i18n'
 import { fileToDataUrl } from '../../../lib/localFiles'
 import type { ReferenceSlot } from '../../../lib/types'
 import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
@@ -19,6 +19,7 @@ const ROLE_LABEL: Record<ReferenceSlot['role'], string> = {
 }
 
 export function RefsBrandTab() {
+	const tr = useTr()
 	const t = useT()
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const brushColor = useStudioStore((s) => s.brushColor)
@@ -111,7 +112,7 @@ export function RefsBrandTab() {
 								className="text-ink-muted hover:bg-hover hover:text-ink flex h-5 items-center gap-1 rounded px-1.5 text-[9.5px] font-medium"
 							>
 								<Layers className="h-2.5 w-2.5" aria-hidden="true" />
-								<span>+ Layer</span>
+								<span>{tr('+ Layer')}</span>
 							</button>
 						)}
 						{activeDoc.references.length < 14 && (
@@ -121,7 +122,7 @@ export function RefsBrandTab() {
 								className="text-ink-muted hover:bg-hover hover:text-ink flex h-5 items-center gap-1 rounded px-1.5 text-[9.5px] font-medium"
 							>
 								<ImagePlus className="h-2.5 w-2.5" aria-hidden="true" />
-								<span>+ Image</span>
+								<span>{tr('+ Image')}</span>
 							</button>
 						)}
 					</div>
@@ -175,7 +176,7 @@ export function RefsBrandTab() {
 									<button
 										type="button"
 										aria-label={`Remove ${refSlot.label}`}
-										title="Remove reference"
+										title={tr('Remove reference')}
 										onClick={() => removeReference(refSlot.id)}
 										className="bg-panel/85 text-ink-muted hover:text-danger absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded opacity-0 transition-opacity group-hover:opacity-100"
 									>
@@ -192,7 +193,7 @@ export function RefsBrandTab() {
 						className="border-border-subtle/80 text-ink-faint hover:text-ink hover:bg-hover/40 flex h-12 w-full items-center justify-center gap-1.5 rounded border border-dashed text-[10px] transition-colors"
 					>
 						<ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
-						<span>Drop or add reference images</span>
+						<span>{tr('Drop or add reference images')}</span>
 					</button>
 				)}
 			</div>
@@ -214,7 +215,7 @@ export function RefsBrandTab() {
 							className="text-ink-muted hover:bg-hover hover:text-ink flex h-5 items-center gap-0.5 rounded px-1.5 text-[9.5px]"
 						>
 							<Plus className="h-2.5 w-2.5" aria-hidden="true" />
-							<span>Swatch</span>
+							<span>{tr('Swatch')}</span>
 						</button>
 						<button
 							type="button"
@@ -223,7 +224,7 @@ export function RefsBrandTab() {
 							className="text-ink-muted hover:bg-hover hover:text-ink flex h-5 items-center gap-0.5 rounded px-1.5 text-[9.5px]"
 						>
 							<Type className="h-2.5 w-2.5" aria-hidden="true" />
-							<span>Font</span>
+							<span>{tr('Font')}</span>
 						</button>
 					</div>
 				</div>
@@ -272,7 +273,7 @@ export function RefsBrandTab() {
 						/>
 						<input
 							type="text"
-							placeholder="Name (optional)"
+							placeholder={tr('Name (optional)')}
 							value={newSwatchName}
 							onChange={(e) => setNewSwatchName(e.target.value)}
 							onKeyDown={(e) => {
@@ -287,7 +288,7 @@ export function RefsBrandTab() {
 							onClick={commitSwatch}
 							className="ds-btn ds-btn-secondary h-6 px-2 text-[10px]"
 						>
-							Add
+							{tr('Add')}
 						</button>
 					</div>
 				)}
@@ -317,7 +318,7 @@ export function RefsBrandTab() {
 					<div className="flex items-center gap-1">
 						<input
 							type="text"
-							placeholder="Font family…"
+							placeholder={tr('Font family…')}
 							value={newFontName}
 							onChange={(e) => setNewFontName(e.target.value)}
 							onKeyDown={(e) => {
@@ -332,7 +333,7 @@ export function RefsBrandTab() {
 							onClick={commitFont}
 							className="ds-btn ds-btn-secondary h-6 px-2 text-[10px]"
 						>
-							Add
+							{tr('Add')}
 						</button>
 					</div>
 				)}

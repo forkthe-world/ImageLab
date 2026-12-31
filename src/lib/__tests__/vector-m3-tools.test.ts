@@ -39,12 +39,14 @@ import {
 	unprojectArtToPlaneUv
 } from '../vector'
 
-test('M3 Registry: 30 canonical tools, 20 Compose slots (10 even 2-col rows), J Heal<->Graph pair & Shift+P Perspective Grid', () => {
-	assert.equal(ALL_TOOL_IDS.length, 30)
+test('M3 Registry: 31 canonical tools, 20 clean Compose slots (10 even 2-col rows), J Heal<->Graph, S Clone<->Symbol Sprayer & Shift+P Perspective Grid', () => {
+	assert.equal(ALL_TOOL_IDS.length, 31)
 	const composeFlat = getToolGroupsForWorkflow('compose').flat()
 	assert.equal(composeFlat.length, 20, 'Compose has 20 even slots (10 balanced rows in 2-col rail)')
 	assert.equal(PAIRED_TOOL_SLOTS.heal?.vector, 'graph')
 	assert.equal(PAIRED_TOOL_SLOTS.heal?.hotkey, 'J')
+	assert.equal(PAIRED_TOOL_SLOTS.clone?.vector, 'symbol-sprayer')
+	assert.equal(PAIRED_TOOL_SLOTS.clone?.hotkey, 'S')
 
 	// Auto-adaptive J swaps Heal <-> Graph cleanly
 	assert.equal(resolveRailSlotTool('heal', 'photo', 'select', 'compose'), 'heal')
@@ -92,7 +94,10 @@ test('M3 Perspective Grid: 1/2/3-pt exact 3×3 homography, inverse round-trip, s
 	] as const) {
 		const mapped = applyHomography(H, u, v)
 		const back = applyHomography(inv, mapped.x, mapped.y)
-		assert.ok(Math.hypot(back.x - u, back.y - v) < 1e-6, 'Homography inverse must round-trip < 1e-6')
+		assert.ok(
+			Math.hypot(back.x - u, back.y - v) < 1e-6,
+			'Homography inverse must round-trip < 1e-6'
+		)
 	}
 
 	// 1-point, 2-point & 3-point plane quads and projection round-trips
@@ -203,7 +208,12 @@ test('M3 Live Vector Graphs: all 6 types, CSV/TSV paste, Transpose, Brand Kit sy
 	}
 
 	// Stacked horizontal bar & exploded donut variants
-	const barSpec = { ...buildDefaultGraphSpec('column'), stacked: true, horizontal: true, showValues: true }
+	const barSpec = {
+		...buildDefaultGraphSpec('column'),
+		stacked: true,
+		horizontal: true,
+		showValues: true
+	}
 	const barScene = buildGraphVectorScene(barSpec, 480, 300)
 	assert.ok(barScene.root.children.length > 10)
 
@@ -274,4 +284,3 @@ test('M3 Live Vector Graphs: all 6 types, CSV/TSV paste, Transpose, Brand Kit sy
 	assert.equal(restored.layers[0]?.vectorScene?.root.graphSpec?.kind, 'column')
 	assert.equal(restored.layers[0]?.vectorScene?.root.graphSpec?.rows.length, 4)
 })
-

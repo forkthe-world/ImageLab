@@ -72,6 +72,8 @@ import { GroupedBlendSelect } from './BlendModePicker'
 import { BlendIfSliders } from './fx/BlendIfSliders'
 import { ContourEditor } from './fx/ContourEditor'
 import { StudioSlider } from './StudioSlider'
+import { useTr } from '../../lib/i18n'
+import { saveBinaryFile } from '../../lib/platform'
 
 const PANEL_WIDTH = 560
 let lastPanelPos: { x: number; y: number } | null = null
@@ -210,9 +212,10 @@ function ColorSwatchField({
 	onChange: (hex: string) => void
 	onCommit: () => void
 }) {
+	const tr = useTr()
 	return (
 		<div className="flex items-center justify-between gap-2">
-			<span className="text-ink-muted text-[10.5px]">{label}</span>
+			<span className="text-ink-muted text-[10.5px]">{tr(label)}</span>
 			<label className="border-border-subtle bg-surface flex h-6 cursor-pointer items-center gap-1.5 rounded border px-1.5 text-[10px]">
 				<input
 					type="color"
@@ -228,6 +231,7 @@ function ColorSwatchField({
 }
 
 export function LayerStyleDialog() {
+	const tr = useTr()
 	const dialogState = useStudioStore((s) => s.layerStyleDialogState)
 	const closeLayerStyleDialog = useStudioStore((s) => s.closeLayerStyleDialog)
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
@@ -369,9 +373,7 @@ export function LayerStyleDialog() {
 	// while the live canvas renders the pre-dialog snapshot cleanly.
 	const uiEffects = !previewEnabled && previewBackup ? previewBackup.effects : layer.effects
 	const uiFillOpacity =
-		!previewEnabled && previewBackup
-			? (previewBackup.fillOpacity ?? 1)
-			: (layer.fillOpacity ?? 1)
+		!previewEnabled && previewBackup ? (previewBackup.fillOpacity ?? 1) : (layer.fillOpacity ?? 1)
 	const uiBlendOptions =
 		!previewEnabled && previewBackup ? previewBackup.blendOptions : layer.blendOptions
 	const uiOpacity = !previewEnabled && previewBackup ? previewBackup.opacity : layer.opacity
@@ -423,7 +425,7 @@ export function LayerStyleDialog() {
 		const commonBlendRow = (
 			<div className="space-y-1.5">
 				<div className="flex items-center gap-2">
-					<span className="text-ink-muted w-14 shrink-0 text-[10.5px]">Blend</span>
+					<span className="text-ink-muted w-14 shrink-0 text-[10.5px]">{tr('Blend')}</span>
 					<GroupedBlendSelect
 						ariaLabel="Style blend mode"
 						value={item.blendMode}
@@ -443,7 +445,7 @@ export function LayerStyleDialog() {
 					decimals={0}
 					unit="%"
 					onChange={(opacity) => patchItem(item, { opacity })}
-					onCommit={() => { }}
+					onCommit={() => {}}
 				/>
 			</div>
 		)
@@ -459,7 +461,7 @@ export function LayerStyleDialog() {
 							label="Color"
 							value={ds.color}
 							onChange={(color) => patchItem(ds, { color })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<label className="flex cursor-pointer items-center gap-1.5 text-[10.5px]">
 							<input
@@ -467,7 +469,7 @@ export function LayerStyleDialog() {
 								checked={ds.useGlobalLight}
 								onChange={(e) => patchItem(ds, { useGlobalLight: e.target.checked })}
 							/>
-							<span>Use Global Light</span>
+							<span>{tr('Use Global Light')}</span>
 						</label>
 						<AngleAltitudeDial
 							angle={ang}
@@ -477,7 +479,7 @@ export function LayerStyleDialog() {
 									? setGlobalLight({ angle: a }, false)
 									: patchItem(ds, { angle: a })
 							}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Distance"
@@ -489,7 +491,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="px"
 							onChange={(distance) => patchItem(ds, { distance })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Spread"
@@ -502,7 +504,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(spread) => patchItem(ds, { spread })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Size"
@@ -514,7 +516,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="px"
 							onChange={(size) => patchItem(ds, { size })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Noise"
@@ -527,7 +529,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(noise) => patchItem(ds, { noise })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<ContourEditor
 							label="Contour"
@@ -540,7 +542,7 @@ export function LayerStyleDialog() {
 								checked={ds.layerKnocksOut !== false}
 								onChange={(e) => patchItem(ds, { layerKnocksOut: e.target.checked })}
 							/>
-							<span>Layer knocks out shadow</span>
+							<span>{tr('Layer knocks out shadow')}</span>
 						</label>
 					</div>
 				)
@@ -555,7 +557,7 @@ export function LayerStyleDialog() {
 							label="Color"
 							value={is.color}
 							onChange={(color) => patchItem(is, { color })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<label className="flex cursor-pointer items-center gap-1.5 text-[10.5px]">
 							<input
@@ -563,7 +565,7 @@ export function LayerStyleDialog() {
 								checked={is.useGlobalLight}
 								onChange={(e) => patchItem(is, { useGlobalLight: e.target.checked })}
 							/>
-							<span>Use Global Light</span>
+							<span>{tr('Use Global Light')}</span>
 						</label>
 						<AngleAltitudeDial
 							angle={ang}
@@ -573,7 +575,7 @@ export function LayerStyleDialog() {
 									? setGlobalLight({ angle: a }, false)
 									: patchItem(is, { angle: a })
 							}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Distance"
@@ -585,7 +587,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="px"
 							onChange={(distance) => patchItem(is, { distance })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Choke"
@@ -598,7 +600,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(choke) => patchItem(is, { choke })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Size"
@@ -610,7 +612,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="px"
 							onChange={(size) => patchItem(is, { size })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Noise"
@@ -623,7 +625,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(noise) => patchItem(is, { noise })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<ContourEditor
 							label="Contour"
@@ -669,7 +671,7 @@ export function LayerStyleDialog() {
 								label="Color"
 								value={og.color}
 								onChange={(color) => patchItem(og, { color })}
-								onCommit={() => { }}
+								onCommit={() => {}}
 							/>
 						)}
 						<StudioSlider
@@ -683,7 +685,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(spread) => patchItem(og, { spread })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Size"
@@ -695,7 +697,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="px"
 							onChange={(size) => patchItem(og, { size })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Range"
@@ -708,7 +710,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(range) => patchItem(og, { range })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Noise"
@@ -721,7 +723,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(noise) => patchItem(og, { noise })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<ContourEditor
 							label="Contour"
@@ -768,7 +770,7 @@ export function LayerStyleDialog() {
 							label="Color"
 							value={ig.color}
 							onChange={(color) => patchItem(ig, { color })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Choke"
@@ -781,7 +783,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(choke) => patchItem(ig, { choke })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Size"
@@ -793,7 +795,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="px"
 							onChange={(size) => patchItem(ig, { size })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Range"
@@ -806,7 +808,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(range) => patchItem(ig, { range })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Noise"
@@ -819,7 +821,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(noise) => patchItem(ig, { noise })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<ContourEditor
 							label="Contour"
@@ -837,29 +839,29 @@ export function LayerStyleDialog() {
 					<div className="space-y-2">
 						<div className="grid grid-cols-2 gap-1.5">
 							<label className="space-y-0.5">
-								<span className="text-ink-muted block text-[10px]">Style</span>
+								<span className="text-ink-muted block text-[10px]">{tr('Style')}</span>
 								<select
 									value={bv.style}
 									onChange={(e) => patchItem(bv, { style: e.target.value as BevelStyle })}
 									className="ds-select h-6 w-full text-[10.5px]"
 								>
-									<option value="inner-bevel">Inner Bevel</option>
-									<option value="outer-bevel">Outer Bevel</option>
-									<option value="emboss">Emboss</option>
-									<option value="pillow-emboss">Pillow Emboss</option>
-									<option value="stroke-emboss">Stroke Emboss</option>
+									<option value="inner-bevel">{tr('Inner Bevel')}</option>
+									<option value="outer-bevel">{tr('Outer Bevel')}</option>
+									<option value="emboss">{tr('Emboss')}</option>
+									<option value="pillow-emboss">{tr('Pillow Emboss')}</option>
+									<option value="stroke-emboss">{tr('Stroke Emboss')}</option>
 								</select>
 							</label>
 							<label className="space-y-0.5">
-								<span className="text-ink-muted block text-[10px]">Technique</span>
+								<span className="text-ink-muted block text-[10px]">{tr('Technique')}</span>
 								<select
 									value={bv.technique}
 									onChange={(e) => patchItem(bv, { technique: e.target.value as BevelTechnique })}
 									className="ds-select h-6 w-full text-[10.5px]"
 								>
-									<option value="smooth">Smooth</option>
-									<option value="chisel-hard">Chisel Hard</option>
-									<option value="chisel-soft">Chisel Soft</option>
+									<option value="smooth">{tr('Smooth')}</option>
+									<option value="chisel-hard">{tr('Chisel Hard')}</option>
+									<option value="chisel-soft">{tr('Chisel Soft')}</option>
 								</select>
 							</label>
 						</div>
@@ -887,7 +889,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(depth) => patchItem(bv, { depth })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Size"
@@ -899,7 +901,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="px"
 							onChange={(size) => patchItem(bv, { size })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Soften"
@@ -911,7 +913,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="px"
 							onChange={(soften) => patchItem(bv, { soften })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<label className="flex cursor-pointer items-center gap-1.5 text-[10.5px]">
 							<input
@@ -919,7 +921,7 @@ export function LayerStyleDialog() {
 								checked={bv.useGlobalLight}
 								onChange={(e) => patchItem(bv, { useGlobalLight: e.target.checked })}
 							/>
-							<span>Use Global Light</span>
+							<span>{tr('Use Global Light')}</span>
 						</label>
 						<AngleAltitudeDial
 							angle={ang}
@@ -935,7 +937,7 @@ export function LayerStyleDialog() {
 									? setGlobalLight({ altitude: al }, false)
 									: patchItem(bv, { altitude: al })
 							}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<ContourEditor
 							label="Gloss"
@@ -953,7 +955,7 @@ export function LayerStyleDialog() {
 								/>
 								<input
 									type="color"
-									aria-label="Highlight color"
+									aria-label={tr('Highlight color')}
 									value={bv.highlightColor}
 									onChange={(e) => patchItem(bv, { highlightColor: e.target.value })}
 									className="h-5 w-6 cursor-pointer border-0 bg-transparent"
@@ -970,7 +972,7 @@ export function LayerStyleDialog() {
 								decimals={0}
 								unit="%"
 								onChange={(highlightOpacity) => patchItem(bv, { highlightOpacity })}
-								onCommit={() => { }}
+								onCommit={() => {}}
 							/>
 							<div className="flex items-center gap-1.5">
 								<GroupedBlendSelect
@@ -982,7 +984,7 @@ export function LayerStyleDialog() {
 								/>
 								<input
 									type="color"
-									aria-label="Shadow color"
+									aria-label={tr('Shadow color')}
 									value={bv.shadowColor}
 									onChange={(e) => patchItem(bv, { shadowColor: e.target.value })}
 									className="h-5 w-6 cursor-pointer border-0 bg-transparent"
@@ -999,7 +1001,7 @@ export function LayerStyleDialog() {
 								decimals={0}
 								unit="%"
 								onChange={(shadowOpacity) => patchItem(bv, { shadowOpacity })}
-								onCommit={() => { }}
+								onCommit={() => {}}
 							/>
 						</div>
 						{layer.perception.normalDataUrl && (
@@ -1014,7 +1016,7 @@ export function LayerStyleDialog() {
 								decimals={0}
 								unit="%"
 								onChange={(normalMapMix) => patchItem(bv, { normalMapMix })}
-								onCommit={() => { }}
+								onCommit={() => {}}
 							/>
 						)}
 					</div>
@@ -1029,13 +1031,13 @@ export function LayerStyleDialog() {
 							label="Color"
 							value={sa.color}
 							onChange={(color) => patchItem(sa, { color })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<AngleAltitudeDial
 							angle={sa.angle}
 							altitude={30}
 							onChangeAngle={(angle) => patchItem(sa, { angle })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Distance"
@@ -1047,7 +1049,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="px"
 							onChange={(distance) => patchItem(sa, { distance })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Size"
@@ -1059,7 +1061,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="px"
 							onChange={(size) => patchItem(sa, { size })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<ContourEditor
 							label="Contour"
@@ -1072,7 +1074,7 @@ export function LayerStyleDialog() {
 								checked={sa.invert}
 								onChange={(e) => patchItem(sa, { invert: e.target.checked })}
 							/>
-							<span>Invert</span>
+							<span>{tr('Invert')}</span>
 						</label>
 					</div>
 				)
@@ -1086,7 +1088,7 @@ export function LayerStyleDialog() {
 							label="Color"
 							value={co.color}
 							onChange={(color) => patchItem(co, { color })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 					</div>
 				)
@@ -1098,7 +1100,7 @@ export function LayerStyleDialog() {
 						{commonBlendRow}
 						<div className="grid grid-cols-2 gap-1.5">
 							<label className="space-y-0.5">
-								<span className="text-ink-muted block text-[10px]">Style</span>
+								<span className="text-ink-muted block text-[10px]">{tr('Style')}</span>
 								<select
 									value={go.gradient.kind}
 									onChange={(e) =>
@@ -1111,10 +1113,10 @@ export function LayerStyleDialog() {
 									}
 									className="ds-select h-6 w-full text-[10.5px]"
 								>
-									<option value="linear">Linear</option>
-									<option value="radial">Radial</option>
-									<option value="conic">Angle</option>
-									<option value="diamond">Diamond</option>
+									<option value="linear">{tr('Linear')}</option>
+									<option value="radial">{tr('Radial')}</option>
+									<option value="conic">{tr('Angle')}</option>
+									<option value="diamond">{tr('Diamond')}</option>
 								</select>
 							</label>
 							<label className="flex cursor-pointer items-end gap-1.5 pb-1 text-[10.5px]">
@@ -1123,7 +1125,7 @@ export function LayerStyleDialog() {
 									checked={go.reverse}
 									onChange={(e) => patchItem(go, { reverse: e.target.checked })}
 								/>
-								<span>Reverse</span>
+								<span>{tr('Reverse')}</span>
 							</label>
 						</div>
 						<AngleAltitudeDial
@@ -1132,7 +1134,7 @@ export function LayerStyleDialog() {
 							onChangeAngle={(angleDeg) =>
 								patchItem(go, { gradient: { ...go.gradient, angleDeg } })
 							}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Scale"
@@ -1145,7 +1147,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(scale) => patchItem(go, { scale })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<div
 							className={`grid gap-2 ${go.gradient.stops.length >= 3 ? 'grid-cols-3' : 'grid-cols-2'}`}
@@ -1167,7 +1169,7 @@ export function LayerStyleDialog() {
 										)
 										patchItem(go, { gradient: { ...go.gradient, stops: nextStops } })
 									}}
-									onCommit={() => { }}
+									onCommit={() => {}}
 								/>
 							))}
 						</div>
@@ -1178,7 +1180,7 @@ export function LayerStyleDialog() {
 									checked={go.alignWithLayer}
 									onChange={(e) => patchItem(go, { alignWithLayer: e.target.checked })}
 								/>
-								<span>Align with layer</span>
+								<span>{tr('Align with layer')}</span>
 							</label>
 							<label className="flex cursor-pointer items-center gap-1.5">
 								<input
@@ -1186,7 +1188,7 @@ export function LayerStyleDialog() {
 									checked={go.dither}
 									onChange={(e) => patchItem(go, { dither: e.target.checked })}
 								/>
-								<span>Dither</span>
+								<span>{tr('Dither')}</span>
 							</label>
 						</div>
 					</div>
@@ -1198,7 +1200,7 @@ export function LayerStyleDialog() {
 					<div className="space-y-2.5">
 						{commonBlendRow}
 						<label className="flex items-center justify-between gap-2">
-							<span className="text-ink-muted shrink-0 text-[10.5px]">Pattern</span>
+							<span className="text-ink-muted shrink-0 text-[10.5px]">{tr('Pattern')}</span>
 							<select
 								value={po.pattern.patternId}
 								onChange={(e) =>
@@ -1211,10 +1213,10 @@ export function LayerStyleDialog() {
 								}
 								className="ds-select h-6 min-w-0 flex-1 text-[10.5px]"
 							>
-								<option value="dots">Dots</option>
-								<option value="grid">Grid</option>
-								<option value="stripes">Stripes</option>
-								<option value="linen">Linen</option>
+								<option value="dots">{tr('Dots')}</option>
+								<option value="grid">{tr('Grid')}</option>
+								<option value="stripes">{tr('Stripes')}</option>
+								<option value="linen">{tr('Linen')}</option>
 							</select>
 						</label>
 						<StudioSlider
@@ -1228,7 +1230,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(scale) => patchItem(po, { pattern: { ...po.pattern, scale } })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Angle"
@@ -1240,13 +1242,13 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="°"
 							onChange={(rotationDeg) => patchItem(po, { pattern: { ...po.pattern, rotationDeg } })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<ColorSwatchField
 							label="Ink"
 							value={po.pattern.fgColor}
 							onChange={(fgColor) => patchItem(po, { pattern: { ...po.pattern, fgColor } })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 					</div>
 				)
@@ -1279,7 +1281,7 @@ export function LayerStyleDialog() {
 							decimals={1}
 							unit="px"
 							onChange={(size) => patchItem(st, { size })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<div className="ds-segmented w-full">
 							{(['color', 'gradient', 'pattern'] as const).map((ft) => (
@@ -1299,7 +1301,7 @@ export function LayerStyleDialog() {
 								label="Color"
 								value={st.color}
 								onChange={(color) => patchItem(st, { color })}
-								onCommit={() => { }}
+								onCommit={() => {}}
 							/>
 						)}
 						{st.fillType === 'gradient' && st.gradient && (
@@ -1316,7 +1318,7 @@ export function LayerStyleDialog() {
 										}
 									})
 								}
-								onCommit={() => { }}
+								onCommit={() => {}}
 							/>
 						)}
 					</div>
@@ -1338,7 +1340,7 @@ export function LayerStyleDialog() {
 							decimals={1}
 							unit="px"
 							onChange={(frostBlur) => patchItem(lg, { frostBlur })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Refraction"
@@ -1350,7 +1352,7 @@ export function LayerStyleDialog() {
 							decimals={1}
 							unit="px"
 							onChange={(refraction) => patchItem(lg, { refraction })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Meniscus"
@@ -1362,7 +1364,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="px"
 							onChange={(bevelWidth) => patchItem(lg, { bevelWidth })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Dispersion"
@@ -1375,13 +1377,13 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(dispersion) => patchItem(lg, { dispersion })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<ColorSwatchField
 							label="Tint"
 							value={lg.tintColor}
 							onChange={(tintColor) => patchItem(lg, { tintColor })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Tint Amt"
@@ -1394,7 +1396,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(tintOpacity) => patchItem(lg, { tintOpacity })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Specular"
@@ -1407,7 +1409,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(specular) => patchItem(lg, { specular })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<label className="flex cursor-pointer items-center gap-1.5 text-[10.5px]">
 							<input
@@ -1415,7 +1417,7 @@ export function LayerStyleDialog() {
 								checked={lg.useGlobalLight}
 								onChange={(e) => patchItem(lg, { useGlobalLight: e.target.checked })}
 							/>
-							<span>Use Global Light</span>
+							<span>{tr('Use Global Light')}</span>
 						</label>
 						<AngleAltitudeDial
 							angle={ang}
@@ -1425,7 +1427,7 @@ export function LayerStyleDialog() {
 									? setGlobalLight({ angle: a }, false)
 									: patchItem(lg, { angle: a })
 							}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 					</div>
 				)
@@ -1453,14 +1455,14 @@ export function LayerStyleDialog() {
 							label="Color"
 							value={ls.color}
 							onChange={(color) => patchItem(ls, { color })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						{ls.mode === 'extrude' && (
 							<ColorSwatchField
 								label="Lit Side"
 								value={ls.highlightColor}
 								onChange={(highlightColor) => patchItem(ls, { highlightColor })}
-								onCommit={() => { }}
+								onCommit={() => {}}
 							/>
 						)}
 						<StudioSlider
@@ -1473,7 +1475,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="px"
 							onChange={(length) => patchItem(ls, { length })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<label className="flex cursor-pointer items-center gap-1.5 text-[10.5px]">
 							<input
@@ -1481,7 +1483,7 @@ export function LayerStyleDialog() {
 								checked={ls.useGlobalLight}
 								onChange={(e) => patchItem(ls, { useGlobalLight: e.target.checked })}
 							/>
-							<span>Use Global Light</span>
+							<span>{tr('Use Global Light')}</span>
 						</label>
 						<AngleAltitudeDial
 							angle={ang}
@@ -1491,7 +1493,7 @@ export function LayerStyleDialog() {
 									? setGlobalLight({ angle: a }, false)
 									: patchItem(ls, { angle: a })
 							}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 					</div>
 				)
@@ -1505,13 +1507,13 @@ export function LayerStyleDialog() {
 							label="Core"
 							value={nt.coreColor}
 							onChange={(coreColor) => patchItem(nt, { coreColor })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<ColorSwatchField
 							label="Halo"
 							value={nt.outerColor}
 							onChange={(outerColor) => patchItem(nt, { outerColor })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Core Width"
@@ -1523,7 +1525,7 @@ export function LayerStyleDialog() {
 							decimals={1}
 							unit="px"
 							onChange={(coreWidth) => patchItem(nt, { coreWidth })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Halo Size"
@@ -1535,7 +1537,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="px"
 							onChange={(haloSize) => patchItem(nt, { haloSize })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Intensity"
@@ -1546,7 +1548,7 @@ export function LayerStyleDialog() {
 							step={0.05}
 							decimals={2}
 							onChange={(intensity) => patchItem(nt, { intensity })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Tube Rim"
@@ -1559,7 +1561,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(tubeRim) => patchItem(nt, { tubeRim })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 					</div>
 				)
@@ -1571,16 +1573,16 @@ export function LayerStyleDialog() {
 					<div className="space-y-2.5">
 						{commonBlendRow}
 						<label className="flex items-center justify-between gap-2">
-							<span className="text-ink-muted shrink-0 text-[10.5px]">Palette</span>
+							<span className="text-ink-muted shrink-0 text-[10.5px]">{tr('Palette')}</span>
 							<select
 								value={fl.palette}
 								onChange={(e) => patchItem(fl, { palette: e.target.value as FoilPalette })}
 								className="ds-select h-6 min-w-0 flex-1 text-[10.5px]"
 							>
-								<option value="copper">Burnished Copper</option>
-								<option value="gold">Brushed Gold</option>
-								<option value="silver">Brushed Silver</option>
-								<option value="verdigris">Verdigris Brass</option>
+								<option value="copper">{tr('Burnished Copper')}</option>
+								<option value="gold">{tr('Brushed Gold')}</option>
+								<option value="silver">{tr('Brushed Silver')}</option>
+								<option value="verdigris">{tr('Verdigris Brass')}</option>
 							</select>
 						</label>
 						<StudioSlider
@@ -1594,7 +1596,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(anisotropy) => patchItem(fl, { anisotropy })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Iridescence"
@@ -1607,7 +1609,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(iridescence) => patchItem(fl, { iridescence })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Scale"
@@ -1620,7 +1622,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(scale) => patchItem(fl, { scale })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<label className="flex cursor-pointer items-center gap-1.5 text-[10.5px]">
 							<input
@@ -1628,7 +1630,7 @@ export function LayerStyleDialog() {
 								checked={fl.useGlobalLight}
 								onChange={(e) => patchItem(fl, { useGlobalLight: e.target.checked })}
 							/>
-							<span>Use Global Light</span>
+							<span>{tr('Use Global Light')}</span>
 						</label>
 						<AngleAltitudeDial
 							angle={ang}
@@ -1638,7 +1640,7 @@ export function LayerStyleDialog() {
 									? setGlobalLight({ angle: a }, false)
 									: patchItem(fl, { angle: a })
 							}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 					</div>
 				)
@@ -1652,7 +1654,7 @@ export function LayerStyleDialog() {
 							label="Paper"
 							value={sk.borderColor}
 							onChange={(borderColor) => patchItem(sk, { borderColor })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Border"
@@ -1664,7 +1666,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="px"
 							onChange={(borderWidth) => patchItem(sk, { borderWidth })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Sheen"
@@ -1677,7 +1679,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(sheen) => patchItem(sk, { sheen })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Curl"
@@ -1690,7 +1692,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(curlAmount) => patchItem(sk, { curlAmount })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<div className="ds-segmented w-full">
 							{(['tl', 'tr', 'bl', 'br'] as CurlCorner[]).map((c) => (
@@ -1717,7 +1719,7 @@ export function LayerStyleDialog() {
 							label="Color"
 							value={gs.color}
 							onChange={(color) => patchItem(gs, { color })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<label className="flex cursor-pointer items-center gap-1.5 text-[10.5px]">
 							<input
@@ -1725,7 +1727,7 @@ export function LayerStyleDialog() {
 								checked={gs.followRelight}
 								onChange={(e) => patchItem(gs, { followRelight: e.target.checked })}
 							/>
-							<span>Follow 3D Relight</span>
+							<span>{tr('Follow 3D Relight')}</span>
 						</label>
 						<label className="flex cursor-pointer items-center gap-1.5 text-[10.5px]">
 							<input
@@ -1733,7 +1735,7 @@ export function LayerStyleDialog() {
 								checked={gs.useGlobalLight}
 								onChange={(e) => patchItem(gs, { useGlobalLight: e.target.checked })}
 							/>
-							<span>Use Global Light</span>
+							<span>{tr('Use Global Light')}</span>
 						</label>
 						<StudioSlider
 							label="Stretch"
@@ -1746,7 +1748,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="%"
 							onChange={(stretch) => patchItem(gs, { stretch })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Skew"
@@ -1757,7 +1759,7 @@ export function LayerStyleDialog() {
 							step={0.02}
 							decimals={2}
 							onChange={(skew) => patchItem(gs, { skew })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Softness"
@@ -1769,7 +1771,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="px"
 							onChange={(softness) => patchItem(gs, { softness })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 						<StudioSlider
 							label="Offset Y"
@@ -1781,7 +1783,7 @@ export function LayerStyleDialog() {
 							decimals={0}
 							unit="px"
 							onChange={(groundOffset) => patchItem(gs, { groundOffset })}
-							onCommit={() => { }}
+							onCommit={() => {}}
 						/>
 					</div>
 				)
@@ -1795,10 +1797,11 @@ export function LayerStyleDialog() {
 		return (
 			<div key={entry.kind} className="space-y-0.5">
 				<div
-					className={`group flex items-center gap-1 rounded px-1.5 py-1 ${instances.length === 1 && selectedKey === instances[0]!.id
+					className={`group flex items-center gap-1 rounded px-1.5 py-1 ${
+						instances.length === 1 && selectedKey === instances[0]!.id
 							? 'ds-glass-active-row'
 							: 'hover:bg-hover'
-						}`}
+					}`}
 				>
 					<input
 						type="checkbox"
@@ -1820,13 +1823,13 @@ export function LayerStyleDialog() {
 						}}
 						className="min-w-0 flex-1 truncate text-left"
 					>
-						{entry.label}
+						{tr(entry.label)}
 					</button>
 					{entry.multiInstance && (
 						<button
 							type="button"
-							title={`Add another ${entry.label}`}
-							aria-label={`Add another ${entry.label}`}
+							title={`${tr('Add another')} ${tr(entry.label)}`}
+							aria-label={`${tr('Add another')} ${tr(entry.label)}`}
 							onClick={() => {
 								ensurePreviewActiveForEdit()
 								const id = addLayerFxItem(layer.id, entry.kind, false)
@@ -1846,8 +1849,9 @@ export function LayerStyleDialog() {
 							return (
 								<div
 									key={inst.id}
-									className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] ${selectedKey === inst.id ? 'ds-glass-active-row' : 'hover:bg-hover'
-										}`}
+									className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] ${
+										selectedKey === inst.id ? 'ds-glass-active-row' : 'hover:bg-hover'
+									}`}
 								>
 									<button
 										type="button"
@@ -1867,7 +1871,7 @@ export function LayerStyleDialog() {
 										onClick={() => setSelectedKey(inst.id)}
 										className="min-w-0 flex-1 truncate text-left"
 									>
-										{entry.shortLabel} #{idx + 1}
+										{tr(entry.shortLabel)} #{idx + 1}
 									</button>
 									<button
 										type="button"
@@ -1949,7 +1953,7 @@ export function LayerStyleDialog() {
 						}
 					}
 				}}
-				className="border-border-subtle flex cursor-grab items-center justify-between gap-2 border-b px-3 py-2 select-none active:cursor-grabbing"
+				className="ds-glass-header border-border-subtle flex cursor-grab items-center justify-between gap-2 rounded-t-[6px] border-b px-3 py-2 select-none active:cursor-grabbing"
 			>
 				<div className="flex min-w-0 items-center gap-1.5">
 					<GripHorizontal className="text-ink-faint h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -1957,7 +1961,7 @@ export function LayerStyleDialog() {
 						id="layer-style-title"
 						className="truncate text-[12.5px] font-semibold tracking-tight"
 					>
-						Layer Style — {layer.name}
+						{tr('Layer Style —')} {layer.name}
 					</h1>
 				</div>
 				<div className="flex shrink-0 items-center gap-2">
@@ -1977,11 +1981,11 @@ export function LayerStyleDialog() {
 								}
 							}}
 						/>
-						<span>Preview</span>
+						<span>{tr('Preview')}</span>
 					</label>
 					<button
 						type="button"
-						aria-label="Close"
+						aria-label={tr('Close')}
 						onClick={handleCancel}
 						className="text-ink-muted hover:bg-hover hover:text-ink rounded p-1"
 					>
@@ -1993,16 +1997,17 @@ export function LayerStyleDialog() {
 			{/* Split Workspace: Left Style Stack + Right Parameter Inspector */}
 			<div className="flex h-[420px] max-h-[calc(100dvh-132px)] min-h-0">
 				<nav
-					aria-label="Layer styles"
+					aria-label={tr('Layer styles')}
 					className="border-border-subtle bg-well/40 w-[196px] shrink-0 overflow-y-auto border-r p-1.5 text-[11px]"
 				>
 					<button
 						type="button"
 						onClick={() => setSelectedKey('styles')}
-						className={`mb-0.5 flex w-full items-center justify-between rounded px-2 py-1.5 text-left font-medium ${selectedKey === 'styles' ? 'ds-glass-active-row' : 'hover:bg-hover'
-							}`}
+						className={`mb-0.5 flex w-full items-center justify-between rounded px-2 py-1.5 text-left font-medium ${
+							selectedKey === 'styles' ? 'ds-glass-active-row' : 'hover:bg-hover'
+						}`}
 					>
-						<span>Styles</span>
+						<span>{tr('Styles')}</span>
 						<span className="font-mono-num text-ink-faint text-[10px]">
 							{ATELIER_STYLE_PRESETS.length + userPresets.length}
 						</span>
@@ -2010,10 +2015,11 @@ export function LayerStyleDialog() {
 					<button
 						type="button"
 						onClick={() => setSelectedKey('blending')}
-						className={`mb-1 flex w-full items-center justify-between rounded px-2 py-1.5 text-left font-medium ${selectedKey === 'blending' ? 'ds-glass-active-row' : 'hover:bg-hover'
-							}`}
+						className={`mb-1 flex w-full items-center justify-between rounded px-2 py-1.5 text-left font-medium ${
+							selectedKey === 'blending' ? 'ds-glass-active-row' : 'hover:bg-hover'
+						}`}
 					>
-						<span>Blending Options</span>
+						<span>{tr('Blending Options')}</span>
 						<span className="font-mono-num text-ink-faint text-[10px]">
 							{Math.round(fillOpacity * 100)}%
 						</span>
@@ -2027,7 +2033,7 @@ export function LayerStyleDialog() {
 
 					<div className="border-border-subtle my-1.5 border-t pt-1">
 						<div className="text-ink-faint px-1.5 pb-0.5 text-[9.5px] font-semibold uppercase">
-							Modern &amp; 3D
+							{tr('Modern & 3D')}
 						</div>
 						<div className="space-y-0.5">
 							{FX_CATALOG.filter((e) => e.modern).map(renderNavEntry)}
@@ -2040,7 +2046,7 @@ export function LayerStyleDialog() {
 					{selectedKey === 'styles' ? (
 						<div className="space-y-3">
 							<div className="flex items-center justify-between gap-2">
-								<h2 className="text-[12px] font-semibold">Styles</h2>
+								<h2 className="text-[12px] font-semibold">{tr('Styles')}</h2>
 								<div className="flex items-center gap-1">
 									<input
 										ref={importInputRef}
@@ -2080,7 +2086,7 @@ export function LayerStyleDialog() {
 										className="ds-btn ds-btn-secondary h-6 gap-1 px-2 text-[10px]"
 									>
 										<Upload className="h-3 w-3" aria-hidden="true" />
-										<span>Import .ilfx</span>
+										<span>{tr('Import .ilfx')}</span>
 									</button>
 									<button
 										type="button"
@@ -2096,21 +2102,24 @@ export function LayerStyleDialog() {
 													? { blendOptions: structuredClone(layer.blendOptions) }
 													: {})
 											}
-											const blob = new Blob([serializeStylePresetIlfx(preset)], {
-												type: 'application/json'
+											const bytes = new TextEncoder().encode(serializeStylePresetIlfx(preset))
+											const filename = `${preset.name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-')}.ilfx`
+											void saveBinaryFile({
+												filename,
+												bytes,
+												description: 'ImageLab Layer Style',
+												mime: 'application/json',
+												extensions: ['.ilfx']
 											})
-											const url = URL.createObjectURL(blob)
-											const a = document.createElement('a')
-											a.href = url
-											a.download = `${preset.name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-')}.ilfx`
-											a.click()
-											URL.revokeObjectURL(url)
-											setPresetNotice('Exported')
+												.then((saved) => {
+													if (saved) setPresetNotice('Exported')
+												})
+												.catch(() => setPresetNotice('Export failed'))
 										}}
 										className="ds-btn ds-btn-secondary h-6 gap-1 px-2 text-[10px]"
 									>
 										<Download className="h-3 w-3" aria-hidden="true" />
-										<span>Export .ilfx</span>
+										<span>{tr('Export .ilfx')}</span>
 									</button>
 								</div>
 							</div>
@@ -2120,8 +2129,8 @@ export function LayerStyleDialog() {
 									type="text"
 									value={presetName}
 									onChange={(e) => setPresetName(e.target.value)}
-									placeholder="Style name"
-									aria-label="New style name"
+									placeholder={tr('Style name')}
+									aria-label={tr('New style name')}
 									className="ds-select h-6 min-w-0 flex-1 px-2 text-[10.5px]"
 								/>
 								<button
@@ -2149,7 +2158,7 @@ export function LayerStyleDialog() {
 									className="ds-btn ds-btn-secondary h-6 gap-1 px-2 text-[10px]"
 								>
 									<Save className="h-3 w-3" aria-hidden="true" />
-									<span>Save</span>
+									<span>{tr('Save')}</span>
 								</button>
 								{presetNotice && (
 									<span className="text-ink-muted shrink-0 text-[10px]">{presetNotice}</span>
@@ -2179,11 +2188,21 @@ export function LayerStyleDialog() {
 									>
 										<span
 											aria-hidden="true"
-											className="border-border-subtle h-5 w-5 shrink-0 rounded border"
-											style={{ backgroundColor: preset.swatch }}
+											className="border-border-strong h-5 w-5 shrink-0 rounded border shadow-inner"
+											style={
+												preset.id.includes('-glass-')
+													? {
+															background: `linear-gradient(135deg, rgba(255,253,249,0.36) 0%, rgba(255,253,249,0.06) 52%, transparent 100%), ${preset.swatch}`,
+															boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.28)'
+														}
+													: {
+															backgroundColor: preset.swatch,
+															boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.12)'
+														}
+											}
 										/>
 										<span className="min-w-0 flex-1 truncate text-[10.5px] font-medium">
-											{preset.name}
+											{tr(preset.name)}
 										</span>
 									</button>
 								))}
@@ -2192,7 +2211,7 @@ export function LayerStyleDialog() {
 							{userPresets.length > 0 && (
 								<div className="border-border-subtle space-y-1.5 border-t pt-2.5">
 									<h3 className="text-ink-muted text-[10px] font-semibold uppercase">
-										Saved Styles
+										{tr('Saved Styles')}
 									</h3>
 									<div className="grid grid-cols-2 gap-1.5">
 										{userPresets.map((preset) => (
@@ -2246,7 +2265,7 @@ export function LayerStyleDialog() {
 					) : selectedKey === 'blending' || !selectedItem ? (
 						<div className="space-y-3">
 							<div className="flex items-center justify-between">
-								<h2 className="text-[12px] font-semibold">Blending Options</h2>
+								<h2 className="text-[12px] font-semibold">{tr('Blending Options')}</h2>
 								<label className="flex cursor-pointer items-center gap-1.5 text-[10.5px]">
 									<input
 										type="checkbox"
@@ -2256,11 +2275,11 @@ export function LayerStyleDialog() {
 											setLayerFxEnabled(layer.id, e.target.checked, false)
 										}}
 									/>
-									<span>FX Active</span>
+									<span>{tr('FX Active')}</span>
 								</label>
 							</div>
 							<div className="flex items-center gap-2">
-								<span className="text-ink-muted w-14 shrink-0 text-[10.5px]">Blend</span>
+								<span className="text-ink-muted w-14 shrink-0 text-[10.5px]">{tr('Blend')}</span>
 								<GroupedBlendSelect
 									ariaLabel="Layer blend mode"
 									value={uiBlendMode}
@@ -2285,7 +2304,7 @@ export function LayerStyleDialog() {
 									ensurePreviewActiveForEdit()
 									updateLayer(layer.id, { opacity }, false)
 								}}
-								onCommit={() => { }}
+								onCommit={() => {}}
 							/>
 							<StudioSlider
 								label="Fill"
@@ -2301,7 +2320,7 @@ export function LayerStyleDialog() {
 									ensurePreviewActiveForEdit()
 									setLayerFillOpacity(layer.id, v, false)
 								}}
-								onCommit={() => { }}
+								onCommit={() => {}}
 							/>
 							<div className="border-border-subtle space-y-1.5 border-t pt-2.5">
 								<label className="flex cursor-pointer items-center gap-1.5 text-[10.5px]">
@@ -2317,7 +2336,7 @@ export function LayerStyleDialog() {
 											)
 										}}
 									/>
-									<span>Transparency shapes layer</span>
+									<span>{tr('Transparency shapes layer')}</span>
 								</label>
 								<label className="flex cursor-pointer items-center gap-1.5 text-[10.5px]">
 									<input
@@ -2332,7 +2351,7 @@ export function LayerStyleDialog() {
 											)
 										}}
 									/>
-									<span>Layer mask hides effects</span>
+									<span>{tr('Layer mask hides effects')}</span>
 								</label>
 							</div>
 							<div className="border-border-subtle border-t pt-2">
@@ -2345,7 +2364,9 @@ export function LayerStyleDialog() {
 								/>
 							</div>
 							<div className="border-border-subtle space-y-2 border-t pt-2.5">
-								<h3 className="text-ink-muted text-[10px] font-semibold uppercase">Global Light</h3>
+								<h3 className="text-ink-muted text-[10px] font-semibold uppercase">
+									{tr('Global Light')}
+								</h3>
 								<AngleAltitudeDial
 									angle={globalLight.angle}
 									altitude={globalLight.altitude}
@@ -2358,7 +2379,7 @@ export function LayerStyleDialog() {
 										ensurePreviewActiveForEdit()
 										setGlobalLight({ altitude }, false)
 									}}
-									onCommit={() => { }}
+									onCommit={() => {}}
 								/>
 							</div>
 							<div className="border-border-subtle flex flex-wrap gap-1.5 border-t pt-2.5">
@@ -2368,7 +2389,7 @@ export function LayerStyleDialog() {
 									className="ds-btn ds-btn-secondary h-6 gap-1 px-2 text-[10.5px]"
 								>
 									<ClipboardCopy className="h-3 w-3" aria-hidden="true" />
-									<span>Copy Style</span>
+									<span>{tr('Copy Style')}</span>
 								</button>
 								<button
 									type="button"
@@ -2380,7 +2401,7 @@ export function LayerStyleDialog() {
 									className="ds-btn ds-btn-secondary h-6 gap-1 px-2 text-[10.5px] disabled:opacity-40"
 								>
 									<ClipboardPaste className="h-3 w-3" aria-hidden="true" />
-									<span>Paste Style</span>
+									<span>{tr('Paste Style')}</span>
 								</button>
 								<button
 									type="button"
@@ -2391,7 +2412,7 @@ export function LayerStyleDialog() {
 									className="ds-btn ds-btn-secondary h-6 gap-1 px-2 text-[10.5px]"
 								>
 									<Trash2 className="h-3 w-3" aria-hidden="true" />
-									<span>Clear</span>
+									<span>{tr('Clear')}</span>
 								</button>
 							</div>
 						</div>
@@ -2405,7 +2426,7 @@ export function LayerStyleDialog() {
 									{getFxCatalogEntry(selectedItem.kind).multiInstance && (
 										<button
 											type="button"
-											title="Duplicate style instance"
+											title={tr('Duplicate style instance')}
 											onClick={() => {
 												ensurePreviewActiveForEdit()
 												const copyId = duplicateLayerFxItem(layer.id, selectedItem.id, false)
@@ -2418,7 +2439,7 @@ export function LayerStyleDialog() {
 									)}
 									<button
 										type="button"
-										title="Reset style defaults"
+										title={tr('Reset style defaults')}
 										onClick={() => {
 											const def = createDefaultFxItem(selectedItem.kind, selectedItem.id)
 											patchItem(selectedItem, def)
@@ -2429,7 +2450,7 @@ export function LayerStyleDialog() {
 									</button>
 									<button
 										type="button"
-										title="Remove style"
+										title={tr('Remove style')}
 										onClick={() => {
 											ensurePreviewActiveForEdit()
 											removeLayerFxItem(layer.id, selectedItem.id, false)
@@ -2458,7 +2479,7 @@ export function LayerStyleDialog() {
 					}}
 					className="ds-btn ds-btn-secondary h-7 px-2.5 text-[11px]"
 				>
-					Reset All
+					{tr('Reset All')}
 				</button>
 				<div className="flex items-center gap-2">
 					<button
@@ -2466,14 +2487,14 @@ export function LayerStyleDialog() {
 						onClick={handleCancel}
 						className="ds-btn ds-btn-secondary h-7 px-3 text-[11.5px]"
 					>
-						Cancel
+						{tr('Cancel')}
 					</button>
 					<button
 						type="button"
 						onClick={handleOk}
 						className="ds-btn ds-btn-primary h-7 px-4 text-[11.5px]"
 					>
-						OK
+						{tr('OK')}
 					</button>
 				</div>
 			</div>

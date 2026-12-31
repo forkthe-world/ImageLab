@@ -7,6 +7,7 @@ import { GripHorizontal, Shuffle, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useStudioStore } from '../../store/studioStore'
 import { StudioSlider } from './StudioSlider'
+import { useTr } from '../../lib/i18n'
 
 const ANCHOR_CELLS: ReadonlyArray<{ px: number; py: number; label: string }> = [
 	{ px: 0, py: 0, label: 'Top Left' },
@@ -21,6 +22,7 @@ const ANCHOR_CELLS: ReadonlyArray<{ px: number; py: number; label: string }> = [
 ]
 
 export function TransformEachPanel() {
+	const tr = useTr()
 	const open = useStudioStore((s) => s.transformEachDialogOpen)
 	const setTransformEachDialogOpen = useStudioStore((s) => s.setTransformEachDialogOpen)
 	const applyTransformEachToSelection = useStudioStore((s) => s.applyTransformEachToSelection)
@@ -73,7 +75,7 @@ export function TransformEachPanel() {
 	return (
 		<div
 			role="region"
-			aria-label="Transform Each"
+			aria-label={tr('Transform Each')}
 			style={{ transform: `translate(${pos.dx}px, ${pos.dy}px)` }}
 			className="floating-panel border-border-strong fixed top-24 right-[304px] z-40 flex w-[268px] flex-col overflow-hidden rounded-lg border text-[11px] shadow-xl select-none"
 		>
@@ -97,11 +99,11 @@ export function TransformEachPanel() {
 			>
 				<div className="flex items-center gap-1.5">
 					<GripHorizontal className="text-ink-faint h-3.5 w-3.5" aria-hidden="true" />
-					<span className="text-ink font-semibold">Transform Each</span>
+					<span className="text-ink font-semibold">{tr('Transform Each')}</span>
 				</div>
 				<button
 					type="button"
-					aria-label="Close Transform Each"
+					aria-label={tr('Close Transform Each')}
 					onClick={() => setTransformEachDialogOpen(false)}
 					className="text-ink-muted hover:bg-hover hover:text-ink rounded p-0.5"
 				>
@@ -185,7 +187,7 @@ export function TransformEachPanel() {
 									checked={reflectX}
 									onChange={(e) => setReflectX(e.target.checked)}
 								/>
-								<span>Reflect X</span>
+								<span>{tr('Reflect X')}</span>
 							</label>
 							<label className="flex cursor-pointer items-center gap-1 text-[10.5px]">
 								<input
@@ -193,7 +195,7 @@ export function TransformEachPanel() {
 									checked={reflectY}
 									onChange={(e) => setReflectY(e.target.checked)}
 								/>
-								<span>Reflect Y</span>
+								<span>{tr('Reflect Y')}</span>
 							</label>
 						</div>
 						<div className="flex items-center gap-2">
@@ -203,12 +205,12 @@ export function TransformEachPanel() {
 									checked={random}
 									onChange={(e) => setRandom(e.target.checked)}
 								/>
-								<span>Random</span>
+								<span>{tr('Random')}</span>
 							</label>
 							{random && (
 								<button
 									type="button"
-									title="Reseed random variance"
+									title={tr('Reseed random variance')}
 									onClick={() => setSeed((v) => v + 1)}
 									className="border-border-subtle hover:bg-hover flex h-5 items-center gap-1 rounded border px-1.5 text-[10px]"
 								>
@@ -222,7 +224,7 @@ export function TransformEachPanel() {
 					{/* 9-Point Pivot Grid */}
 					<div
 						role="group"
-						aria-label="Transform anchor pivot"
+						aria-label={tr('Transform anchor pivot')}
 						className="border-border-subtle bg-well grid shrink-0 grid-cols-3 gap-0.5 rounded border p-1"
 					>
 						{ANCHOR_CELLS.map((cell) => {
@@ -253,7 +255,7 @@ export function TransformEachPanel() {
 						onClick={handleReset}
 						className="border-border-subtle hover:bg-hover h-6 rounded border px-2 text-[10.5px]"
 					>
-						Reset
+						{tr('Reset')}
 					</button>
 					<div className="flex items-center gap-1.5">
 						<button
@@ -261,14 +263,14 @@ export function TransformEachPanel() {
 							onClick={() => setTransformEachDialogOpen(false)}
 							className="border-border-subtle hover:bg-hover h-6 rounded border px-2.5 text-[10.5px]"
 						>
-							Close
+							{tr('Close')}
 						</button>
 						<button
 							type="button"
 							onClick={handleApply}
 							className="bg-accent hover:bg-accent-hover h-6 rounded px-3 text-[10.5px] font-medium text-white"
 						>
-							Apply
+							{tr('Apply')}
 						</button>
 					</div>
 				</div>
@@ -276,4 +278,3 @@ export function TransformEachPanel() {
 		</div>
 	)
 }
-

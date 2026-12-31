@@ -168,7 +168,22 @@ async function getOpfsDir(): Promise<FileSystemDirectoryHandle | null> {
 	return opfsDirPromise
 }
 
+let opfsWritableSupported: boolean | null = null
+
+function supportsMainThreadOpfsWrite(): boolean {
+	if (opfsWritableSupported !== null) return opfsWritableSupported
+	if (typeof FileSystemFileHandle === 'undefined') {
+		opfsWritableSupported = false
+		return false
+	}
+	opfsWritableSupported = typeof FileSystemFileHandle.prototype?.createWritable === 'function'
+	return opfsWritableSupported
+}
+
 async function writeOpfsAsset(hash: string, bytes: Uint8Array, mime: string): Promise<boolean> {
+	// Safari, macOS WKWebView & Linux WebKitGTK lack main-thread FileSystemFileHandle.createWritable();
+	// bail BEFORE getFileHandle(..., { create: true }) so we never leak 0-byte orphan .bin files.
+	if (!supportsMainThreadOpfsWrite()) return false
 	const dir = await getOpfsDir()
 	if (!dir) return false
 	try {
@@ -186,6 +201,7 @@ async function writeOpfsAsset(hash: string, bytes: Uint8Array, mime: string): Pr
 }
 
 async function readOpfsAsset(hash: string): Promise<{ mime: string; bytes: Uint8Array } | null> {
+	if (!supportsMainThreadOpfsWrite()) return null
 	const dir = await getOpfsDir()
 	if (!dir) return null
 	try {

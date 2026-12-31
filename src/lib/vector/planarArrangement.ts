@@ -443,7 +443,10 @@ export function buildPlanarArrangement(
 		const sample = neg.ring[0]!
 		for (let fi = 0; fi < positiveRings.length; fi++) {
 			const face = positiveRings[fi]!
-			if (Math.abs(neg.area) < face.area - 0.1 && pointInRingsEvenOdd([face.ring], sample.x, sample.y)) {
+			if (
+				Math.abs(neg.area) < face.area - 0.1 &&
+				pointInRingsEvenOdd([face.ring], sample.x, sample.y)
+			) {
 				holesPerFace[fi]!.push(neg.ring)
 				break
 			}
@@ -465,8 +468,7 @@ export function buildPlanarArrangement(
 		if (coveredBy.length === 0) continue
 		const topShapeIndex = coveredBy[coveredBy.length - 1]!
 		const topInput = inputs[topShapeIndex]!
-		const netArea =
-			positiveRings[fi]!.area + holes.reduce((acc, hr) => acc + signedArea(hr), 0)
+		const netArea = positiveRings[fi]!.area + holes.reduce((acc, hr) => acc + signedArea(hr), 0)
 		cells.push({
 			id: makeId('cell'),
 			outer,

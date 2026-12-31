@@ -16,8 +16,10 @@ import type { FloatingDockGroup } from '../../../lib/dockLayout'
 import { useStudioStore } from '../../../store/studioStore'
 import { useDockDrag } from './dockDragContext'
 import { DockPanelBody, DockPanelTabLabel, getDockPanelLabel } from './DockPanelContent'
+import { useTr } from '../../../lib/i18n'
 
 function FloatingDockCard({ group }: { group: FloatingDockGroup }) {
+	const tr = useTr()
 	const locale = useStudioStore((s) => s.settings.locale)
 	const updateFloatingDock = useStudioStore((s) => s.updateFloatingDock)
 	const bringFloatingDockToFront = useStudioStore((s) => s.bringFloatingDockToFront)
@@ -103,7 +105,7 @@ function FloatingDockCard({ group }: { group: FloatingDockGroup }) {
 			>
 				{/* Window Move Grip */}
 				<div
-					title="Drag to move floating window"
+					title={tr('Drag to move floating window')}
 					onPointerDown={startWindowMove}
 					className="text-ink-faint hover:text-ink mb-[3px] flex h-5 w-4 shrink-0 cursor-move items-center justify-center"
 				>
@@ -163,8 +165,8 @@ function FloatingDockCard({ group }: { group: FloatingDockGroup }) {
 				<div className="mb-[3px] flex shrink-0 items-center gap-0.5">
 					<button
 						type="button"
-						title={isCollapsed ? 'Expand floating panel' : 'Collapse floating panel'}
-						aria-label={isCollapsed ? 'Expand floating panel' : 'Collapse floating panel'}
+						title={isCollapsed ? tr('Expand floating panel') : tr('Collapse floating panel')}
+						aria-label={isCollapsed ? tr('Expand floating panel') : tr('Collapse floating panel')}
 						onClick={() => updateFloatingDock(group.id, { collapsed: !isCollapsed })}
 						className="hover:bg-hover text-ink-muted hover:text-ink rounded p-0.5"
 					>
@@ -176,8 +178,8 @@ function FloatingDockCard({ group }: { group: FloatingDockGroup }) {
 					</button>
 					<button
 						type="button"
-						title="Pop out panel group to OS window"
-						aria-label="Pop out panel group to OS window"
+						title={tr('Pop out panel group to OS window')}
+						aria-label={tr('Pop out panel group to OS window')}
 						onClick={() =>
 							void popOutPanelGroup(group.tabs, group.activeTab, {
 								width: group.width,
@@ -190,8 +192,8 @@ function FloatingDockCard({ group }: { group: FloatingDockGroup }) {
 					</button>
 					<button
 						type="button"
-						title="Dock back to Right"
-						aria-label="Dock back to Right"
+						title={tr('Dock back to Right')}
+						aria-label={tr('Dock back to Right')}
 						onClick={() => moveDockTab(group.activeTab, { kind: 'column', side: 'right' })}
 						className="hover:bg-hover text-ink-muted hover:text-ink rounded p-0.5"
 					>
@@ -216,7 +218,7 @@ function FloatingDockCard({ group }: { group: FloatingDockGroup }) {
 					{/* Bottom-right Corner Resize Grip */}
 					<div
 						role="separator"
-						aria-label="Resize floating panel"
+						aria-label={tr('Resize floating panel')}
 						onPointerDown={startWindowResize}
 						className="absolute right-0 bottom-0 z-20 h-3.5 w-3.5 cursor-nwse-resize"
 					>

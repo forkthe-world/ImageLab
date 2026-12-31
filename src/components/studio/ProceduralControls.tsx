@@ -21,6 +21,7 @@ import {
 } from '../../lib/proceduralSvg'
 import type { BrandKit, ProceduralSvgSpec } from '../../lib/types'
 import { StudioSlider } from './StudioSlider'
+import { useTr } from '../../lib/i18n'
 
 const HARMONY_MODES: readonly HarmonyMode[] = ['analogous', 'complementary', 'split', 'triadic']
 
@@ -39,6 +40,7 @@ export function ProceduralControls({
 	showGeneratorSelect = false,
 	onChange
 }: ProceduralControlsProps) {
+	const tr = useTr()
 	const generator = useMemo(() => getProceduralGenerator(spec.generatorId), [spec.generatorId])
 	const allGenerators = useMemo(() => listProceduralGenerators(), [])
 	const allPalettes = useMemo(() => listAllProceduralPalettes(), [])
@@ -150,9 +152,9 @@ export function ProceduralControls({
 		<div className={compact ? 'space-y-2 text-[11px]' : 'space-y-3 text-xs'}>
 			{showGeneratorSelect && (
 				<div className="flex items-center gap-2">
-					<span className="text-ink-muted w-16 shrink-0 font-medium">Shape</span>
+					<span className="text-ink-muted w-16 shrink-0 font-medium">{tr('Shape')}</span>
 					<select
-						aria-label="Procedural generator"
+						aria-label={tr('Procedural generator')}
 						value={spec.generatorId}
 						onChange={(e) => handleGeneratorChange(e.target.value)}
 						className="h-7 min-w-0 flex-1 px-2 text-[11px]"
@@ -176,10 +178,10 @@ export function ProceduralControls({
 
 			{/* Seed & Randomize */}
 			<div className="flex items-center gap-1.5">
-				<span className="text-ink-muted w-16 shrink-0 font-medium">Seed</span>
+				<span className="text-ink-muted w-16 shrink-0 font-medium">{tr('Seed')}</span>
 				<input
 					type="text"
-					aria-label="Procedural seed"
+					aria-label={tr('Procedural seed')}
 					value={spec.seed}
 					onChange={(e) => onChange({ seed: e.target.value }, false)}
 					onBlur={() => onChange({ seed: spec.seed || makeRandomSeed(generator.id) }, true)}
@@ -187,12 +189,12 @@ export function ProceduralControls({
 				/>
 				<button
 					type="button"
-					title="Randomize seed"
+					title={tr('Randomize seed')}
 					onClick={() => onChange({ seed: makeRandomSeed(generator.id) }, true)}
 					className="bg-surface border-border-subtle hover:bg-hover flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-medium"
 				>
 					<Dices className="text-accent h-3.5 w-3.5" aria-hidden="true" />
-					{!compact && <span>Shuffle</span>}
+					{!compact && <span>{tr('Shuffle')}</span>}
 				</button>
 			</div>
 
@@ -200,7 +202,7 @@ export function ProceduralControls({
 			{generator.presets.length > 0 && (
 				<div className="space-y-1">
 					<span className="text-ink-muted block text-[10px] font-semibold tracking-wider uppercase">
-						Presets
+						{tr('Presets')}
 					</span>
 					<div className="flex flex-wrap gap-1">
 						{generator.presets.slice(0, compact ? 4 : 8).map((preset, idx) => (
@@ -220,9 +222,9 @@ export function ProceduralControls({
 			{/* Palette Selector + Live Editable Swatches */}
 			<div className="space-y-1.5">
 				<div className="flex items-center gap-1.5">
-					<span className="text-ink-muted w-16 shrink-0 font-medium">Palette</span>
+					<span className="text-ink-muted w-16 shrink-0 font-medium">{tr('Palette')}</span>
 					<select
-						aria-label="Procedural color palette"
+						aria-label={tr('Procedural color palette')}
 						value={spec.customPalette ? '__custom__' : spec.paletteId}
 						onChange={(e) => {
 							if (e.target.value !== '__custom__') handlePaletteSelect(e.target.value)
@@ -230,17 +232,17 @@ export function ProceduralControls({
 						className="h-7 min-w-0 flex-1 px-2 text-[11px]"
 					>
 						{spec.customPalette && (
-							<option value="__custom__">{spec.customPalette.name || 'Custom Harmony'}</option>
+							<option value="__custom__">{spec.customPalette.name || tr('Custom Harmony')}</option>
 						)}
-						{brandPalette && <option value="brand-kit">Document Brand Kit</option>}
-						<optgroup label="Atelier (Warm)">
+						{brandPalette && <option value="brand-kit">{tr('Document Brand Kit')}</option>}
+						<optgroup label={tr('Atelier (Warm)')}>
 							{ATELIER_PROCEDURAL_PALETTES.map((p) => (
 								<option key={p.id} value={p.id}>
 									{p.name}
 								</option>
 							))}
 						</optgroup>
-						<optgroup label="Curated">
+						<optgroup label={tr('Curated')}>
 							{curatedExtraPalettes.map((p) => (
 								<option key={p.id} value={p.id}>
 									{p.name}
@@ -250,7 +252,7 @@ export function ProceduralControls({
 					</select>
 					<button
 						type="button"
-						title="Generate OKLCH color harmony"
+						title={tr('Generate OKLCH color harmony')}
 						onClick={handleRandomHarmony}
 						className="bg-surface border-border-subtle hover:bg-hover flex h-7 items-center gap-1 rounded border px-2 text-[11px]"
 					>
@@ -347,7 +349,7 @@ export function ProceduralControls({
 				<div className="border-border-subtle flex flex-wrap items-center justify-between gap-2 border-t pt-2">
 					{generator.supportsTileable && (
 						<label
-							title="Toroidal periodic math — edges wrap seamlessly without seams"
+							title={tr('Toroidal periodic math — edges wrap seamlessly without seams')}
 							className="flex cursor-pointer items-center gap-1.5 text-[11px]"
 						>
 							<input
@@ -356,27 +358,27 @@ export function ProceduralControls({
 								onChange={(e) => onChange({ tileable: e.target.checked }, true)}
 								className="accent-accent h-3.5 w-3.5 rounded"
 							/>
-							<span className="text-ink font-medium">Seamless Tileable</span>
+							<span className="text-ink font-medium">{tr('Seamless Tileable')}</span>
 						</label>
 					)}
 					{generator.supportsHeightMap && (
-						<div className="ds-segmented" role="group" aria-label="Output mode">
+						<div className="ds-segmented" role="group" aria-label={tr('Output mode')}>
 							<button
 								type="button"
 								aria-pressed={(spec.outputMode ?? 'color') === 'color'}
 								onClick={() => onChange({ outputMode: 'color' }, true)}
 								className="ds-segmented-btn h-5 px-2 text-[10px]"
 							>
-								Color
+								{tr('Color')}
 							</button>
 							<button
 								type="button"
-								title="Preview monochrome elevation heightmap used for $0 3D PBR relighting"
+								title={tr('Preview monochrome elevation heightmap used for $0 3D PBR relighting')}
 								aria-pressed={spec.outputMode === 'height'}
 								onClick={() => onChange({ outputMode: 'height' }, true)}
 								className="ds-segmented-btn h-5 px-2 text-[10px]"
 							>
-								Height
+								{tr('Height')}
 							</button>
 						</div>
 					)}
@@ -395,7 +397,7 @@ export function ProceduralControls({
 							}
 							className="accent-accent h-3.5 w-3.5 rounded"
 						/>
-						<span className="text-ink-muted">Transparent BG</span>
+						<span className="text-ink-muted">{tr('Transparent BG')}</span>
 					</label>
 					<label className="flex cursor-pointer items-center gap-1.5 text-[11px]">
 						<input
@@ -406,7 +408,7 @@ export function ProceduralControls({
 							}
 							className="accent-accent h-3.5 w-3.5 rounded"
 						/>
-						<span className="text-ink-muted">Drop Shadow</span>
+						<span className="text-ink-muted">{tr('Drop Shadow')}</span>
 					</label>
 				</div>
 

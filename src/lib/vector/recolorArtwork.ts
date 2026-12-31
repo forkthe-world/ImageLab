@@ -176,6 +176,416 @@ export const STARTER_GRAPHIC_STYLES: readonly VectorGraphicStyle[] = [
 			],
 			effects: [{ id: 'gs-b-fx', kind: 'pucker-bloat', enabled: true, amountPct: 48 }]
 		}
+	},
+	// === Atelier Dark Glass (3 Signature Variants) ===
+	{
+		id: 'gs-dark-glass-espresso',
+		name: 'Dark Glass · Smoked Espresso',
+		builtIn: true,
+		appearance: {
+			fills: [
+				{
+					id: 'gs-dge-base',
+					visible: true,
+					opacity: 0.88,
+					blendMode: 'normal',
+					paint: {
+						kind: 'linear-gradient',
+						x1: 0,
+						y1: 0,
+						x2: 1,
+						y2: 1,
+						units: 'objectBoundingBox',
+						stops: [
+							{ offset: 0, color: '#332721' },
+							{ offset: 0.55, color: '#221a16' },
+							{ offset: 1, color: '#15100d' }
+						]
+					}
+				},
+				{
+					id: 'gs-dge-sheen',
+					visible: true,
+					opacity: 0.22,
+					blendMode: 'screen',
+					paint: {
+						kind: 'linear-gradient',
+						x1: 0,
+						y1: 0,
+						x2: 0.85,
+						y2: 0.65,
+						units: 'objectBoundingBox',
+						stops: [
+							{ offset: 0, color: '#f5efe6' },
+							{ offset: 0.45, color: '#f5efe6' },
+							{ offset: 1, color: '#241c18' }
+						]
+					}
+				}
+			],
+			strokes: [
+				{
+					id: 'gs-dge-inner',
+					visible: true,
+					opacity: 0.34,
+					blendMode: 'normal',
+					paint: { kind: 'solid', color: '#f0e7de' },
+					width: 1.5,
+					align: 'inside',
+					cap: 'round',
+					join: 'round',
+					miterLimit: 4
+				},
+				{
+					id: 'gs-dge-outer',
+					visible: true,
+					opacity: 0.85,
+					blendMode: 'normal',
+					paint: { kind: 'solid', color: '#110c09' },
+					width: 1,
+					align: 'outside',
+					cap: 'round',
+					join: 'round',
+					miterLimit: 4
+				}
+			],
+			order: ['gs-dge-outer', 'gs-dge-base', 'gs-dge-sheen', 'gs-dge-inner']
+		}
+	},
+	{
+		id: 'gs-dark-glass-copper',
+		name: 'Dark Glass · Copper Bevel',
+		builtIn: true,
+		appearance: {
+			fills: [
+				{
+					id: 'gs-dgc-base',
+					visible: true,
+					opacity: 0.9,
+					blendMode: 'normal',
+					paint: {
+						kind: 'linear-gradient',
+						x1: 0,
+						y1: 0,
+						x2: 1,
+						y2: 1,
+						units: 'objectBoundingBox',
+						stops: [
+							{ offset: 0, color: '#3b2416' },
+							{ offset: 0.5, color: '#211713' },
+							{ offset: 1, color: '#140f0c' }
+						]
+					}
+				},
+				{
+					id: 'gs-dgc-sheen',
+					visible: true,
+					opacity: 0.28,
+					blendMode: 'screen',
+					paint: {
+						kind: 'linear-gradient',
+						x1: 0,
+						y1: 0,
+						x2: 0.8,
+						y2: 0.75,
+						units: 'objectBoundingBox',
+						stops: [
+							{ offset: 0, color: '#e58e45' },
+							{ offset: 0.42, color: '#c4681e' },
+							{ offset: 1, color: '#1e1612' }
+						]
+					}
+				}
+			],
+			strokes: [
+				{
+					id: 'gs-dgc-inner',
+					visible: true,
+					opacity: 0.88,
+					blendMode: 'normal',
+					paint: {
+						kind: 'linear-gradient',
+						x1: 0,
+						y1: 0,
+						x2: 1,
+						y2: 1,
+						units: 'objectBoundingBox',
+						stops: [
+							{ offset: 0, color: '#f0b67f' },
+							{ offset: 0.5, color: '#c4681e' },
+							{ offset: 1, color: '#6e3711' }
+						]
+					},
+					width: 2,
+					align: 'inside',
+					cap: 'round',
+					join: 'round',
+					miterLimit: 4
+				}
+			],
+			order: ['gs-dgc-base', 'gs-dgc-sheen', 'gs-dgc-inner']
+		}
+	},
+	{
+		id: 'gs-dark-glass-obsidian',
+		name: 'Dark Glass · Obsidian Frost',
+		builtIn: true,
+		appearance: {
+			fills: [
+				{
+					id: 'gs-dgo-base',
+					visible: true,
+					opacity: 0.78,
+					blendMode: 'normal',
+					paint: {
+						kind: 'linear-gradient',
+						x1: 0,
+						y1: 0,
+						x2: 0.4,
+						y2: 1,
+						units: 'objectBoundingBox',
+						stops: [
+							{ offset: 0, color: '#2b231e' },
+							{ offset: 1, color: '#120e0b' }
+						]
+					}
+				},
+				{
+					id: 'gs-dgo-sheen',
+					visible: true,
+					opacity: 0.16,
+					blendMode: 'screen',
+					paint: {
+						kind: 'linear-gradient',
+						x1: 0,
+						y1: 0,
+						x2: 0,
+						y2: 1,
+						units: 'objectBoundingBox',
+						stops: [
+							{ offset: 0, color: '#faf6f0' },
+							{ offset: 0.35, color: '#d8cfc5' },
+							{ offset: 1, color: '#14100d' }
+						]
+					}
+				}
+			],
+			strokes: [
+				{
+					id: 'gs-dgo-inner',
+					visible: true,
+					opacity: 0.45,
+					blendMode: 'normal',
+					paint: { kind: 'solid', color: '#f5efe6' },
+					width: 1.5,
+					align: 'inside',
+					cap: 'round',
+					join: 'round',
+					miterLimit: 4
+				}
+			],
+			order: ['gs-dgo-base', 'gs-dgo-sheen', 'gs-dgo-inner']
+		}
+	},
+	// === Atelier Écru Glass (3 Signature Variants) ===
+	{
+		id: 'gs-ecru-glass-satin',
+		name: 'Écru Glass · Papier Satin',
+		builtIn: true,
+		appearance: {
+			fills: [
+				{
+					id: 'gs-egs-base',
+					visible: true,
+					opacity: 0.86,
+					blendMode: 'normal',
+					paint: {
+						kind: 'linear-gradient',
+						x1: 0,
+						y1: 0,
+						x2: 1,
+						y2: 1,
+						units: 'objectBoundingBox',
+						stops: [
+							{ offset: 0, color: '#fdfbf7' },
+							{ offset: 0.58, color: '#f5efe6' },
+							{ offset: 1, color: '#ebe2d5' }
+						]
+					}
+				},
+				{
+					id: 'gs-egs-sheen',
+					visible: true,
+					opacity: 0.55,
+					blendMode: 'screen',
+					paint: {
+						kind: 'linear-gradient',
+						x1: 0,
+						y1: 0,
+						x2: 0.5,
+						y2: 0.65,
+						units: 'objectBoundingBox',
+						stops: [
+							{ offset: 0, color: '#ffffff' },
+							{ offset: 1, color: '#f2ece3' }
+						]
+					}
+				}
+			],
+			strokes: [
+				{
+					id: 'gs-egs-inner',
+					visible: true,
+					opacity: 0.9,
+					blendMode: 'normal',
+					paint: { kind: 'solid', color: '#fffdf9' },
+					width: 1.5,
+					align: 'inside',
+					cap: 'round',
+					join: 'round',
+					miterLimit: 4
+				},
+				{
+					id: 'gs-egs-outer',
+					visible: true,
+					opacity: 0.85,
+					blendMode: 'normal',
+					paint: { kind: 'solid', color: '#cfc3b4' },
+					width: 1,
+					align: 'outside',
+					cap: 'round',
+					join: 'round',
+					miterLimit: 4
+				}
+			],
+			order: ['gs-egs-outer', 'gs-egs-base', 'gs-egs-sheen', 'gs-egs-inner']
+		}
+	},
+	{
+		id: 'gs-ecru-glass-copper',
+		name: 'Écru Glass · Copper Glaze',
+		builtIn: true,
+		appearance: {
+			fills: [
+				{
+					id: 'gs-egc-base',
+					visible: true,
+					opacity: 0.88,
+					blendMode: 'normal',
+					paint: {
+						kind: 'linear-gradient',
+						x1: 0,
+						y1: 0,
+						x2: 1,
+						y2: 1,
+						units: 'objectBoundingBox',
+						stops: [
+							{ offset: 0, color: '#fbf5ec' },
+							{ offset: 0.55, color: '#f3e5d4' },
+							{ offset: 1, color: '#e8d0b5' }
+						]
+					}
+				},
+				{
+					id: 'gs-egc-sheen',
+					visible: true,
+					opacity: 0.24,
+					blendMode: 'multiply',
+					paint: {
+						kind: 'linear-gradient',
+						x1: 0,
+						y1: 0,
+						x2: 1,
+						y2: 1,
+						units: 'objectBoundingBox',
+						stops: [
+							{ offset: 0, color: '#ffffff' },
+							{ offset: 1, color: '#e58e45' }
+						]
+					}
+				}
+			],
+			strokes: [
+				{
+					id: 'gs-egc-inner',
+					visible: true,
+					opacity: 0.9,
+					blendMode: 'normal',
+					paint: {
+						kind: 'linear-gradient',
+						x1: 0,
+						y1: 0,
+						x2: 1,
+						y2: 1,
+						units: 'objectBoundingBox',
+						stops: [
+							{ offset: 0, color: '#e58e45' },
+							{ offset: 1, color: '#c4681e' }
+						]
+					},
+					width: 1.8,
+					align: 'inside',
+					cap: 'round',
+					join: 'round',
+					miterLimit: 4
+				}
+			],
+			order: ['gs-egc-base', 'gs-egc-sheen', 'gs-egc-inner']
+		}
+	},
+	{
+		id: 'gs-ecru-glass-linen',
+		name: 'Écru Glass · Clear Linen',
+		builtIn: true,
+		appearance: {
+			fills: [
+				{
+					id: 'gs-egl-base',
+					visible: true,
+					opacity: 0.68,
+					blendMode: 'normal',
+					paint: {
+						kind: 'linear-gradient',
+						x1: 0,
+						y1: 0,
+						x2: 0.85,
+						y2: 1,
+						units: 'objectBoundingBox',
+						stops: [
+							{ offset: 0, color: '#ffffff' },
+							{ offset: 1, color: '#f1e9de' }
+						]
+					}
+				}
+			],
+			strokes: [
+				{
+					id: 'gs-egl-inner',
+					visible: true,
+					opacity: 0.95,
+					blendMode: 'normal',
+					paint: { kind: 'solid', color: '#fffefb' },
+					width: 2,
+					align: 'inside',
+					cap: 'round',
+					join: 'round',
+					miterLimit: 4
+				},
+				{
+					id: 'gs-egl-outer',
+					visible: true,
+					opacity: 0.72,
+					blendMode: 'normal',
+					paint: { kind: 'solid', color: '#bfb2a0' },
+					width: 1,
+					align: 'outside',
+					cap: 'round',
+					join: 'round',
+					miterLimit: 4
+				}
+			],
+			order: ['gs-egl-outer', 'gs-egl-base', 'gs-egl-inner']
+		}
 	}
 ]
 

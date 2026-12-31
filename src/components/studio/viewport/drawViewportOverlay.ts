@@ -6,6 +6,13 @@
 
 import { getActiveBrushTether } from '../../../lib/brush/viewportBrushSession'
 import type { CropRect } from '../../../lib/canvasCrop'
+import { getLayerContentArtboardAabb } from '../../../lib/contentBounds'
+import {
+	computePhysicalRulerStep,
+	isEditorialDocument,
+	pixelsPerRulerUnit,
+	safeDocDpi
+} from '../../../lib/editorial'
 import { normalizeSelectedIds } from '../../../lib/layerSelection'
 import { mirrorCoordX } from '../../../lib/pixelPipeline'
 import { traceCanvasSelectionPath } from '../../../lib/selectionOps'
@@ -17,27 +24,26 @@ import type {
 	WipeMode,
 	WorkspaceMode
 } from '../../../lib/types'
-import {
-	collectVisibleHandleNodeIds,
-	convertShapeSpecToPath,
-	isCurvedSegment
-} from '../../../lib/vectorPath'
+import { collectVisibleHandleNodeIds, isCurvedSegment } from '../../../lib/vectorPath'
 import {
 	arrangementCellToPath2D,
 	computeCornerWidgets,
 	drawVectorSceneOutline,
+	getEditableTargetLocalBounds,
 	multiplyMatrix,
+	resolveActiveEditableVectorTarget,
 	resolveLayerVectorScene,
 	rotateMatrix,
 	sampleSpineAtT,
 	sampleSubPathWithArcLength,
 	scaleMatrix,
+	targetLocalToArt,
 	translateMatrix,
 	type Matrix2D
 } from '../../../lib/vector'
 import {
 	buildEffectiveDoc,
-	computeRulerStep,
+	getLayerContentFrame,
 	getLayerGeometry,
 	getLayerHandles,
 	getRulerThemePalette,
@@ -48,6 +54,7 @@ import {
 	type ViewportCam,
 	type ViewportDraft
 } from './viewportGeometry'
+import { drawEditorialM2Overlay, drawEditorialPageGuidesOverlay } from './editorialOverlay'
 import {
 	drawArtboardsOverlay,
 	drawBlendPickOverlay,
@@ -63,8 +70,6 @@ import {
 	drawVectorGradientAnnotator,
 	drawVectorRepeatGizmo,
 	getLayerActiveRepeat,
-	getPrimaryVectorFillPaint,
-	getShapeLocalBounds,
 	resolveLivePaintSession
 } from './vectorAnnotators'
 
@@ -116,10 +121,26 @@ export interface OverlayStoreSnapshot {
 	guidesVisible?: boolean
 	outlineView?: boolean
 	pixelPreview?: boolean
+	printPreviewMode?: boolean
+	editingMasterPageId?: string | null
+	editingStoryState?: {
+		storyId: string
+		frameLayerId: string
+		caretOffset: number
+		anchorOffset: number
+	} | null
+	threadingStoryState?: { sourceLayerId: string; storyId: string } | null
+	editingPictureFrameLayerId?: string | null
 	vectorIsolation?: import('../../../lib/vector/vectorTypes').VectorIsolationState | null
 	selectedVectorTargets?: import('../../../lib/vector/vectorSelection').VectorTargetRef[]
 	healMode?: import('../../../lib/types').HealToolMode
 	cloneSourcePt?: { x: number; y: number } | null
+	cloneAligned?: boolean
+	cloneLockedOffset?: { dx: number; dy: number } | null
+	cloneTransform?: import('../../../lib/types').CloneSourceTransform
+	retouchPinsMode?: boolean
+	selectedRetouchPinId?: string | null
+	patchMode?: import('../../../lib/types').PatchToolMode
 }
 
 // Lightweight cache for Burnished Copper tinted selection previews (zero per-frame Image decoding)
@@ -209,8 +230,9 @@ export function drawViewportOverlay({
 	ctx.clearRect(0, 0, w, h)
 
 	const doc = buildEffectiveDoc(baseDoc, d)
-	const showRulers = st.rulersVisible !== false
-	const showExtras = st.extrasVisible !== false
+	const printPreview = Boolean(st.printPreviewMode)
+	const showRulers = !printPreview && st.rulersVisible !== false
+	const showExtras = !printPreview && st.extrasVisible !== false
 	const showGuides = showExtras && st.guidesVisible !== false
 	const rulerPx = showRulers ? RULER_PX : 0
 
@@ -761,22 +783,25 @@ export function drawViewportOverlay({
 		d.hoverLayer.id !== doc.selectedLayerId
 	) {
 		const hl = d.hoverLayer
-		const { w: lw, h: lh, cx, cy, rad } = getLayerGeometry(hl)
-		ctx.save()
-		ctx.translate(cam.panX + cx * cam.zoom, cam.panY + cy * cam.zoom)
-		ctx.rotate(rad)
-		ctx.strokeStyle = 'rgba(196, 104, 30, 0.78)'
-		ctx.lineWidth = 1
-		ctx.setLineDash([4, 3])
-		ctx.strokeRect((-lw * cam.zoom) / 2, (-lh * cam.zoom) / 2, lw * cam.zoom, lh * cam.zoom)
-		ctx.setLineDash([])
-		ctx.fillStyle = 'rgba(17, 19, 22, 0.85)'
-		const tagW = Math.min(180, ctx.measureText(hl.name).width + 14)
-		ctx.fillRect((-lw * cam.zoom) / 2, (-lh * cam.zoom) / 2 - 18, tagW, 16)
-		ctx.fillStyle = '#eaecef'
-		ctx.font = '500 10px "Raleway", sans-serif'
-		ctx.fillText(hl.name, (-lw * cam.zoom) / 2 + 6, (-lh * cam.zoom) / 2 - 6)
-		ctx.restore()
+		const frame = getLayerContentFrame(hl)
+		if (frame) {
+			const { w: lw, h: lh, cx, cy, rad } = frame
+			ctx.save()
+			ctx.translate(cam.panX + cx * cam.zoom, cam.panY + cy * cam.zoom)
+			ctx.rotate(rad)
+			ctx.strokeStyle = 'rgba(196, 104, 30, 0.78)'
+			ctx.lineWidth = 1
+			ctx.setLineDash([4, 3])
+			ctx.strokeRect((-lw * cam.zoom) / 2, (-lh * cam.zoom) / 2, lw * cam.zoom, lh * cam.zoom)
+			ctx.setLineDash([])
+			ctx.fillStyle = 'rgba(17, 19, 22, 0.85)'
+			const tagW = Math.min(180, ctx.measureText(hl.name).width + 14)
+			ctx.fillRect((-lw * cam.zoom) / 2, (-lh * cam.zoom) / 2 - 18, tagW, 16)
+			ctx.fillStyle = '#eaecef'
+			ctx.font = '500 10px "Raleway", sans-serif'
+			ctx.fillText(hl.name, (-lw * cam.zoom) / 2 + 6, (-lh * cam.zoom) / 2 - 6)
+			ctx.restore()
+		}
 	}
 
 	// Selected layer(s) bounding box + 8 resize handles + rotation knob (single) or group box (multi)
@@ -787,8 +812,9 @@ export function drawViewportOverlay({
 	)
 	if (showExtras && !hasNodeVectorTargets && st.activeTool === 'select' && selIds.length === 1) {
 		const selLayer = doc.layers.find((l) => l.id === selIds[0])
-		if (selLayer && selLayer.kind !== 'adjustment') {
-			const { w: lw, h: lh, cx, cy, rad } = getLayerGeometry(selLayer)
+		const frame = selLayer ? getLayerContentFrame(selLayer) : null
+		if (selLayer && frame) {
+			const { w: lw, h: lh, cx, cy, rad } = frame
 			ctx.save()
 			ctx.translate(cam.panX + cx * cam.zoom, cam.panY + cy * cam.zoom)
 			ctx.rotate(rad)
@@ -841,11 +867,14 @@ export function drawViewportOverlay({
 		for (const id of selIds) {
 			const sl = doc.layers.find((l) => l.id === id)
 			if (!sl) continue
-			const { w: lw, h: lh, cx, cy, rad } = getLayerGeometry(sl)
-			gMinX = Math.min(gMinX, sl.x)
-			gMinY = Math.min(gMinY, sl.y)
-			gMaxX = Math.max(gMaxX, sl.x + lw)
-			gMaxY = Math.max(gMaxY, sl.y + lh)
+			const frame = getLayerContentFrame(sl)
+			const aabb = getLayerContentArtboardAabb(sl)
+			if (!frame || !aabb) continue
+			const { w: lw, h: lh, cx, cy, rad } = frame
+			gMinX = Math.min(gMinX, aabb.x)
+			gMinY = Math.min(gMinY, aabb.y)
+			gMaxX = Math.max(gMaxX, aabb.x + aabb.width)
+			gMaxY = Math.max(gMaxY, aabb.y + aabb.height)
 			ctx.save()
 			ctx.translate(cam.panX + cx * cam.zoom, cam.panY + cy * cam.zoom)
 			ctx.rotate(rad)
@@ -1429,27 +1458,35 @@ export function drawViewportOverlay({
 				drawLivePaintOverlay(ctx, lpArr, d.livePaintHoverFaceId, cam, st.brushColor)
 			}
 		} else {
-			const fillSel = doc.layers.find((l) => l.id === doc.selectedLayerId)
-			if (fillSel?.shapeSpec && !fillSel.locked) {
-				if ((st.activeTool === 'mesh' || st.vectorMeshMode) && fillSel.shapeSpec.mesh) {
+			const editFillTarget = resolveActiveEditableVectorTarget(
+				doc,
+				st.selectedVectorTargets ?? [],
+				st.vectorIsolation ?? null
+			)
+			if (editFillTarget && !editFillTarget.layer.locked) {
+				const fillLayer = editFillTarget.layer
+				const lToA = editFillTarget.localToArt
+				if ((st.activeTool === 'mesh' || st.vectorMeshMode) && editFillTarget.mesh) {
 					drawGradientMeshAnnotator(
 						ctx,
-						fillSel,
-						fillSel.shapeSpec.mesh,
+						fillLayer,
+						editFillTarget.mesh,
 						cam,
-						st.selectedMeshVertexId ?? null
+						st.selectedMeshVertexId ?? null,
+						lToA
 					)
 				} else if (st.activeTool === 'fill' && st.fillToolMode !== 'bucket') {
-					const paint = getPrimaryVectorFillPaint(fillSel)
-					const bounds = getShapeLocalBounds(fillSel)
+					const paint = editFillTarget.appearance.fills[0]?.paint ?? null
+					const bounds = getEditableTargetLocalBounds(editFillTarget)
 					if (paint?.kind === 'freeform-gradient') {
 						drawFreeformAnnotator(
 							ctx,
-							fillSel,
+							fillLayer,
 							paint,
 							bounds,
 							cam,
-							st.selectedFreeformStopId ?? null
+							st.selectedFreeformStopId ?? null,
+							lToA
 						)
 					} else if (
 						paint &&
@@ -1459,11 +1496,12 @@ export function drawViewportOverlay({
 					) {
 						drawVectorGradientAnnotator(
 							ctx,
-							fillSel,
+							fillLayer,
 							paint,
 							bounds,
 							cam,
-							st.selectedGradientStopIndex ?? null
+							st.selectedGradientStopIndex ?? null,
+							lToA
 						)
 					}
 				}
@@ -1496,8 +1534,35 @@ export function drawViewportOverlay({
 		}
 	}
 
-	// M2: Multi-Artboard Desk Headers & Active Artboard Resize Handles
-	drawArtboardsOverlay(ctx, doc, st.activeTool, d.draftArtboardRect, cam)
+	// M1 Editorial: Bleed, Slug, Mirrored Margins, Columns & Baseline Grid (Zero-Purple; hidden in Alt+W Print Preview)
+	drawEditorialPageGuidesOverlay(ctx, doc, cam, {
+		showGuides,
+		printPreviewMode: printPreview,
+		editingMasterPageId: st.editingMasterPageId
+	})
+
+	// M2 Editorial: Story Threading Ports/Links, IME Caret/Selection, Picture Frame Donut & Text Wrap Contour
+	drawEditorialM2Overlay(ctx, doc, cam, {
+		printPreviewMode: printPreview,
+		showExtras,
+		selectedLayerId: doc.selectedLayerId,
+		hoverLayerId: d.hoverLayer?.id ?? null,
+		editingStoryState: st.editingStoryState ?? null,
+		threadingStoryState: st.threadingStoryState ?? null,
+		editingPictureFrameLayerId: st.editingPictureFrameLayerId ?? null,
+		draftStoryFrameBox: d.draftStoryFrameBox ?? null,
+		hoverTableDivider: d.hoverTableDivider ?? null,
+		pointerArt
+	})
+
+	// M2: Multi-Artboard Desk Headers & Active Artboard Resize Handles (editorial mode uses crisp outer-aligned P01/A badges unless Artboard tool is active)
+	if (
+		!printPreview &&
+		!st.editingMasterPageId &&
+		(!isEditorialDocument(doc) || st.activeTool === 'artboard')
+	) {
+		drawArtboardsOverlay(ctx, doc, st.activeTool, d.draftArtboardRect, cam)
+	}
 
 	// M2: Universal Touch Type Per-Glyph Overlay (Shift+T) + Path Text Curve Guide
 	{
@@ -1609,20 +1674,46 @@ export function drawViewportOverlay({
 			st.layerEditTarget === 'vector-mask' &&
 			selLayer?.vectorMask
 		)
+		const activeEditableTarget =
+			!editingVectorMask && !d.penDraft
+				? resolveActiveEditableVectorTarget(
+						doc,
+						st.selectedVectorTargets ?? [],
+						st.vectorIsolation ?? null,
+						{ allowLocked: true }
+					)
+				: null
 		const activeVectorPathSpec = editingVectorMask
 			? selLayer!.vectorMask!
-			: selLayer && selLayer.kind === 'svg' && selLayer.shapeSpec && !d.penDraft
-				? (selLayer.shapeSpec.path ?? convertShapeSpecToPath(selLayer.shapeSpec))
+			: activeEditableTarget
+				? activeEditableTarget.path
 				: null
-		if (selLayer && activeVectorPathSpec) {
+		const targetLayer = editingVectorMask ? selLayer : activeEditableTarget?.layer
+		if (targetLayer && activeVectorPathSpec) {
 			const pathSpec = activeVectorPathSpec
 			const selNodeSet = new Set(st.selectedNodeIds)
 			const mapLocal = (lx: number, ly: number) => {
-				const art = layerPxToArt(selLayer, lx, ly)
+				const art =
+					!editingVectorMask && activeEditableTarget
+						? targetLocalToArt(activeEditableTarget, lx, ly)
+						: layerPxToArt(targetLayer, lx, ly)
 				return {
 					sx: cam.panX + art.ax * cam.zoom,
 					sy: cam.panY + art.ay * cam.zoom
 				}
+			}
+
+			// Subtle dashed parent group outline when editing a child node inside a VectorGroup
+			if (!editingVectorMask && activeEditableTarget?.kind === 'scene-node' && showExtras) {
+				const { w: lw, h: lh, cx, cy, rad } = getLayerGeometry(targetLayer)
+				ctx.save()
+				ctx.translate(cam.panX + cx * cam.zoom, cam.panY + cy * cam.zoom)
+				ctx.rotate(rad)
+				ctx.strokeStyle = 'rgba(196, 104, 30, 0.30)'
+				ctx.lineWidth = 1
+				ctx.setLineDash([4, 3])
+				ctx.strokeRect((-lw * cam.zoom) / 2, (-lh * cam.zoom) / 2, lw * cam.zoom, lh * cam.zoom)
+				ctx.restore()
 			}
 
 			ctx.save()
@@ -1660,8 +1751,8 @@ export function drawViewportOverlay({
 				d.hudText = null
 				d.widthToolHover = null
 			}
-			if (isWidthOverlay && selLayer.shapeSpec) {
-				const st0 = selLayer.shapeSpec.appearance?.strokes[0]
+			if (isWidthOverlay && activeEditableTarget) {
+				const st0 = activeEditableTarget.appearance.strokes[0]
 				if (st0?.widthProfile?.length && pathSpec.subPaths[0]) {
 					const sampled = sampleSubPathWithArcLength(pathSpec.subPaths[0], 3.0)
 					for (const stop of st0.widthProfile) {
@@ -1699,7 +1790,7 @@ export function drawViewportOverlay({
 						ctx.restore()
 					}
 				}
-				if (d.widthToolHover && d.widthToolHover.layerId === selLayer.id) {
+				if (d.widthToolHover && d.widthToolHover.layerId === targetLayer.id) {
 					const h = d.widthToolHover
 					const cSx = cam.panX + h.ax * cam.zoom
 					const cSy = cam.panY + h.ay * cam.zoom
@@ -1741,20 +1832,21 @@ export function drawViewportOverlay({
 				st.activeTool === 'direct-select' &&
 				!st.widthToolActive &&
 				!editingVectorMask &&
-				selLayer.shapeSpec
+				activeEditableTarget
 			) {
-				const cornerBase =
-					selLayer.shapeSpec.cornerBasePath ?? convertShapeSpecToPath(selLayer.shapeSpec)
+				const cornerBase = activeEditableTarget.cornerBasePath ?? activeEditableTarget.path
+				const widgetInsetLocal =
+					(16 / Math.max(0.25, cam.zoom)) * activeEditableTarget.localUnitsPerArtPx
 				const widgets = computeCornerWidgets(
 					cornerBase,
-					selLayer.shapeSpec.cornerRadii,
+					activeEditableTarget.cornerRadii,
 					st.selectedNodeIds,
-					16 / Math.max(0.25, cam.zoom)
+					widgetInsetLocal
 				)
 				for (const wgt of widgets) {
 					const ws = mapLocal(wgt.widgetX, wgt.widgetY)
 					const hovered =
-						d.hoverCornerWidget?.layerId === selLayer.id &&
+						d.hoverCornerWidget?.layerId === targetLayer.id &&
 						d.hoverCornerWidget?.nodeId === wgt.nodeId
 					ctx.beginPath()
 					ctx.arc(ws.sx, ws.sy, hovered ? 5.8 : 4.8, 0, Math.PI * 2)
@@ -2186,37 +2278,203 @@ export function drawViewportOverlay({
 		ctx.restore()
 	}
 
-	// Clone Stamp Source Anchor Crosshair
-	if (st.activeTool === 'heal' && st.healMode === 'clone' && st.cloneSourcePt) {
-		const csx = cam.panX + st.cloneSourcePt.x * cam.zoom
-		const csy = cam.panY + st.cloneSourcePt.y * cam.zoom
+	// Clone / Classic Healing Brush Source Anchor Crosshair + Tracking Live Source Point
+	const isCloneOrHealBrush =
+		st.activeTool === 'clone' || (st.activeTool === 'heal' && st.healMode === 'heal-brush')
+	if (isCloneOrHealBrush && st.cloneSourcePt) {
+		const trackPt =
+			d.cloneActiveSrcArt ??
+			(st.cloneAligned && st.cloneLockedOffset && pointerArt
+				? { x: pointerArt.x + st.cloneLockedOffset.dx, y: pointerArt.y + st.cloneLockedOffset.dy }
+				: st.cloneSourcePt)
+		const csx = cam.panX + trackPt.x * cam.zoom
+		const csy = cam.panY + trackPt.y * cam.zoom
 		ctx.save()
-		ctx.strokeStyle = 'rgba(0, 0, 0, 0.75)'
+		ctx.strokeStyle = 'rgba(0, 0, 0, 0.78)'
 		ctx.lineWidth = 2.4
 		ctx.beginPath()
-		ctx.moveTo(csx - 6, csy)
-		ctx.lineTo(csx + 6, csy)
-		ctx.moveTo(csx, csy - 6)
-		ctx.lineTo(csx, csy + 6)
+		ctx.moveTo(csx - 7, csy)
+		ctx.lineTo(csx + 7, csy)
+		ctx.moveTo(csx, csy - 7)
+		ctx.lineTo(csx, csy + 7)
 		ctx.stroke()
 		ctx.strokeStyle = '#e58e45'
 		ctx.lineWidth = 1.3
 		ctx.beginPath()
-		ctx.moveTo(csx - 6, csy)
-		ctx.lineTo(csx + 6, csy)
-		ctx.moveTo(csx, csy - 6)
-		ctx.lineTo(csx, csy + 6)
+		ctx.moveTo(csx - 7, csy)
+		ctx.lineTo(csx + 7, csy)
+		ctx.moveTo(csx, csy - 7)
+		ctx.lineTo(csx, csy + 7)
 		ctx.stroke()
 		ctx.restore()
 	}
 
-	// Live circular brush cursor preview (dual-contrast ring + center crosshair/dot)
+	// Live Retouch Stroke Mask Preview (Spot Heal & Remove Brush M2)
+	if (d.retouchMaskStrokes.length > 0) {
+		ctx.save()
+		ctx.lineCap = 'round'
+		ctx.lineJoin = 'round'
+		for (const stroke of d.retouchMaskStrokes) {
+			if (stroke.points.length === 0) continue
+			ctx.strokeStyle = stroke.erase ? 'rgba(240, 231, 222, 0.55)' : 'rgba(196, 104, 30, 0.42)'
+			ctx.fillStyle = stroke.erase ? 'rgba(240, 231, 222, 0.55)' : 'rgba(196, 104, 30, 0.42)'
+			const wScreen = Math.max(2, stroke.radiusArt * 2 * cam.zoom)
+			if (stroke.points.length === 1) {
+				const p0 = stroke.points[0]!
+				ctx.beginPath()
+				ctx.arc(
+					cam.panX + p0.x * cam.zoom,
+					cam.panY + p0.y * cam.zoom,
+					wScreen * 0.5,
+					0,
+					Math.PI * 2
+				)
+				ctx.fill()
+			} else {
+				ctx.lineWidth = wScreen
+				ctx.beginPath()
+				for (let i = 0; i < stroke.points.length; i++) {
+					const pt = stroke.points[i]!
+					const sxPt = cam.panX + pt.x * cam.zoom
+					const syPt = cam.panY + pt.y * cam.zoom
+					if (i === 0) ctx.moveTo(sxPt, syPt)
+					else ctx.lineTo(sxPt, syPt)
+				}
+				ctx.stroke()
+			}
+		}
+		ctx.restore()
+	}
+
+	// Live Interactive Patch Tool Lasso + Translated Live Preview (M2)
+	if (d.patchDraft && d.patchDraft.points.length >= 2) {
+		const pd = d.patchDraft
+		ctx.save()
+		ctx.beginPath()
+		for (let i = 0; i < pd.points.length; i++) {
+			const pt = pd.points[i]!
+			const sxPt = cam.panX + pt.x * cam.zoom
+			const syPt = cam.panY + pt.y * cam.zoom
+			if (i === 0) ctx.moveTo(sxPt, syPt)
+			else ctx.lineTo(sxPt, syPt)
+		}
+		if (pd.phase === 'drag') ctx.closePath()
+		if (pd.phase === 'drag' && pd.previewCanvas) {
+			ctx.save()
+			ctx.clip()
+			const isDest = st.patchMode === 'destination'
+			const drawOffX = isDest ? pd.offsetX : -pd.offsetX
+			const drawOffY = isDest ? pd.offsetY : -pd.offsetY
+			ctx.drawImage(
+				pd.previewCanvas,
+				cam.panX + drawOffX * cam.zoom,
+				cam.panY + drawOffY * cam.zoom,
+				doc.width * cam.zoom,
+				doc.height * cam.zoom
+			)
+			ctx.restore()
+		}
+		ctx.strokeStyle = 'rgba(0,0,0,0.7)'
+		ctx.lineWidth = 2.2
+		ctx.stroke()
+		ctx.strokeStyle = '#e58e45'
+		ctx.lineWidth = 1.2
+		ctx.setLineDash([5, 4])
+		ctx.stroke()
+		ctx.setLineDash([])
+		if (pd.phase === 'drag' && (pd.offsetX !== 0 || pd.offsetY !== 0)) {
+			// Show translated outline at drag destination/source
+			ctx.beginPath()
+			for (let i = 0; i < pd.points.length; i++) {
+				const pt = pd.points[i]!
+				const sxPt = cam.panX + (pt.x + pd.offsetX) * cam.zoom
+				const syPt = cam.panY + (pt.y + pd.offsetY) * cam.zoom
+				if (i === 0) ctx.moveTo(sxPt, syPt)
+				else ctx.lineTo(sxPt, syPt)
+			}
+			ctx.closePath()
+			ctx.strokeStyle = 'rgba(229, 142, 69, 0.85)'
+			ctx.lineWidth = 1.25
+			ctx.stroke()
+		}
+		ctx.restore()
+	}
+
+	// Parametric Non-Destructive Retouch Pins Overlay (M4)
+	const selLayerForPins = doc.layers.find((l) => l.id === doc.selectedLayerId)
+	if (
+		selLayerForPins?.retouchPins &&
+		selLayerForPins.retouchPins.length > 0 &&
+		(st.activeTool === 'heal' || st.activeTool === 'clone' || st.retouchPinsMode)
+	) {
+		ctx.save()
+		for (const pin of selLayerForPins.retouchPins) {
+			if (pin.points.length === 0) continue
+			const p0 = pin.points[0]!
+			const tgtArt = layerPxToArt(selLayerForPins, p0.x, p0.y)
+			const srcArt = layerPxToArt(
+				selLayerForPins,
+				p0.x + pin.sourceOffset.dx,
+				p0.y + pin.sourceOffset.dy
+			)
+			const tx = cam.panX + tgtArt.ax * cam.zoom
+			const ty = cam.panY + tgtArt.ay * cam.zoom
+			const sxPt = cam.panX + srcArt.ax * cam.zoom
+			const syPt = cam.panY + srcArt.ay * cam.zoom
+			const rPx = Math.max(5, pin.radius * Math.abs(selLayerForPins.scaleX) * cam.zoom)
+			const isSelected = st.selectedRetouchPinId === pin.id
+
+			// Connector line + arrow from source -> target
+			ctx.strokeStyle = pin.enabled
+				? isSelected
+					? '#e58e45'
+					: 'rgba(229, 142, 69, 0.65)'
+				: 'rgba(140, 130, 120, 0.45)'
+			ctx.lineWidth = isSelected ? 1.6 : 1.1
+			ctx.setLineDash([4, 3])
+			ctx.beginPath()
+			ctx.moveTo(sxPt, syPt)
+			ctx.lineTo(tx, ty)
+			ctx.stroke()
+			ctx.setLineDash([])
+
+			// Source circle (dashed)
+			ctx.beginPath()
+			ctx.arc(sxPt, syPt, rPx, 0, Math.PI * 2)
+			ctx.strokeStyle = 'rgba(0,0,0,0.65)'
+			ctx.lineWidth = 2
+			ctx.stroke()
+			ctx.strokeStyle = isSelected ? '#f0e7de' : 'rgba(240, 231, 222, 0.7)'
+			ctx.lineWidth = 1.1
+			ctx.setLineDash([3, 3])
+			ctx.stroke()
+			ctx.setLineDash([])
+
+			// Target circle (solid copper)
+			ctx.beginPath()
+			ctx.arc(tx, ty, rPx, 0, Math.PI * 2)
+			ctx.strokeStyle = 'rgba(0,0,0,0.7)'
+			ctx.lineWidth = 2.2
+			ctx.stroke()
+			ctx.strokeStyle = pin.enabled
+				? isSelected
+					? '#c4681e'
+					: '#e58e45'
+				: 'rgba(160, 150, 140, 0.6)'
+			ctx.lineWidth = isSelected ? 1.7 : 1.2
+			ctx.stroke()
+		}
+		ctx.restore()
+	}
+
+	// Live circular brush cursor preview (dual-contrast ring + center crosshair/dot + Clone Ghost Overlay)
 	if (
 		!d.brushResizePreview &&
 		pointerArt &&
 		(st.activeTool === 'paint' ||
 			st.activeTool === 'eraser' ||
-			st.activeTool === 'heal' ||
+			(st.activeTool === 'heal' && st.healMode !== 'patch') ||
+			st.activeTool === 'clone' ||
 			st.activeTool === 'tone-brush')
 	) {
 		const px = cam.panX + pointerArt.x * cam.zoom
@@ -2224,8 +2482,44 @@ export function drawViewportOverlay({
 		const r = Math.max(1.5, st.brushSize * 0.5 * cam.zoom)
 		const selLayer = doc.layers.find((l) => l.id === doc.selectedLayerId)
 		const editingMask = st.layerEditTarget === 'mask' && Boolean(selLayer?.maskDataUrl)
+
+		// Live Ghosted Transformed Source Preview Clipped Inside Brush Cursor!
+		if (
+			isCloneOrHealBrush &&
+			st.cloneSourcePt &&
+			st.cloneTransform?.showOverlay &&
+			d.clonePreviewCanvas &&
+			!isDragging &&
+			r >= 4
+		) {
+			const srcArt =
+				st.cloneAligned && st.cloneLockedOffset
+					? { x: pointerArt.x + st.cloneLockedOffset.dx, y: pointerArt.y + st.cloneLockedOffset.dy }
+					: st.cloneSourcePt
+			const xf = st.cloneTransform
+			const rad = (xf.rotationDeg * Math.PI) / 180
+			const sxScale = (xf.flipX ? -1 : 1) * xf.scale
+			const syScale = (xf.flipY ? -1 : 1) * xf.scale
+			ctx.save()
+			ctx.beginPath()
+			ctx.arc(px, py, r, 0, Math.PI * 2)
+			ctx.clip()
+			ctx.globalAlpha = Math.max(0.1, Math.min(0.85, xf.overlayOpacity))
+			ctx.translate(px, py)
+			ctx.rotate(rad)
+			ctx.scale(sxScale, syScale)
+			ctx.drawImage(
+				d.clonePreviewCanvas,
+				-srcArt.x * cam.zoom,
+				-srcArt.y * cam.zoom,
+				doc.width * cam.zoom,
+				doc.height * cam.zoom
+			)
+			ctx.restore()
+		}
+
 		const ringColor =
-			st.activeTool === 'heal' || st.activeTool === 'tone-brush'
+			st.activeTool === 'heal' || st.activeTool === 'clone' || st.activeTool === 'tone-brush'
 				? '#e58e45'
 				: st.activeTool === 'eraser'
 					? '#f5efe6'
@@ -2513,15 +2807,27 @@ export function drawViewportOverlay({
 		ctx.restore()
 	}
 
-	// Theme-aware Atelier Top & Left Pixel Rulers (snapped strictly to physical device pixels)
+	// Theme-aware Atelier Top & Left Physical Rulers (px / mm / cm / in / pt, snapped strictly to device pixels)
 	if (!showRulers) {
 		ctx.restore()
 		return
 	}
 	const ruler = getRulerThemePalette(colorScheme)
-	const { major, subdivisions } = computeRulerStep(cam.zoom, 72)
+	const rulerUnit = doc.printSettings?.rulerUnit ?? 'px'
+	const docDpi = safeDocDpi(doc.dpi)
+	const pxPerUnit = pixelsPerRulerUnit(rulerUnit, docDpi)
+	const stepInfo = computePhysicalRulerStep(cam.zoom, rulerUnit, docDpi, 72)
+	const major = stepInfo.majorPx
+	const subdivisions = stepInfo.subdivisions
 	const minorStep = major / subdivisions
 	const showMinor = minorStep * cam.zoom >= 7
+	const formatTickLabel = (artPx: number) => {
+		const u = artPx / pxPerUnit
+		if (Math.abs(u) < 1e-6) return '0'
+		return stepInfo.decimals > 0
+			? Number(u.toFixed(stepInfo.decimals)).toString()
+			: String(Math.round(u))
+	}
 	const snapX = (v: number) => Math.round(v * scaleX) / scaleX
 	const snapY = (v: number) => Math.round(v * scaleY) / scaleY
 	const tickW1 = Math.max(1, Math.round(scaleX)) / scaleX
@@ -2546,17 +2852,18 @@ export function drawViewportOverlay({
 
 	ctx.font = '9px "Source Code Pro", monospace'
 	ctx.textBaseline = 'alphabetic'
-	const startX = Math.floor((RULER_PX - cam.panX) / cam.zoom / major) * major
-	const endX = Math.ceil((w - cam.panX) / cam.zoom / major) * major
+	const startIdxX = Math.floor((RULER_PX - cam.panX) / cam.zoom / major)
+	const endIdxX = Math.ceil((w - cam.panX) / cam.zoom / major)
 	const majorTickH = snapY(5)
 	const topLabelY = snapY(9)
-	for (let ax = startX; ax <= endX; ax += major) {
+	for (let idx = startIdxX; idx <= endIdxX; idx++) {
+		const ax = idx * major
 		const sx = snapX(cam.panX + ax * cam.zoom)
 		if (sx >= rulerX && sx <= w) {
 			ctx.fillStyle = ruler.majorTick
 			ctx.fillRect(sx, rulerY - majorTickH, tickW1, majorTickH)
-			ctx.fillStyle = ax >= 0 && ax <= doc.width ? ruler.label : ruler.outsideLabel
-			ctx.fillText(String(ax), snapX(sx + 2.5), topLabelY)
+			ctx.fillStyle = ax >= -0.5 && ax <= doc.width + 0.5 ? ruler.label : ruler.outsideLabel
+			ctx.fillText(formatTickLabel(ax), snapX(sx + 2.5), topLabelY)
 		}
 		if (showMinor) {
 			ctx.fillStyle = ruler.minorTick
@@ -2592,21 +2899,22 @@ export function drawViewportOverlay({
 
 	ctx.font = '9px "Source Code Pro", monospace'
 	ctx.textBaseline = 'alphabetic'
-	const startY = Math.floor((RULER_PX - cam.panY) / cam.zoom / major) * major
-	const endY = Math.ceil((h - cam.panY) / cam.zoom / major) * major
+	const startIdxY = Math.floor((RULER_PX - cam.panY) / cam.zoom / major)
+	const endIdxY = Math.ceil((h - cam.panY) / cam.zoom / major)
 	const majorTickW = snapX(5)
 	const leftLabelX = snapX(9)
-	for (let ay = startY; ay <= endY; ay += major) {
+	for (let idx = startIdxY; idx <= endIdxY; idx++) {
+		const ay = idx * major
 		const sy = snapY(cam.panY + ay * cam.zoom)
 		if (sy >= rulerY && sy <= h) {
 			ctx.fillStyle = ruler.majorTick
 			ctx.fillRect(rulerX - majorTickW, sy, majorTickW, tickH1)
 			ctx.save()
-			ctx.fillStyle = ay >= 0 && ay <= doc.height ? ruler.label : ruler.outsideLabel
+			ctx.fillStyle = ay >= -0.5 && ay <= doc.height + 0.5 ? ruler.label : ruler.outsideLabel
 			ctx.translate(leftLabelX, snapY(sy + 2.5))
 			ctx.rotate(-Math.PI / 2)
 			ctx.textAlign = 'right'
-			ctx.fillText(String(ay), 0, 0)
+			ctx.fillText(formatTickLabel(ay), 0, 0)
 			ctx.restore()
 		}
 		if (showMinor) {
@@ -2626,16 +2934,9 @@ export function drawViewportOverlay({
 	}
 	ctx.restore()
 
-	// Corner Origin Cap & Crisp Physical-Pixel Borders
+	// Corner Origin Cap & Crisp Physical-Pixel Borders (unit label rendered by accessible DOM button in Viewport.tsx)
 	ctx.fillStyle = ruler.cornerBg
 	ctx.fillRect(0, 0, rulerX, rulerY)
-	ctx.save()
-	ctx.fillStyle = ruler.outsideLabel
-	ctx.font = '600 7.5px "Source Code Pro", monospace'
-	ctx.textAlign = 'center'
-	ctx.textBaseline = 'middle'
-	ctx.fillText('px', snapX(rulerX * 0.5), snapY(rulerY * 0.5 + 0.5))
-	ctx.restore()
 	ctx.fillStyle = ruler.border
 	ctx.fillRect(0, rulerY - tickH1, w, tickH1)
 	ctx.fillRect(rulerX - tickW1, 0, tickW1, h)

@@ -50,6 +50,7 @@ import {
 } from '../../../lib/vector'
 import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
 import { StudioSlider } from '../StudioSlider'
+import { useTr } from '../../../lib/i18n'
 
 const safeHex = (val: string | undefined, fallback: string): string =>
 	val && /^#[0-9a-f]{6}$/i.test(val.trim()) ? val.trim() : fallback
@@ -170,6 +171,7 @@ function StrokeWidthInput({
 	onChange: (next: number) => void
 	onCommit: (next: number) => void
 }) {
+	const tr = useTr()
 	const [draft, setDraft] = useState(String(value))
 	useEffect(() => {
 		setDraft(String(value))
@@ -187,7 +189,7 @@ function StrokeWidthInput({
 			<input
 				type="text"
 				inputMode="decimal"
-				aria-label="Stroke width px"
+				aria-label={tr('Stroke width px')}
 				value={draft}
 				onChange={(e) => {
 					const raw = e.target.value
@@ -227,6 +229,7 @@ function entryPrimaryHex(paint: VectorFillEntry['paint']): string {
 }
 
 export function VectorAppearanceSection({ layer }: { layer: Layer }) {
+	const tr = useTr()
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const widthToolActive = useStudioStore((s) => s.widthToolActive)
 	const updateLayerVectorAppearance = useStudioStore((s) => s.updateLayerVectorAppearance)
@@ -406,7 +409,7 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 						) : (
 							<ChevronRight className="h-3 w-3" aria-hidden="true" />
 						)}
-						<span>Appearance</span>
+						<span>{tr('Appearance')}</span>
 						<span className="font-mono-num text-[9.5px] opacity-70">
 							{appearance.fills.length}F · {appearance.strokes.length}S
 							{effects.length > 0 ? ` · ${effects.length}FX` : ''}
@@ -415,11 +418,11 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 					<div className="flex items-center gap-1">
 						<button
 							type="button"
-							title="Recolor Artwork"
+							title={tr('Recolor Artwork')}
 							onClick={() => setRecolorDialogOpen(true)}
 							className="border-border-subtle hover:bg-hover text-ink-muted hover:text-ink rounded border px-1.5 py-0.5 text-[9.5px]"
 						>
-							Recolor
+							{tr('Recolor')}
 						</button>
 					</div>
 				</div>
@@ -458,7 +461,7 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 											/>
 											<button
 												type="button"
-												aria-label={entry.visible ? 'Hide entry' : 'Show entry'}
+												aria-label={entry.visible ? tr('Hide entry') : tr('Show entry')}
 												onClick={() =>
 													isStroke
 														? patchStroke(row.id, { visible: !entry.visible })
@@ -474,7 +477,7 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 											</button>
 											<input
 												type="color"
-												aria-label={isStroke ? 'Stroke color' : 'Fill color'}
+												aria-label={isStroke ? tr('Stroke color') : tr('Fill color')}
 												value={primaryColor}
 												onChange={(e) => {
 													const hex = e.target.value
@@ -497,15 +500,15 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 												onClick={() => setExpandedId(isExp ? null : row.id)}
 												className="text-ink flex min-w-0 flex-1 items-center gap-1 text-left font-medium"
 											>
-												<span className="truncate">{isStroke ? 'Stroke' : 'Fill'}</span>
+												<span className="truncate">{isStroke ? tr('Stroke') : tr('Fill')}</span>
 												{!isStroke &&
 													entry.paint.kind === 'solid' &&
 													entry.paint.globalSwatchId && (
 														<span
-															title="Linked to Global Swatch"
+															title={tr('Linked to Global Swatch')}
 															className="bg-accent-soft text-accent rounded px-1 text-[8.5px]"
 														>
-															GLB
+															{tr('GLB')}
 														</span>
 													)}
 											</button>
@@ -518,8 +521,8 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 											)}
 											<button
 												type="button"
-												title="Move up in stack"
-												aria-label="Move entry up"
+												title={tr('Move up in stack')}
+												aria-label={tr('Move entry up')}
 												disabled={idx === 0}
 												onClick={() => moveDisplayRow(idx, idx - 1)}
 												className="text-ink-faint hover:text-ink disabled:opacity-25"
@@ -528,8 +531,8 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 											</button>
 											<button
 												type="button"
-												title="Move down in stack"
-												aria-label="Move entry down"
+												title={tr('Move down in stack')}
+												aria-label={tr('Move entry down')}
 												disabled={idx === displayRows.length - 1}
 												onClick={() => moveDisplayRow(idx, idx + 1)}
 												className="text-ink-faint hover:text-ink disabled:opacity-25"
@@ -538,8 +541,8 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 											</button>
 											<button
 												type="button"
-												title="Delete entry"
-												aria-label="Delete entry"
+												title={tr('Delete entry')}
+												aria-label={tr('Delete entry')}
 												onClick={() => removeEntry(row.kind, row.id)}
 												className="text-ink-faint hover:text-danger"
 											>
@@ -560,7 +563,7 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 															}
 															className="ds-segmented-btn h-5 px-1.5 text-[9.5px]"
 														>
-															Solid
+															{tr('Solid')}
 														</button>
 														<button
 															type="button"
@@ -583,15 +586,15 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 															}
 															className="ds-segmented-btn h-5 px-1.5 text-[9.5px]"
 														>
-															Grad
+															{tr('Grad')}
 														</button>
 													</div>
 													{entry.paint.kind === 'linear-gradient' && (
 														<label className="flex items-center gap-1">
-															<span className="text-ink-muted text-[9.5px]">End</span>
+															<span className="text-ink-muted text-[9.5px]">{tr('End')}</span>
 															<input
 																type="color"
-																aria-label="Gradient end color"
+																aria-label={tr('Gradient end color')}
 																value={safeHex(
 																	entry.paint.stops[entry.paint.stops.length - 1]?.color,
 																	'#201815'
@@ -609,7 +612,7 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 														</label>
 													)}
 													<select
-														aria-label="Fill blend mode"
+														aria-label={tr('Fill blend mode')}
 														value={entry.blendMode}
 														onChange={(e) =>
 															patchFill(row.id, { blendMode: e.target.value as BlendMode })
@@ -640,7 +643,7 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 												/>
 												{globalSwatches.length > 0 && (
 													<div className="flex items-center gap-1">
-														<span className="text-ink-muted text-[9.5px]">Global:</span>
+														<span className="text-ink-muted text-[9.5px]">{tr('Global:')}</span>
 														{globalSwatches.map((sw) => (
 															<button
 																key={sw.id}
@@ -679,7 +682,7 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 															<div
 																className="ds-segmented"
 																role="group"
-																aria-label="Stroke alignment"
+																aria-label={tr('Stroke alignment')}
 															>
 																{(
 																	[
@@ -702,7 +705,7 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 																))}
 															</div>
 															<select
-																aria-label="Stroke blend mode"
+																aria-label={tr('Stroke blend mode')}
 																value={st.blendMode}
 																onChange={(e) =>
 																	patchStroke(row.id, { blendMode: e.target.value as BlendMode })
@@ -728,7 +731,7 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 																		onClick={() => patchStroke(row.id, { cap })}
 																		className="ds-segmented-btn h-5 flex-1 px-1 text-[9px] capitalize"
 																	>
-																		{cap === 'square' ? 'Sq' : cap}
+																		{cap === 'square' ? tr('Sq') : cap}
 																	</button>
 																))}
 															</div>
@@ -783,7 +786,7 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 																<button
 																	type="button"
 																	aria-pressed={Boolean(st.dashAlignToCorners)}
-																	title="Align dashes symmetrically to corners"
+																	title={tr('Align dashes symmetrically to corners')}
 																	onClick={() =>
 																		patchStroke(row.id, {
 																			dashAlignToCorners: !st.dashAlignToCorners
@@ -795,7 +798,7 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 																			: 'border-border-subtle hover:bg-hover text-ink-muted'
 																	}`}
 																>
-																	Corners
+																	{tr('Corners')}
 																</button>
 															)}
 														</div>
@@ -803,9 +806,9 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 														{/* Start & End Markers (Arrowheads) */}
 														<div className="grid grid-cols-2 gap-1">
 															<label className="flex items-center gap-1">
-																<span className="text-ink-muted text-[9.5px]">Start</span>
+																<span className="text-ink-muted text-[9.5px]">{tr('Start')}</span>
 																<select
-																	aria-label="Start marker"
+																	aria-label={tr('Start marker')}
 																	value={st.startMarker ?? 'none'}
 																	onChange={(e) =>
 																		patchStroke(row.id, {
@@ -822,9 +825,9 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 																</select>
 															</label>
 															<label className="flex items-center gap-1">
-																<span className="text-ink-muted text-[9.5px]">End</span>
+																<span className="text-ink-muted text-[9.5px]">{tr('End')}</span>
 																<select
-																	aria-label="End marker"
+																	aria-label={tr('End marker')}
 																	value={st.endMarker ?? 'none'}
 																	onChange={(e) =>
 																		patchStroke(row.id, {
@@ -845,9 +848,11 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 														{/* Width Profile & Vector Brush */}
 														<div className="grid grid-cols-2 gap-1">
 															<label className="flex flex-col gap-0.5">
-																<span className="text-ink-faint text-[9px] uppercase">Profile</span>
+																<span className="text-ink-faint text-[9px] uppercase">
+																	{tr('Profile')}
+																</span>
 																<select
-																	aria-label="Width profile"
+																	aria-label={tr('Width profile')}
 																	value={detectWidthProfilePresetId(st.widthProfile, st.width)}
 																	onChange={(e) => {
 																		const val = e.target.value
@@ -866,15 +871,18 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 																	{detectWidthProfilePresetId(st.widthProfile, st.width) ===
 																		'custom' && (
 																		<option value="custom">
-																			Custom ({st.widthProfile!.length})
+																			{tr('Custom (')}
+																			{st.widthProfile!.length})
 																		</option>
 																	)}
 																</select>
 															</label>
 															<label className="flex flex-col gap-0.5">
-																<span className="text-ink-faint text-[9px] uppercase">Brush</span>
+																<span className="text-ink-faint text-[9px] uppercase">
+																	{tr('Brush')}
+																</span>
 																<select
-																	aria-label="Vector brush"
+																	aria-label={tr('Vector brush')}
 																	value={curBrushId}
 																	onChange={(e) => {
 																		const found = VECTOR_BRUSH_PRESETS.find(
@@ -933,7 +941,7 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 											<div className="flex items-center gap-1.5">
 												<button
 													type="button"
-													aria-label={fx.enabled ? 'Disable effect' : 'Enable effect'}
+													aria-label={fx.enabled ? tr('Disable effect') : tr('Enable effect')}
 													onClick={() => patchEffect(fx.id, { enabled: !fx.enabled })}
 													className="text-ink-muted hover:text-ink"
 												>
@@ -948,7 +956,7 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 											</div>
 											<button
 												type="button"
-												aria-label="Remove effect"
+												aria-label={tr('Remove effect')}
 												onClick={() => removeEffect(fx.id)}
 												className="text-ink-faint hover:text-danger"
 											>
@@ -1024,7 +1032,7 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 														onClick={() => patchEffect(fx.id, { smooth: false })}
 														className="ds-segmented-btn h-5 flex-1 text-[9.5px]"
 													>
-														Corner
+														{tr('Corner')}
 													</button>
 													<button
 														type="button"
@@ -1032,7 +1040,7 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 														onClick={() => patchEffect(fx.id, { smooth: true })}
 														className="ds-segmented-btn h-5 flex-1 text-[9.5px]"
 													>
-														Smooth
+														{tr('Smooth')}
 													</button>
 												</div>
 											</div>
@@ -1130,7 +1138,7 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 								className="border-border-subtle bg-panel hover:bg-hover flex h-6 flex-1 items-center justify-center gap-1 rounded border text-[10px]"
 							>
 								<Plus className="h-3 w-3" aria-hidden="true" />
-								<span>Fill</span>
+								<span>{tr('Fill')}</span>
 							</button>
 							<button
 								type="button"
@@ -1138,7 +1146,7 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 								className="border-border-subtle bg-panel hover:bg-hover flex h-6 flex-1 items-center justify-center gap-1 rounded border text-[10px]"
 							>
 								<Plus className="h-3 w-3" aria-hidden="true" />
-								<span>Stroke</span>
+								<span>{tr('Stroke')}</span>
 							</button>
 							<button
 								type="button"
@@ -1173,7 +1181,7 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 								<button
 									type="button"
 									aria-pressed={widthToolActive}
-									title="Variable-Width Stroke Tool (Shift+W)"
+									title={tr('Variable-Width Stroke Tool (Shift+W)')}
 									onClick={toggleWidthTool}
 									className={`h-6 rounded border px-1 text-[9.5px] font-medium ${
 										widthToolActive
@@ -1181,31 +1189,31 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 											: 'border-border-subtle bg-panel hover:bg-hover text-ink'
 									}`}
 								>
-									Width
+									{tr('Width')}
 								</button>
 								<button
 									type="button"
-									title="Offset Path (+ / -)"
+									title={tr('Offset Path (+ / -)')}
 									onClick={() => setOffsetPathDialogOpen(true)}
 									className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1 text-[9.5px]"
 								>
-									Offset…
+									{tr('Offset…')}
 								</button>
 								<button
 									type="button"
-									title="Convert stroke into editable filled vector outline"
+									title={tr('Convert stroke into editable filled vector outline')}
 									onClick={() => outlineLayerStroke(layer.id)}
 									className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1 text-[9.5px]"
 								>
-									Outline
+									{tr('Outline')}
 								</button>
 								<button
 									type="button"
-									title="Expand live Appearance effects, fills & strokes into editable paths"
+									title={tr('Expand live Appearance effects, fills & strokes into editable paths')}
 									onClick={() => expandLayerAppearance(layer.id)}
 									className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1 text-[9.5px]"
 								>
-									Expand
+									{tr('Expand')}
 								</button>
 							</div>
 						)}
@@ -1226,23 +1234,24 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 						) : (
 							<ChevronRight className="h-3 w-3" aria-hidden="true" />
 						)}
-						<span>Graphic Styles</span>
+						<span>{tr('Graphic Styles')}</span>
 					</button>
 					<button
 						type="button"
-						title="Save current Appearance as reusable Graphic Style"
+						title={tr('Save current Appearance as reusable Graphic Style')}
 						onClick={() => saveGraphicStyleFromLayer(layer.id)}
 						className="border-border-subtle hover:bg-hover text-ink-muted hover:text-ink flex items-center gap-1 rounded border px-1.5 py-0.5 text-[9.5px]"
 					>
 						<BookmarkPlus className="h-3 w-3" aria-hidden="true" />
-						<span>Save</span>
+						<span>{tr('Save')}</span>
 					</button>
 				</div>
 
 				{stylesOpen && (
-					<div className="mt-1.5 grid grid-cols-4 gap-1">
+					<div className="mt-1.5 grid grid-cols-5 gap-1">
 						{allGraphicStyles.map((gs) => {
 							const f0 = gs.appearance.fills.find((f) => f.visible)
+							const f1 = gs.appearance.fills.filter((f) => f.visible)[1]
 							const s0 = gs.appearance.strokes.find((s) => s.visible && s.width > 0)
 							const bgStyle =
 								f0?.paint.kind === 'linear-gradient'
@@ -1251,7 +1260,12 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 										? f0.paint.color
 										: 'transparent'
 							const strokeCol =
-								s0?.paint.kind === 'solid' ? s0.paint.color : 'var(--ds-border-strong)'
+								s0?.paint.kind === 'solid'
+									? s0.paint.color
+									: s0?.paint.kind === 'linear-gradient'
+										? (s0.paint.stops[0]?.color ?? '#c4681e')
+										: 'var(--ds-border-strong)'
+							const isGlass = gs.id.includes('glass')
 							return (
 								<div key={gs.id} className="group relative">
 									<button
@@ -1263,12 +1277,24 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 										<span
 											style={{
 												background: bgStyle,
+												opacity: f0 ? Math.max(0.55, f0.opacity) : 1,
 												borderColor: strokeCol,
-												borderWidth: s0 ? Math.min(3, Math.max(1, Math.round(s0.width / 3))) : 1,
-												borderStyle: s0?.dashArray?.length ? 'dashed' : 'solid'
+												borderWidth: s0
+													? Math.min(2.5, Math.max(1, Math.round(s0.width / 2.5)))
+													: 1,
+												borderStyle: s0?.dashArray?.length ? 'dashed' : 'solid',
+												boxShadow: isGlass
+													? 'inset 0 1px 0 rgba(255,253,249,0.55), 0 1px 2px rgba(20,14,10,0.2)'
+													: undefined
 											}}
-											className="flex h-4 w-7 items-center justify-center rounded-[3px]"
+											className="relative flex h-4 w-7 items-center justify-center overflow-hidden rounded-[4px]"
 										>
+											{isGlass && f1 && (
+												<span
+													aria-hidden="true"
+													className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/35 to-transparent"
+												/>
+											)}
 											{gs.appearance.effects?.some((e) => e.enabled) && (
 												<Wand2 className="h-2.5 w-2.5 text-white drop-shadow" aria-hidden="true" />
 											)}
@@ -1303,7 +1329,10 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 					) : (
 						<ChevronRight className="h-3 w-3" aria-hidden="true" />
 					)}
-					<span>Repeat &amp; Warp{activeBlend ? ' · Blend' : ''}</span>
+					<span>
+						{tr('Repeat & Warp')}
+						{activeBlend ? tr(' · Blend') : ''}
+					</span>
 				</button>
 
 				{phase4Open && (
@@ -1312,13 +1341,13 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 						{activeBlend && (
 							<div className="bg-surface border-border-subtle space-y-1.5 rounded border p-2">
 								<div className="flex items-center justify-between">
-									<span className="text-accent font-semibold">Live Blend</span>
+									<span className="text-accent font-semibold">{tr('Live Blend')}</span>
 									<button
 										type="button"
 										onClick={() => expandVectorBlend(layer.id)}
 										className="border-border-subtle hover:bg-hover rounded border px-1.5 py-0.5 text-[9.5px]"
 									>
-										Expand
+										{tr('Expand')}
 									</button>
 								</div>
 								<div className="ds-segmented w-full">
@@ -1380,24 +1409,24 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 												updateVectorBlendSpec(layer.id, { orientToPath: e.target.checked }, true)
 											}
 										/>
-										<span>Orient</span>
+										<span>{tr('Orient')}</span>
 									</label>
 									<div className="flex gap-1">
 										<button
 											type="button"
-											title="Reverse Blend Spine direction"
+											title={tr('Reverse Blend Spine direction')}
 											onClick={() => reverseVectorBlendSpine(layer.id)}
 											className="border-border-subtle hover:bg-hover rounded border px-1.5 py-0.5 text-[9.5px]"
 										>
-											Rev Spine
+											{tr('Rev Spine')}
 										</button>
 										<button
 											type="button"
-											title="Reverse Front-to-Back order"
+											title={tr('Reverse Front-to-Back order')}
 											onClick={() => reverseVectorBlendOrder(layer.id)}
 											className="border-border-subtle hover:bg-hover rounded border px-1.5 py-0.5 text-[9.5px]"
 										>
-											Rev Order
+											{tr('Rev Order')}
 										</button>
 									</div>
 								</div>
@@ -1407,7 +1436,7 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 						{/* Live Repeaters: Radial | Grid | Mirror */}
 						<div className="space-y-1">
 							<div className="flex items-center justify-between">
-								<span className="text-ink-muted text-[10px]">Repeat</span>
+								<span className="text-ink-muted text-[10px]">{tr('Repeat')}</span>
 								{activeRepeat && (
 									<div className="flex gap-1">
 										<button
@@ -1415,14 +1444,14 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 											onClick={() => expandLayerVectorRepeat(layer.id)}
 											className="border-border-subtle hover:bg-hover rounded border px-1.5 py-0.5 text-[9px]"
 										>
-											Expand
+											{tr('Expand')}
 										</button>
 										<button
 											type="button"
 											onClick={() => setLayerVectorRepeat(layer.id, undefined, true)}
 											className="text-ink-faint hover:text-danger px-1 text-[9px]"
 										>
-											Off
+											{tr('Off')}
 										</button>
 									</div>
 								)}
@@ -1589,7 +1618,7 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 						{/* Non-Destructive Envelope Distort / Warp */}
 						<div className="space-y-1">
 							<div className="flex items-center justify-between gap-1">
-								<span className="text-ink-muted text-[10px]">Envelope Warp</span>
+								<span className="text-ink-muted text-[10px]">{tr('Envelope Warp')}</span>
 								{activeEnvelope && (
 									<div className="flex gap-1">
 										<button
@@ -1597,20 +1626,20 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 											onClick={() => expandLayerVectorEnvelope(layer.id)}
 											className="border-border-subtle hover:bg-hover rounded border px-1.5 py-0.5 text-[9px]"
 										>
-											Expand
+											{tr('Expand')}
 										</button>
 										<button
 											type="button"
 											onClick={() => setLayerVectorEnvelope(layer.id, undefined, true)}
 											className="text-ink-faint hover:text-danger px-1 text-[9px]"
 										>
-											Off
+											{tr('Off')}
 										</button>
 									</div>
 								)}
 							</div>
 							<select
-								aria-label="Envelope Warp Preset"
+								aria-label={tr('Envelope Warp Preset')}
 								value={activeEnvelope?.enabled ? activeEnvelope.preset : ''}
 								onChange={(e) => {
 									const val = e.target.value as VectorWarpPreset | ''
@@ -1636,7 +1665,7 @@ export function VectorAppearanceSection({ layer }: { layer: Layer }) {
 								}}
 								className="ds-select h-6 w-full text-[10px]"
 							>
-								<option value="">None (Flat)</option>
+								<option value="">{tr('None (Flat)')}</option>
 								{VECTOR_WARP_PRESETS.map((wp) => (
 									<option key={wp.id} value={wp.id}>
 										{wp.label}

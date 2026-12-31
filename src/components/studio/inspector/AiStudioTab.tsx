@@ -18,7 +18,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { getEffectiveKey, getProviderCapabilities } from '../../../lib/aiClient'
-import { useT } from '../../../lib/i18n'
+import { useT, useTr } from '../../../lib/i18n'
 import { fileToDataUrl } from '../../../lib/localFiles'
 import { estimateModelImageCostUsd } from '../../../lib/openRouterModels'
 import {
@@ -81,6 +81,7 @@ const aiDraftCache = new Map<string, AiDraftState>()
 
 export function AiStudioTab() {
 	const t = useT()
+	const tr = useTr()
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const settings = useStudioStore((s) => s.settings)
 	const busyJob = useStudioStore((s) => s.busyJob)
@@ -196,7 +197,7 @@ export function AiStudioTab() {
 		{
 			id: 'edit',
 			label: t('aiActionEdit'),
-			short: settings.locale === 'fr' ? 'Éditer' : 'Edit'
+			short: tr('Edit')
 		},
 		{ id: 'explode', label: t('aiActionExplode'), short: t('explodeShort') }
 	]
@@ -276,7 +277,7 @@ export function AiStudioTab() {
 				<div
 					className="ds-segmented grid min-w-0 flex-1 grid-cols-3"
 					role="group"
-					aria-label="AI workflow"
+					aria-label={tr('AI workflow')}
 				>
 					{primaryActions.map((act) => (
 						<button
@@ -298,7 +299,7 @@ export function AiStudioTab() {
 						aria-haspopup="menu"
 						aria-expanded={moreMenuOpen}
 						onClick={() => setMoreMenuOpen((v) => !v)}
-						title="Specialist AI operations (Cutout, Upscale, Maps, SVG)"
+						title={tr('Specialist AI operations (Cutout, Upscale, Maps, SVG)')}
 						className={`flex h-[24px] items-center gap-0.5 rounded px-1.5 text-[10px] font-medium transition-colors ${
 							activeSpecialist
 								? 'bg-accent-soft text-accent-ink'
@@ -352,7 +353,7 @@ export function AiStudioTab() {
 						<span className="min-w-0 break-words">{lastError}</span>
 						<button
 							type="button"
-							aria-label="Dismiss error"
+							aria-label={tr('Dismiss error')}
 							onClick={clearError}
 							className="shrink-0 p-0.5 hover:opacity-75"
 						>
@@ -387,11 +388,11 @@ export function AiStudioTab() {
 									setBrushTargetMode('auto')
 									setActiveTool('paint')
 								}}
-								title="Add non-exporting AI Guide layer to sketch composition"
+								title={tr('Add non-exporting AI Guide layer to sketch composition')}
 								className="text-ink-muted hover:bg-hover hover:text-ink flex h-5 items-center gap-1 rounded px-1.5 text-[10px] font-medium transition-colors"
 							>
 								<PenTool className="h-2.5 w-2.5" aria-hidden="true" />
-								<span>Guide</span>
+								<span>{tr('Guide')}</span>
 								{visibleGuideCount > 0 && (
 									<span className="font-mono-num bg-accent-soft text-accent-ink rounded-full px-1 text-[9px]">
 										{visibleGuideCount}
@@ -406,11 +407,11 @@ export function AiStudioTab() {
 										setBrushTargetMode('ai-mask')
 										setActiveTool('paint')
 									}}
-									title="Paint AI Edit / Inpaint Mask directly on the selected layer"
+									title={tr('Paint AI Edit / Inpaint Mask directly on the selected layer')}
 									className="text-ink-muted hover:bg-hover hover:text-ink flex h-5 items-center gap-1 rounded px-1.5 text-[10px] font-medium transition-colors"
 								>
 									<Brush className="h-2.5 w-2.5" aria-hidden="true" />
-									<span>Mask</span>
+									<span>{tr('Mask')}</span>
 								</button>
 							)}
 
@@ -419,7 +420,7 @@ export function AiStudioTab() {
 									type="button"
 									aria-expanded={presetsOpen}
 									onClick={() => setPresetsOpen((v) => !v)}
-									title="Starter prompt presets"
+									title={tr('Starter prompt presets')}
 									className={`flex h-5 items-center gap-0.5 rounded px-1.5 text-[10px] font-medium transition-colors ${
 										presetsOpen
 											? 'bg-accent-soft text-accent-ink'
@@ -427,7 +428,7 @@ export function AiStudioTab() {
 									}`}
 								>
 									<BookOpen className="h-2.5 w-2.5" aria-hidden="true" />
-									<span>Presets</span>
+									<span>{tr('Presets')}</span>
 								</button>
 								{presetsOpen && (
 									<div className="bg-panel border-border-strong absolute top-full left-0 z-40 mt-1 w-44 rounded-md border py-1 shadow-xl">
@@ -472,7 +473,7 @@ export function AiStudioTab() {
 									title={`Input source: ${aiInputSource === 'layer' ? t('inputSourceLayer') : t('inputSourceCanvas')} (click to toggle)`}
 									className="bg-elevated text-ink-muted hover:text-ink ml-0.5 rounded px-1.5 py-0.5 text-[9.5px] font-medium"
 								>
-									{aiInputSource === 'layer' ? 'Layer' : 'Canvas'}
+									{aiInputSource === 'layer' ? tr('Layer') : tr('Canvas')}
 								</button>
 							)}
 						</div>
@@ -498,7 +499,7 @@ export function AiStudioTab() {
 					<div className="flex items-center justify-between gap-1 px-2 py-1">
 						<div className="flex items-center gap-1.5">
 							<span className="text-ink-muted text-[9.5px] font-semibold tracking-wide uppercase">
-								Refs
+								{tr('Refs')}
 							</span>
 							<span className="font-mono-num text-ink-faint text-[9.5px]">
 								{enabledRefCount}/14
@@ -520,18 +521,18 @@ export function AiStudioTab() {
 									className="text-ink-muted hover:bg-hover hover:text-ink flex h-5 items-center gap-1 rounded px-1.5 text-[9.5px] font-medium transition-colors"
 								>
 									<Layers className="h-2.5 w-2.5" aria-hidden="true" />
-									<span>+ Layer</span>
+									<span>{tr('+ Layer')}</span>
 								</button>
 							)}
 							{activeDoc.references.length < 14 && (
 								<button
 									type="button"
-									title="Attach reference images (or drag files here)"
+									title={tr('Attach reference images (or drag files here)')}
 									onClick={() => refUploadRef.current?.click()}
 									className="text-ink-muted hover:bg-hover hover:text-ink flex h-5 items-center gap-1 rounded px-1.5 text-[9.5px] font-medium transition-colors"
 								>
 									<ImagePlus className="h-2.5 w-2.5" aria-hidden="true" />
-									<span>+ Image</span>
+									<span>{tr('+ Image')}</span>
 								</button>
 							)}
 						</div>
@@ -587,7 +588,7 @@ export function AiStudioTab() {
 										<button
 											type="button"
 											aria-label={`Remove ${refSlot.label}`}
-											title="Remove reference"
+											title={tr('Remove reference')}
 											onClick={() => removeReference(refSlot.id)}
 											className="bg-panel/85 text-ink-muted hover:text-danger absolute top-0.5 right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded opacity-0 transition-opacity group-hover:opacity-100"
 										>
@@ -648,7 +649,7 @@ export function AiStudioTab() {
 					{action === 'generate' && (
 						<button
 							type="button"
-							title="Cycle batch count (1× / 2× / 4×)"
+							title={tr('Cycle batch count (1× / 2× / 4×)')}
 							onClick={() =>
 								setBatchOptions({ count: batchCount === 1 ? 2 : batchCount === 2 ? 4 : 1 })
 							}
@@ -665,7 +666,7 @@ export function AiStudioTab() {
 					<button
 						type="button"
 						aria-expanded={showAdvanced}
-						title="Advanced AI options (Thinking, Seed, Web Search, Batch mode)"
+						title={tr('Advanced AI options (Thinking, Seed, Web Search, Batch mode)')}
 						onClick={() => setShowAdvanced((v) => !v)}
 						className={`relative flex h-6 w-6 shrink-0 items-center justify-center rounded transition-colors ${
 							showAdvanced
@@ -709,7 +710,7 @@ export function AiStudioTab() {
 									className="bg-surface border-border-subtle h-6 w-full rounded border px-1.5 text-[10.5px]"
 								>
 									<option value="none">none</option>
-									<option value="minimal">minimal</option>
+									<option value="minimal">{tr('minimal')}</option>
 									<option value="high">high</option>
 								</select>
 							</label>
@@ -727,7 +728,7 @@ export function AiStudioTab() {
 
 						{action === 'generate' && batchCount > 1 && (
 							<div className="flex items-center justify-between gap-2">
-								<span className="text-ink-muted text-[10px]">Batch mode</span>
+								<span className="text-ink-muted text-[10px]">{tr('Batch mode')}</span>
 								<div className="ds-segmented">
 									<button
 										type="button"
@@ -735,7 +736,7 @@ export function AiStudioTab() {
 										onClick={() => setBatchOptions({ sweepMode: 'seed' })}
 										className="ds-segmented-btn h-5 px-2 text-[10px]"
 									>
-										Seeds
+										{tr('Seeds')}
 									</button>
 									<button
 										type="button"
@@ -743,7 +744,7 @@ export function AiStudioTab() {
 										onClick={() => setBatchOptions({ sweepMode: 'models' })}
 										className="ds-segmented-btn h-5 px-2 text-[10px]"
 									>
-										Shootout
+										{tr('Shootout')}
 									</button>
 								</div>
 							</div>
@@ -756,7 +757,7 @@ export function AiStudioTab() {
 									checked={webSearch}
 									onChange={(e) => setWebSearch(e.target.checked)}
 								/>
-								<span>Web (+$0.014)</span>
+								<span>{tr('Web (+$0.014)')}</span>
 							</label>
 							<label className="flex cursor-pointer items-center gap-1.5">
 								<input
@@ -764,7 +765,10 @@ export function AiStudioTab() {
 									checked={continueTurn}
 									onChange={(e) => setContinueTurn(e.target.checked)}
 								/>
-								<span>Turn ({activeDoc.conversation.length})</span>
+								<span>
+									{tr('Turn (')}
+									{activeDoc.conversation.length})
+								</span>
 							</label>
 							{action === 'edit' && (
 								<label className="col-span-2 flex cursor-pointer items-center gap-1.5">
@@ -783,7 +787,7 @@ export function AiStudioTab() {
 										checked={useCustomPx}
 										onChange={(e) => setUseCustomPx(e.target.checked)}
 									/>
-									<span>Custom px</span>
+									<span>{tr('Custom px')}</span>
 								</label>
 							)}
 						</div>
@@ -812,7 +816,7 @@ export function AiStudioTab() {
 						)}
 
 						<div className="text-ink-faint font-mono-num text-[9.5px]">
-							Target:{' '}
+							{tr('Target:')}{' '}
 							{useCustomPx && caps.customPixelSize
 								? `${customW}×${customH}`
 								: `${dims.width}×${dims.height}`}{' '}
@@ -841,7 +845,7 @@ export function AiStudioTab() {
 						</button>
 						{showThoughtTrace && (
 							<p className="text-ink-muted mt-1 max-h-28 overflow-y-auto text-[10px] whitespace-pre-wrap">
-								{latestUsage.reasoningText || 'Encrypted thought signature preserved.'}
+								{latestUsage.reasoningText || tr('Encrypted thought signature preserved.')}
 							</p>
 						)}
 					</div>

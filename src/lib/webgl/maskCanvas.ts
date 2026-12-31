@@ -118,8 +118,7 @@ function buildCharcoalTipCanvas(color: string): HTMLCanvasElement {
 			const ang = Math.atan2(dy, dx)
 			// Organic irregular charcoal rim wobble
 			const rim =
-				0.84 +
-				0.1 * (valueNoise2d(Math.cos(ang) * 2.5 + 4, Math.sin(ang) * 2.5 + 4) - 0.5) * 2
+				0.84 + 0.1 * (valueNoise2d(Math.cos(ang) * 2.5 + 4, Math.sin(ang) * 2.5 + 4) - 0.5) * 2
 			const edge = Math.max(0, Math.min(1, (rim - dist) / 0.28))
 			if (edge <= 0.001) continue
 			// Multi-scale paper-tooth grain (fine speckle + medium charcoal clumps)

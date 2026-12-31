@@ -1,0 +1,2271 @@
+{
+	"id": "PG-08",
+	"code": "io-history-desktop-sec",
+	"title": "Transverse : Fichiers .ilb, Exports, Historique, App Bureau, Sécurité & Parcours complets",
+	"plane": "transverse",
+	"description": "Vérification pas à pas des fondations d'ImageLab : sauvegarde .ilb et récupération après F5, chaque format d'export séparé (PNG, JPEG, WebP, AVIF, 16 bits, Photoshop .psd, SVG, pack 3D ZIP), historique et frise en bas d'écran, application bureau, sécurité hors-ligne, lisibilité/clavier, mode de secours, grand format 4K et 5 grands parcours de bout en bout.",
+	"routes": ["/"],
+	"entrypoints": [
+		"src/lib/container.ts",
+		"src/lib/containerClient.ts",
+		"src/lib/containerWorker.ts",
+		"src/lib/assetStore.ts",
+		"src/lib/containerMigrations.ts",
+		"src/lib/localFiles.ts",
+		"src/lib/workspacePersistence.ts",
+		"src/lib/fileHandles.ts"
+	],
+	"submodules": [
+		{
+			"id": "SM-08.01",
+			"title": "Sauvegarde de projet (.ilb / .imagelab) & récupération automatique",
+			"description": "Enregistrement complet sans figer l'écran, détection de fichier abîmé, compatibilité avec les anciens projets et récupération après F5.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-08.01.01",
+					"title": "Enregistrement de projet (.ilb / .imagelab) & sauvegarde automatique",
+					"kind": "io",
+					"description": "Sauvegarde et réouverture complètes en arrière-plan, vérification d'intégrité et récupération après fermeture accidentelle.",
+					"sourceFiles": [
+						"src/lib/container.ts",
+						"src/lib/containerClient.ts",
+						"src/lib/containerWorker.ts",
+						"src/lib/assetStore.ts",
+						"src/lib/containerMigrations.ts",
+						"src/lib/localFiles.ts",
+						"src/lib/workspacePersistence.ts",
+						"src/lib/fileHandles.ts"
+					],
+					"features": [
+						{
+							"id": "FT-08.01.01.01",
+							"legacyId": "FT-8.1.1.1",
+							"title": "Sauvegarde et réouverture complète d'un projet .ilb / .imagelab",
+							"summary": "Enregistre et recharge sans figer l'écran un projet riche (peinture en relief, masques, groupes, vecteurs, filtres et éclairage 3D) au format .ilb ou ancien .imagelab.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/container.ts",
+								"src/lib/containerClient.ts",
+								"src/lib/containerWorker.ts",
+								"src/lib/assetStore.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-08.01.01.01",
+									"legacyId": "BES-P8-001",
+									"asA": "créateur",
+									"iWant": "sauvegarder et rouvrir tout mon projet (calques, masques, vecteurs, peinture épaisse, filtres, éclairage 3D) dans un seul fichier .ilb",
+									"soThat": "travailler sans perdre un seul réglage",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.01.01.01-01",
+									"given": "un document contenant au moins 1 calque peint, 1 masque, 1 groupe, 1 forme vectorielle, 1 filtre et 2 lumières 3D",
+									"when": "enregistrer le projet sous « projet-test.ilb » (Ctrl+S), fermer l'onglet puis rouvrir « projet-test.ilb » (Ctrl+O)",
+									"then": "ctrl+S enregistre un fichier .ilb sans bloquer l'écran (et les anciens fichiers .imagelab s'ouvrent toujours)"
+								},
+								{
+									"id": "AC-08.01.01.01-02",
+									"given": "un document contenant au moins 1 calque peint, 1 masque, 1 groupe, 1 forme vectorielle, 1 filtre et 2 lumières 3D",
+									"when": "enregistrer le projet sous « projet-test.ilb » (Ctrl+S), fermer l'onglet puis rouvrir « projet-test.ilb » (Ctrl+O)",
+									"then": "fermer puis rouvrir le fichier .ilb restitue une image strictement identique avec tous les réglages toujours modifiables"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.01.01.01-01",
+									"legacyId": "TC-P8-001",
+									"title": "Sauvegarde et réouverture d'un projet complet .ilb (calques, masques, vecteurs, filtres, 3D)",
+									"requirementIds": ["REQ-08.01.01.01"],
+									"type": "persistence",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un document contenant au moins 1 calque peint, 1 masque, 1 groupe, 1 forme vectorielle, 1 filtre et 2 lumières 3D."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Enregistrer le projet sous « projet-test.ilb » (Ctrl+S), fermer l'onglet puis rouvrir « projet-test.ilb » (Ctrl+O).",
+											"expected": "L'enregistrement ne fige pas l'interface et la réouverture restitue à l'identique chaque calque, masque, forme, filtre et lumière."
+										}
+									],
+									"expectedResult": "Fichier projet .ilb fidèle à 100 % à la réouverture.",
+									"automatedRef": "src/lib/__tests__/persistence-history.test.ts",
+									"tags": ["container", "ilb", "web-worker", "p0"]
+								}
+							],
+							"shortcuts": ["Ctrl+S / Ctrl+O"],
+							"automatedTests": [
+								"src/lib/__tests__/core.test.ts",
+								"src/lib/__tests__/persistence-history.test.ts"
+							]
+						},
+						{
+							"id": "FT-08.01.01.02",
+							"legacyId": "FT-8.1.1.2",
+							"title": "Détection de fichier .ilb endommagé & ouverture d'anciens projets",
+							"summary": "Vérifie l'intégrité de chaque élément à l'ouverture, refuse proprement un fichier corrompu avec un message clair et ouvre sans perte les anciens projets .imagelab.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": ["src/lib/container.ts", "src/lib/containerMigrations.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-08.01.01.02",
+									"legacyId": "BES-P8-002",
+									"asA": "créateur",
+									"iWant": "être prévenu immédiatement si un fichier projet a été abîmé sur disque, tout en pouvant toujours ouvrir mes anciens fichiers .imagelab",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.01.01.02-01",
+									"given": "un fichier .ilb copié et volontairement tronqué/abîmé (ou un faux fichier renommé .ilb)",
+									"when": "essayer d'ouvrir le fichier .ilb abîmé dans ImageLab (Ctrl+O), puis ouvrir un fichier .ilb / .imagelab sain",
+									"then": "tenter d'ouvrir un fichier .ilb endommagé affiche une alerte d'intégrité claire sans planter l'application"
+								},
+								{
+									"id": "AC-08.01.01.02-02",
+									"given": "un fichier .ilb copié et volontairement tronqué/abîmé (ou un faux fichier renommé .ilb)",
+									"when": "essayer d'ouvrir le fichier .ilb abîmé dans ImageLab (Ctrl+O), puis ouvrir un fichier .ilb / .imagelab sain",
+									"then": "les anciens projets .imagelab s'ouvrent et se convertissent sans perte"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.01.01.02-01",
+									"legacyId": "TC-P8-002",
+									"title": "Refus propre d'un fichier .ilb abîmé et ouverture d'un ancien fichier .imagelab",
+									"requirementIds": ["REQ-08.01.01.02"],
+									"type": "persistence",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un fichier .ilb copié et volontairement tronqué/abîmé (ou un faux fichier renommé .ilb)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Essayer d'ouvrir le fichier .ilb abîmé dans ImageLab (Ctrl+O), puis ouvrir un fichier .ilb / .imagelab sain.",
+											"expected": "Un message d'erreur clair explique que l'archive est endommagée (sans crash) et l'application reste utilisable pour ouvrir le projet sain."
+										}
+									],
+									"expectedResult": "Contrôle d'intégrité fiable et compatibilité assurée.",
+									"automatedRef": "src/lib/__tests__/persistence-history.test.ts",
+									"tags": ["container", "sha256", "migrations", "p0"]
+								}
+							],
+							"shortcuts": ["Ctrl+S / Ctrl+O"],
+							"automatedTests": ["src/lib/__tests__/persistence-history.test.ts"]
+						},
+						{
+							"id": "FT-08.01.01.03",
+							"legacyId": "FT-8.1.1.3",
+							"title": "Sauvegarde automatique & récupération des onglets et panneaux après F5",
+							"summary": "Enregistre silencieusement votre travail en cours et la disposition de vos panneaux afin de tout retrouver après un rafraîchissement (F5) ou une fermeture accidentelle.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/localFiles.ts",
+								"src/lib/workspacePersistence.ts",
+								"src/lib/fileHandles.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-08.01.01.03",
+									"legacyId": "BES-P8-003",
+									"asA": "créateur",
+									"iWant": "que mes onglets ouverts, mes dernières modifications et la position de mes panneaux survivent à un rechargement (F5)",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.01.01.03-01",
+									"given": "2 documents ouverts avec une modification récente et un panneau redimensionné",
+									"when": "attendre que la barre inférieure indique « Sauvegardé HH:MM », puis appuyer sur F5",
+									"then": "une fois la mention « Sauvegardé HH:MM » visible en bas, appuyer sur F5 restaure tous les onglets ouverts, les retouches et la disposition des panneaux"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.01.01.03-01",
+									"legacyId": "TC-P8-003",
+									"title": "Récupération automatique de 2 onglets et des panneaux après F5",
+									"requirementIds": ["REQ-08.01.01.03"],
+									"type": "persistence",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"2 documents ouverts avec une modification récente et un panneau redimensionné."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Attendre que la barre inférieure indique « Sauvegardé HH:MM », puis appuyer sur F5.",
+											"expected": "Les 2 onglets, les modifications récentes et la disposition exacte des panneaux reviennent intacts."
+										}
+									],
+									"expectedResult": "Zéro perte de travail après rechargement de la page.",
+									"tags": ["autosave", "indexeddb", "docks", "p0"]
+								}
+							],
+							"shortcuts": ["Ctrl+S / Ctrl+O"],
+							"automatedTests": ["src/lib/__tests__/persistence-history.test.ts"]
+						}
+					],
+					"hotkey": "Ctrl+S / Ctrl+O"
+				}
+			]
+		},
+		{
+			"id": "SM-08.02",
+			"title": "Exports multi-formats (1 test par format : Web, 16 bits, Photoshop, SVG & Pack 3D)",
+			"description": "Vérification individuelle de chaque format d'export : PNG transparent, JPEG, WebP, AVIF, PNG/TIFF 16 bits, Photoshop .psd, SVG et archive des passes 3D (ZIP).",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-08.02.01",
+					"title": "Fenêtre Exporter — Formats image Web & 16 bits (5 formats séparés)",
+					"kind": "modal",
+					"description": "Fenêtre d'export avec aperçu comparatif avant/après, estimation de poids, taille, résolution d'impression et formats 8 et 16 bits.",
+					"sourceFiles": [
+						"src/components/studio/ExportDialog.tsx",
+						"src/lib/exportUtils.ts",
+						"src/lib/raw/rawExportEncoders.ts",
+						"src/components/studio/export/ExportPresetBar.tsx",
+						"src/components/studio/export/ExportPreviewStage.tsx",
+						"src/components/studio/export/ExportFormatPanels.tsx",
+						"src/components/studio/export/ExportMultiOutputQueue.tsx",
+						"src/lib/exportPresets.ts",
+						"src/lib/exportScope.ts"
+					],
+					"features": [
+						{
+							"id": "FT-08.02.01.01",
+							"legacyId": "FT-8.2.1.1",
+							"title": "Export PNG (transparence, rognage du vide, échelle 2× & résolution d'impression)",
+							"summary": "Exporte exactement ce qui s'affiche à l'écran en PNG transparent, avec option de rognage automatique des bords vides, changement d'échelle (0.25× à 3×) et résolution d'impression (DPI).",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["designer-vectoriel"],
+							"sourceFiles": ["src/components/studio/ExportDialog.tsx", "src/lib/exportUtils.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-08.02.01.01",
+									"legacyId": "BES-P8-004",
+									"asA": "designer",
+									"iWant": "exporter en PNG transparent avec rognage automatique du vide, choix d'échelle 2× et estimation du poids avant d'enregistrer",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.02.01.01-01",
+									"given": "un document avec sujet transparent entouré d'une marge vide et un effet ou éclairage actif",
+									"when": "l'utilisateur exécute « Export PNG (transparence, rognage du vide, échelle 2× & résolution d'impression) »",
+									"then": "ctrl+Shift+E ouvre la fenêtre Exporter (fermable avec Échap) avec aperçu zoomable et taille estimée en Ko/Mo"
+								},
+								{
+									"id": "AC-08.02.01.01-02",
+									"given": "un document avec sujet transparent entouré d'une marge vide et un effet ou éclairage actif",
+									"when": "l'utilisateur exécute « Export PNG (transparence, rognage du vide, échelle 2× & résolution d'impression) »",
+									"then": "le PNG enregistré conserve la transparence et respecte exactement l'échelle 2× ou le rognage choisi"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.02.01.01-01",
+									"legacyId": "TC-P8-004",
+									"title": "Export PNG transparent, rognage des bords vides, échelle 2× et estimation poids",
+									"requirementIds": ["REQ-08.02.01.01"],
+									"type": "interop",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un document avec sujet transparent entouré d'une marge vide et un effet ou éclairage actif."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir Exporter (Ctrl+Shift+E), choisir PNG, activer le fond transparent, tester « Rogner le vide » et l'échelle 2×, puis exporter et rouvrir le PNG.",
+											"expected": "L'aperçu et le poids estimé sont cohérents ; le PNG ouvert a sa transparence intacte et les dimensions exactes demandées."
+										}
+									],
+									"expectedResult": "Export PNG fidèle à l'écran et complet.",
+									"tags": ["export", "png", "alpha", "dpi", "p0"]
+								}
+							],
+							"shortcuts": ["Ctrl+Shift+E"],
+							"automatedTests": ["src/lib/__tests__/core.test.ts"],
+							"coverageRefs": {
+								"dialogs": ["ExportDialog.tsx"]
+							}
+						},
+						{
+							"id": "FT-08.02.01.02",
+							"legacyId": "FT-8.2.1.2",
+							"title": "Export JPEG (curseur Qualité, couleur d'arrière-plan & aperçu scindé)",
+							"summary": "Enregistre en JPEG en remplaçant les zones transparentes par la couleur de fond choisie et en permettant de comparer Original / Compressé en direct.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": ["src/components/studio/ExportDialog.tsx", "src/lib/exportUtils.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-08.02.01.02",
+									"legacyId": "BES-P8-005",
+									"asA": "photographe",
+									"iWant": "régler la qualité JPEG tout en comparant visuellement la perte de détails et en choisissant la couleur qui remplacera la transparence",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.02.01.02-01",
+									"given": "document contenant des zones transparentes ouvert dans la fenêtre Exporter",
+									"when": "l'utilisateur exécute « Export JPEG (curseur Qualité, couleur d'arrière-plan & aperçu scindé) »",
+									"then": "glisser la barre de séparation dans l'aperçu compare en direct l'original et le JPEG (ex. 40 % vs 92 %) avec mise à jour du poids"
+								},
+								{
+									"id": "AC-08.02.01.02-02",
+									"given": "document contenant des zones transparentes ouvert dans la fenêtre Exporter",
+									"when": "l'utilisateur exécute « Export JPEG (curseur Qualité, couleur d'arrière-plan & aperçu scindé) »",
+									"then": "les zones transparentes sont bien remplies par la couleur de fond choisie (pas de fond noir surprise)"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.02.01.02-01",
+									"legacyId": "TC-P8-005",
+									"title": "Export JPEG qualité 82 %, couleur de fond et comparateur avant/après",
+									"requirementIds": ["REQ-08.02.01.02"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Document contenant des zones transparentes ouvert dans la fenêtre Exporter."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Choisir JPEG, régler la couleur de fond sur écru (#f9f6f1), baisser Qualité à 40 % puis remonter à 82 % en glissant la barre de comparaison, puis exporter.",
+											"expected": "Le poids diminue nettement à 40 %, le comparateur est fluide et le fichier .jpg s'ouvre avec un fond écru propre."
+										}
+									],
+									"expectedResult": "Export JPEG maîtrisé en poids, netteté et couleur de fond.",
+									"tags": ["export", "jpeg", "matte", "split-preview"]
+								}
+							],
+							"shortcuts": ["Ctrl+Shift+E"]
+						},
+						{
+							"id": "FT-08.02.01.03",
+							"legacyId": "FT-8.2.1.3",
+							"title": "Export WebP (léger avec transparence)",
+							"summary": "Exporte au format WebP idéal pour le web tout en conservant la transparence et en affichant le gain de poids.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": ["src/components/studio/ExportDialog.tsx", "src/lib/exportUtils.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-08.02.01.03",
+									"legacyId": "BES-P8-006",
+									"asA": "designer web",
+									"iWant": "exporter mes images en WebP léger tout en gardant la transparence intacte",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.02.01.03-01",
+									"given": "document avec zones transparentes ouvert dans la fenêtre Exporter",
+									"when": "choisir WebP (qualité 85 %), vérifier l'économie de poids annoncée, exporter puis rouvrir le .webp dans ImageLab",
+									"then": "le fichier .webp exporté est nettement plus léger que le PNG et conserve fidèlement couleurs et transparence"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.02.01.03-01",
+									"legacyId": "TC-P8-006",
+									"title": "Export WebP transparent et contrôle à la réouverture",
+									"requirementIds": ["REQ-08.02.01.03"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Document avec zones transparentes ouvert dans la fenêtre Exporter."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Choisir WebP (qualité 85 %), vérifier l'économie de poids annoncée, exporter puis rouvrir le .webp dans ImageLab.",
+											"expected": "Fichier .webp léger, fidèle en couleurs et avec fond transparent intact."
+										}
+									],
+									"expectedResult": "Export WebP propre et prêt pour le web.",
+									"tags": ["export", "webp", "alpha"]
+								}
+							],
+							"shortcuts": ["Ctrl+Shift+E"]
+						},
+						{
+							"id": "FT-08.02.01.04",
+							"legacyId": "FT-8.2.1.4",
+							"title": "Export AVIF (haute compression selon support du navigateur)",
+							"summary": "Vérifie automatiquement si votre navigateur sait créer des images AVIF ; propose l'export si c'est le cas, ou l'indique proprement sinon.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": ["src/components/studio/ExportDialog.tsx", "src/lib/exportUtils.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-08.02.01.04",
+									"legacyId": "BES-P8-007",
+									"asA": "créateur web",
+									"iWant": "exporter en AVIF très compact quand mon navigateur le permet, ou voir clairement que l'option est indisponible",
+									"soThat": "travailler sans faux fichier",
+									"businessValue": "moyenne",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.02.01.04-01",
+									"given": "une photo ouverte dans la fenêtre Exporter",
+									"when": "l'utilisateur exécute « Export AVIF (haute compression selon support du navigateur) »",
+									"then": "sur un navigateur compatible, l'export produit un vrai fichier .avif ouvrable et très léger"
+								},
+								{
+									"id": "AC-08.02.01.04-02",
+									"given": "une photo ouverte dans la fenêtre Exporter",
+									"when": "l'utilisateur exécute « Export AVIF (haute compression selon support du navigateur) »",
+									"then": "sur un navigateur non compatible, l'option est proprement désactivée ou signalée sans plantage"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.02.01.04-01",
+									"legacyId": "TC-P8-007",
+									"title": "Export AVIF (ou désactivation propre si navigateur non compatible)",
+									"requirementIds": ["REQ-08.02.01.04"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Une photo ouverte dans la fenêtre Exporter."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Regarder l'option AVIF dans la fenêtre Exporter ; si elle est disponible, exporter à 75 % puis ouvrir le .avif dans un onglet du navigateur.",
+											"expected": "Un vrai fichier .avif léger s'affiche correctement (ou l'indisponibilité est signalée proprement sans erreur)."
+										}
+									],
+									"expectedResult": "Gestion AVIF honnête et sans mauvaise surprise.",
+									"tags": ["export", "avif", "compression"]
+								}
+							],
+							"shortcuts": ["Ctrl+Shift+E"]
+						},
+						{
+							"id": "FT-08.02.01.05",
+							"legacyId": "FT-8.2.1.5",
+							"title": "Export PNG 16 bits & TIFF 16 bits haute précision (depuis une photo RAW)",
+							"summary": "Enregistre une photo RAW développée en PNG 16 bits ou TIFF 16 bits pour l'impression grand format, avec des dégradés très fins sans escaliers visibles.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawExportEncoders.ts",
+								"src/components/studio/ExportDialog.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-08.02.01.05",
+									"legacyId": "BES-P8-008",
+									"asA": "photographe préparant des tirages d'art",
+									"iWant": "exporter mes RAW développés en PNG 16 bits ou TIFF 16 bits avec des dégradés parfaitement lisses",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.02.01.05-01",
+									"given": "une photo RAW ouverte et développée dans Composer",
+									"when": "l'utilisateur exécute « Export PNG 16 bits & TIFF 16 bits haute précision (depuis une photo RAW) »",
+									"then": "l'export PNG 16 bits produit un fichier valide ouvrable sans cassure dans les dégradés fins"
+								},
+								{
+									"id": "AC-08.02.01.05-02",
+									"given": "une photo RAW ouverte et développée dans Composer",
+									"when": "l'utilisateur exécute « Export PNG 16 bits & TIFF 16 bits haute précision (depuis une photo RAW) »",
+									"then": "l'export TIFF 16 bits s'ouvre proprement dans un autre outil photo (Photoshop, Lightroom, RawTherapee ou GIMP)"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.02.01.05-01",
+									"legacyId": "TC-P8-008",
+									"title": "Export PNG 16 bits et TIFF 16 bits depuis une photo RAW développée",
+									"requirementIds": ["REQ-08.02.01.05"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Une photo RAW ouverte et développée dans Composer."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Dans Exporter (Ctrl+Shift+E), exporter successivement en PNG 16 bits puis en TIFF 16 bits, et vérifier les deux fichiers dans une visionneuse ou un outil photo.",
+											"expected": "Les deux fichiers s'ouvrent proprement, avec des dégradés fins dans les ciels et ombres sans marches visibles."
+										}
+									],
+									"expectedResult": "Exports 16 bits fidèles et prêts pour l'impression.",
+									"automatedRef": "src/lib/__tests__/raw-pipeline.test.ts",
+									"tags": ["export", "16bit", "png16", "tiff16", "raw"]
+								}
+							],
+							"shortcuts": ["Ctrl+Shift+E"],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"]
+						},
+						{
+							"id": "FT-08.02.01.06",
+							"legacyId": "FT-8.2.1.6",
+							"title": "Studio d'Export rapide : Préréglages, Portée (Calque / Sélection), Copie, Export rapide & Multi-sorties",
+							"summary": "Accélère les exports quotidiens grâce aux 6 préréglages intégrés (plus vos préréglages personnels et recette enregistrée dans le projet), aux boutons de format en un clic, à la copie directe dans le presse-papiers, à l'export ciblé d'un calque ou d'une sélection, à l'export instantané (Ctrl+Alt+E), aux modèles de noms automatiques et aux packs multi-sorties enregistrés en ZIP ou directement dans un dossier.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["designer-vectoriel"],
+							"sourceFiles": [
+								"src/components/studio/ExportDialog.tsx",
+								"src/components/studio/export/ExportPresetBar.tsx",
+								"src/components/studio/export/ExportPreviewStage.tsx",
+								"src/components/studio/export/ExportFormatPanels.tsx",
+								"src/components/studio/export/ExportMultiOutputQueue.tsx",
+								"src/lib/exportPresets.ts",
+								"src/lib/exportScope.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-08.02.01.06-A",
+									"legacyId": "BES-P8-026",
+									"asA": "créateur",
+									"iWant": "choisir un préréglage ou un format en un clic, exporter uniquement un calque sélectionné ou ma sélection active, copier l'aperçu PNG dans le presse-papiers ou relancer mon dernier export d'un raccourci (Ctrl+Alt+E)",
+									"soThat": "travailler sans rouvrir la fenêtre",
+									"businessValue": "critique",
+									"category": "securite-locale",
+									"deliveryStatus": "livre"
+								},
+								{
+									"id": "REQ-08.02.01.06-B",
+									"legacyId": "BES-P8-027",
+									"asA": "designer livrant plusieurs déclinaisons d'un même visuel",
+									"iWant": "empiler plusieurs sorties (ex. WebP 1×, PNG 2× et SVG), personnaliser le nom des fichiers avec des jetons automatiques, épingler cette recette dans mon projet .ilb et l'enregistrer en ZIP ou directement dans un dossier local",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "securite-locale",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.02.01.06-01",
+									"given": "un document contenant au moins 2 calques distincts ouvert dans ImageLab",
+									"when": "faire un clic droit sur un calque → « Export & Reuse » → « Exporter le calque… »",
+									"then": "les pilules PNG, WebP, JPG, PDF, SVG, PSD et les 6 préréglages intégrés changent l'aperçu et les options immédiatement sans devoir fouiller dans une longue liste"
+								},
+								{
+									"id": "AC-08.02.01.06-02",
+									"given": "un document contenant au moins 2 calques distincts ouvert dans ImageLab",
+									"when": "faire un clic droit sur un calque → « Export & Reuse » → « Exporter le calque… »",
+									"then": "basculer la portée sur « Calque » ou « Sélection » (ou clic droit sur un calque → Exporter le calque…) recadre aussitôt l'aperçu et l'export sur l'élément ciblé avec fond transparent"
+								},
+								{
+									"id": "AC-08.02.01.06-03",
+									"given": "un document contenant au moins 2 calques distincts ouvert dans ImageLab",
+									"when": "faire un clic droit sur un calque → « Export & Reuse » → « Exporter le calque… »",
+									"then": "le bouton « Copier » place l'image rendue dans le presse-papiers et Ctrl+Alt+E (ou Fichier → Export rapide) relance directement le dernier export utilisé"
+								},
+								{
+									"id": "AC-08.02.01.06-04",
+									"given": "un document contenant au moins 2 calques distincts ouvert dans ImageLab",
+									"when": "faire un clic droit sur un calque → « Export & Reuse » → « Exporter le calque… »",
+									"then": "le préréglage « UI Retina Pack » ou le bouton « + Add Output » génère tous les fichiers demandés en une seule action, sans écraser de doublon"
+								},
+								{
+									"id": "AC-08.02.01.06-05",
+									"given": "un document contenant au moins 2 calques distincts ouvert dans ImageLab",
+									"when": "faire un clic droit sur un calque → « Export & Reuse » → « Exporter le calque… »",
+									"then": "les jetons de nommage ({doc}, {page2}, {scale}, {w}x{h}, {date}) affichent un aperçu exact du nom final et s'appliquent aux fichiers exportés"
+								},
+								{
+									"id": "AC-08.02.01.06-06",
+									"given": "un document contenant au moins 2 calques distincts ouvert dans ImageLab",
+									"when": "faire un clic droit sur un calque → « Export & Reuse » → « Exporter le calque… »",
+									"then": "épingler la recette dans le document .ilb la retrouve intacte après sauvegarde et réouverture, et l'option « Folder » permet d'écrire directement dans un dossier choisi (navigateur compatible ou application bureau)"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.02.01.06-01",
+									"legacyId": "TC-P8-026",
+									"title": "Préréglages, pilules de format 1 clic, portée Calque/Sélection, Copie presse-papiers et Export rapide (Ctrl+Alt+E)",
+									"requirementIds": ["REQ-08.02.01.06-A"],
+									"type": "nominal",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un document contenant au moins 2 calques distincts ouvert dans ImageLab."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Faire un clic droit sur un calque → « Export & Reuse » → « Exporter le calque… ».",
+											"expected": "La fenêtre Exporter s'ouvre déjà réglée sur la portée « Calque » avec l'aperçu recadré sur ce seul calque et fond transparent."
+										},
+										{
+											"step": 2,
+											"action": "Cliquer sur les pilules WebP puis PNG, puis cliquer sur « Copier » au-dessus de l'aperçu.",
+											"expected": "L'aperçu et la taille estimée se mettent à jour instantanément, et le bouton affiche « Copié » (coller dans un autre outil restitue l'image)."
+										},
+										{
+											"step": 3,
+											"action": "Enregistrer un préréglage personnel, fermer la fenêtre Exporter, puis appuyer sur Ctrl+Alt+E (ou Fichier → Export rapide).",
+											"expected": "L'export se lance directement avec le dernier réglage utilisé sans rouvrir la fenêtre."
+										}
+									],
+									"expectedResult": "Flux d'export quotidien fluide, ciblé et mémorisé.",
+									"automatedRef": "src/lib/__tests__/export-studio-m1.test.ts",
+									"tags": ["export", "presets", "scope", "clipboard", "quick-export", "p0"]
+								},
+								{
+									"id": "TC-08.02.01.06-02",
+									"legacyId": "TC-P8-027",
+									"title": "Pack multi-sorties (UI Retina Pack), modèle de noms, recette .ilb épinglée & enregistrement en dossier",
+									"requirementIds": ["REQ-08.02.01.06-B"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un projet comportant formes vectorielles et calques ouvert dans la fenêtre Exporter (Ctrl+Shift+E)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Choisir le préréglage « UI Retina Pack », déplier la ligne « Filename » pour ajouter les jetons {doc}-{w}x{h}, puis cliquer sur l'icône d'épingle (recette dans le .ilb).",
+											"expected": "La liste multi-sorties affiche 3 lignes (WebP 1×, PNG 2×, SVG), l'aperçu du nom reflète les jetons et l'épingle passe à l'état actif."
+										},
+										{
+											"step": 2,
+											"action": "Cliquer sur le bouton principal « Export 3 Outputs (.zip) » (ou basculer sur « Folder » pour enregistrer dans un dossier), puis vérifier les fichiers produits.",
+											"expected": "Les 3 fichiers attendus (.webp, @2x.png et .svg) sont générés proprement avec les bonnes dimensions et sans conflit de nom."
+										}
+									],
+									"expectedResult": "Pack multi-sorties fiable avec nommage dynamique et recette mémorisée dans le projet.",
+									"automatedRef": "src/lib/__tests__/export-studio-m1.test.ts",
+									"tags": [
+										"export",
+										"multi-output",
+										"filename-tokens",
+										"folder-export",
+										"ilb-recipe"
+									]
+								},
+								{
+									"id": "TC-08.02.01.06-03",
+									"title": "Export rapide (Ctrl+Alt+E) sans collision avec Ctrl+Alt+Maj+E + préréglage personnel & recette .ilb",
+									"requirementIds": ["REQ-08.02.01.06-A"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"automatedRef": "src/lib/__tests__/export-studio-m1.test.ts",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Document multi-calques ouvert dans ImageLab."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir Exporter, régler un format WebP 85 %, enregistrer un préréglage personnel (« Mon Web ») et épingler la recette au projet, puis fermer.",
+											"expected": "Le préréglage apparaît dans la liste et survit après sauvegarde/réouverture du projet .ilb."
+										},
+										{
+											"step": 2,
+											"action": "Appuyer sur Ctrl+Alt+E (Export rapide), puis sur Ctrl+Alt+Maj+E (Fusionner visibles en copie).",
+											"expected": "Ctrl+Alt+E lance immédiatement le téléchargement selon les derniers réglages ; Ctrl+Alt+Maj+E crée bien un calque fusionné sans déclencher d’export."
+										}
+									],
+									"expectedResult": "Export rapide en un raccourci sans conflit et persistance fiable des préréglages personnels.",
+									"tags": ["export", "presets", "quick-export", "shortcuts", "p1"]
+								},
+								{
+									"id": "TC-08.02.01.06-04",
+									"title": "Enregistrement multi-sorties dans un dossier natif App Bureau + blocage d’extensions interdites",
+									"requirementIds": ["REQ-08.02.01.06-B"],
+									"type": "security",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"automatedRef": "src-tauri/src/lib.rs",
+									"environments": ["desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Application bureau ImageLab ouverte sur un document avec 2 sorties configurées."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Choisir un dossier de destination local via le sélecteur de dossier natif puis lancer l’export multi-sorties.",
+											"expected": "Tous les fichiers image/vectoriels sont écrits directement dans le dossier choisi avec les noms prévus."
+										},
+										{
+											"step": 2,
+											"action": "Vérifier que les extensions dangereuses ou remontées de dossier (..) sont bloquées automatiquement.",
+											"expected": "Seules les extensions créatives autorisées peuvent être écrites dans le dossier choisi."
+										}
+									],
+									"expectedResult": "Export dossier natif fiable et strictement cloisonné.",
+									"tags": ["export", "desktop", "security", "folder-save", "p1"]
+								},
+								{
+									"id": "TC-08.02.01.06-05",
+									"title": "Export WebP honnête multi-moteurs (sans perte natif macOS/Linux Bureau vs désactivation propre si non supporté)",
+									"requirementIds": ["REQ-08.02.01.06-A"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"automatedRef": "scripts/cross-engine-smoke.mjs",
+									"environments": ["web", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Document ouvert dans Exporter sur macOS / Linux Bureau ou Safari."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Observer la pastille WebP dans la fenêtre Exporter.",
+											"expected": "Sur App Bureau macOS/Linux, WebP affiche le mode sans perte natif et produit un vrai fichier WebP ; sur un navigateur dépourvu d’encodage WebP, la pastille est grisée proprement au lieu d’enregistrer un PNG déguisé."
+										}
+									],
+									"expectedResult": "Aucun fichier WebP trompeur ; vrai WebP natif sur macOS et Linux Bureau.",
+									"tags": ["export", "webp", "macos", "linux", "webkit", "p1"]
+								}
+							],
+							"shortcuts": ["Ctrl+Shift+E"],
+							"automatedTests": [
+								"src/lib/__tests__/export-studio-m1.test.ts",
+								"src/lib/__tests__/multi-page-export.test.ts"
+							]
+						}
+					],
+					"hotkey": "Ctrl+Shift+E"
+				},
+				{
+					"id": "TL-08.02.02",
+					"title": "Exports professionnels (.psd Photoshop, .svg vectoriel & Pack 3D ZIP)",
+					"kind": "modal",
+					"description": "Vérification séparée des 3 formats d'échange professionnels : Photoshop multi-calques, dessin vectoriel SVG et pack des passes 3D.",
+					"sourceFiles": [
+						"src/lib/psdInterop.ts",
+						"src/components/studio/ExportDialog.tsx",
+						"src/lib/svgParser.ts",
+						"src/lib/proceduralSvg.ts",
+						"src/lib/aovExport.ts"
+					],
+					"features": [
+						{
+							"id": "FT-08.02.02.01",
+							"legacyId": "FT-8.2.2.1",
+							"title": "Échange Photoshop .psd (groupes, modes de fusion, masques, écrêtage & accents)",
+							"summary": "Exporte et réimporte des fichiers Photoshop .psd en gardant les groupes, modes de fusion standards, opacités, masques, écrêtages et noms avec accents.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": ["src/lib/psdInterop.ts", "src/components/studio/ExportDialog.tsx"],
+							"userNeeds": [
+								{
+									"id": "REQ-08.02.02.01",
+									"legacyId": "BES-P8-009",
+									"asA": "créatif travaillant avec des agences sous Photoshop",
+									"iWant": "exporter puis réimporter des fichiers .psd en conservant mes groupes, modes de fusion, masques, écrêtage et accents français",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.02.02.01-01",
+									"given": "un document contenant 1 groupe, 1 calque en mode Produit à 70 %, 1 calque écrêté, 1 masque et 1 texte « Atelier Écru »",
+									"when": "l'utilisateur exécute « Échange Photoshop .psd (groupes, modes de fusion, masques, écrêtage & accents) »",
+									"then": "exporter puis réimporter un .psd conserve les groupes, les noms accentués (« Atelier Écru »), les modes Produit/Superposition/Incrustation, l'opacité, les masques et l'écrêtage"
+								},
+								{
+									"id": "AC-08.02.02.01-02",
+									"given": "un document contenant 1 groupe, 1 calque en mode Produit à 70 %, 1 calque écrêté, 1 masque et 1 texte « Atelier Écru »",
+									"when": "l'utilisateur exécute « Échange Photoshop .psd (groupes, modes de fusion, masques, écrêtage & accents) »",
+									"then": "les effets propres à ImageLab sans équivalent Photoshop sont remplacés proprement par un mode compatible sans abîmer le fichier"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.02.02.01-01",
+									"legacyId": "TC-P8-009",
+									"title": "Aller-retour Photoshop .psd (groupes, modes de fusion, masques, écrêtage et accents)",
+									"requirementIds": ["REQ-08.02.02.01"],
+									"type": "interop",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un document contenant 1 groupe, 1 calque en mode Produit à 70 %, 1 calque écrêté, 1 masque et 1 texte « Atelier Écru »."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Exporter en .psd via la fenêtre Exporter, puis ouvrir ce fichier .psd dans un nouvel onglet ImageLab (et si possible dans Photoshop ou Photopea).",
+											"expected": "Les groupes, le texte accentué « Atelier Écru », le mode Produit à 70 %, le masque et l'écrêtage reviennent fidèlement."
+										}
+									],
+									"expectedResult": "Échange .psd fiable pour travailler avec des agences.",
+									"automatedRef": "src/lib/__tests__/psd-export.test.ts",
+									"tags": ["psd", "interop", "export", "import", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/psd-export.test.ts"]
+						},
+						{
+							"id": "FT-08.02.02.02",
+							"legacyId": "FT-8.2.2.2",
+							"title": "Export vectoriel SVG propre et sécurisé",
+							"summary": "Enregistre les formes, tracés et motifs vectoriels dans un fichier .svg net, fidèle en couleurs et ouvrable dans un navigateur, Inkscape ou Figma.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["designer-vectoriel"],
+							"sourceFiles": [
+								"src/lib/svgParser.ts",
+								"src/lib/proceduralSvg.ts",
+								"src/components/studio/ExportDialog.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-08.02.02.02",
+									"legacyId": "BES-P8-010",
+									"asA": "graphiste",
+									"iWant": "exporter mes formes et tracés en fichier .svg propre, fidèle et directement réutilisable dans un navigateur ou Figma",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.02.02.02-01",
+									"given": "document contenant un tracé Plume (P), une forme dégradée et un motif procédural",
+									"when": "exporter en SVG via la fenêtre Exporter puis ouvrir le fichier .svg dans un onglet du navigateur",
+									"then": "le fichier .svg exporté affiche exactement les mêmes courbes, contours et couleurs quand on l'ouvre dans un navigateur"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.02.02.02-01",
+									"legacyId": "TC-P8-010",
+									"title": "Export vectoriel SVG et vérification du rendu dans un navigateur",
+									"requirementIds": ["REQ-08.02.02.02"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Document contenant un tracé Plume (P), une forme dégradée et un motif procédural."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Exporter en SVG via la fenêtre Exporter puis ouvrir le fichier .svg dans un onglet du navigateur.",
+											"expected": "Les formes, courbes et couleurs correspondent exactement à l'aperçu d'ImageLab."
+										}
+									],
+									"expectedResult": "Export SVG fidèle, sûr et réutilisable.",
+									"tags": ["export", "svg", "vector"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/core.test.ts"]
+						},
+						{
+							"id": "FT-08.02.02.03",
+							"legacyId": "FT-8.2.2.3",
+							"title": "Export du Pack de passes 3D (ZIP pour Blender / montage)",
+							"summary": "Regroupe dans un fichier ZIP toutes les images 3D du projet (image finale, relief, profondeur, couleur de base, rugosité, masques) sans y inclure les calques de repère IA.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": ["src/lib/aovExport.ts", "src/components/studio/ExportDialog.tsx"],
+							"userNeeds": [
+								{
+									"id": "REQ-08.02.02.03",
+									"legacyId": "BES-P8-011",
+									"asA": "artiste 3D",
+									"iWant": "exporter en un clic un ZIP contenant toutes les passes (image finale, relief, profondeur) prêtes",
+									"soThat": "Blender sans qu'aucun calque de repère caché ne s'y glisse",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.02.02.03-01",
+									"given": "projet démo « Mug 3D Relight » ouvert",
+									"when": "ouvrir la fenêtre Exporter, choisir le pack de passes 3D (ZIP), exporter puis décompresser l'archive",
+									"then": "le ZIP extrait bien beauty.png, normals.png et depth.png en pleine définition"
+								},
+								{
+									"id": "AC-08.02.02.03-02",
+									"given": "projet démo « Mug 3D Relight » ouvert",
+									"when": "ouvrir la fenêtre Exporter, choisir le pack de passes 3D (ZIP), exporter puis décompresser l'archive",
+									"then": "les éventuels calques de repère IA ne figurent jamais dans l'archive"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.02.02.03-01",
+									"legacyId": "TC-P8-011",
+									"title": "Export du Pack de passes 3D (ZIP) sur le projet démo Mug",
+									"requirementIds": ["REQ-08.02.02.03"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Projet démo « Mug 3D Relight » ouvert."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir la fenêtre Exporter, choisir le pack de passes 3D (ZIP), exporter puis décompresser l'archive.",
+											"expected": "Les fichiers beauty.png, normals.png et depth.png sont présents en pleine définition et s'ouvrent proprement."
+										}
+									],
+									"expectedResult": "Pack de passes 3D complet, propre et bien rangé.",
+									"tags": ["export", "aov", "zip", "pbr"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/core.test.ts"]
+						}
+					]
+				}
+			]
+		},
+		{
+			"id": "SM-08.03",
+			"title": "Historique, instantanés nommés & frise chronologique en bas d'écran",
+			"description": "Tests séparés de la liste d'historique (80 étapes, regroupement des glissements de curseurs), des instantanés nommés (Snapshots) et de la frise d'icônes en bas d'écran.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-08.03.01",
+					"title": "Panneau Historique & frise chronologique en bas d'écran",
+					"kind": "panel",
+					"description": "Deux vues synchronisées de vos actions : la liste verticale avec instantanés et la frise horizontale avec épingle de retour.",
+					"sourceFiles": [
+						"src/components/studio/panels/HistoryPanel.tsx",
+						"src/lib/historyDelta.ts",
+						"src/lib/historyCoalesce.ts",
+						"src/store/slices/historySlice.ts",
+						"src/components/studio/timeline/ProceduralTimelineBar.tsx",
+						"src/lib/proceduralTimeline.ts"
+					],
+					"features": [
+						{
+							"id": "FT-08.03.01.01",
+							"legacyId": "FT-8.3.1.1",
+							"title": "Annuler / Rétablir (80 étapes) & regroupement des glissements de curseurs",
+							"summary": "Mémorise jusqu'à 80 actions sans saturer la mémoire, regroupe tout un glissement de curseur en une seule étape et efface proprement la suite si l'on repart d'une étape ancienne.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/components/studio/panels/HistoryPanel.tsx",
+								"src/lib/historyDelta.ts",
+								"src/lib/historyCoalesce.ts",
+								"src/store/slices/historySlice.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-08.03.01.01",
+									"legacyId": "BES-P8-012",
+									"asA": "créateur",
+									"iWant": "annuler ou rétablir jusqu'à 80 étapes",
+									"soThat": "travailler sans qu'un simple glissement de curseur ne remplisse toute ma liste d'historique",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.03.01.01-01",
+									"given": "un document ouvert avec le panneau Historique visible",
+									"when": "l'utilisateur exécute « Annuler / Rétablir (80 étapes) & regroupement des glissements de curseurs »",
+									"then": "glisser le curseur Opacité de 100 % à 30 % en un seul geste crée exactement 1 seule ligne dans le panneau Historique"
+								},
+								{
+									"id": "AC-08.03.01.01-02",
+									"given": "un document ouvert avec le panneau Historique visible",
+									"when": "l'utilisateur exécute « Annuler / Rétablir (80 étapes) & regroupement des glissements de curseurs »",
+									"then": "revenir à une ancienne étape puis peindre un nouveau trait remplace proprement les étapes suivantes"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.03.01.01-01",
+									"legacyId": "TC-P8-012",
+									"title": "Regroupement d'un glissement de curseur, retour en arrière et nouvelle branche",
+									"requirementIds": ["REQ-08.03.01.01"],
+									"type": "undo-redo",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un document ouvert avec le panneau Historique visible."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Glisser lentement le curseur Opacité sans lâcher le bouton, puis faire 5 coups de pinceau, cliquer sur l'étape n° 3 dans Historique et peindre un nouveau trait.",
+											"expected": "Tout le glissement d'Opacité ne compte que pour 1 ligne ; cliquer l'étape 3 y revient aussitôt ; le nouveau trait remplace proprement les étapes suivantes."
+										}
+									],
+									"expectedResult": "Historique rapide, propre et prévisible.",
+									"automatedRef": "src/lib/__tests__/dual-history-procedural.test.ts",
+									"tags": ["history", "undo", "redo", "coalesce", "p0"]
+								}
+							],
+							"shortcuts": ["Ctrl+Z / Ctrl+Shift+Z"],
+							"automatedTests": [
+								"src/lib/__tests__/dual-history-procedural.test.ts",
+								"src/lib/__tests__/persistence-history.test.ts"
+							]
+						},
+						{
+							"id": "FT-08.03.01.02",
+							"legacyId": "FT-8.3.1.2",
+							"title": "Instantanés nommés (Snapshots : créer, comparer & restaurer)",
+							"summary": "Enregistre des points de repère nommés à part de la liste d'annulation pour tester librement une idée puis revenir à un état sûr à tout moment.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/components/studio/panels/HistoryPanel.tsx",
+								"src/store/slices/historySlice.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-08.03.01.02",
+									"legacyId": "BES-P8-013",
+									"asA": "créatif",
+									"iWant": "enregistrer des instantanés nommés (« Piste A », « Avant filtre »)",
+									"soThat": "oser expérimenter et revenir à un repère sûr même après de nombreuses modifications",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.03.01.02-01",
+									"given": "un document ouvert avec le panneau Historique visible",
+									"when": "créer un instantané nommé « Avant filtre », appliquer un filtre fort et déplacer un calque, puis cliquer sur « Avant filtre »",
+									"then": "créer un instantané « Avant filtre », faire plusieurs modifications importantes puis cliquer sur l'instantané remet exactement l'image d'avant"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.03.01.02-01",
+									"legacyId": "TC-P8-013",
+									"title": "Création d'un instantané nommé (Snapshot) et retour après modifications",
+									"requirementIds": ["REQ-08.03.01.02"],
+									"type": "undo-redo",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un document ouvert avec le panneau Historique visible."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Créer un instantané nommé « Avant filtre », appliquer un filtre fort et déplacer un calque, puis cliquer sur « Avant filtre ».",
+											"expected": "Le document revient immédiatement à l'état exact capturé par l'instantané, sans défaut d'affichage."
+										}
+									],
+									"expectedResult": "Instantanés fiables pour explorer plusieurs pistes sereinement.",
+									"tags": ["history", "snapshots", "branching"]
+								}
+							],
+							"shortcuts": ["Ctrl+Z / Ctrl+Shift+Z"],
+							"automatedTests": ["src/lib/__tests__/dual-history-procedural.test.ts"]
+						},
+						{
+							"id": "FT-08.03.01.03",
+							"legacyId": "FT-8.3.1.3",
+							"title": "Frise chronologique en bas d'écran (tuiles, épingle de retour & pastille coût)",
+							"summary": "Affiche chaque action sous forme de petite icône en bas de fenêtre avec une épingle de retour en arrière, un point cuivre sur les actions IA payantes et synchronisation exacte avec le panneau Historique.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/components/studio/timeline/ProceduralTimelineBar.tsx",
+								"src/lib/proceduralTimeline.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-08.03.01.03",
+									"legacyId": "BES-P8-014",
+									"asA": "créatif",
+									"iWant": "remonter le temps en cliquant sur la frise d'icônes en bas d'écran avec une épingle visuelle claire",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.03.01.03-01",
+									"given": "document avec 5 actions variées (calque, pinceau, filtre, réglage)",
+									"when": "cliquer sur la 2e icône de la frise en bas, puis utiliser les boutons Précédent, Suivant et Fin",
+									"then": "cliquer sur la 2e icône place l'épingle juste après elle, grise les étapes suivantes et surligne l'étape n° 2 dans le panneau Historique"
+								},
+								{
+									"id": "AC-08.03.01.03-02",
+									"given": "document avec 5 actions variées (calque, pinceau, filtre, réglage)",
+									"when": "cliquer sur la 2e icône de la frise en bas, puis utiliser les boutons Précédent, Suivant et Fin",
+									"then": "les boutons Début / Précédent / Suivant / Fin fonctionnent en parfaite synchronisation"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.03.01.03-01",
+									"legacyId": "TC-P8-014",
+									"title": "Navigation sur la frise en bas d'écran et synchronisation avec l'Historique",
+									"requirementIds": ["REQ-08.03.01.03"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Document avec 5 actions variées (calque, pinceau, filtre, réglage)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Cliquer sur la 2e icône de la frise en bas, puis utiliser les boutons Précédent, Suivant et Fin.",
+											"expected": "L'épingle de retour suit chaque clic, les icônes futures s'atténuent et le panneau Historique reste parfaitement synchronisé."
+										}
+									],
+									"expectedResult": "Frise chronologique lisible, pratique et synchronisée.",
+									"automatedRef": "src/lib/__tests__/dual-history-procedural.test.ts",
+									"tags": ["timeline", "fusion360", "rollback", "procedural"]
+								}
+							],
+							"shortcuts": ["Ctrl+Z / Ctrl+Shift+Z"],
+							"automatedTests": ["src/lib/__tests__/dual-history-procedural.test.ts"]
+						}
+					],
+					"hotkey": "Ctrl+Z / Ctrl+Shift+Z"
+				}
+			]
+		},
+		{
+			"id": "SM-08.04",
+			"title": "Application bureau, sécurité hors-ligne, lisibilité, mode secours & 4K",
+			"description": "Vérification individuelle de l'ouverture de fichiers sur ordinateur, de l'alerte avant fermeture, de la sécurité SVG et du travail hors connexion, de la lisibilité/clavier, du mode secours et de la fluidité en 4K.",
+			"environments": ["desktop-win", "desktop-mac", "desktop-linux", "web"],
+			"tools": [
+				{
+					"id": "TL-08.04.01",
+					"title": "Application bureau (ouverture de fichiers & alerte avant fermeture)",
+					"kind": "desktop",
+					"description": "Ouverture directe depuis l'explorateur Windows/macOS, dossiers avec accents et protection contre une fermeture accidentelle.",
+					"sourceFiles": [
+						"src/lib/platform.ts",
+						"src-tauri/src/lib.rs",
+						"src-tauri/src/main.rs",
+						"src-tauri/src/tether.rs",
+						"src-tauri/tauri.conf.json",
+						"src/components/studio/FramelessResizeHandles.tsx",
+						"src/lib/shortcuts.ts",
+						"src/lib/exportUtils.ts",
+						"src/lib/assetStore.ts"
+					],
+					"features": [
+						{
+							"id": "FT-08.04.01.01",
+							"legacyId": "FT-8.4.1.1",
+							"title": "Ouverture directe de fichiers & dossiers contenant des accents",
+							"summary": "Ouvre directement un fichier .ilb ou image passé au lancement de l'application bureau et enregistre sans erreur dans des dossiers contenant espaces et accents.",
+							"criticality": "P1",
+							"environments": ["desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["testeur-qualite"],
+							"sourceFiles": [
+								"src/lib/platform.ts",
+								"src-tauri/src/lib.rs",
+								"src-tauri/src/main.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-08.04.01.01",
+									"legacyId": "BES-P8-015",
+									"asA": "utilisateur sur ordinateur Windows ou macOS",
+									"iWant": "ouvrir un fichier .ilb ou PNG directement au lancement et enregistrer dans un dossier comme « Été 2026 »",
+									"soThat": "travailler sans bug d'accent",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.04.01.01-01",
+									"given": "application bureau installée + un dossier nommé « Été 2026 » sur votre ordinateur",
+									"when": "ouvrir une image ou un .ilb avec l'application bureau, puis enregistrer le projet dans « Été 2026/Projet Écru.ilb » et le rouvrir",
+									"then": "ouvrir un fichier .ilb ou PNG avec l'application bureau l'affiche tout de suite dans un onglet actif"
+								},
+								{
+									"id": "AC-08.04.01.01-02",
+									"given": "application bureau installée + un dossier nommé « Été 2026 » sur votre ordinateur",
+									"when": "ouvrir une image ou un .ilb avec l'application bureau, puis enregistrer le projet dans « Été 2026/Projet Écru.ilb » et le rouvrir",
+									"then": "enregistrer et rouvrir dans un dossier avec espaces et accents (« Été 2026/Projet Écru.ilb ») fonctionne sans erreur"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.04.01.01-01",
+									"legacyId": "TC-P8-015",
+									"title": "Application bureau — Ouverture directe d'un fichier et sauvegarde dans un dossier accentué",
+									"requirementIds": ["REQ-08.04.01.01"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Application bureau installée + un dossier nommé « Été 2026 » sur votre ordinateur."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir une image ou un .ilb avec l'application bureau, puis enregistrer le projet dans « Été 2026/Projet Écru.ilb » et le rouvrir.",
+											"expected": "Ouverture immédiate au démarrage, sauvegarde et réouverture sans aucune erreur d'accent ou d'espace."
+										}
+									],
+									"expectedResult": "Gestion des fichiers et accents irréprochable sur ordinateur.",
+									"tags": ["tauri", "desktop", "cli", "utf8-paths"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/viewport-multiwindow.test.ts"]
+						},
+						{
+							"id": "FT-08.04.01.02",
+							"legacyId": "FT-8.4.1.2",
+							"title": "Alerte avant fermeture d'un document modifié non enregistré",
+							"summary": "Demande confirmation quand on clique sur la croix de fermeture avec des modifications non enregistrées, et ferme directement si tout est déjà sauvegardé.",
+							"criticality": "P1",
+							"environments": ["desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["testeur-qualite"],
+							"sourceFiles": ["src/lib/platform.ts", "src-tauri/src/lib.rs"],
+							"userNeeds": [
+								{
+									"id": "REQ-08.04.01.02",
+									"legacyId": "BES-P8-016",
+									"asA": "utilisateur sur ordinateur",
+									"iWant": "être prévenu si je clique par erreur sur la croix de fermeture alors que mon travail n'est pas enregistré",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.04.01.02-01",
+									"given": "application bureau ImageLab ouverte",
+									"when": "peindre un trait sans sauvegarder, cliquer sur la croix de fermeture de la fenêtre puis cliquer sur « Annuler »",
+									"then": "avec une modification non enregistrée, cliquer sur la croix affiche une confirmation ; cliquer « Annuler » laisse tout ouvert intact"
+								},
+								{
+									"id": "AC-08.04.01.02-02",
+									"given": "application bureau ImageLab ouverte",
+									"when": "peindre un trait sans sauvegarder, cliquer sur la croix de fermeture de la fenêtre puis cliquer sur « Annuler »",
+									"then": "une fois tout enregistré (Ctrl+S), la croix ferme directement la fenêtre sans question inutile"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.04.01.02-01",
+									"legacyId": "TC-P8-016",
+									"title": "Application bureau — Confirmation de fermeture si modifié vs fermeture directe si enregistré",
+									"requirementIds": ["REQ-08.04.01.02"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Application bureau ImageLab ouverte."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Peindre un trait sans sauvegarder, cliquer sur la croix de fermeture de la fenêtre puis cliquer sur « Annuler ».",
+											"expected": "Une confirmation apparaît et le travail reste ouvert après « Annuler »."
+										},
+										{
+											"step": 2,
+											"action": "Enregistrer (Ctrl+S) puis cliquer de nouveau sur la croix de fermeture.",
+											"expected": "L'application se ferme immédiatement sans popup inutile."
+										}
+									],
+									"expectedResult": "Protection anti-perte à la fermeture claire et sans gêne.",
+									"tags": ["tauri", "close-guard", "dirty"]
+								}
+							]
+						},
+						{
+							"id": "FT-08.04.01.03",
+							"legacyId": "FT-8.4.1.3",
+							"title": "Compatibilité multi-systèmes (Windows, macOS & Linux : chrome sans bordure, WebP natif, raccourcis ⌘/⌥ & trackpad)",
+							"summary": "Assure une expérience native identique sur Windows, macOS et Linux : poignées de redimensionnement sur les 8 bords, feux tricolores à gauche et menu système minimal sur macOS, raccourcis Option+ et clavier AZERTY fiables, panoramique à 2 doigts + pincement sur trackpad, molette calibrée sur Firefox, copie presse-papiers instantanée, export WebP natif sur macOS/Linux et liaison appareil photo USB gphoto2.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src-tauri/src/lib.rs",
+								"src-tauri/src/tether.rs",
+								"src-tauri/tauri.conf.json",
+								"src/components/studio/FramelessResizeHandles.tsx",
+								"src/lib/shortcuts.ts",
+								"src/lib/exportUtils.ts",
+								"src/lib/assetStore.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-08.04.01.03",
+									"legacyId": "BES-P8-028",
+									"asA": "utilisateur sur macOS, Linux ou Windows",
+									"iWant": "que le redimensionnement de la fenêtre, les boutons de fenêtre, les raccourcis Option/AZERTY, le trackpad, la copie d'image et l'export WebP fonctionnent de façon naturelle sur mon système",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "ux-erreur",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.04.01.03-01",
+									"given": "ImageLab ouvert sur Windows, macOS ou Linux (application bureau ou navigateur)",
+									"when": "l'utilisateur exécute « Compatibilité multi-systèmes (Windows, macOS & Linux : chrome sans bordure, WebP natif, raccourcis ⌘/⌥ & trackpad) »",
+									"then": "sur macOS, les 3 boutons de fenêtre s'affichent à gauche, tous les raccourcis affichent ⌘/⌥/⇧/⌫, Option+W / ⌘⌥E déclenchent bien leur action et un double-clic sur un .ilb dans le Finder ouvre le fichier même au démarrage à froid"
+								},
+								{
+									"id": "AC-08.04.01.03-02",
+									"given": "ImageLab ouvert sur Windows, macOS ou Linux (application bureau ou navigateur)",
+									"when": "l'utilisateur exécute « Compatibilité multi-systèmes (Windows, macOS & Linux : chrome sans bordure, WebP natif, raccourcis ⌘/⌥ & trackpad) »",
+									"then": "sur Linux (Wayland/X11) et macOS, les 8 bords redimensionnent la fenêtre sans bordure, l'export WebP produit un vrai fichier .webp, la copie presse-papiers fonctionne sans erreur et le défilement à 2 doigts déplace le canevas tandis que le pincement zoome"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.04.01.03-01",
+									"legacyId": "TC-P8-028",
+									"title": "Parité Windows / macOS / Linux : redimensionnement 8 bords, raccourcis Option+/AZERTY, trackpad, copie PNG et WebP natif",
+									"requirementIds": ["REQ-08.04.01.03"],
+									"type": "nominal",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"ImageLab ouvert sur Windows, macOS ou Linux (application bureau ou navigateur)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Redimensionner la fenêtre par un coin et un bord ; sur macOS vérifier les 3 boutons tricolores à gauche et le menu ImageLab (À propos, Réglages ⌘,).",
+											"expected": "La fenêtre se redimensionne fluidement sur les 8 bords et l'habillage respecte les conventions du système."
+										},
+										{
+											"step": 2,
+											"action": "Tester un raccourci Option+W (Aperçu impression), un chiffre du haut sur clavier AZERTY (opacité calque), un panoramique 2 doigts + pincement trackpad, puis exporter en WebP et cliquer « Copier » dans la fenêtre Exporter.",
+											"expected": "Chaque raccourci et geste répond immédiatement, la copie colle bien une image PNG valide et l'export WebP produit un vrai fichier .webp (ou indique honnêtement l'indisponibilité sur navigateur WebKit)."
+										}
+									],
+									"expectedResult": "Expérience fluide et homogène sur Windows, macOS et Linux.",
+									"automatedRef": "src/lib/__tests__/cross-platform-compat.test.ts",
+									"tags": ["cross-platform", "macos", "linux", "wayland", "webkit", "azerty", "p0"]
+								},
+								{
+									"id": "TC-08.04.01.03-02",
+									"title": "macOS : barre de menu réduite sans blocage de ⌘Z / ⌘⇧Z & raccourci ⌘⇧H (Masquer repères)",
+									"requirementIds": ["REQ-08.04.01.03"],
+									"type": "nominal",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["desktop-mac"],
+									"preconditions": ["Application bureau ImageLab ouverte sur macOS."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Peindre un trait sur la toile puis appuyer sur ⌘Z puis ⌘⇧Z.",
+											"expected": "Le trait s’annule et se rétablit immédiatement sur la toile sans être intercepté par le menu système."
+										},
+										{
+											"step": 2,
+											"action": "Appuyer sur ⌘⇧H pour masquer/afficher les repères, puis vérifier ⌘H.",
+											"expected": "⌘⇧H bascule les repères du document ; ⌘H conserve son rôle natif macOS (Masquer l’application)."
+										}
+									],
+									"expectedResult": "Cohabitation parfaite entre raccourcis macOS natifs et toile ImageLab.",
+									"tags": ["macos", "shortcuts", "menu", "p0"]
+								},
+								{
+									"id": "TC-08.04.01.03-03",
+									"title": "Clavier AZERTY français & raccourcis physiques Option+ macOS + ⌘+Clic vs Ctrl+Clic calques",
+									"requirementIds": ["REQ-08.04.01.03"],
+									"type": "ux-a11y",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"automatedRef": "src/lib/__tests__/cross-platform-compat.test.ts",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Document multi-calques ouvert avec un clavier AZERTY ou macOS."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Tester les raccourcis Option+W (Aperçu impression), les chiffres 0–9 en haut du clavier AZERTY (opacité / zoom ⌘+0, ⌘+1) et les crochets [ / ] de taille pinceau.",
+											"expected": "Tous les raccourcis répondent de manière fiable indépendamment des symboles spéciaux émis par la touche Option ou la disposition AZERTY."
+										},
+										{
+											"step": 2,
+											"action": "Sur macOS, faire ⌘+Clic sur un calque puis Ctrl+Clic sur un calque.",
+											"expected": "⌘+Clic ajoute/retire le calque de la sélection ; Ctrl+Clic ouvre le menu contextuel sans conflit."
+										}
+									],
+									"expectedResult": "Ergonomie clavier internationale (AZERTY & macOS) sans aucun raccourci cassé.",
+									"tags": ["azerty", "macos", "shortcuts", "p1"]
+								},
+								{
+									"id": "TC-08.04.01.03-04",
+									"title": "Trackpad moderne (glissement 2 doigts = panoramique, pincement = zoom) & molette souris Firefox",
+									"requirementIds": ["REQ-08.04.01.03"],
+									"type": "ux-a11y",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"automatedRef": "src/lib/__tests__/cross-platform-compat.test.ts",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Document ouvert sur un portable avec trackpad ou avec une souris sous Firefox."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Faire glisser deux doigts sur le trackpad, puis effectuer un pincement à deux doigts au-dessus d’un détail.",
+											"expected": "Le glissement à 2 doigts déplace la toile avec fluidité ; le pincement zoome précisément sous le pointeur."
+										},
+										{
+											"step": 2,
+											"action": "Sous Firefox avec une souris à crans, tourner la molette d’un cran.",
+											"expected": "Le zoom avance d’un palier mesuré et prévisible (environ 15 %), jamais d’un saut brutal."
+										}
+									],
+									"expectedResult": "Navigation naturelle sur trackpad Mac/PC et molette souris tous navigateurs.",
+									"tags": ["trackpad", "pinch", "firefox", "wheel", "p1"]
+								},
+								{
+									"id": "TC-08.04.01.03-05",
+									"title": "Linux Wayland (fenêtres détachées stables) & pilotage boîtier photo USB macOS/Linux (détection verrou système)",
+									"requirementIds": ["REQ-08.04.01.03"],
+									"type": "error",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "tech-qa",
+									"automatedRef": "src-tauri/src/tether.rs",
+									"environments": ["desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Application bureau ouverte sous Linux Wayland ou macOS avec un boîtier photo ou outil système."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Sous Linux Wayland, détacher une vue ou un panneau dans une fenêtre séparée.",
+											"expected": "La fenêtre détachée s’ouvre proprement sans erreur de positionnement et les 8 poignées de redimensionnement fonctionnent."
+										},
+										{
+											"step": 2,
+											"action": "Dans Shoot, lancer une détection USB lorsqu’un processus système occupe déjà l’appareil photo.",
+											"expected": "Un message d’aide clair explique comment libérer l’appareil photo (ou basculer en dossier surveillé) sans planter."
+										}
+									],
+									"expectedResult": "Stabilité Linux Wayland et diagnostic USB clair sur macOS/Linux.",
+									"tags": ["linux", "wayland", "macos", "tether", "gphoto2", "p1"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/cross-platform-compat.test.ts"]
+						}
+					]
+				},
+				{
+					"id": "TL-08.04.02",
+					"title": "Sécurité, travail hors-ligne, lisibilité Atelier, mode secours & fluidité 4K",
+					"kind": "tool",
+					"description": "Contrôle individuel de la neutralisation des fichiers SVG piégés, du mode hors-ligne, de l'identité visuelle/clavier, du mode secours et de l'endurance en grand format.",
+					"sourceFiles": [
+						"src/lib/svgParser.ts",
+						"src/components/studio/StudioErrorBoundary.tsx",
+						"src/styles/global.css",
+						"src/lib/webgl/compositorCanvas2d.ts",
+						"src/lib/webgl/compositor.ts",
+						"src/lib/brush/gpuBrushEngine.ts",
+						"src/lib/raw/rawTextureCache.ts"
+					],
+					"features": [
+						{
+							"id": "FT-08.04.02.01",
+							"legacyId": "FT-8.4.2.1",
+							"title": "Sécurité des fichiers SVG importés & travail 100 % hors connexion",
+							"summary": "Supprime tout code caché dangereux dans un fichier SVG importé et garantit que tous les outils de retouche, filtres et sauvegardes fonctionnent sans connexion internet.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["testeur-qualite"],
+							"sourceFiles": [
+								"src/lib/svgParser.ts",
+								"src/components/studio/StudioErrorBoundary.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-08.04.02.01",
+									"legacyId": "BES-P8-017",
+									"asA": "utilisateur important des fichiers SVG trouvés sur internet",
+									"iWant": "être certain qu'aucun code caché ne s'exécute et que je peux travailler entièrement hors connexion",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "securite-locale",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.04.02.01-01",
+									"given": "un fichier SVG de test piégé (fourni dans le kit de test) et possibilité de couper internet",
+									"when": "importer le fichier SVG de test dans ImageLab",
+									"then": "importer un SVG contenant un code caché piégé n'affiche aucune alerte parasite et n'importe que la forme visuelle sûre"
+								},
+								{
+									"id": "AC-08.04.02.01-02",
+									"given": "un fichier SVG de test piégé (fourni dans le kit de test) et possibilité de couper internet",
+									"when": "importer le fichier SVG de test dans ImageLab",
+									"then": "wi-Fi coupé (mode Avion), tous les outils hors IA (peinture, filtres, éclairage 3D, sauvegarde .ilb) fonctionnent sans erreur"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.04.02.01-01",
+									"legacyId": "TC-P8-017",
+									"title": "Import d'un SVG piégé sans alerte et retouche complète en mode Avion",
+									"requirementIds": ["REQ-08.04.02.01"],
+									"type": "security",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un fichier SVG de test piégé (fourni dans le kit de test) et possibilité de couper internet."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Importer le fichier SVG de test dans ImageLab.",
+											"expected": "Seule la forme dessinée apparaît ; aucune fenêtre d'alerte ou comportement anormal ne se déclenche."
+										},
+										{
+											"step": 2,
+											"action": "Couper le Wi-Fi / passer en mode Avion, puis peindre, appliquer un filtre, bouger une lumière 3D et enregistrer en .ilb.",
+											"expected": "Toutes les actions fonctionnent à 100 % hors ligne sans message d'erreur réseau."
+										}
+									],
+									"expectedResult": "Import SVG sûr et fonctionnement hors-ligne complet.",
+									"automatedRef": "src/lib/__tests__/alpha-hardening.test.ts",
+									"tags": ["security", "xss", "svg", "offline", "p0"]
+								}
+							],
+							"automatedTests": [
+								"src/lib/__tests__/core.test.ts",
+								"src/lib/__tests__/alpha-hardening.test.ts"
+							]
+						},
+						{
+							"id": "FT-08.04.02.02",
+							"legacyId": "FT-8.4.2.2",
+							"title": "Lisibilité, navigation clavier & charte visuelle (zéro bordure orange, zéro violet)",
+							"summary": "Garantit des textes bien contrastés en thèmes Clair et Sombre, une navigation au clavier propre, aucune touche de violet et aucune bordure orange vive autour des éléments actifs.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["testeur-qualite"],
+							"sourceFiles": ["src/styles/global.css"],
+							"userNeeds": [
+								{
+									"id": "REQ-08.04.02.02",
+									"legacyId": "BES-P8-018",
+									"asA": "utilisateur",
+									"iWant": "une interface reposante et bien lisible, utilisable au clavier,",
+									"soThat": "travailler sans couleur violette ni cadres orange agressifs sur les boutons et champs actifs",
+									"businessValue": "critique",
+									"category": "ergonomie",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.04.02.02-01",
+									"given": "ImageLab ouvert en thème Clair puis basculé en thème Sombre",
+									"when": "l'utilisateur exécute « Lisibilité, navigation clavier & charte visuelle (zéro bordure orange, zéro violet) »",
+									"then": "aucune bordure orange vive n'apparaît autour des onglets actifs, boutons actifs ou zones de texte cliquées (en clair comme en sombre)"
+								},
+								{
+									"id": "AC-08.04.02.02-02",
+									"given": "ImageLab ouvert en thème Clair puis basculé en thème Sombre",
+									"when": "l'utilisateur exécute « Lisibilité, navigation clavier & charte visuelle (zéro bordure orange, zéro violet) »",
+									"then": "aucune teinte violette n'apparaît dans les menus, boutons ou icônes"
+								},
+								{
+									"id": "AC-08.04.02.02-03",
+									"given": "ImageLab ouvert en thème Clair puis basculé en thème Sombre",
+									"when": "l'utilisateur exécute « Lisibilité, navigation clavier & charte visuelle (zéro bordure orange, zéro violet) »",
+									"then": "tous les libellés sont bien lisibles et on peut naviguer proprement avec la touche Tab"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.04.02.02-01",
+									"legacyId": "TC-P8-018",
+									"title": "Contraste, touche Tab, zéro bordure orange active et zéro violet (Clair & Sombre)",
+									"requirementIds": ["REQ-08.04.02.02"],
+									"type": "ux-a11y",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["ImageLab ouvert en thème Clair puis basculé en thème Sombre."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Cliquer puis naviguer avec Tab dans la barre supérieure, les onglets de documents, les onglets de l'inspecteur, la zone de texte IA, les filtres et les curseurs (en Clair puis en Sombre).",
+											"expected": "Textes bien contrastés, contour clavier discret et neutre, zéro bordure orange sur les éléments actifs et zéro violet visible."
+										}
+									],
+									"expectedResult": "Interface calme, lisible et fidèle à la charte Atelier.",
+									"tags": ["a11y", "wcag", "no-orange-borders", "zero-purple", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/alpha-hardening.test.ts"]
+						},
+						{
+							"id": "FT-08.04.02.03",
+							"legacyId": "FT-8.4.2.3",
+							"title": "Mode d'affichage de secours (ordinateurs sans accélération graphique)",
+							"summary": "Bascule automatiquement sur un moteur d'affichage standard si l'accélération graphique de l'ordinateur est indisponible, évitant tout écran blanc.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": ["src/lib/webgl/compositorCanvas2d.ts", "src/lib/webgl/compositor.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-08.04.02.03",
+									"legacyId": "BES-P8-019",
+									"asA": "utilisateur sur un poste sans accélération matérielle",
+									"iWant": "pouvoir ouvrir, voir et modifier mes calques",
+									"soThat": "travailler sans écran blanc",
+									"businessValue": "elevee",
+									"category": "ux-erreur",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.04.02.03-01",
+									"given": "navigateur dont l'accélération matérielle est désactivée dans les réglages (ou poste de test sans accélération)",
+									"when": "ouvrir un document multi-calques et déplacer ou masquer un calque",
+									"then": "sans accélération matérielle, l'image s'affiche tout de même proprement, les calques restent modifiables et la barre inférieure indique le mode standard"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.04.02.03-01",
+									"legacyId": "TC-P8-019",
+									"title": "Affichage en mode de secours sans accélération graphique (zéro écran blanc)",
+									"requirementIds": ["REQ-08.04.02.03"],
+									"type": "error",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Navigateur dont l'accélération matérielle est désactivée dans les réglages (ou poste de test sans accélération)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir un document multi-calques et déplacer ou masquer un calque.",
+											"expected": "L'image s'affiche proprement sans écran blanc, les modifications répondent et la barre inférieure signale le mode d'affichage standard."
+										}
+									],
+									"expectedResult": "Continuité de service assurée sur machines modestes.",
+									"automatedRef": "src/lib/__tests__/alpha-hardening.test.ts",
+									"tags": ["canvas2d", "fallback", "webgl2-lost"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/alpha-hardening.test.ts"]
+						},
+						{
+							"id": "FT-08.04.02.04",
+							"legacyId": "FT-8.4.2.4",
+							"title": "Fluidité sur grand format 4K & stabilité sur une longue session",
+							"summary": "Garde le zoom, le déplacement et le pinceau fluides sur une grande toile 4096×4096 multi-calques et libère proprement la mémoire quand on ferme des onglets.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/webgl/compositor.ts",
+								"src/lib/brush/gpuBrushEngine.ts",
+								"src/lib/raw/rawTextureCache.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-08.04.02.04",
+									"legacyId": "BES-P8-020",
+									"asA": "créateur travaillant en 4K sur de longues sessions",
+									"iWant": "que le zoom et le pinceau restent fluides et que l'application ne ralentisse pas après avoir ouvert et fermé plusieurs documents",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "performance-gpu",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.04.02.04-01",
+									"given": "ImageLab ouvert avec un ordinateur standard",
+									"when": "créer une toile 4096×4096, ajouter 8 calques peints et 2 filtres, puis zoomer, naviguer et peindre avec un pinceau de 300 px",
+									"then": "sur un document 4096×4096 à 8 calques + 2 filtres, zoomer, déplacer et peindre avec un gros pinceau reste fluide sans blocage"
+								},
+								{
+									"id": "AC-08.04.02.04-02",
+									"given": "ImageLab ouvert avec un ordinateur standard",
+									"when": "créer une toile 4096×4096, ajouter 8 calques peints et 2 filtres, puis zoomer, naviguer et peindre avec un pinceau de 300 px",
+									"then": "ouvrir puis fermer 10 gros documents d'affilée ne fait ni planter ni ramer l'application"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.04.02.04-01",
+									"legacyId": "TC-P8-020",
+									"title": "Test d'endurance 4K (8 calques) et 10 ouvertures/fermetures d'onglets lourds",
+									"requirementIds": ["REQ-08.04.02.04"],
+									"type": "performance",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["ImageLab ouvert avec un ordinateur standard."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Créer une toile 4096×4096, ajouter 8 calques peints et 2 filtres, puis zoomer, naviguer et peindre avec un pinceau de 300 px.",
+											"expected": "L'affichage reste fluide et réactif sans blocage ni disparition d'image."
+										},
+										{
+											"step": 2,
+											"action": "Ouvrir puis fermer successivement 10 documents lourds.",
+											"expected": "L'application reste aussi rapide au 10e document qu'au 1er, sans plantage."
+										}
+									],
+									"expectedResult": "Bonne endurance mémoire et fluidité en haute définition.",
+									"tags": ["performance", "4k", "8k", "memory-leak", "vram"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/alpha-hardening.test.ts"]
+						}
+					]
+				}
+			]
+		},
+		{
+			"id": "SM-08.05",
+			"title": "5 grands parcours complets de validation finale (Go / No-Go)",
+			"description": "5 scénarios réalistes enchaînant plusieurs espaces de travail, outils, sauvegardes et exports — validés un par un avant chaque publication.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-08.05.01",
+					"title": "Les 5 grands parcours métiers (Photo, Illustration, 3D, Jeu 2D, Bureau)",
+					"kind": "desktop",
+					"description": "Validation complète des 5 filières phares d'ImageLab de l'import jusqu'au fichier livré.",
+					"sourceFiles": [
+						"src/store/shootStore.ts",
+						"src/store/studioStore.ts",
+						"src/lib/raw/rawExportEncoders.ts",
+						"src/lib/container.ts",
+						"src/lib/brush/gpuBrushEngine.ts",
+						"src/lib/vectorPath.ts",
+						"src/lib/psdInterop.ts",
+						"src/lib/webgl/compositor.ts",
+						"src/lib/aovExport.ts",
+						"src/components/studio/ExportDialog.tsx",
+						"src/store/spriteForgeStore.ts",
+						"src/lib/spriteForgePersistence.ts",
+						"src/lib/spriteWorldZip.ts",
+						"src/lib/platform.ts",
+						"src-tauri/src/lib.rs",
+						"src/lib/localFiles.ts"
+					],
+					"features": [
+						{
+							"id": "FT-08.05.01.01",
+							"legacyId": "FT-8.5.1.1",
+							"title": "Parcours 1 — Photo complète (Shoot → Synchro → RAW/Courbes/Filtre → .ilb + PNG 16 bits)",
+							"summary": "Enchaîne toute la chaîne photo : import et tri dans Shoot, copie de réglages, envoi dans Composer, développement RAW + Courbes + filtre masqué, sauvegarde .ilb et export PNG 16 bits.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/store/shootStore.ts",
+								"src/store/studioStore.ts",
+								"src/lib/raw/rawExportEncoders.ts",
+								"src/lib/container.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-08.05.01.01",
+									"legacyId": "BES-P8-021",
+									"asA": "photographe",
+									"iWant": "enchaîner tri dans Shoot, harmonisation d'ambiance, développement RAW, filtre masqué, sauvegarde .ilb et export PNG 16 bits",
+									"soThat": "travailler sans aucun accroc",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.05.01.01-01",
+									"given": "un dossier de 3 photos dont 1 fichier RAW (.CR3 ou .DNG) sur votre ordinateur",
+									"when": "l'utilisateur exécute « Parcours 1 — Photo complète (Shoot → Synchro → RAW/Courbes/Filtre → .ilb + PNG 16 bits) »",
+									"then": "toute la chaîne de l'import photo jusqu'à la réouverture du .ilb et l'export PNG 16 bits réussit sans erreur ni décalage"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.05.01.01-01",
+									"legacyId": "TC-P8-021",
+									"title": "Parcours 1 (0 €) — Filière Photo : Shoot → Synchro → RAW/Courbes/Filtre → .ilb + PNG 16 bits",
+									"requirementIds": ["REQ-08.05.01.01"],
+									"type": "e2e",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un dossier de 3 photos dont 1 fichier RAW (.CR3 ou .DNG) sur votre ordinateur."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Dans Shoot, importer le dossier, noter 5★+P, ajuster température/exposition, synchroniser le look sur la série et envoyer la photo RAW vers Composer.",
+											"expected": "La photo s'ouvre dans Composer avec tous ses réglages intacts."
+										},
+										{
+											"step": 2,
+											"action": "Tracer une courbe en S, ajouter le filtre Fluted Glass en calque écrêté et masquer la moitié, sauvegarder en .ilb puis exporter en PNG 16 bits.",
+											"expected": "Le PNG 16 bits reflète fidèlement le montage et rouvrir le .ilb restitue tout à l'identique."
+										}
+									],
+									"expectedResult": "Filière Photo validée de bout en bout.",
+									"tags": ["e2e", "e2e-1", "photo", "shoot", "raw", "release-gate", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"]
+						},
+						{
+							"id": "FT-08.05.01.02",
+							"legacyId": "FT-8.5.1.2",
+							"title": "Parcours 2 — Illustration & Agence (Huile épaisse + Brosse sèche + Plume + Masque → .ilb + .psd)",
+							"summary": "Enchaîne toute la chaîne illustration : peinture épaisse sans clignotement, étalement isolé par calque, tracé Plume, sélection Ctrl+Clic sur vignette, masque, .ilb et aller-retour Photoshop .psd.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/brush/gpuBrushEngine.ts",
+								"src/lib/vectorPath.ts",
+								"src/lib/psdInterop.ts",
+								"src/lib/container.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-08.05.01.02",
+									"legacyId": "BES-P8-022",
+									"asA": "illustrateur livrant à une agence",
+									"iWant": "combiner peinture en relief, brosse sèche, tracé Plume, masque rapide et livrer un .ilb + un .psd",
+									"soThat": "travailler sans défaut",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.05.01.02-01",
+									"given": "nouveau document 1920×1080",
+									"when": "l'utilisateur exécute « Parcours 2 — Illustration & Agence (Huile épaisse + Brosse sèche + Plume + Masque → .ilb + .psd) »",
+									"then": "aucun clignotement en peinture épaisse, aucune fuite de couleur entre calques avec l'étaleur, et aller-retour .ilb + .psd fidèle"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.05.01.02-01",
+									"legacyId": "TC-P8-022",
+									"title": "Parcours 2 (0 €) — Filière Illustration : Huile épaisse + Plume + Masque → .ilb + .psd",
+									"requirementIds": ["REQ-08.05.01.02"],
+									"type": "e2e",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Nouveau document 1920×1080."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Peindre sur Calque 1 avec « Impasto Flat Oil », « Dry Rake Bristle » et « Oil Color Smudge », puis créer un Calque 2 vide et tester l'étaleur dessus.",
+											"expected": "Peinture en relief fluide sans clignotement, et l'étaleur sur le Calque 2 vide ne prélève pas les couleurs du Calque 1."
+										},
+										{
+											"step": 2,
+											"action": "Tracer une forme à la Plume (P), faire Ctrl+Clic sur la vignette du Calque 1 pour charger sa sélection, créer un masque, sauvegarder en .ilb et exporter/réimporter en .psd.",
+											"expected": "Calques, masques et rendu sont fidèlement conservés dans le .ilb comme dans le .psd."
+										}
+									],
+									"expectedResult": "Filière Illustration et échange agence validés de bout en bout.",
+									"tags": ["e2e", "e2e-2", "illustration", "impasto", "psd", "release-gate", "p0"]
+								}
+							],
+							"automatedTests": [
+								"src/lib/__tests__/brush-engine-pro.test.ts",
+								"src/lib/__tests__/psd-export.test.ts"
+							]
+						},
+						{
+							"id": "FT-08.05.01.03",
+							"legacyId": "FT-8.5.1.3",
+							"title": "Parcours 3 — Éclairage 3D & Montage (Démo Mug → 3 lumières + Flou au clic + AgX → Pack 3D + WebP)",
+							"summary": "Enchaîne toute la chaîne éclairage 3D : 3 sources lumineuses dont un contre-jour, ombres 2.5D, mise au point du flou d'arrière-plan au clic, rendu AgX, export Pack 3D ZIP et WebP.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/webgl/compositor.ts",
+								"src/lib/aovExport.ts",
+								"src/components/studio/ExportDialog.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-08.05.01.03",
+									"legacyId": "BES-P8-023",
+									"asA": "créatif 3D",
+									"iWant": "poser 3 lumières, des ombres, un flou d'arrière-plan au clic et le rendu AgX puis exporter un WebP et un Pack de passes 3D ZIP",
+									"soThat": "travailler sans accroc",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.05.01.03-01",
+									"given": "projet démo « Mug 3D Relight » chargé",
+									"when": "l'utilisateur exécute « Parcours 3 — Éclairage 3D & Montage (Démo Mug → 3 lumières + Flou au clic + AgX → Pack 3D + WebP) »",
+									"then": "rendu fluide sans image inversée, fichier WebP fidèle à l'écran et ZIP 3D complet"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.05.01.03-01",
+									"legacyId": "TC-P8-023",
+									"title": "Parcours 3 (0 €) — Filière 3D : Démo Mug → 3 lumières + Bokeh au clic + AgX → Pack 3D + WebP",
+									"requirementIds": ["REQ-08.05.01.03"],
+									"type": "e2e",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Projet démo « Mug 3D Relight » chargé."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Créer 3 lumières (dont une en contre-jour avec Shift+Glisser), activer les Ombres 2.5D, cliquer sur le mug pour régler la netteté du Bokeh et choisir le rendu AgX.",
+											"expected": "Éclairage, contre-jour et flou d'arrière-plan fluides et parfaitement alignés sur le mug."
+										},
+										{
+											"step": 2,
+											"action": "Exporter le Pack de passes 3D (ZIP) et un WebP final puis ouvrir les fichiers obtenus.",
+											"expected": "Le WebP est identique à l'écran et le ZIP contient bien toutes les passes en pleine définition."
+										}
+									],
+									"expectedResult": "Filière Éclairage 3D validée de bout en bout.",
+									"tags": ["e2e", "e2e-3", "relight", "aov", "bokeh", "release-gate", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/relight-presets.test.ts"]
+						},
+						{
+							"id": "FT-08.05.01.04",
+							"legacyId": "FT-8.5.1.4",
+							"title": "Parcours 4 — Jeu 2D Sprite Forge (Ancre → Retouche Pixel → F5 → Village jouable → ZIP)",
+							"summary": "Enchaîne toute la chaîne de création de jeu 2D : import du héros, retouche au Crayon Pixel mise à jour automatiquement, survie après F5, test jouable dans Sunmill sans fond rose et export ZIP.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["developpeur-jeu-2d"],
+							"sourceFiles": [
+								"src/store/spriteForgeStore.ts",
+								"src/lib/spriteForgePersistence.ts",
+								"src/lib/spriteWorldZip.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-08.05.01.04",
+									"legacyId": "BES-P8-024",
+									"asA": "créateur de jeu 2D",
+									"iWant": "enchaîner Sprite Forge, retouche Pixel Paint, rechargement F5, test jouable dans Sunmill et export ZIP",
+									"soThat": "travailler sans aucune coupure",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.05.01.04-01",
+									"given": "Sprite Forge ouvert + un fichier PNG 64×64 local",
+									"when": "importer l'ancre Héros, cliquer sur « Pixel Paint », peindre un détail bien visible dans Composer puis revenir dans Sprite Forge",
+									"then": "mise à jour automatique après Pixel Paint, survie après F5, village jouable fluide sans liseré rose et archive ZIP pack.json exploitable"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.05.01.04-01",
+									"legacyId": "TC-P8-024",
+									"title": "Parcours 4 (0 €) — Filière Jeu 2D : Ancre → Pixel Paint → F5 → Sunmill → ZIP",
+									"requirementIds": ["REQ-08.05.01.04"],
+									"type": "e2e",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Sprite Forge ouvert + un fichier PNG 64×64 local."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Importer l'ancre Héros, cliquer sur « Pixel Paint », peindre un détail bien visible dans Composer puis revenir dans Sprite Forge.",
+											"expected": "L'image du héros se met à jour automatiquement sans réimport."
+										},
+										{
+											"step": 2,
+											"action": "Appuyer sur F5, vérifier que tout est resté en place, faire marcher le personnage dans le village jouable Sunmill (devant/derrière un arbre, zéro fond rose) puis exporter le Pack ZIP.",
+											"expected": "Sauvegarde intacte après F5, village fluide et net, et archive ZIP propre avec pack.json et PNG transparents."
+										}
+									],
+									"expectedResult": "Filière Jeu 2D validée de bout en bout.",
+									"tags": [
+										"e2e",
+										"e2e-4",
+										"sprite-forge",
+										"cloverpatch",
+										"zip",
+										"release-gate",
+										"p0"
+									]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/sprite-world-full.test.ts"]
+						},
+						{
+							"id": "FT-08.05.01.05",
+							"legacyId": "FT-8.5.1.5",
+							"title": "Parcours 5 — Application bureau Windows 125 % (Glisser-déposer, 2e fenêtre & Alerte fermeture)",
+							"summary": "Valide l'expérience complète sur l'application bureau Windows avec zoom d'écran à 125 % : glisser-déposer calque vs onglet sans conflit, 2e fenêtre synchronisée, sauvegarde auto et alerte avant fermeture.",
+							"criticality": "P0",
+							"environments": ["desktop-win"],
+							"personas": ["testeur-qualite"],
+							"sourceFiles": [
+								"src/lib/platform.ts",
+								"src-tauri/src/lib.rs",
+								"src/lib/localFiles.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-08.05.01.05",
+									"legacyId": "BES-P8-025",
+									"asA": "utilisateur Windows avec mise à l'échelle d'écran à 125 %",
+									"iWant": "un glisser-déposer précis, une seconde fenêtre synchronisée, la sauvegarde auto et l'alerte avant fermeture",
+									"soThat": "travailler sans bug",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-08.05.01.05-01",
+									"given": "écran Windows réglé à 125 %, application bureau ImageLab ouverte + 2 images PNG sur le bureau",
+									"when": "glisser PNG n° 1 au centre du document (ajout de calque), puis PNG n° 2 sur la barre d'onglets en haut (nouvel onglet)",
+									"then": "glisser une image sur le dessin l'ajoute en calque et sur la barre d'onglets ouvre un nouvel onglet, sans curseur interdit rouge ni zone en double"
+								},
+								{
+									"id": "AC-08.05.01.05-02",
+									"given": "écran Windows réglé à 125 %, application bureau ImageLab ouverte + 2 images PNG sur le bureau",
+									"when": "glisser PNG n° 1 au centre du document (ajout de calque), puis PNG n° 2 sur la barre d'onglets en haut (nouvel onglet)",
+									"then": "la 2e fenêtre reste synchronisée, la sauvegarde auto fonctionne et la croix prévient si un document n'est pas enregistré"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-08.05.01.05-01",
+									"legacyId": "TC-P8-025",
+									"title": "Parcours 5 (Bureau) — Windows zoom écran 125 % : glisser-déposer, 2e fenêtre et fermeture",
+									"requirementIds": ["REQ-08.05.01.05"],
+									"type": "e2e",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["desktop-win"],
+									"preconditions": [
+										"Écran Windows réglé à 125 %, application bureau ImageLab ouverte + 2 images PNG sur le bureau."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Glisser PNG n° 1 au centre du document (ajout de calque), puis PNG n° 2 sur la barre d'onglets en haut (nouvel onglet).",
+											"expected": "Chaque dépôt fait exactement l'action attendue à 125 %, sans curseur d'interdiction rouge ni conflit de zone."
+										},
+										{
+											"step": 2,
+											"action": "Détacher une seconde fenêtre, peindre un trait pour vérifier la synchronisation, puis cliquer sur la croix de fermeture sans sauvegarder.",
+											"expected": "La 2e fenêtre se met à jour en direct et une confirmation protège contre la fermeture accidentelle."
+										}
+									],
+									"expectedResult": "Expérience application bureau Windows 125 % irréprochable.",
+									"tags": [
+										"e2e",
+										"e2e-5",
+										"tauri",
+										"dpi",
+										"drag-drop",
+										"multi-window",
+										"release-gate",
+										"p0"
+									]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/viewport-multiwindow.test.ts"]
+						}
+					]
+				}
+			]
+		}
+	]
+}

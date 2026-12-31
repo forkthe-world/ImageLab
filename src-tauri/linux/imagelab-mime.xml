@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+	<mime-type type="application/vnd.imagelab+zip">
+		<comment>ImageLab Project Archive</comment>
+		<comment xml:lang="fr">Archive de projet ImageLab</comment>
+		<sub-class-of type="application/zip"/>
+		<glob pattern="*.ilb"/>
+		<glob pattern="*.imagelab"/>
+	</mime-type>
+</mime-info>
+

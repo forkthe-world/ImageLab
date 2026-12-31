@@ -7,7 +7,7 @@
 import { Loader2, PanelLeftClose } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { computeAdaptiveBrushMax, stepBrushSize } from '../../../lib/brushGeometry'
-import { useT } from '../../../lib/i18n'
+import { useT, useTr } from '../../../lib/i18n'
 import { isDocumentDirty } from '../../../lib/documentTabs'
 import {
 	requestSatelliteDockBack,
@@ -16,15 +16,19 @@ import {
 import type { StudioWindowRole } from '../../../lib/multiWindowSync'
 import {
 	closeDesktopWindow,
+	getCachedDesktopOs,
+	getDesktopEnv,
 	isTauriRuntime,
 	minimizeDesktopWindow,
 	setDesktopWindowTitle,
 	startDesktopWindowDrag,
 	subscribeDesktopWindowMaximized,
-	toggleDesktopWindowMaximize
+	toggleDesktopWindowMaximize,
+	type DesktopOsKind
 } from '../../../lib/platform'
 import type { ViewChannel } from '../../../lib/types'
 import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
+import { FramelessResizeHandles, MacTrafficLights } from '../FramelessResizeHandles'
 import { stepActiveViewportZoom, Viewport } from '../Viewport'
 
 type ViewRole = Extract<StudioWindowRole, { kind: 'view' }>
@@ -38,11 +42,13 @@ const VIEW_CHANNELS: ReadonlyArray<{ id: ViewChannel; label: string }> = [
 ]
 
 export function DetachedViewShell({ role }: { role: ViewRole }) {
+	const tr = useTr()
 	const t = useT()
 	const [hydrated, setHydrated] = useState(false)
 	const [paneZoom, setPaneZoom] = useState(0.65)
 	const [channelOverride, setChannelOverride] = useState<ViewChannel | null>(null)
 	const [isDesktop] = useState(() => isTauriRuntime())
+	const [desktopOs, setDesktopOs] = useState<DesktopOsKind>(() => getCachedDesktopOs())
 	const [windowMaximized, setWindowMaximized] = useState(false)
 
 	const exactDoc = useStudioStore((s) => s.documents.find((d) => d.id === role.docId) ?? null)
@@ -153,8 +159,22 @@ export function DetachedViewShell({ role }: { role: ViewRole }) {
 		return () => window.removeEventListener('keydown', onKeyDown)
 	}, [targetDoc.width, targetDoc.height])
 
+	useEffect(() => {
+		if (!isDesktop) return
+		let active = true
+		void getDesktopEnv().then((info) => {
+			if (active) setDesktopOs(info.os)
+		})
+		return () => {
+			active = false
+		}
+	}, [isDesktop])
+
+	const isMacDesktop = isDesktop && desktopOs === 'macos'
+
 	return (
 		<div className="bg-well text-ink flex h-dvh w-screen flex-col overflow-hidden select-none">
+			<FramelessResizeHandles disabled={windowMaximized} />
 			{/* Frameless Atelier Secondary Titlebar */}
 			<header
 				onMouseDown={(e) => {
@@ -166,6 +186,15 @@ export function DetachedViewShell({ role }: { role: ViewRole }) {
 				className="bg-appbar border-border-subtle flex h-[32px] shrink-0 items-center justify-between gap-2 border-b pr-1 pl-2 text-xs"
 			>
 				<div className="flex min-w-0 items-center gap-2">
+					{isMacDesktop && (
+						<MacTrafficLights
+							compact
+							onClose={() => void closeDesktopWindow()}
+							onMinimize={() => void minimizeDesktopWindow()}
+							onMaximize={() => void toggleDesktopWindowMaximize()}
+							maximized={windowMaximized}
+						/>
+					)}
 					<img
 						src="/icons/logo-app@64.png"
 						srcSet="/icons/logo-app@32.png 1x, /icons/logo-app@64.png 2x"
@@ -183,7 +212,7 @@ export function DetachedViewShell({ role }: { role: ViewRole }) {
 					<select
 						id={`detached-channel-${role.viewId}`}
 						name="windowViewChannel"
-						aria-label="Window view channel"
+						aria-label={tr('Window view channel')}
 						value={channelOverride ?? 'composite'}
 						onChange={(e) => {
 							const v = e.target.value as ViewChannel
@@ -201,18 +230,18 @@ export function DetachedViewShell({ role }: { role: ViewRole }) {
 					<button
 						type="button"
 						onClick={() => void requestSatelliteDockBack(role)}
-						title="Dock this view back into the Main studio window"
+						title={tr('Dock this view back into the Main studio window')}
 						className="ds-btn ds-btn-secondary h-5 gap-1 px-2 text-[10.5px]"
 					>
 						<PanelLeftClose className="h-3 w-3" aria-hidden="true" />
-						<span>Dock Back</span>
+						<span>{tr('Dock Back')}</span>
 					</button>
 
-					{isDesktop && (
+					{isDesktop && !isMacDesktop && (
 						<div className="border-border-subtle ml-1 flex h-[32px] items-stretch border-l">
 							<button
 								type="button"
-								aria-label="Minimize"
+								aria-label={tr('Minimize')}
 								onClick={() => void minimizeDesktopWindow()}
 								className="hover:bg-hover text-ink-muted hover:text-ink flex w-8 items-center justify-center"
 							>
@@ -222,7 +251,7 @@ export function DetachedViewShell({ role }: { role: ViewRole }) {
 							</button>
 							<button
 								type="button"
-								aria-label={windowMaximized ? 'Restore' : 'Maximize'}
+								aria-label={windowMaximized ? tr('Restore') : tr('Maximize')}
 								onClick={() => void toggleDesktopWindowMaximize()}
 								className="hover:bg-hover text-ink-muted hover:text-ink flex w-8 items-center justify-center"
 							>
@@ -239,7 +268,7 @@ export function DetachedViewShell({ role }: { role: ViewRole }) {
 							</button>
 							<button
 								type="button"
-								aria-label="Close and return view to Main"
+								aria-label={tr('Close and return view to Main')}
 								onClick={() => void closeDesktopWindow()}
 								className="hover:bg-danger text-ink-muted flex w-8 items-center justify-center hover:text-white"
 							>
@@ -261,7 +290,7 @@ export function DetachedViewShell({ role }: { role: ViewRole }) {
 				{!hydrated ? (
 					<div className="text-ink-muted flex flex-1 items-center justify-center gap-2 text-xs">
 						<Loader2 className="text-accent h-4 w-4 animate-spin" aria-hidden="true" />
-						<span>Syncing live canvas from Main studio…</span>
+						<span>{tr('Syncing live canvas from Main studio…')}</span>
 					</div>
 				) : docClosed ? (
 					<div className="text-ink-muted flex flex-1 flex-col items-center justify-center gap-3 text-xs">

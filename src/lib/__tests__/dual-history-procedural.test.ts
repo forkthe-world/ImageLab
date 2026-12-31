@@ -463,7 +463,7 @@ describe('Dual History Persistence — Ephemeral Rollback Safety, .imagelab v1.7
 		assert.equal(assetEntries.length, 1)
 
 		const restored = await loadProjectContainer(zipBytes)
-		assert.equal(restored.schemaRevision, '1.9')
+		assert.equal(restored.schemaRevision, '1.12')
 		assert.equal(restored.timeline?.features.length, 2)
 		assert.equal(restored.snapshots?.length, 2)
 		assert.equal(restored.snapshots?.[1]?.name, 'Warm Pass')

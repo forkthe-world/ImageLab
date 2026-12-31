@@ -360,6 +360,48 @@ export function evaluateAnimationTemporalQaRgba(
 	let worstColorDelta: number | null = null
 	let worstChurn: number | null = null
 	let hasFrozen = false
+	let worstFrameScaleJump = 1
+	let worstTurnInflate = 1
+	let worstTurnShrink = 1
+	let turnScalePair: [number, number] | null = null
+	let hasFloorLine = false
+
+	const hasStrayBottomBar = (buf: RgbaBuffer): boolean => {
+		const { width: w, height: h, data } = buf
+		if (w < 24 || h < 8) return false
+		let y1 = -1
+		for (let y = h - 1; y >= 0; y--) {
+			for (let x = 0; x < w; x++) {
+				if (data[(y * w + x) * 4 + 3]! >= 128) {
+					y1 = y
+					break
+				}
+			}
+			if (y1 >= 0) break
+		}
+		if (y1 < 3) return false
+		const minBar = Math.max(22, Math.round(w * 0.68))
+		const scanRow = (y: number) => {
+			let count = 0
+			let cur = 0
+			let maxRun = 0
+			for (let x = 0; x < w; x++) {
+				if (data[(y * w + x) * 4 + 3]! >= 128) {
+					count++
+					cur++
+					if (cur > maxRun) maxRun = cur
+				} else {
+					cur = 0
+				}
+			}
+			return { count, maxRun }
+		}
+		for (let y = y1; y >= Math.max(2, y1 - 1); y--) {
+			const cur = scanRow(y)
+			if (cur.maxRun >= minBar && scanRow(y - 2).count <= cur.maxRun * 0.5) return true
+		}
+		return false
+	}
 
 	for (let r = 0; r < gridRows.length; r++) {
 		if (skip.has(r)) continue
@@ -385,12 +427,39 @@ export function evaluateAnimationTemporalQaRgba(
 		const spines = validBufs.map((b) => computeBodySpineAndFoot(b))
 		const xs = spines.map((s) => s.spineX)
 		const ys = spines.map((s) => s.footY)
+		const hs = spines.map((s) => s.coreHeight)
 		worstDx = Math.max(worstDx, Math.max(...xs) - Math.min(...xs))
 		worstDy = Math.max(worstDy, Math.max(...ys) - Math.min(...ys))
 		hasDrift = true
 
+		const sortedHs = hs.slice().sort((a, b) => a - b)
+		const minH = sortedHs[0]!
+		const maxH = sortedHs[sortedHs.length - 1]!
+		const medH = medianSorted(sortedHs)
+		if (minH >= 6) {
+			worstFrameScaleJump = Math.max(worstFrameScaleJump, maxH / minH)
+		}
+		for (const fb of validBufs) {
+			if (hasStrayBottomBar(fb)) {
+				hasFloorLine = true
+				break
+			}
+		}
+
 		const anchor = opts.rowAnchors?.[r] ?? null
 		if (anchor) {
+			const anchorH = computeBodySpineAndFoot(anchor).coreHeight
+			if (anchorH >= 8) {
+				const scaleRatio = medH / anchorH
+				if (scaleRatio > worstTurnInflate) {
+					worstTurnInflate = scaleRatio
+					turnScalePair = [medH, anchorH]
+				}
+				if (scaleRatio < worstTurnShrink) {
+					worstTurnShrink = scaleRatio
+					if (!turnScalePair) turnScalePair = [medH, anchorH]
+				}
+			}
 			const aCloud = sampleOklabCloud(anchor)
 			if (aCloud.length > 0) {
 				for (const fb of validBufs) {
@@ -432,6 +501,36 @@ export function evaluateAnimationTemporalQaRgba(
 	}
 
 	const findings: QaFinding[] = []
+	if (worstFrameScaleJump > 1.34) {
+		findings.push([
+			'fail',
+			`Severe inter-frame character scale jump (${Math.round((worstFrameScaleJump - 1) * 100)}% height swing).`
+		])
+	} else if (worstFrameScaleJump > 1.22) {
+		findings.push([
+			'warn',
+			`Inter-frame character scale drift (${Math.round((worstFrameScaleJump - 1) * 100)}% height variance).`
+		])
+	}
+	if (worstTurnInflate > 1.24 && turnScalePair) {
+		findings.push([
+			'fail',
+			`Animation body scale inflated vs turnaround (${Math.round(turnScalePair[0])}px vs ${Math.round(turnScalePair[1])}px).`
+		])
+	} else if (worstTurnInflate > 1.16 && turnScalePair) {
+		findings.push([
+			'warn',
+			`Animation body taller than turnaround (${Math.round(turnScalePair[0])}px vs ${Math.round(turnScalePair[1])}px).`
+		])
+	} else if (worstTurnShrink < 0.72 && turnScalePair) {
+		findings.push([
+			'fail',
+			`Animation body shrunk vs turnaround (${Math.round(turnScalePair[0])}px vs ${Math.round(turnScalePair[1])}px).`
+		])
+	}
+	if (hasFloorLine) {
+		findings.push(['warn', 'Stray horizontal floor-line artifact detected beneath animation feet.'])
+	}
 	if (hasDrift && (worstDx > 2.2 || worstDy > (opts.isAction ? 3.5 : 2.5))) {
 		findings.push([
 			'warn',

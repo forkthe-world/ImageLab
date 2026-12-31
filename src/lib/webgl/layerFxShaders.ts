@@ -141,13 +141,30 @@ void main() {
 
 	if (uMode == 0) {
 		// Drop Shadow (behind layer)
-		float blurA = sampleTexAlpha(uMaskAlphaTex, vFboUv + uOffsetUv);
-		float sp = clamp(uSpread, 0.0, 0.96);
-		rawMask = sp > 0.001 ? clamp(blurA / max(1.0 - sp, 0.05), 0.0, 1.0) : blurA;
-		if (uKnocksOut == 1) {
-			rawMask *= (1.0 - clamp(orig.a, 0.0, 1.0));
+		if (uTechnique == 1 && uHasSdf == 1) {
+			vec2 suv = vFboUv + uOffsetUv;
+			if (suv.x >= 0.0 && suv.x <= 1.0 && suv.y >= 0.0 && suv.y <= 1.0) {
+				float sdOff = fxReadSdf(uSdfTex, suv, uSdfIsFloat);
+				float maxD = max(1.5, uSizePx);
+				float sp = clamp(uSpread, 0.0, 0.92);
+				float innerEdge = -maxD * 0.25 + sp * maxD * 0.5;
+				rawMask = 1.0 - smoothstep(innerEdge, maxD, sdOff);
+				rawMask = rawMask * rawMask * (3.0 - 2.0 * rawMask);
+				if (uKnocksOut == 1) {
+					float sdHere = fxReadSdf(uSdfTex, vFboUv, uSdfIsFloat);
+					rawMask *= (1.0 - smoothstep(0.6, -0.5, sdHere));
+				}
+			}
+			gradT = 1.0 - rawMask;
+		} else {
+			float blurA = sampleTexAlpha(uMaskAlphaTex, vFboUv + uOffsetUv);
+			float sp = clamp(uSpread, 0.0, 0.96);
+			rawMask = sp > 0.001 ? clamp(blurA / max(1.0 - sp, 0.05), 0.0, 1.0) : blurA;
+			if (uKnocksOut == 1) {
+				rawMask *= (1.0 - clamp(orig.a, 0.0, 1.0));
+			}
+			gradT = 1.0 - rawMask;
 		}
-		gradT = 1.0 - rawMask;
 	} else if (uMode == 1) {
 		// Inner Shadow (clipped to layer interior)
 		if (orig.a <= 0.001) {

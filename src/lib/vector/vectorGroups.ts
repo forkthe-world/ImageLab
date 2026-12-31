@@ -59,10 +59,7 @@ import type {
 /** Deep-clones a `VectorNode` ensuring every ID is unique against `usedIds` (replacing generic IDs like `shape-path`). */
 export function ensureUniqueNodeIds(node: VectorNode, usedIds: Set<string>): VectorNode {
 	const needsFresh =
-		!node.id ||
-		usedIds.has(node.id) ||
-		node.id === 'shape-path' ||
-		node.id.startsWith('vroot')
+		!node.id || usedIds.has(node.id) || node.id === 'shape-path' || node.id.startsWith('vroot')
 	const nextId = needsFresh
 		? makeId(node.type === 'group' ? 'vgrp' : node.type === 'text' ? 'vtxt' : 'vpath')
 		: node.id
@@ -718,11 +715,7 @@ export function reorderVectorNodeInScene(
 // Cross-Group Pathfinder Boolean Engine (Layers, Sibling Nodes, OR Cross-Group Nodes!)
 // ---------------------------------------------------------------------------
 
-function collectNodeWorldRings(
-	node: VectorNode,
-	parentWorldMat: Matrix2D,
-	out: PolyRing[]
-): void {
+function collectNodeWorldRings(node: VectorNode, parentWorldMat: Matrix2D, out: PolyRing[]): void {
 	if (!node.visible) return
 	const m = multiplyMatrix(parentWorldMat, node.transform)
 	if (node.type === 'group') {
@@ -733,7 +726,8 @@ function collectNodeWorldRings(
 			const childRings: PolyRing[] = []
 			collectNodeWorldRings(ch, m, childRings)
 			if (childRings.length === 0) continue
-			groupAcc = groupAcc.length === 0 ? childRings : booleanMultiRings(groupAcc, childRings, groupOp)
+			groupAcc =
+				groupAcc.length === 0 ? childRings : booleanMultiRings(groupAcc, childRings, groupOp)
 		}
 		for (const r of groupAcc) out.push(r)
 		return

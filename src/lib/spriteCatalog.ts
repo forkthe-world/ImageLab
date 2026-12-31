@@ -589,7 +589,7 @@ export const MEADOW_SUBS: readonly CatalogSubSpec[] = [
 		rows: 3,
 		hasTransparentBg: true,
 		promptHint:
-			'A 4x3 grid of 12 tiny isolated 16x16 top-down ground decorations strictly centered inside each cell: row 1: four tiny wildflower accents; row 2: red/accent mushroom, brown mushroom, pebble cluster A, pebble cluster B; row 3: small lily pad, large lily pad, pond reed stalk, warm flower trio.'
+			'A 4x3 grid of 12 bold, readable 16x16 top-down ground decorations — EACH sprite MUST fill 65–80% (10–13px wide) of its 16x16 cell (NEVER tiny 3px dots!): row 1: four lush wildflower & lavender blossom clusters; row 2: chunky terracotta-cap mushroom, chunky brown earthy mushroom, bold stone pebble cluster A, bold stone pebble cluster B; row 3: wide green lily pad, large notched lily pad, tall pond cattail reed stalk, warm blossom trio.'
 	}),
 	makeSub({
 		subId: 'cliffs',
@@ -599,7 +599,7 @@ export const MEADOW_SUBS: readonly CatalogSubSpec[] = [
 		kind: 'cliff_block',
 		hasTransparentBg: true,
 		promptHint:
-			'Grass-topped earthy/mossy cliff elevation ledges matching the hero grass floor and medieval stone/earth palette, preserving the top grassy plateau and vertical cliff wall faces cleanly.'
+			'STRICT RECTILINEAR 16px tilemap elevation cliff strips filling the EXACT rectangular silhouette of the guide (NEVER a floating round grassy boulder island!): top half = crisp rectangular grass-topped plateau edge with clean scalloped grass overhang; bottom half = straight vertical terraced limestone & warm earth cliff wall faces with flat horizontal bottom baseline.'
 	}),
 	makeSub({
 		subId: 'stones',
@@ -818,7 +818,7 @@ function buildWorldCatalog(): CatalogItem[] {
 			height: 64,
 			outputs: ['tiles/fence.png'],
 			promptHint:
-				'A single continuous 4-sided enclosed 4x4-tile (64x64) wooden/palisade pasture fence rectangle surrounding an empty transparent center courtyard: the top & bottom horizontal sides must form continuous connected wooden rails from left to right, and the left & right vertical sides must form continuous vertical side-on fence rails running top to bottom (NO isolated gaps between segments).',
+				'A single continuous 4-sided enclosed 4x4-tile (64x64) sturdy wooden pasture fence rectangle surrounding an empty transparent center courtyard: the top & bottom horizontal sides must form solid continuous connected timber rails from left to right, and the left & right vertical sides must form thick 4-5px continuous vertical side-on wooden rails and posts running unbroken from top to bottom (ZERO gaps, ZERO floating isolated corner posts, ZERO hairline broken dashes).',
 			moodboardRoles: ['architecture', 'atmosphere'],
 			inVerticalSlice: true
 		}),
@@ -874,7 +874,7 @@ function buildWorldCatalog(): CatalogItem[] {
 			height: 103,
 			outputs: ['structures/cabin.png'],
 			promptHint:
-				"Player's cozy homestead cottage in strict 3/4 top-down orthographic view, matching the footprint and door placement of the source cabin, thematically restyled to fit the world bible.",
+				"Player's cozy homestead cottage in strict 3/4 top-down orthographic view, resting solidly on a flat, continuous, level limestone & timber ground foundation along the entire bottom edge of the footprint (ZERO floating porches, ZERO detached base gaps, compact roof ridge without a tall spire), matching the footprint and door placement of the source cabin.",
 			moodboardRoles: ['architecture', 'atmosphere'],
 			isHero: true,
 			heroOrder: 2,
@@ -1584,9 +1584,17 @@ function buildWorldCatalog(): CatalogItem[] {
 
 	// --- 8 VILLAGE NPCS ---
 	const npcArchetypes: ReadonlyArray<readonly [number, string, string]> = [
-		[1, 'NPC 1 (Alden)', 'steady villager wearing a dark weathered coat and boots'],
+		[
+			1,
+			'NPC 1 (Alden)',
+			'steady village craftsman wearing a muted slate-indigo jacket, cream shirt collar, and dark boots (keep clear dark symmetric 2px pixel eyes on the front view)'
+		],
 		[2, 'NPC 2 (Mara, Merchant)', 'warm hooded market keeper with apron/shawl and satchel accents'],
-		[3, 'NPC 3 (Bram)', 'sturdy blacksmith/woodcutter villager with dark leather vest'],
+		[
+			3,
+			'NPC 3 (Bram)',
+			'sturdy woodcutter/miller villager wearing an olive-ochre vest over a cream tunic and brown trousers (keep clear dark symmetric 2px pixel eyes on the front view)'
+		],
 		[4, 'NPC 4 (Soren)', 'quiet watchman/scout villager in muted cloak and dark trousers'],
 		[5, 'NPC 5 (Nora)', 'herbalist villager with earthy scarf and woven tunic'],
 		[6, 'NPC 6 (Talia)', 'village weaver wearing a muted patterned tunic'],

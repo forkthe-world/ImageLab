@@ -432,7 +432,13 @@ test('FT-9.4.2.3 Live Paint Bucket detects enclosed square inside 4 crossing ope
 	assert.equal(hitOutside, null)
 
 	const fitted = buildVectorPathFromLivePaintFace(hitInside!)
-	assert.ok(fitted && fitted.width >= 100 && fitted.width <= 110 && fitted.height >= 100 && fitted.height <= 110)
+	assert.ok(
+		fitted &&
+			fitted.width >= 100 &&
+			fitted.width <= 110 &&
+			fitted.height >= 100 &&
+			fitted.height <= 110
+	)
 
 	// Lossless .ilb ZIP round-trip preserves Gradient Mesh, Freeform Gradient, Repeat & Envelope Warp
 	const doc = createCustomDocument({

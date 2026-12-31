@@ -33,6 +33,61 @@ import { GroupedBlendSelect } from './BlendModePicker'
 import { StudioSlider } from './StudioSlider'
 import { useNativeDialog } from './useNativeDialog'
 import { getActiveCompositor } from './Viewport'
+import { useTr } from '../../lib/i18n'
+
+function GalleryColorRow({
+	label,
+	hex,
+	onChange
+}: {
+	label: string
+	hex: string
+	onChange: (val: string) => void
+}) {
+	const [draft, setDraft] = useState(hex.toUpperCase())
+	useEffect(() => {
+		setDraft(hex.toUpperCase())
+	}, [hex])
+	const commitHex = (raw: string) => {
+		const clean = raw.trim().replace(/^#?/, '#')
+		if (/^#[0-9a-f]{6}$/i.test(clean)) onChange(clean.toLowerCase())
+		else setDraft(hex.toUpperCase())
+	}
+	return (
+		<div className="flex items-center justify-between gap-2">
+			<span className="text-ink-muted text-[10.5px]">{label}</span>
+			<div className="border-border-subtle bg-surface flex h-6 items-center gap-1.5 rounded border px-1.5 text-[10.5px]">
+				<input
+					type="color"
+					aria-label={label}
+					value={hex}
+					onChange={(e) => onChange(e.target.value)}
+					className="h-3.5 w-3.5 cursor-pointer border-0 bg-transparent p-0"
+				/>
+				<input
+					type="text"
+					aria-label={`${label} HEX`}
+					value={draft}
+					maxLength={7}
+					onChange={(e) => {
+						const v = e.target.value
+						setDraft(v)
+						const clean = v.trim().replace(/^#?/, '#')
+						if (/^#[0-9a-f]{6}$/i.test(clean)) onChange(clean.toLowerCase())
+					}}
+					onBlur={() => commitHex(draft)}
+					onKeyDown={(e) => {
+						if (e.key === 'Enter') {
+							commitHex(draft)
+							e.currentTarget.blur()
+						}
+					}}
+					className="font-mono-num text-ink w-[58px] bg-transparent text-[10.5px] uppercase focus:outline-none"
+				/>
+			</div>
+		</div>
+	)
+}
 
 function GalleryParamRow({
 	def,
@@ -43,15 +98,17 @@ function GalleryParamRow({
 	value: number | string | undefined
 	onChange: (val: number | string) => void
 }) {
+	const tr = useTr()
+	const paramLabel = tr(def.label)
 	if (def.kind === 'select') {
 		const numVal = typeof value === 'number' ? value : def.defaultValue
-		const totalChars = def.options.reduce((sum, opt) => sum + opt.label.length, 0)
+		const totalChars = def.options.reduce((sum, opt) => sum + tr(opt.label).length, 0)
 		const fitsSegmented = def.options.length <= 2 && totalChars <= 16
 
 		if (fitsSegmented) {
 			return (
 				<div className="flex min-w-0 items-center justify-between gap-2">
-					<span className="text-ink-muted shrink-0 text-[10.5px]">{def.label}</span>
+					<span className="text-ink-muted shrink-0 text-[10.5px]">{paramLabel}</span>
 					<div className="ds-segmented min-w-0">
 						{def.options.map((opt) => (
 							<button
@@ -61,7 +118,7 @@ function GalleryParamRow({
 								onClick={() => onChange(opt.value)}
 								className="ds-segmented-btn h-5 px-2 text-[10px]"
 							>
-								{opt.label}
+								{tr(opt.label)}
 							</button>
 						))}
 					</div>
@@ -71,16 +128,16 @@ function GalleryParamRow({
 
 		return (
 			<label className="flex min-w-0 items-center justify-between gap-2">
-				<span className="text-ink-muted shrink-0 text-[10.5px]">{def.label}</span>
+				<span className="text-ink-muted shrink-0 text-[10.5px]">{paramLabel}</span>
 				<select
-					aria-label={def.label}
+					aria-label={paramLabel}
 					value={Math.round(numVal)}
 					onChange={(e) => onChange(Number(e.target.value))}
 					className="ds-select h-6 min-w-0 flex-1 text-[10.5px]"
 				>
 					{def.options.map((opt) => (
 						<option key={opt.value} value={opt.value}>
-							{opt.label}
+							{tr(opt.label)}
 						</option>
 					))}
 				</select>
@@ -90,20 +147,7 @@ function GalleryParamRow({
 
 	if (def.kind === 'color') {
 		const hex = typeof value === 'string' ? value : def.defaultValue
-		return (
-			<div className="flex items-center justify-between gap-2">
-				<span className="text-ink-muted text-[10.5px]">{def.label}</span>
-				<label className="border-border-subtle bg-surface flex h-6 cursor-pointer items-center gap-1.5 rounded border px-1.5 text-[10.5px]">
-					<input
-						type="color"
-						value={hex}
-						onChange={(e) => onChange(e.target.value)}
-						className="h-3.5 w-3.5 cursor-pointer border-0 bg-transparent p-0"
-					/>
-					<span className="font-mono-num text-ink-muted uppercase">{hex}</span>
-				</label>
-			</div>
-		)
+		return <GalleryColorRow label={paramLabel} hex={hex} onChange={(val) => onChange(val)} />
 	}
 
 	const numVal = typeof value === 'number' ? value : def.defaultValue
@@ -113,7 +157,7 @@ function GalleryParamRow({
 		: undefined
 	return (
 		<StudioSlider
-			label={def.label}
+			label={paramLabel}
 			min={def.min}
 			max={def.max}
 			step={def.step}
@@ -139,6 +183,7 @@ function loadImgAsync(src: string): Promise<HTMLImageElement | null> {
 }
 
 export function FilterGalleryDialog() {
+	const tr = useTr()
 	const open = useStudioStore((s) => s.filterGalleryOpen)
 	const setFilterGalleryOpen = useStudioStore((s) => s.setFilterGalleryOpen)
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
@@ -340,9 +385,11 @@ export function FilterGalleryDialog() {
 				<div className="flex items-center gap-2">
 					<Sparkles className="text-accent h-4 w-4" aria-hidden="true" />
 					<h2 id="filter-gallery-title" className="text-sm font-semibold tracking-tight">
-						Filter Gallery
+						{tr('Filter Gallery')}
 					</h2>
-					<span className="ds-badge font-mono-num">{FILTER_CATALOG.length} GPU Filters</span>
+					<span className="ds-badge font-mono-num">
+						{FILTER_CATALOG.length} {tr('GPU Filters')}
+					</span>
 				</div>
 				<div className="flex items-center gap-2">
 					<button
@@ -351,16 +398,16 @@ export function FilterGalleryDialog() {
 						onClick={() => setSplitCompare(!splitCompare)}
 						className={`flex h-6 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors ${
 							splitCompare
-								? 'bg-accent-soft border-transparent text-accent-ink'
+								? 'bg-accent-soft text-accent-ink border-transparent'
 								: 'border-border-subtle bg-surface hover:bg-hover text-ink-muted'
 						}`}
 					>
 						<Columns2 className="h-3.5 w-3.5" aria-hidden="true" />
-						<span>Split</span>
+						<span>{tr('Split')}</span>
 					</button>
 					<button
 						type="button"
-						aria-label="Close Filter Gallery"
+						aria-label={tr('Close Filter Gallery')}
 						onClick={() => setFilterGalleryOpen(false)}
 						className="hover:bg-hover text-ink-muted hover:text-ink flex h-6 w-6 items-center justify-center rounded"
 					>
@@ -383,8 +430,8 @@ export function FilterGalleryDialog() {
 								type="search"
 								value={query}
 								onChange={(e) => setQuery(e.target.value)}
-								placeholder="Search filters…"
-								aria-label="Search filters"
+								placeholder={tr('Search filters…')}
+								aria-label={tr('Search filters')}
 								className="bg-surface border-border-subtle h-6 w-full rounded border pr-2 pl-6 text-[11px]"
 							/>
 						</div>
@@ -399,7 +446,7 @@ export function FilterGalleryDialog() {
 										: 'bg-well text-ink-muted hover:text-ink'
 								}`}
 							>
-								All
+								{tr('All')}
 							</button>
 							{FILTER_CATEGORIES.map((cat) => (
 								<button
@@ -413,7 +460,7 @@ export function FilterGalleryDialog() {
 											: 'bg-well text-ink-muted hover:text-ink'
 									}`}
 								>
-									{cat.shortLabel}
+									{tr(cat.shortLabel)}
 								</button>
 							))}
 						</div>
@@ -429,18 +476,18 @@ export function FilterGalleryDialog() {
 									onClick={() => selectFilter(entry.id)}
 									className={`flex w-full items-center justify-between gap-1.5 rounded px-2 py-1.5 text-left text-[11px] transition-colors ${
 										active
-											? 'bg-accent-soft border-transparent text-accent-ink border font-semibold'
+											? 'bg-accent-soft text-accent-ink border border-transparent font-semibold'
 											: 'hover:bg-hover text-ink border border-transparent'
 									}`}
 								>
-									<span className="truncate">{entry.name}</span>
+									<span className="truncate">{tr(entry.name)}</span>
 									{entry.tier === '3d' ? (
 										<span className="bg-accent/15 text-accent-ink shrink-0 rounded px-1 text-[9px] font-semibold">
 											3D
 										</span>
 									) : entry.tier === 'modern' ? (
 										<span className="bg-well text-ink-faint shrink-0 rounded px-1 text-[9px]">
-											New
+											{tr('New')}
 										</span>
 									) : null}
 								</button>
@@ -468,16 +515,16 @@ export function FilterGalleryDialog() {
 								className="bg-accent pointer-events-none absolute top-0 bottom-0 w-0.5 -translate-x-1/2"
 							>
 								<span className="bg-panel border-border-strong text-ink-muted absolute top-2 right-2 rounded border px-1.5 py-0.5 text-[9.5px] font-semibold">
-									Before
+									{tr('Before')}
 								</span>
 								<span className="bg-panel border-border-strong text-accent-ink absolute top-2 left-2 rounded border px-1.5 py-0.5 text-[9.5px] font-semibold">
-									{activeEntry.shortName}
+									{tr(activeEntry.shortName)}
 								</span>
 							</div>
 						)}
 					</div>
 					{!targetLayer && (
-						<div className="text-ink-muted text-xs">Add a layer to preview filters</div>
+						<div className="text-ink-muted text-xs">{tr('Add a layer to preview filters')}</div>
 					)}
 				</div>
 
@@ -487,7 +534,7 @@ export function FilterGalleryDialog() {
 						<span className="truncate text-xs font-semibold">{activeEntry.name}</span>
 						<button
 							type="button"
-							title="Reset parameters"
+							title={tr('Reset parameters')}
 							onClick={() =>
 								setDraftNode((prev) => ({
 									...prev,
@@ -499,7 +546,7 @@ export function FilterGalleryDialog() {
 							className="hover:bg-hover text-ink-muted hover:text-ink flex h-5 items-center gap-1 rounded px-1.5 text-[10px]"
 						>
 							<RotateCcw className="h-3 w-3" aria-hidden="true" />
-							<span>Reset</span>
+							<span>{tr('Reset')}</span>
 						</button>
 					</div>
 
@@ -543,11 +590,11 @@ export function FilterGalleryDialog() {
 												) : (
 													<ChevronRight className="h-3 w-3 shrink-0" aria-hidden="true" />
 												)}
-												<span>More options</span>
+												<span>{tr('More options')}</span>
 												{advModified && (
 													<span
 														className="bg-accent h-1.5 w-1.5 rounded-full"
-														aria-label="Modified"
+														aria-label={tr('Modified')}
 													/>
 												)}
 											</button>
@@ -576,7 +623,7 @@ export function FilterGalleryDialog() {
 
 						<div className="border-border-subtle space-y-2 border-t pt-2.5">
 							<div className="flex items-center justify-between gap-2">
-								<span className="text-ink-muted text-[10.5px]">Blend</span>
+								<span className="text-ink-muted text-[10.5px]">{tr('Blend')}</span>
 								<GroupedBlendSelect
 									ariaLabel="Filter blend mode"
 									value={draftNode.blendMode}
@@ -605,7 +652,7 @@ export function FilterGalleryDialog() {
 			{/* Footer */}
 			<div className="border-border-subtle bg-toolbar flex h-12 shrink-0 items-center justify-between border-t px-3.5">
 				<span className="text-ink-muted text-[11px]">
-					{targetLayer ? `Target: ${targetLayer.name}` : 'No active layer'}
+					{targetLayer ? `Target: ${targetLayer.name}` : tr('No active layer')}
 				</span>
 				<div className="flex items-center gap-2">
 					<button
@@ -613,7 +660,7 @@ export function FilterGalleryDialog() {
 						onClick={() => setFilterGalleryOpen(false)}
 						className="ds-btn ds-btn-ghost text-xs"
 					>
-						Cancel
+						{tr('Cancel')}
 					</button>
 					<button
 						type="button"
@@ -622,7 +669,7 @@ export function FilterGalleryDialog() {
 						className="ds-btn ds-btn-secondary text-xs disabled:opacity-45"
 					>
 						<Layers className="h-3.5 w-3.5" aria-hidden="true" />
-						<span>{busyBake ? 'Baking…' : 'Apply & Bake'}</span>
+						<span>{busyBake ? tr('Baking…') : tr('Apply & Bake')}</span>
 					</button>
 					<button
 						type="button"
@@ -631,7 +678,7 @@ export function FilterGalleryDialog() {
 						className="ds-btn ds-btn-primary text-xs disabled:opacity-45"
 					>
 						<Plus className="h-3.5 w-3.5" aria-hidden="true" />
-						<span>Add to Stack</span>
+						<span>{tr('Add to Stack')}</span>
 					</button>
 				</div>
 			</div>

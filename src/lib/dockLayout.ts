@@ -17,13 +17,23 @@ export type DockPanelId =
 	| 'shoot-session'
 	| 'grading'
 	| 'brushes'
+	| 'pages'
+	| 'text-styles'
+	| 'preflight'
 
 export type DockSide = 'left' | 'right'
 
 export type DockColumnMode = 'expanded' | 'icons' | 'hidden'
 
 export type DockWorkspacePresetId =
-	'essentials' | 'painting' | 'classic' | 'relight' | 'focus' | 'generate-lab' | 'shoot-darkroom'
+	| 'essentials'
+	| 'painting'
+	| 'classic'
+	| 'relight'
+	| 'focus'
+	| 'editorial'
+	| 'generate-lab'
+	| 'shoot-darkroom'
 
 export interface DockGroup {
 	id: string
@@ -94,7 +104,10 @@ export const ALL_DOCK_PANELS: readonly DockPanelId[] = [
 	'models',
 	'shoot-session',
 	'grading',
-	'brushes'
+	'brushes',
+	'pages',
+	'text-styles',
+	'preflight'
 ]
 
 export const DOCK_WORKSPACE_PRESETS: readonly DockWorkspacePresetId[] = [
@@ -103,6 +116,7 @@ export const DOCK_WORKSPACE_PRESETS: readonly DockWorkspacePresetId[] = [
 	'classic',
 	'relight',
 	'focus',
+	'editorial',
 	'generate-lab',
 	'shoot-darkroom'
 ]
@@ -169,6 +183,24 @@ export const DOCK_PANEL_META: Record<DockPanelId, DockPanelMeta> = {
 		defaultSide: 'left',
 		defaultFloatingWidth: 288,
 		defaultFloatingHeight: 520
+	},
+	pages: {
+		id: 'pages',
+		defaultSide: 'left',
+		defaultFloatingWidth: 264,
+		defaultFloatingHeight: 520
+	},
+	'text-styles': {
+		id: 'text-styles',
+		defaultSide: 'right',
+		defaultFloatingWidth: 288,
+		defaultFloatingHeight: 460
+	},
+	preflight: {
+		id: 'preflight',
+		defaultSide: 'right',
+		defaultFloatingWidth: 292,
+		defaultFloatingHeight: 440
 	}
 }
 
@@ -319,6 +351,42 @@ export function createDockPreset(preset: DockWorkspacePresetId): DockLayoutState
 							tabs: ['scopes', 'color'],
 							activeTab: 'scopes',
 							heightWeight: 0.34
+						}
+					]
+				},
+				floating: [],
+				zenMode: false,
+				docksHidden: false,
+				timelineVisible: true
+			}
+		case 'editorial':
+			return {
+				version: 1,
+				preset: 'editorial',
+				left: {
+					width: 260,
+					mode: 'expanded',
+					iconFlyoutPanelId: null,
+					groups: [
+						{ id: 'grp-editorial-left', tabs: ['pages'], activeTab: 'pages', heightWeight: 1 }
+					]
+				},
+				right: {
+					width: 296,
+					mode: 'expanded',
+					iconFlyoutPanelId: null,
+					groups: [
+						{
+							id: 'grp-editorial-top',
+							tabs: ['layer', 'text-styles', 'preflight', 'color', 'history'],
+							activeTab: 'layer',
+							heightWeight: 0.48
+						},
+						{
+							id: 'grp-editorial-bot',
+							tabs: ['layers'],
+							activeTab: 'layers',
+							heightWeight: 0.52
 						}
 					]
 				},

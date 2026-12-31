@@ -6,6 +6,7 @@ mod wpd_ptp;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 use tauri::{DragDropEvent, Emitter, Manager, WindowEvent};
@@ -13,31 +14,120 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 struct StartupFiles(Mutex<Vec<PathBuf>>);
 struct StartupFolder(Mutex<Option<PathBuf>>);
+struct FrontendReady(AtomicBool);
 #[derive(Default)]
 struct DragHoverKinds(Mutex<HashMap<String, &'static str>>);
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+struct DesktopEnvInfo {
+    os: &'static str,
+    arch: &'static str,
+    display_server: &'static str,
+}
+
+fn detect_display_server(target_os: &str, wayland_display: Option<&str>, gdk_backend: Option<&str>) -> &'static str {
+    if target_os != "linux" {
+        return "native";
+    }
+    if gdk_backend
+        .map(|v| v.eq_ignore_ascii_case("x11"))
+        .unwrap_or(false)
+    {
+        return "x11";
+    }
+    if wayland_display
+        .map(|v| !v.trim().is_empty())
+        .unwrap_or(false)
+    {
+        "wayland"
+    } else {
+        "x11"
+    }
+}
+
+fn is_wayland_session() -> bool {
+    let wl = std::env::var("WAYLAND_DISPLAY").ok();
+    let gdk = std::env::var("GDK_BACKEND").ok();
+    detect_display_server(std::env::consts::OS, wl.as_deref(), gdk.as_deref()) == "wayland"
+}
+
+fn encode_rgba8_to_lossless_webp(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
+    if width == 0 || height == 0 || width > 16_383 || height > 16_383 {
+        return Err(format!("Unsupported WebP dimensions: {width}x{height}"));
+    }
+    let expected = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|px| px.checked_mul(4))
+        .ok_or_else(|| "Image dimensions overflow".to_string())?;
+    if rgba.len() != expected {
+        return Err(format!(
+            "RGBA buffer length mismatch: got {}, expected {}",
+            rgba.len(),
+            expected
+        ));
+    }
+    let mut out = Vec::with_capacity((expected / 4).max(1024));
+    let encoder = image::codecs::webp::WebPEncoder::new_lossless(&mut out);
+    encoder
+        .encode(rgba, width, height, image::ExtendedColorType::Rgba8)
+        .map_err(|e| format!("Native WebP encode failed: {e}"))?;
+    Ok(out)
+}
 
 #[derive(Default)]
 struct AuthorizedScope {
     files: HashSet<PathBuf>,
     folders: HashSet<PathBuf>,
+    export_folders: HashSet<PathBuf>,
+}
+
+fn is_safe_export_ext(ext: &str) -> bool {
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "png"
+            | "jpg"
+            | "jpeg"
+            | "webp"
+            | "avif"
+            | "tif"
+            | "tiff"
+            | "svg"
+            | "psd"
+            | "pdf"
+            | "zip"
+            | "ilb"
+            | "imagelab"
+            | "3dlab"
+            | "dxf"
+            | "ico"
+            | "gif"
+            | "apng"
+            | "json"
+            | "webmanifest"
+    )
 }
 
 impl AuthorizedScope {
     fn authorize_file(&mut self, path: &Path) {
-        self.files.insert(normalize_path(path));
+        self.files.insert(scope_key(path));
     }
 
     fn authorize_folder(&mut self, path: &Path) {
-        self.folders.insert(normalize_path(path));
+        self.folders.insert(scope_key(path));
+    }
+
+    fn authorize_export_folder(&mut self, path: &Path) {
+        self.export_folders.insert(scope_key(path));
     }
 
     fn can_read(&self, path: &Path) -> bool {
         let norm = normalize_path(path);
-        if self.files.contains(&norm) {
+        if self.files.contains(&scope_key(&norm)) {
             return true;
         }
         if let Some(parent) = norm.parent() {
-            if self.folders.contains(&normalize_path(parent)) {
+            if self.folders.contains(&scope_key(parent)) {
                 return true;
             }
         }
@@ -46,11 +136,12 @@ impl AuthorizedScope {
 
     fn can_write(&self, path: &Path) -> bool {
         let norm = normalize_path(path);
-        if self.files.contains(&norm) {
+        if self.files.contains(&scope_key(&norm)) {
             return true;
         }
         if let Some(parent) = norm.parent() {
-            if self.folders.contains(&normalize_path(parent)) {
+            let parent_key = scope_key(parent);
+            if self.folders.contains(&parent_key) {
                 let is_sidecar = norm
                     .extension()
                     .and_then(|e| e.to_str())
@@ -60,12 +151,22 @@ impl AuthorizedScope {
                     return true;
                 }
             }
+            if self.export_folders.contains(&parent_key) {
+                let is_export_asset = norm
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(is_safe_export_ext)
+                    .unwrap_or(false);
+                if is_export_asset {
+                    return true;
+                }
+            }
         }
         false
     }
 
     fn is_authorized_folder(&self, path: &Path) -> bool {
-        self.folders.contains(&normalize_path(path))
+        self.folders.contains(&scope_key(path))
     }
 }
 
@@ -300,6 +401,53 @@ fn normalize_path(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
+fn scope_key(path: &Path) -> PathBuf {
+    let norm = normalize_path(path);
+    #[cfg(windows)]
+    {
+        PathBuf::from(norm.to_string_lossy().to_ascii_lowercase())
+    }
+    #[cfg(not(windows))]
+    {
+        norm
+    }
+}
+
+fn extract_request_bytes(body: &tauri::ipc::InvokeBody) -> Result<Vec<u8>, String> {
+    match body {
+        tauri::ipc::InvokeBody::Raw(bytes) => Ok(bytes.clone()),
+        tauri::ipc::InvokeBody::Json(serde_json::Value::Array(arr)) => {
+            let mut out = Vec::with_capacity(arr.len());
+            for val in arr {
+                let n = val
+                    .as_u64()
+                    .filter(|&v| v <= 255)
+                    .ok_or_else(|| "Invalid byte value in binary IPC array".to_string())?;
+                out.push(n as u8);
+            }
+            Ok(out)
+        }
+        _ => Err("Expected raw binary request body".to_string()),
+    }
+}
+
+fn sanitize_dialog_filename(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| match c {
+            '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c if c.is_control() => '_',
+            _ => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.');
+    if trimmed.is_empty() {
+        "untitled".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 fn percent_decode_utf8(input: &str) -> Result<String, String> {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -324,6 +472,12 @@ fn is_project_ext(ext: &str) -> bool {
     ext.eq_ignore_ascii_case("ilb") || ext.eq_ignore_ascii_case("imagelab")
 }
 
+fn is_brush_ext(ext: &str) -> bool {
+    ext.eq_ignore_ascii_case("abr")
+        || ext.eq_ignore_ascii_case("ilbr")
+        || ext.eq_ignore_ascii_case("imagelab-brush")
+}
+
 fn infer_mime(path: &Path) -> &'static str {
     let ext = path
         .extension()
@@ -335,6 +489,12 @@ fn infer_mime(path: &Path) -> &'static str {
     }
     match ext.as_str() {
         "ilb" | "imagelab" => "application/vnd.imagelab+zip",
+        "pdf" => "application/pdf",
+        "ai" => "application/postscript",
+        "idml" => "application/vnd.adobe.indesign-idml-package",
+        "indd" => "application/x-indesign",
+        "ilbr" | "imagelab-brush" => "application/zip",
+        "abr" => "application/octet-stream",
         "psd" | "psb" => "image/vnd.adobe.photoshop",
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
@@ -355,13 +515,17 @@ fn is_supported_open_ext(path: &Path) -> bool {
         .and_then(|e| e.to_str())
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_default();
-    if raw_decode::is_raw_extension(ext.as_str()) {
+    if raw_decode::is_raw_extension(ext.as_str()) || is_brush_ext(ext.as_str()) {
         return true;
     }
     matches!(
         ext.as_str(),
         "ilb"
             | "imagelab"
+            | "pdf"
+            | "ai"
+            | "idml"
+            | "indd"
             | "psd"
             | "png"
             | "jpg"
@@ -386,12 +550,22 @@ fn classify_drag_entry_kind(is_dir: bool, path: &Path) -> Option<&'static str> {
         .and_then(|e| e.to_str())
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_default();
-    if is_project_ext(ext.as_str()) || ext == "psd" || raw_decode::is_raw_extension(ext.as_str()) {
+    if is_brush_ext(ext.as_str()) {
+        return Some("brush");
+    }
+    if is_project_ext(ext.as_str())
+        || ext == "psd"
+        || ext == "idml"
+        || ext == "indd"
+        || raw_decode::is_raw_extension(ext.as_str())
+    {
         return Some("document");
     }
     if matches!(
         ext.as_str(),
-        "png"
+        "pdf"
+            | "ai"
+            | "png"
             | "jpg"
             | "jpeg"
             | "jfif"
@@ -412,18 +586,22 @@ fn classify_drag_entries(entries: impl IntoIterator<Item = &'static str>) -> &'s
     let mut has_folder = false;
     let mut has_doc = false;
     let mut has_image = false;
+    let mut has_brush = false;
     for kind in entries {
         match kind {
             "folder" => has_folder = true,
             "document" => has_doc = true,
             "image" => has_image = true,
+            "brush" => has_brush = true,
             _ => {}
         }
     }
-    if has_folder && (has_image || has_doc) {
+    if has_folder && (has_image || has_doc || has_brush) {
         "mixed"
     } else if has_folder {
         "folder"
+    } else if has_brush && !has_image && !has_doc {
+        "brush"
     } else if has_image {
         "image"
     } else if has_doc {
@@ -527,8 +705,9 @@ async fn pick_save_file(
     filter_name: String,
     extensions: Vec<String>,
 ) -> Result<Option<NativeSavePick>, String> {
+    let safe_default_name = sanitize_dialog_filename(&default_name);
     let picked_path = tauri::async_runtime::spawn_blocking(move || {
-        let mut builder = app.dialog().file().set_file_name(&default_name);
+        let mut builder = app.dialog().file().set_file_name(&safe_default_name);
         if !extensions.is_empty() {
             let ext_refs: Vec<&str> = extensions.iter().map(String::as_str).collect();
             builder = builder.add_filter(&filter_name, &ext_refs);
@@ -651,10 +830,7 @@ async fn write_file_binary(
     let decoded_path = percent_decode_utf8(raw_header)?;
     let target = PathBuf::from(&decoded_path);
 
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("Expected raw binary request body".to_string());
-    };
-    let payload = bytes.to_vec();
+    let payload = extract_request_bytes(request.body())?;
 
     {
         let guard = scope
@@ -671,10 +847,46 @@ async fn write_file_binary(
 }
 
 #[tauri::command]
+fn get_desktop_env() -> DesktopEnvInfo {
+    let wl = std::env::var("WAYLAND_DISPLAY").ok();
+    let gdk = std::env::var("GDK_BACKEND").ok();
+    DesktopEnvInfo {
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+        display_server: detect_display_server(std::env::consts::OS, wl.as_deref(), gdk.as_deref()),
+    }
+}
+
+#[tauri::command]
+async fn encode_webp_native(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+    let width = request
+        .headers()
+        .get("x-imagelab-width")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<u32>().ok())
+        .ok_or_else(|| "Missing or invalid x-imagelab-width header".to_string())?;
+    let height = request
+        .headers()
+        .get("x-imagelab-height")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<u32>().ok())
+        .ok_or_else(|| "Missing or invalid x-imagelab-height header".to_string())?;
+    let rgba = extract_request_bytes(request.body())?;
+    let encoded = tauri::async_runtime::spawn_blocking(move || {
+        encode_rgba8_to_lossless_webp(&rgba, width, height)
+    })
+    .await
+    .map_err(|e| format!("WebP encode task failed: {e}"))??;
+    Ok(tauri::ipc::Response::new(encoded))
+}
+
+#[tauri::command]
 fn take_startup_files(
     state: tauri::State<'_, StartupFiles>,
+    ready: tauri::State<'_, FrontendReady>,
     scope: tauri::State<'_, Mutex<AuthorizedScope>>,
 ) -> Result<Vec<NativeFileMeta>, String> {
+    ready.0.store(true, Ordering::SeqCst);
     let paths: Vec<PathBuf> = {
         let mut guard = state
             .0
@@ -750,6 +962,40 @@ async fn pick_shoot_folder(
             .lock()
             .map_err(|_| "Authorized scope lock poisoned".to_string())?;
         guard.authorize_folder(&dir);
+    }
+
+    Ok(Some(build_folder_meta(&dir)))
+}
+
+#[tauri::command]
+async fn pick_export_folder(
+    app: tauri::AppHandle,
+    scope: tauri::State<'_, Mutex<AuthorizedScope>>,
+) -> Result<Option<NativeFolderMeta>, String> {
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        let Some(folder) = app.dialog().file().blocking_pick_folder() else {
+            return Ok(None);
+        };
+        let path = folder
+            .into_path()
+            .map_err(|e| format!("Invalid export folder path: {e}"))?;
+        Ok::<Option<PathBuf>, String>(Some(path))
+    })
+    .await
+    .map_err(|e| format!("Export folder dialog failed: {e}"))??;
+
+    let Some(dir) = picked else {
+        return Ok(None);
+    };
+    if !dir.is_dir() {
+        return Ok(None);
+    }
+
+    {
+        let mut guard = scope
+            .lock()
+            .map_err(|_| "Authorized scope lock poisoned".to_string())?;
+        guard.authorize_export_folder(&dir);
     }
 
     Ok(Some(build_folder_meta(&dir)))
@@ -988,7 +1234,16 @@ async fn spawn_detached_window(
         .build()
         .map_err(|e| format!("Failed to spawn detached window {label}: {e}"))?;
 
-    if let Some(m) = target_mon {
+    let wayland = is_wayland_session();
+
+    if wayland {
+        // Wayland compositors disallow programmatic global window positioning; size & show cleanly.
+        let _ = win.show();
+        if should_maximize {
+            let _ = win.maximize();
+        }
+        let _ = win.set_focus();
+    } else if let Some(m) = target_mon {
         if should_maximize {
             // Set clean 82% restored normal bounds inside target monitor's work area before maximizing
             let norm_w = ((m.work_w as f64 * 0.82).round() as u32)
@@ -1371,9 +1626,62 @@ pub fn run() {
     builder
         .manage(StartupFiles(Mutex::new(initial_files)))
         .manage(StartupFolder(Mutex::new(initial_folder)))
+        .manage(FrontendReady(AtomicBool::new(false)))
         .manage(DragHoverKinds::default())
         .manage(Mutex::new(AuthorizedScope::default()))
         .manage(Arc::new(tether::TetherManager::default()))
+        .setup(|_app| {
+            // Install a minimal non-interfering Cocoa menu bar on macOS so Cmd+Q/Cmd+H/Cmd+,
+            // work natively while Undo/Redo (Cmd+Z/Cmd+Shift+Z) always reach ImageLab's canvas.
+            #[cfg(target_os = "macos")]
+            {
+                use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
+                let about_item = MenuItemBuilder::with_id("imagelab-about", "About ImageLab")
+                    .build(_app)?;
+                let settings_item =
+                    MenuItemBuilder::with_id("imagelab-settings", "Settings…")
+                        .accelerator("Cmd+,")
+                        .build(_app)?;
+                let app_submenu = SubmenuBuilder::new(_app, "ImageLab")
+                    .item(&about_item)
+                    .separator()
+                    .item(&settings_item)
+                    .separator()
+                    .item(&PredefinedMenuItem::services(_app, None)?)
+                    .separator()
+                    .item(&PredefinedMenuItem::hide(_app, None)?)
+                    .item(&PredefinedMenuItem::hide_others(_app, None)?)
+                    .item(&PredefinedMenuItem::show_all(_app, None)?)
+                    .separator()
+                    .item(&PredefinedMenuItem::quit(_app, None)?)
+                    .build()?;
+                let edit_submenu = SubmenuBuilder::new(_app, "Edit")
+                    .item(&PredefinedMenuItem::cut(_app, None)?)
+                    .item(&PredefinedMenuItem::copy(_app, None)?)
+                    .item(&PredefinedMenuItem::paste(_app, None)?)
+                    .item(&PredefinedMenuItem::select_all(_app, None)?)
+                    .build()?;
+                let window_submenu = SubmenuBuilder::new(_app, "Window")
+                    .item(&PredefinedMenuItem::minimize(_app, None)?)
+                    .item(&PredefinedMenuItem::maximize(_app, None)?)
+                    .item(&PredefinedMenuItem::close_window(_app, None)?)
+                    .build()?;
+                let menu = MenuBuilder::new(_app)
+                    .items(&[&app_submenu, &edit_submenu, &window_submenu])
+                    .build()?;
+                _app.set_menu(menu)?;
+                _app.on_menu_event(|app_handle, event| match event.id().as_ref() {
+                    "imagelab-about" => {
+                        let _ = app_handle.emit("imagelab://menu-about", ());
+                    }
+                    "imagelab-settings" => {
+                        let _ = app_handle.emit("imagelab://menu-settings", ());
+                    }
+                    _ => {}
+                });
+            }
+            Ok(())
+        })
         .on_window_event(|window, event| {
             let label = window.label().to_string();
             if let WindowEvent::Destroyed = event {
@@ -1559,6 +1867,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            get_desktop_env,
+            encode_webp_native,
             pick_save_file,
             pick_open_files,
             read_file_binary,
@@ -1566,6 +1876,7 @@ pub fn run() {
             take_startup_files,
             take_startup_folder,
             pick_shoot_folder,
+            pick_export_folder,
             ensure_default_shoot_folder,
             scan_shoot_folder,
             raw_extract_preview,
@@ -1593,22 +1904,51 @@ pub fn run() {
         .run(|_app, _event| {
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             if let tauri::RunEvent::Opened { urls } = _event {
+                if let Some(win) = _app.get_webview_window("main") {
+                    let _ = win.unminimize();
+                    let _ = win.show();
+                    let _ = win.set_focus();
+                }
+                let is_ready = _app
+                    .state::<FrontendReady>()
+                    .0
+                    .load(Ordering::SeqCst);
                 let mut opened_files = Vec::new();
                 let mut opened_folder: Option<NativeFolderMeta> = None;
+                let mut queued_files = Vec::new();
+                let mut queued_folder: Option<PathBuf> = None;
                 let scope_state = _app.state::<Mutex<AuthorizedScope>>();
                 if let Ok(mut guard) = scope_state.lock() {
                     for url in urls {
                         if let Ok(path) = url.to_file_path() {
                             if path.is_file() && is_supported_open_ext(&path) {
                                 guard.authorize_file(&path);
-                                if let Ok(meta) = build_file_meta(&path) {
-                                    opened_files.push(meta);
+                                if is_ready {
+                                    if let Ok(meta) = build_file_meta(&path) {
+                                        opened_files.push(meta);
+                                    }
+                                } else {
+                                    queued_files.push(path);
                                 }
-                            } else if path.is_dir() && opened_folder.is_none() {
+                            } else if path.is_dir() && opened_folder.is_none() && queued_folder.is_none() {
                                 guard.authorize_folder(&path);
-                                opened_folder = Some(build_folder_meta(&path));
+                                if is_ready {
+                                    opened_folder = Some(build_folder_meta(&path));
+                                } else {
+                                    queued_folder = Some(path);
+                                }
                             }
                         }
+                    }
+                }
+                if !queued_files.is_empty() {
+                    if let Ok(mut sf) = _app.state::<StartupFiles>().0.lock() {
+                        sf.extend(queued_files);
+                    }
+                }
+                if let Some(folder_path) = queued_folder {
+                    if let Ok(mut sd) = _app.state::<StartupFolder>().0.lock() {
+                        *sd = Some(folder_path);
                     }
                 }
                 if !opened_files.is_empty() {
@@ -1659,6 +1999,19 @@ mod tests {
         scope.authorize_file(&photo);
         assert!(scope.can_write(&photo));
 
+        let export_dir = tmp_dir.join("exports");
+        let _ = std::fs::create_dir_all(&export_dir);
+        let export_png = export_dir.join("01-cover.png");
+        let export_exe = export_dir.join("dropper.exe");
+        let export_nested = export_dir.join("nested").join("01-cover.png");
+        assert!(!scope.can_write(&export_png));
+        scope.authorize_export_folder(&export_dir);
+        assert!(scope.can_write(&export_png));
+        assert!(scope.can_write(&export_dir.join("part.3dlab")));
+        assert!(scope.can_write(&export_dir.join("laser.dxf")));
+        assert!(!scope.can_write(&export_exe));
+        assert!(!scope.can_write(&export_nested));
+
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 
@@ -1667,8 +2020,22 @@ mod tests {
         assert_eq!(infer_mime(Path::new("a.ilb")), "application/vnd.imagelab+zip");
         assert_eq!(infer_mime(Path::new("a.imagelab")), "application/vnd.imagelab+zip");
         assert!(is_supported_open_ext(Path::new("design.ILB")));
+        assert_eq!(infer_mime(Path::new("zine.pdf")), "application/pdf");
+        assert!(is_supported_open_ext(Path::new("magazine.PDF")));
+        assert_eq!(infer_mime(Path::new("logo.ai")), "application/postscript");
+        assert!(is_supported_open_ext(Path::new("poster.AI")));
+        assert_eq!(
+            infer_mime(Path::new("book.idml")),
+            "application/vnd.adobe.indesign-idml-package"
+        );
+        assert!(is_supported_open_ext(Path::new("book.IDML")));
+        assert_eq!(infer_mime(Path::new("layout.indd")), "application/x-indesign");
+        assert!(is_supported_open_ext(Path::new("layout.INDD")));
         assert_eq!(infer_mime(Path::new("a.psd")), "image/vnd.adobe.photoshop");
         assert!(is_supported_open_ext(Path::new("design.PSD")));
+        assert!(is_supported_open_ext(Path::new("wlop_brush_2.0.abr")));
+        assert!(is_supported_open_ext(Path::new("atelier.ILBR")));
+        assert!(is_supported_open_ext(Path::new("legacy.imagelab-brush")));
         assert_eq!(infer_mime(Path::new("a.PNG")), "image/png");
         assert_eq!(infer_mime(Path::new("a.jpeg")), "image/jpeg");
         assert_eq!(infer_mime(Path::new("IMG_0001.CR3")), "image/x-canon-cr3");
@@ -1753,18 +2120,81 @@ mod tests {
         assert_eq!(classify_drag_entry_kind(false, Path::new("art.ilb")), Some("document"));
         assert_eq!(classify_drag_entry_kind(false, Path::new("old.imagelab")), Some("document"));
         assert_eq!(classify_drag_entry_kind(false, Path::new("comp.psd")), Some("document"));
+        assert_eq!(classify_drag_entry_kind(false, Path::new("wlop.abr")), Some("brush"));
+        assert_eq!(classify_drag_entry_kind(false, Path::new("pack.ilbr")), Some("brush"));
         assert_eq!(classify_drag_entry_kind(false, Path::new("IMG_01.CR3")), Some("document"));
         assert_eq!(classify_drag_entry_kind(false, Path::new("photo.webp")), Some("image"));
+        assert_eq!(classify_drag_entry_kind(false, Path::new("booklet.PDF")), Some("image"));
+        assert_eq!(classify_drag_entry_kind(false, Path::new("brand.AI")), Some("image"));
+        assert_eq!(classify_drag_entry_kind(false, Path::new("zine.IDML")), Some("document"));
+        assert_eq!(classify_drag_entry_kind(false, Path::new("draft.INDD")), Some("document"));
         assert_eq!(classify_drag_entry_kind(false, Path::new("scan.TIFF")), Some("image"));
         assert_eq!(classify_drag_entry_kind(false, Path::new("notes.txt")), None);
 
         assert_eq!(classify_drag_entries(["image"]), "image");
         assert_eq!(classify_drag_entries(["document"]), "document");
+        assert_eq!(classify_drag_entries(["brush"]), "brush");
         assert_eq!(classify_drag_entries(["folder"]), "folder");
         assert_eq!(classify_drag_entries(["image", "document"]), "image");
         assert_eq!(classify_drag_entries(["folder", "image"]), "mixed");
         assert_eq!(classify_drag_entries(["folder", "document"]), "mixed");
         assert_eq!(classify_drag_entries([]), "unsupported");
+    }
+
+    #[test]
+    fn detects_linux_wayland_and_x11_display_servers() {
+        assert_eq!(detect_display_server("windows", Some("wayland-0"), None), "native");
+        assert_eq!(detect_display_server("macos", None, None), "native");
+        assert_eq!(detect_display_server("linux", Some("wayland-0"), None), "wayland");
+        assert_eq!(detect_display_server("linux", Some("wayland-0"), Some("x11")), "x11");
+        assert_eq!(detect_display_server("linux", None, None), "x11");
+    }
+
+    #[test]
+    fn encodes_rgba8_to_valid_lossless_webp() {
+        let rgba: Vec<u8> = vec![
+            196, 104, 30, 255, 249, 246, 241, 255,
+            19, 15, 12, 255, 0, 0, 0, 0,
+        ];
+        let webp = encode_rgba8_to_lossless_webp(&rgba, 2, 2).expect("webp encode");
+        assert!(webp.len() > 16);
+        assert_eq!(&webp[0..4], b"RIFF");
+        assert_eq!(&webp[8..12], b"WEBP");
+
+        // Reject invalid dimensions or length mismatch cleanly
+        assert!(encode_rgba8_to_lossless_webp(&rgba, 0, 2).is_err());
+        assert!(encode_rgba8_to_lossless_webp(&rgba[..8], 2, 2).is_err());
+    }
+
+    #[test]
+    fn formats_gphoto2_busy_usb_error_with_remediation() {
+        let msg = tether::format_gphoto2_error(
+            "An error occurred in the io-library ('Could not claim the USB device'): Error (-53: 'Could not claim the USB device')",
+        );
+        assert!(msg.contains("Could not claim the USB device"));
+        assert!(msg.contains("retry"));
+        assert!(!tether::resolve_gphoto2_binary().as_os_str().is_empty());
+    }
+
+    #[test]
+    fn extracts_binary_ipc_bytes_from_raw_and_postmessage_json_fallback() {
+        let raw = tauri::ipc::InvokeBody::Raw(vec![137, 80, 78, 71]);
+        assert_eq!(extract_request_bytes(&raw).unwrap(), vec![137, 80, 78, 71]);
+
+        let json_arr = tauri::ipc::InvokeBody::Json(serde_json::json!([137, 80, 78, 71]));
+        assert_eq!(
+            extract_request_bytes(&json_arr).unwrap(),
+            vec![137, 80, 78, 71]
+        );
+
+        let bad_obj = tauri::ipc::InvokeBody::Json(serde_json::json!({"not": "bytes"}));
+        assert!(extract_request_bytes(&bad_obj).is_err());
+
+        let bad_range = tauri::ipc::InvokeBody::Json(serde_json::json!([0, 300]));
+        assert!(extract_request_bytes(&bad_range).is_err());
+
+        assert_eq!(sanitize_dialog_filename("a/b:c*?.png"), "a_b_c__.png");
+        assert_eq!(sanitize_dialog_filename("..."), "untitled");
     }
 }
 

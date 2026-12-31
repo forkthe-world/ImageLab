@@ -30,6 +30,7 @@ import {
 } from '../../../lib/spriteForge'
 import { useSpriteForgeStore, type PropAtlasItemInput } from '../../../store/spriteForgeStore'
 import { pickImageDataUrls } from './pickImageFiles'
+import { useTr } from '../../../lib/i18n'
 
 const DEFAULT_PROP_ATLAS_ROWS: PropAtlasItemInput[] = [
 	{ name: 'Copper Lantern', prompt: 'warm glowing hanging copper village lantern', w: 16, h: 16 },
@@ -57,6 +58,7 @@ const KIND_BADGE_LABELS: Partial<Record<SpriteCardKind, string>> = {
 }
 
 export function SpritePackGridView() {
+	const tr = useTr()
 	const cards = useSpriteForgeStore((s) => s.cards)
 	const selectedCardId = useSpriteForgeStore((s) => s.selectedCardId)
 	const categoryFilter = useSpriteForgeStore((s) => s.categoryFilter)
@@ -176,7 +178,7 @@ export function SpritePackGridView() {
 			<div className="border-border-subtle bg-toolbar/75 flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
 				{/* Left: Category & Status filters */}
 				<div className="flex flex-wrap items-center gap-1.5">
-					<div role="group" aria-label="Sprite status filter" className="ds-segmented">
+					<div role="group" aria-label={tr('Sprite status filter')} className="ds-segmented">
 						{(
 							[
 								{ id: 'all', label: `All (${cards.length})` },
@@ -202,10 +204,10 @@ export function SpritePackGridView() {
 						name="sf-category-filter"
 						value={categoryFilter}
 						onChange={(e) => setCategoryFilter(e.target.value as SpriteCardCategory | 'all')}
-						title="Filter by sprite category"
+						title={tr('Filter by sprite category')}
 						className="bg-surface border-border-subtle text-ink h-6 rounded border px-2 text-[11px]"
 					>
-						<option value="all">All Categories</option>
+						<option value="all">{tr('All Categories')}</option>
 						{SPRITE_CATEGORY_OPTIONS.map((cat) => (
 							<option key={cat.id} value={cat.id}>
 								{cat.label}
@@ -222,7 +224,7 @@ export function SpritePackGridView() {
 							type="button"
 							aria-expanded={expandMenuOpen}
 							onClick={() => setExpandMenuOpen((v) => !v)}
-							title="Expand approved anchors into a Terrain Tileset Kit or 1-call Prop Atlas"
+							title={tr('Expand approved anchors into a Terrain Tileset Kit or 1-call Prop Atlas')}
 							className={`flex h-6 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors ${
 								expandMenuOpen || atlasDrawerOpen
 									? 'bg-accent-soft text-accent-ink border-transparent'
@@ -230,7 +232,7 @@ export function SpritePackGridView() {
 							}`}
 						>
 							<Layers className="h-3 w-3" aria-hidden="true" />
-							<span>Expand</span>
+							<span>{tr('Expand')}</span>
 							<ChevronDown className="h-3 w-3 opacity-70" aria-hidden="true" />
 						</button>
 
@@ -246,9 +248,11 @@ export function SpritePackGridView() {
 								>
 									<MapIcon className="text-accent h-3.5 w-3.5 shrink-0" aria-hidden="true" />
 									<div className="min-w-0">
-										<div className="text-ink text-[11.5px] font-medium">Terrain Tileset Kit</div>
+										<div className="text-ink text-[11.5px] font-medium">
+											{tr('Terrain Tileset Kit')}
+										</div>
 										<div className="text-ink-faint text-[10px]">
-											Grass 64×64 + Path/Soil/Pond + Decos
+											{tr('Grass 64×64 + Path/Soil/Pond + Decos')}
 										</div>
 									</div>
 								</button>
@@ -262,9 +266,11 @@ export function SpritePackGridView() {
 								>
 									<Grid3X3 className="text-accent h-3.5 w-3.5 shrink-0" aria-hidden="true" />
 									<div className="min-w-0">
-										<div className="text-ink text-[11.5px] font-medium">Prop Atlas Batch</div>
+										<div className="text-ink text-[11.5px] font-medium">
+											{tr('Prop Atlas Batch')}
+										</div>
 										<div className="text-ink-faint text-[10px]">
-											2–8 co-scaled props · 1 call (~$0.035)
+											{tr('2–8 co-scaled props · 1 call (~$0.035)')}
 										</div>
 									</div>
 								</button>
@@ -275,11 +281,13 @@ export function SpritePackGridView() {
 					<button
 						type="button"
 						onClick={() => void handleImportImagesToPack()}
-						title="Import PNG/WebP/JPG sprites into this pack (auto-checks dimensions & preserves native pixel art 1:1)"
+						title={tr(
+							'Import PNG/WebP/JPG sprites into this pack (auto-checks dimensions & preserves native pixel art 1:1)'
+						)}
 						className="ds-btn ds-btn-ghost h-6 px-2 text-[11px]"
 					>
 						<Upload className="h-3 w-3" aria-hidden="true" />
-						<span>Import</span>
+						<span>{tr('Import')}</span>
 					</button>
 
 					<button
@@ -288,8 +296,10 @@ export function SpritePackGridView() {
 						onClick={() => setStrictConsistency(!strictConsistency)}
 						title={
 							strictConsistency
-								? 'Strict Pack Lock ON: enforces orthographic alignment, upscaled anchor refs, tile pixel budgets, and drops conflicting moodboards once 2+ anchors are forged'
-								: 'Strict Pack Lock OFF: looser creative exploration with moodboard refs'
+								? tr(
+										'Strict Pack Lock ON: enforces orthographic alignment, upscaled anchor refs, tile pixel budgets, and drops conflicting moodboards once 2+ anchors are forged'
+									)
+								: tr('Strict Pack Lock OFF: looser creative exploration with moodboard refs')
 						}
 						className={`flex h-6 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors ${
 							strictConsistency
@@ -302,7 +312,7 @@ export function SpritePackGridView() {
 						) : (
 							<Unlock className="h-3 w-3" aria-hidden="true" />
 						)}
-						<span>Strict Lock</span>
+						<span>{tr('Strict Lock')}</span>
 					</button>
 
 					{counts.ready > 0 && (
@@ -310,11 +320,11 @@ export function SpritePackGridView() {
 							type="button"
 							disabled={batchRunning}
 							onClick={() => void reprocessAllReady()}
-							title="Re-run deterministic pixel pipeline on all ready sprites ($0)"
+							title={tr('Re-run deterministic pixel pipeline on all ready sprites ($0)')}
 							className="ds-btn ds-btn-ghost h-6 px-2.5 text-[11px]"
 						>
 							<RefreshCw className="h-3 w-3" aria-hidden="true" />
-							<span>Reprocess ($0)</span>
+							<span>{tr('Reprocess ($0)')}</span>
 						</button>
 					)}
 
@@ -326,7 +336,8 @@ export function SpritePackGridView() {
 						>
 							<Square className="h-3 w-3 fill-current" aria-hidden="true" />
 							<span>
-								Stop ({batchProgress ? `${batchProgress.completed}/${batchProgress.total}` : '...'})
+								{tr('Stop (')}
+								{batchProgress ? `${batchProgress.completed}/${batchProgress.total}` : '...'})
 							</span>
 						</button>
 					) : (
@@ -334,12 +345,15 @@ export function SpritePackGridView() {
 							type="button"
 							disabled={counts.pending === 0}
 							onClick={() => void runBatchPending()}
-							title="Generates pinned anchors first, then injects them as visual references for remaining sprites"
+							title={tr(
+								'Generates pinned anchors first, then injects them as visual references for remaining sprites'
+							)}
 							className="ds-btn ds-btn-primary h-6 px-3 text-[11px] disabled:opacity-45"
 						>
 							<Play className="h-3 w-3 fill-current" aria-hidden="true" />
 							<span>
-								Generate Pending ({counts.pending}
+								{tr('Generate Pending (')}
+								{counts.pending}
 								{counts.pending > 0 ? ` · ~${formatUsd(estPendingUsd)}` : ''})
 							</span>
 						</button>
@@ -355,8 +369,8 @@ export function SpritePackGridView() {
 							<div className="flex items-center gap-2">
 								<Grid3X3 className="text-accent h-3.5 w-3.5" aria-hidden="true" />
 								<span className="text-ink text-[11.5px] font-semibold">
-									Prop Atlas Batch ({atlasRows.filter((r) => r.name.trim()).length}/8 props · 1
-									call)
+									{tr('Prop Atlas Batch (')}
+									{atlasRows.filter((r) => r.name.trim()).length}/8 props · 1 call)
 								</span>
 							</div>
 							<div className="flex items-center gap-1.5">
@@ -369,7 +383,7 @@ export function SpritePackGridView() {
 										className="ds-btn ds-btn-ghost h-6 px-2 text-[11px]"
 									>
 										<Plus className="h-3 w-3" aria-hidden="true" />
-										<span>Add Row</span>
+										<span>{tr('Add Row')}</span>
 									</button>
 								)}
 								<button
@@ -383,12 +397,15 @@ export function SpritePackGridView() {
 									className="ds-btn ds-btn-primary h-6 px-2.5 text-[11px] disabled:opacity-45"
 								>
 									<Sparkles className="h-3 w-3" aria-hidden="true" />
-									<span>Forge {atlasRows.filter((r) => r.name.trim()).length} Props (~$0.035)</span>
+									<span>
+										{tr('Forge')} {atlasRows.filter((r) => r.name.trim()).length}{' '}
+										{tr('Props (~$0.035)')}
+									</span>
 								</button>
 								<button
 									type="button"
 									onClick={() => setAtlasDrawerOpen(false)}
-									aria-label="Close Prop Atlas batch"
+									aria-label={tr('Close Prop Atlas batch')}
 									className="text-ink-muted hover:text-ink rounded p-1"
 								>
 									<X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -413,7 +430,7 @@ export function SpritePackGridView() {
 												cur.map((r, i) => (i === idx ? { ...r, name: e.target.value } : r))
 											)
 										}
-										placeholder="Prop name"
+										placeholder={tr('Prop name')}
 										className="bg-panel border-border-subtle text-ink h-6 w-[112px] shrink-0 rounded border px-1.5 text-[11px]"
 									/>
 									<input
@@ -426,7 +443,7 @@ export function SpritePackGridView() {
 												cur.map((r, i) => (i === idx ? { ...r, prompt: e.target.value } : r))
 											)
 										}
-										placeholder="Short visual details…"
+										placeholder={tr('Short visual details…')}
 										className="text-ink placeholder:text-ink-faint h-6 min-w-0 flex-1 bg-transparent px-1 text-[11px] focus:outline-none"
 									/>
 									<select
@@ -439,7 +456,7 @@ export function SpritePackGridView() {
 												cur.map((r, i) => (i === idx ? { ...r, w: w || 16, h: h || 16 } : r))
 											)
 										}}
-										aria-label="Prop cell size"
+										aria-label={tr('Prop cell size')}
 										className="bg-panel border-border-subtle text-ink-muted font-mono-num h-6 rounded border px-1 text-[10px]"
 									>
 										<option value="16x16">16×16</option>
@@ -451,7 +468,7 @@ export function SpritePackGridView() {
 										type="button"
 										disabled={atlasRows.length <= 2}
 										onClick={() => setAtlasRows((cur) => cur.filter((_, i) => i !== idx))}
-										aria-label="Remove prop row"
+										aria-label={tr('Remove prop row')}
 										className="text-ink-faint hover:text-danger p-0.5 disabled:opacity-30"
 									>
 										<Trash2 className="h-3 w-3" aria-hidden="true" />
@@ -478,7 +495,9 @@ export function SpritePackGridView() {
 								handleCreateSprite()
 							}
 						}}
-						placeholder="Describe a new sprite to add to the pack (e.g. glowing copper village lantern, stone well)…"
+						placeholder={tr(
+							'Describe a new sprite to add to the pack (e.g. glowing copper village lantern, stone well)…'
+						)}
 						className="text-ink placeholder:text-ink-faint h-7 min-w-[240px] flex-1 bg-transparent text-[12.5px] focus:outline-none"
 					/>
 					<input
@@ -487,7 +506,7 @@ export function SpritePackGridView() {
 						type="text"
 						value={draftName}
 						onChange={(e) => setDraftName(e.target.value)}
-						placeholder="Name (optional)"
+						placeholder={tr('Name (optional)')}
 						className="bg-panel border-border-subtle text-ink h-7 w-[124px] rounded-md border px-2 text-[11px]"
 					/>
 					<select
@@ -495,7 +514,7 @@ export function SpritePackGridView() {
 						name="sf-add-preset"
 						value={draftPresetId}
 						onChange={(e) => setDraftPresetId(e.target.value)}
-						aria-label="Sprite format preset"
+						aria-label={tr('Sprite format preset')}
 						className="bg-panel border-border-subtle text-ink h-7 rounded-md border px-2 text-[11px]"
 					>
 						{PIXEL_PRESET_FORMATS.map((p) => (
@@ -509,7 +528,7 @@ export function SpritePackGridView() {
 						name="sf-add-category"
 						value={draftCategory}
 						onChange={(e) => setDraftCategory(e.target.value as SpriteCardCategory)}
-						aria-label="Sprite category"
+						aria-label={tr('Sprite category')}
 						className="bg-panel border-border-subtle text-ink h-7 rounded-md border px-2 text-[11px]"
 					>
 						{SPRITE_CATEGORY_OPTIONS.map((c) => (
@@ -522,15 +541,15 @@ export function SpritePackGridView() {
 						type="button"
 						aria-pressed={draftPinned}
 						onClick={() => setDraftPinned((v) => !v)}
-						title="Pin new sprite as a style Anchor reference"
+						title={tr('Pin new sprite as a style Anchor reference')}
 						className={`flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors ${
 							draftPinned
-								? 'border-transparent bg-accent text-on-accent'
+								? 'bg-accent text-on-accent border-transparent'
 								: 'border-border-subtle bg-panel text-ink-muted hover:text-ink'
 						}`}
 					>
 						<Pin className="h-3 w-3" aria-hidden="true" />
-						<span>Anchor</span>
+						<span>{tr('Anchor')}</span>
 					</button>
 					<button
 						type="button"
@@ -539,7 +558,7 @@ export function SpritePackGridView() {
 						className="ds-btn ds-btn-primary h-7 px-3 text-[11px] disabled:opacity-45"
 					>
 						<Plus className="h-3.5 w-3.5" aria-hidden="true" />
-						<span>Add Sprite</span>
+						<span>{tr('Add Sprite')}</span>
 					</button>
 				</div>
 			</div>
@@ -593,6 +612,7 @@ function SpriteCardTile({
 	onDuplicate,
 	onDelete
 }: SpriteCardTileProps) {
+	const tr = useTr()
 	const isBusy = card.status === 'generating'
 	const dimLabel =
 		card.params.cols > 1 || card.params.rows > 1
@@ -648,8 +668,8 @@ function SpriteCardTile({
 					}}
 					title={
 						card.pinnedAnchor
-							? 'Pinned Anchor: injected as visual reference for other sprites'
-							: 'Pin as Anchor reference'
+							? tr('Pinned Anchor: injected as visual reference for other sprites')
+							: tr('Pin as Anchor reference')
 					}
 					className={`absolute top-1.5 left-1.5 z-20 flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
 						card.pinnedAnchor
@@ -658,7 +678,7 @@ function SpriteCardTile({
 					}`}
 				>
 					<Pin className="h-2.5 w-2.5" aria-hidden="true" />
-					{card.pinnedAnchor ? <span>Anchor</span> : null}
+					{card.pinnedAnchor ? <span>{tr('Anchor')}</span> : null}
 				</button>
 
 				{/* Top-right Quick Card Actions */}
@@ -669,7 +689,7 @@ function SpriteCardTile({
 							e.stopPropagation()
 							onUpload()
 						}}
-						title="Import PNG into this sprite card ($0)"
+						title={tr('Import PNG into this sprite card ($0)')}
 						className="bg-panel/90 text-ink-muted hover:text-ink rounded p-1"
 					>
 						<Upload className="h-3 w-3" aria-hidden="true" />
@@ -680,7 +700,7 @@ function SpriteCardTile({
 							e.stopPropagation()
 							onDuplicate()
 						}}
-						title="Duplicate card"
+						title={tr('Duplicate card')}
 						className="bg-panel/90 text-ink-muted hover:text-ink rounded p-1"
 					>
 						<Copy className="h-3 w-3" aria-hidden="true" />
@@ -691,7 +711,7 @@ function SpriteCardTile({
 							e.stopPropagation()
 							onDelete()
 						}}
-						title="Delete card"
+						title={tr('Delete card')}
 						className="bg-panel/90 text-ink-muted hover:text-danger rounded p-1"
 					>
 						<Trash2 className="h-3 w-3" aria-hidden="true" />
@@ -740,7 +760,7 @@ function SpriteCardTile({
 						) : (
 							<Sparkles className="h-3 w-3" aria-hidden="true" />
 						)}
-						<span>{card.processedDataUrl ? 'Regen' : 'Generate'}</span>
+						<span>{card.processedDataUrl ? tr('Regen') : tr('Generate')}</span>
 					</button>
 
 					<button
@@ -749,7 +769,7 @@ function SpriteCardTile({
 							e.stopPropagation()
 							onInspect()
 						}}
-						title="Inspect, preview tile/animation & tune pixel pipeline"
+						title={tr('Inspect, preview tile/animation & tune pixel pipeline')}
 						className="ds-btn ds-btn-ghost h-6 px-2 text-[11px]"
 					>
 						{card.processedDataUrl ? (
@@ -757,7 +777,7 @@ function SpriteCardTile({
 						) : (
 							<Eye className="h-3 w-3" aria-hidden="true" />
 						)}
-						<span>Inspect</span>
+						<span>{tr('Inspect')}</span>
 					</button>
 				</div>
 			</div>

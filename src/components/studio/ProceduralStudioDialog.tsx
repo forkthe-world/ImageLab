@@ -5,7 +5,7 @@
 
 import { Dices, Layers, Plus, Save, Shapes, Sparkles, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useT } from '../../lib/i18n'
+import { useT, useTr } from '../../lib/i18n'
 import { makeId } from '../../lib/id'
 import {
 	createDefaultProceduralSpec,
@@ -33,6 +33,7 @@ const SET_COHESIONS: ReadonlyArray<{ id: SetCohesion; label: string }> = [
 ]
 
 export function ProceduralStudioDialog() {
+	const tr = useTr()
 	const t = useT()
 	const open = useStudioStore((s) => s.proceduralDialogOpen)
 	const setProceduralDialogOpen = useStudioStore((s) => s.setProceduralDialogOpen)
@@ -187,7 +188,7 @@ export function ProceduralStudioDialog() {
 						{t('proceduralStudioTitle')}
 					</h1>
 					<span className="text-ink-muted text-[11px]">
-						{allGenerators.length} deterministic SVG generators · blob-creator
+						{allGenerators.length} {tr('deterministic SVG generators · blob-creator')}
 					</span>
 				</div>
 				<button
@@ -234,12 +235,12 @@ export function ProceduralStudioDialog() {
 						</div>
 						<button
 							type="button"
-							title="Shuffle seed"
+							title={tr('Shuffle seed')}
 							onClick={() => handlePatchSpec({ seed: makeRandomSeed(spec.generatorId) })}
 							className="bg-panel/90 border-border-subtle hover:border-border-strong absolute top-2 right-2 flex items-center gap-1 rounded border px-2 py-1 text-[10.5px] font-medium backdrop-blur-xs"
 						>
 							<Dices className="text-accent h-3.5 w-3.5" aria-hidden="true" />
-							<span>Random</span>
+							<span>{tr('Random')}</span>
 						</button>
 					</div>
 
@@ -251,11 +252,12 @@ export function ProceduralStudioDialog() {
 							onClick={() => setCategory('all')}
 							className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium transition-colors ${
 								category === 'all'
-									? 'bg-accent-soft border-transparent text-accent'
+									? 'bg-accent-soft text-accent border-transparent'
 									: 'bg-surface border-border-subtle text-ink-muted hover:text-ink'
 							}`}
 						>
-							All ({allGenerators.length})
+							{tr('All (')}
+							{allGenerators.length})
 						</button>
 						<button
 							type="button"
@@ -263,11 +265,11 @@ export function ProceduralStudioDialog() {
 							onClick={() => setCategory('tileable')}
 							className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium transition-colors ${
 								category === 'tileable'
-									? 'bg-accent-soft border-transparent text-accent'
+									? 'bg-accent-soft text-accent border-transparent'
 									: 'bg-surface border-border-subtle text-ink-muted hover:text-ink'
 							}`}
 						>
-							Seamless
+							{tr('Seamless')}
 						</button>
 						<button
 							type="button"
@@ -275,11 +277,11 @@ export function ProceduralStudioDialog() {
 							onClick={() => setCategory('height')}
 							className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium transition-colors ${
 								category === 'height'
-									? 'bg-accent-soft border-transparent text-accent'
+									? 'bg-accent-soft text-accent border-transparent'
 									: 'bg-surface border-border-subtle text-ink-muted hover:text-ink'
 							}`}
 						>
-							3D Height ($0)
+							{tr('3D Height ($0)')}
 						</button>
 						{PROCEDURAL_CATEGORY_ORDER.map((cat) => (
 							<button
@@ -289,7 +291,7 @@ export function ProceduralStudioDialog() {
 								onClick={() => setCategory(cat)}
 								className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium transition-colors ${
 									category === cat
-										? 'bg-accent-soft border-transparent text-accent'
+										? 'bg-accent-soft text-accent border-transparent'
 										: 'bg-surface border-border-subtle text-ink-muted hover:text-ink'
 								}`}
 							>
@@ -312,7 +314,7 @@ export function ProceduralStudioDialog() {
 									onClick={() => handleSelectGenerator(gen.id)}
 									className={`relative flex flex-col items-center gap-1 rounded-md border p-1.5 text-center transition-colors ${
 										active
-											? 'bg-accent-soft border-transparent text-accent'
+											? 'bg-accent-soft text-accent border-transparent'
 											: 'bg-surface border-border-subtle hover:bg-hover hover:border-border-strong'
 									}`}
 								>
@@ -382,7 +384,7 @@ export function ProceduralStudioDialog() {
 										onClick={() => setSetCount(cnt)}
 										className={`rounded border px-2 py-0.5 text-[10.5px] font-medium ${
 											setCount === cnt
-												? 'bg-accent-soft border-transparent text-accent'
+												? 'bg-accent-soft text-accent border-transparent'
 												: 'bg-panel border-border-subtle hover:bg-hover'
 										}`}
 									>
@@ -391,7 +393,7 @@ export function ProceduralStudioDialog() {
 								))}
 							</div>
 							<select
-								aria-label="Cohesive set variation"
+								aria-label={tr('Cohesive set variation')}
 								value={setCohesion}
 								onChange={(e) => setSetCohesion(e.target.value as SetCohesion)}
 								className="h-6 min-w-0 flex-1 px-1.5 text-[10.5px]"
@@ -408,7 +410,9 @@ export function ProceduralStudioDialog() {
 								className="ds-btn ds-btn-secondary h-6 px-2 text-[10.5px]"
 							>
 								<Layers className="h-3 w-3" aria-hidden="true" />
-								<span>Insert {setCount}</span>
+								<span>
+									{tr('Insert')} {setCount}
+								</span>
 							</button>
 						</div>
 					</div>
@@ -432,12 +436,12 @@ export function ProceduralStudioDialog() {
 						title={
 							selectedLayer
 								? `Apply silhouette as opacity mask on "${selectedLayer.name}"`
-								: 'Select a layer first to apply a procedural mask'
+								: tr('Select a layer first to apply a procedural mask')
 						}
 						onClick={() => void handleApplyMask()}
 						className="ds-btn ds-btn-secondary h-8 px-3 text-xs disabled:opacity-40"
 					>
-						<span>{busyMask ? 'Masking…' : t('applyAsLayerMask')}</span>
+						<span>{busyMask ? tr('Masking…') : t('applyAsLayerMask')}</span>
 					</button>
 				</div>
 
@@ -453,12 +457,12 @@ export function ProceduralStudioDialog() {
 						<button
 							type="button"
 							disabled={busyRelight}
-							title="Insert vector layer + synthesize $0 instant 3D Normals & Depth maps"
+							title={tr('Insert vector layer + synthesize $0 instant 3D Normals & Depth maps')}
 							onClick={() => void handleInsertWith3DRelight()}
 							className="ds-btn ds-btn-secondary h-8 px-3 text-xs disabled:opacity-40"
 						>
 							<Sparkles className="text-accent h-3.5 w-3.5" aria-hidden="true" />
-							<span>{busyRelight ? 'Building 3D…' : 'Insert + $0 3D Relight'}</span>
+							<span>{busyRelight ? tr('Building 3D…') : tr('Insert + $0 3D Relight')}</span>
 						</button>
 					)}
 					<button

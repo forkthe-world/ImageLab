@@ -10,6 +10,7 @@ import {
 	sliderRatioToValue,
 	sliderValueToRatio
 } from '../../lib/sliderMath'
+import { useTr } from '../../lib/i18n'
 
 export interface StudioSliderProps {
 	label?: string
@@ -61,6 +62,7 @@ export function StudioSlider({
 	readoutClassName = 'font-mono-num w-10 shrink-0 text-right',
 	trailing
 }: StudioSliderProps) {
+	const tr = useTr()
 	const sliderId = useId()
 	const [editing, setEditing] = useState(false)
 	const [draft, setDraft] = useState('')
@@ -121,11 +123,15 @@ export function StudioSlider({
 		}
 	}
 
+	const displayLabel = label ? tr(label) : undefined
+	const displayAriaLabel = ariaLabel ? tr(ariaLabel) : displayLabel
+	const displayTitle = title ? tr(title) : undefined
+
 	return (
-		<div className={className} title={title}>
-			{label && (
+		<div className={className} title={displayTitle}>
+			{displayLabel && (
 				<label htmlFor={sliderId} className={labelClassName}>
-					{label}
+					{displayLabel}
 				</label>
 			)}
 			<input
@@ -135,12 +141,12 @@ export function StudioSlider({
 				min={rangeMin}
 				max={rangeMax}
 				step={rangeStep}
-				aria-label={ariaLabel ?? label}
+				aria-label={displayAriaLabel}
 				aria-valuemin={min}
 				aria-valuemax={max}
 				aria-valuenow={value}
 				aria-valuetext={readoutText}
-				title="Drag to adjust · Double-click to reset"
+				title={tr('Drag to adjust · Double-click to reset')}
 				value={rangeValue}
 				disabled={disabled}
 				onChange={(e) => {
@@ -184,7 +190,7 @@ export function StudioSlider({
 					disabled={disabled}
 					onClick={beginInlineEdit}
 					onDoubleClick={resetToDefault}
-					title="Click to type value · Double-click to reset"
+					title={tr('Click to type value · Double-click to reset')}
 					className={`${readoutClassName} hover:text-accent cursor-text rounded px-0.5 transition-colors`}
 				>
 					{readoutText}

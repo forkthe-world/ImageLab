@@ -204,8 +204,9 @@ export function decodePackBits(
 
 /**
  * Encodes raw grayscale bytes into a Data URL:
- * - `'tip'`: white RGB + grayscale alpha mask (so `BRUSH_DAB_FRAG` tints cleanly)
- * - `'grain'`: grayscale RGB + opaque alpha (so `BRUSH_DAB_FRAG` reads `.r` texture tooth!)
+ * - `'tip'`: white RGB + grayscale alpha mask, symmetrically square-padded when `width !== height`
+ *   so Photoshop `Dmtr` scales the longest axis while preserving 1:1 native aspect ratio!
+ * - `'grain'`: grayscale RGB + opaque alpha at native dimensions (for exact `textureSize` tiling!)
  */
 function grayBytesToDataUrl(
 	gray: Uint8Array,
@@ -214,29 +215,55 @@ function grayBytesToDataUrl(
 	kind: 'tip' | 'grain'
 ): string {
 	if (typeof document !== 'undefined') {
-		const c = document.createElement('canvas')
-		c.width = width
-		c.height = height
-		const ctx = c.getContext('2d')
-		if (ctx) {
-			const img = ctx.createImageData(width, height)
-			for (let i = 0; i < width * height; i++) {
-				const g = gray[i] ?? 0
-				const off = i * 4
-				if (kind === 'grain') {
-					img.data[off] = g
-					img.data[off + 1] = g
-					img.data[off + 2] = g
-					img.data[off + 3] = 255
-				} else {
-					img.data[off] = 255
-					img.data[off + 1] = 255
-					img.data[off + 2] = 255
-					img.data[off + 3] = g
+		const isTip = kind === 'tip'
+		const rawW = isTip ? Math.max(width, height) : width
+		const rawH = isTip ? Math.max(width, height) : height
+		const offX = isTip ? Math.floor((rawW - width) * 0.5) : 0
+		const offY = isTip ? Math.floor((rawH - height) * 0.5) : 0
+		const srcCanvas = document.createElement('canvas')
+		srcCanvas.width = rawW
+		srcCanvas.height = rawH
+		const sctx = srcCanvas.getContext('2d')
+		if (sctx) {
+			const img = sctx.createImageData(rawW, rawH)
+			const dst = img.data
+			for (let y = 0; y < height; y++) {
+				const srcRow = y * width
+				const dstRow = (y + offY) * rawW + offX
+				for (let x = 0; x < width; x++) {
+					const g = gray[srcRow + x] ?? 0
+					const off = (dstRow + x) * 4
+					if (kind === 'grain') {
+						dst[off] = g
+						dst[off + 1] = g
+						dst[off + 2] = g
+						dst[off + 3] = 255
+					} else {
+						dst[off] = 255
+						dst[off + 1] = 255
+						dst[off + 2] = 255
+						dst[off + 3] = g
+					}
 				}
 			}
-			ctx.putImageData(img, 0, 0)
-			return c.toDataURL('image/png')
+			sctx.putImageData(img, 0, 0)
+			// Cap oversized sampled tips (>512px, e.g. 1937px WLOP tips) smoothly to 512x512 so 32MB mega-packs
+			// import 10x faster and stay lean in IndexedDB while preserving 100% native aspect ratio.
+			// Keep grain patterns at native pixel dimensions for exact textureSize(uGrainTex, 0) tiling!
+			const MAX_TIP_EDGE = 512
+			if (isTip && rawW > MAX_TIP_EDGE) {
+				const out = document.createElement('canvas')
+				out.width = MAX_TIP_EDGE
+				out.height = MAX_TIP_EDGE
+				const octx = out.getContext('2d')
+				if (octx) {
+					octx.imageSmoothingEnabled = true
+					octx.imageSmoothingQuality = 'high'
+					octx.drawImage(srcCanvas, 0, 0, MAX_TIP_EDGE, MAX_TIP_EDGE)
+					return out.toDataURL('image/png')
+				}
+			}
+			return srcCanvas.toDataURL('image/png')
 		}
 	}
 	const maxSample = Math.min(gray.length, 4096)
@@ -427,28 +454,41 @@ function getObj(fields: Record<string, DescVal>, key: string): Record<string, De
 function psBlendToDualBlend(mode?: string): BrushDualBlendMode {
 	const m = (mode ?? '').toLowerCase()
 	if (m.includes('sbtr') || m.includes('subt')) return 'subtract'
-	if (m.includes('lnrb') || m.includes('linb')) return 'linear-burn'
+	if (m.includes('linearheight') || m.includes('lnrh')) return 'linear-height'
+	if (m.includes('linearburn') || m.includes('lnrb') || m.includes('linb')) return 'linear-burn'
+	if (m.includes('hardmix') || m.includes('hdm')) return 'hard-mix'
+	if (m.includes('cddg') || m.includes('dodge')) return 'color-dodge'
+	if (m.includes('cbrn') || m.includes('clbr') || m.includes('burn')) return 'color-burn'
+	if (m.includes('ovrl') || m.includes('over')) return 'overlay'
 	if (m.includes('drkn') || m.includes('dark')) return 'darken'
-	if (m.includes('clbr') || m.includes('burn')) return 'color-burn'
 	return 'multiply'
 }
 
 function psBlendToGrainBlend(mode?: string): BrushGrainSettings['blendMode'] {
 	const m = (mode ?? '').toLowerCase()
+	if (m.includes('linearheight') || m.includes('lnrh')) return 'linear-height'
+	if (m.includes('hght') || m.includes('heig')) return 'height'
 	if (m.includes('sbtr') || m.includes('subt')) return 'subtract'
-	if (m.includes('lnrb') || m.includes('linb')) return 'linear-burn'
-	if (m.includes('hght') || m.includes('heig') || m.includes('ovrl')) return 'height'
+	if (m.includes('linearburn') || m.includes('lnrb') || m.includes('linb')) return 'linear-burn'
+	if (m.includes('cddg') || m.includes('dodge')) return 'color-dodge'
+	if (m.includes('cbrn') || m.includes('clbr') || m.includes('burn')) return 'color-burn'
+	if (m.includes('ovrl') || m.includes('over')) return 'overlay'
+	if (m.includes('drkn') || m.includes('dark')) return 'darken'
 	return 'multiply'
 }
 
-function psControlToSensor(bVTy: number): BrushSensorId | null {
+function psControlToSensor(
+	bVTy: number,
+	target: 'size' | 'angle' | 'other' = 'other'
+): BrushSensorId | null {
 	switch (bVTy) {
 		case 1:
 			return 'fade'
 		case 2:
 			return 'pressure'
 		case 3:
-			return 'tilt'
+			// Photoshop Angle Pen Tilt follows stylus lean compass direction (azimuth), not altitude!
+			return target === 'angle' ? 'azimuth' : 'tilt'
 		case 4:
 			return 'barrel'
 		case 5:
@@ -459,36 +499,70 @@ function psControlToSensor(bVTy: number): BrushSensorId | null {
 	}
 }
 
-function buildDynamicsFromVr(vr: Record<string, DescVal> | null): {
+function buildDynamicsFromVr(
+	vr: Record<string, DescVal> | null,
+	opts?: {
+		target?: 'size' | 'angle' | 'other'
+		minOverridePct?: number
+		tiltScale?: number
+	}
+): {
 	bindings: BrushSensorBinding[]
 	followDirection: boolean
+	initialDirection: boolean
 } {
-	if (!vr) return { bindings: [], followDirection: false }
+	if (!vr) return { bindings: [], followDirection: false, initialDirection: false }
+	const target = opts?.target ?? 'other'
 	const list: BrushSensorBinding[] = []
 	const ctl = Math.round(getNum(vr, 'bVTy', 0))
 	const jitter = Math.max(0, Math.min(1, getNum(vr, 'jitter', 0) / 100))
+	const vrMin = getNum(vr, 'Mnm ', 0)
 	const minVal = Math.max(
 		0,
-		Math.min(1, getNum(vr, 'Mnm ', getNum(vr, 'minimumDiameter', 0)) / 100)
+		Math.min(
+			1,
+			(opts?.minOverridePct !== undefined && opts.minOverridePct > 0
+				? Math.max(vrMin, opts.minOverridePct)
+				: vrMin) / 100
+		)
 	)
 	const fadeSteps = Math.max(10, Math.min(2000, getNum(vr, 'fStp', 25) * 8))
 
-	const sensor = psControlToSensor(ctl)
-	if (sensor) {
+	const isInitialDir = target === 'angle' && ctl === 5
+	const isFollowDir = target === 'angle' && ctl === 6
+
+	if (!isInitialDir && !isFollowDir) {
+		const sensor = psControlToSensor(ctl, target)
+		if (sensor) {
+			const isTiltScale = target === 'size' && ctl === 3
+			list.push({
+				sensor,
+				amount: 1,
+				curve: [
+					{ x: 0, y: isTiltScale ? 0 : minVal },
+					{ x: 1, y: 1 }
+				],
+				...(sensor === 'fade' ? { fadeLength: fadeSteps } : {}),
+				...(isTiltScale ? { mode: 'tilt-scale' as const, tiltScale: opts?.tiltScale ?? 2 } : {})
+			})
+		}
+	}
+
+	if (jitter > 0.005) {
+		// Random jitter honors minimum floor (minVal) on scale targets like Size/Roundness!
 		list.push({
-			sensor,
-			amount: 1,
-			curve: [
-				{ x: 0, y: minVal },
-				{ x: 1, y: 1 }
-			],
-			...(sensor === 'fade' ? { fadeLength: fadeSteps } : {})
+			sensor: 'random-dab',
+			amount: jitter,
+			curve:
+				target === 'angle'
+					? [...DEFAULT_LINEAR_CURVE]
+					: [
+							{ x: 0, y: minVal },
+							{ x: 1, y: 1 }
+						]
 		})
 	}
-	if (jitter > 0.01) {
-		list.push({ sensor: 'random-dab', amount: jitter, curve: [...DEFAULT_LINEAR_CURVE] })
-	}
-	return { bindings: list, followDirection: ctl === 5 || ctl === 6 }
+	return { bindings: list, followDirection: isFollowDir, initialDirection: isInitialDir }
 }
 
 /**
@@ -679,12 +753,15 @@ function buildPresetFromDescriptor(
 	packFolderLabel: string
 ): BrushPreset {
 	const brsh = getObj(fields, 'Brsh') ?? fields
+	const toolOpts = getObj(fields, 'toolOptions')
 	const rawName = getStr(fields, 'Nm  ') ?? getStr(brsh, 'Nm  ') ?? fallbackName
 	const diameter = Math.max(1, Math.min(4000, getNum(brsh, 'Dmtr', 32)))
 	const hardness = Math.max(0, Math.min(1, getNum(brsh, 'Hrdn', 80) / 100))
 	const roundness = Math.max(0.05, Math.min(1, getNum(brsh, 'Rndn', 100) / 100))
-	const angle = Math.max(-180, Math.min(180, getNum(brsh, 'Angl', 0)))
-	const spacing = Math.max(0.02, Math.min(2.0, getNum(brsh, 'Spcn', 18) / 100))
+	// Photoshop Angl is counter-clockwise (+45 = up-right); negate for top-left +Y-down canvas!
+	const rawAngle = Math.max(-180, Math.min(180, getNum(brsh, 'Angl', 0)))
+	const angle = rawAngle === 0 ? 0 : -rawAngle
+	const spacing = Math.max(0.01, Math.min(10.0, getNum(brsh, 'Spcn', 18) / 100))
 	const flipX = getBool(brsh, 'flipX', false)
 	const flipY = getBool(brsh, 'flipY', false)
 	const sampledDataUuid = getStr(brsh, 'sampledData')
@@ -692,38 +769,76 @@ function buildPresetFromDescriptor(
 
 	const dynamics: BrushPreset['dynamics'] = {}
 	let followStroke = false
+	let initialDirection = false
+	let flipXJitter = false
+	let flipYJitter = false
+	const tiltScale = Math.max(1, Math.min(4, getNum(fields, 'tiltScale', 200) / 100))
 
-	// Shape Dynamics (Size, Angle/Direction, Roundness)
+	// Shape Dynamics (Size, Angle/Direction/InitialDir + Jitter, Roundness, Flip X/Y Jitter)
 	if (getBool(fields, 'useTipDynamics', false)) {
-		const sz = buildDynamicsFromVr(getObj(fields, 'szVr'))
+		const minDiameterPct = getNum(fields, 'minimumDiameter', 0)
+		const minRoundnessPct = getNum(fields, 'minimumRoundness', 0)
+		flipXJitter = getBool(fields, 'flipX', false)
+		flipYJitter = getBool(fields, 'flipY', false)
+
+		const sz = buildDynamicsFromVr(getObj(fields, 'szVr'), {
+			target: 'size',
+			minOverridePct: minDiameterPct,
+			tiltScale
+		})
 		if (sz.bindings.length > 0) dynamics.size = sz.bindings
 
-		const ang = buildDynamicsFromVr(getObj(fields, 'angleDynamics'))
-		if (ang.followDirection) {
-			followStroke = true
-		} else if (ang.bindings.length > 0) {
-			dynamics.angle = ang.bindings
-		}
+		const ang = buildDynamicsFromVr(getObj(fields, 'angleDynamics'), { target: 'angle' })
+		if (ang.followDirection) followStroke = true
+		if (ang.initialDirection) initialDirection = true
+		// Preserve Angle Jitter / Tilt Azimuth even when Direction or Initial Direction is active!
+		if (ang.bindings.length > 0) dynamics.angle = ang.bindings
 
-		const rnd = buildDynamicsFromVr(getObj(fields, 'roundnessDynamics'))
+		const rnd = buildDynamicsFromVr(getObj(fields, 'roundnessDynamics'), {
+			target: 'other',
+			minOverridePct: minRoundnessPct
+		})
 		if (rnd.bindings.length > 0) dynamics.roundness = rnd.bindings
 	}
 
-	// Scattering (Both Axes + Count)
+	// Scattering (PS v6.2/v10 stores Scatter % in scatterDynamics.jitter, fallback Sctr!)
 	let scatterX = 0
 	let scatterY = 0
+	let scatterBothAxes = true
 	let count = 1
 	if (getBool(fields, 'useScatter', false)) {
-		const sc = Math.max(0, getNum(fields, 'Sctr', 0) / 100)
-		const bothAxes = getBool(fields, 'bothAxes', true)
-		scatterX = sc * 0.5
-		scatterY = bothAxes ? sc * 0.5 : sc * 0.12
+		const scDynObj = getObj(fields, 'scatterDynamics')
+		const rawScatterPct = scDynObj
+			? getNum(scDynObj, 'jitter', getNum(fields, 'Sctr', 0))
+			: getNum(fields, 'Sctr', 0)
+		const sc = Math.max(0, Math.min(10, rawScatterPct / 100))
+		scatterBothAxes = getBool(fields, 'bothAxes', false)
+		scatterX = sc
+		scatterY = scatterBothAxes ? sc : 0
 		count = Math.max(1, Math.min(12, Math.round(getNum(fields, 'Cnt ', 1))))
+		if (scDynObj) {
+			const scCtl = psControlToSensor(Math.round(getNum(scDynObj, 'bVTy', 0)))
+			if (scCtl) {
+				dynamics.scatter = [
+					{
+						sensor: scCtl,
+						amount: 1,
+						curve: [...DEFAULT_LINEAR_CURVE]
+					}
+				]
+			}
+		}
 	}
 
-	// Transfer / Opacity & Flow Dynamics + Base Values
-	const opacity = Math.max(0.01, Math.min(1, getNum(fields, 'Opct', 100) / 100))
-	const flow = Math.max(0.01, Math.min(1, getNum(fields, 'Flw ', 100) / 100))
+	// Transfer / Opacity & Flow Dynamics + Base Values (check toolOptions first in CC .abr!)
+	const rawOpct = toolOpts
+		? getNum(toolOpts, 'Opct', getNum(fields, 'Opct', 100))
+		: getNum(fields, 'Opct', 100)
+	const rawFlow = toolOpts
+		? getNum(toolOpts, 'flow', getNum(toolOpts, 'Flw ', getNum(fields, 'Flw ', 100)))
+		: getNum(fields, 'Flw ', 100)
+	const opacity = Math.max(0.01, Math.min(1, rawOpct / 100))
+	const flow = Math.max(0.01, Math.min(1, rawFlow / 100))
 	if (getBool(fields, 'usePaintDynamics', false)) {
 		const opDyn = buildDynamicsFromVr(getObj(fields, 'opVr'))
 		if (opDyn.bindings.length > 0) dynamics.opacity = opDyn.bindings
@@ -731,26 +846,55 @@ function buildPresetFromDescriptor(
 		if (flDyn.bindings.length > 0) dynamics.flow = flDyn.bindings
 	}
 
-	// Texture / Grain (links to parsed `8BIM patt` UUID!)
+	// Texture / Grain (links to parsed 8BIM patt UUID, honors textureScale, TxtC, InvT & depthDynamics!)
 	const useTex = getBool(fields, 'useTexture', false)
 	const txtr = getObj(fields, 'Txtr')
 	const grainUuid = txtr ? getStr(txtr, 'Idnt') : undefined
 	const grainAsset = grainUuid ? grainMap.get(grainUuid) : undefined
+	const texScalePct = getNum(fields, 'textureScale', getNum(fields, 'Scl ', 100))
+	const texEachTip = getBool(fields, 'TxtC', getBool(fields, 'textureEachTip', false))
+	const minDepthPct = getNum(fields, 'minimumDepth', 0)
+	if (useTex) {
+		const depthDyn = buildDynamicsFromVr(getObj(fields, 'textureDepthDynamics'), {
+			minOverridePct: minDepthPct
+		})
+		if (depthDyn.bindings.length > 0) dynamics['grain-depth'] = depthDyn.bindings
+	}
 
-	// Dual Brush
-	const useDual = getBool(fields, 'useDualBrush', false)
+	// Dual Brush (PS CC stores useDualBrush inside fields.dualBrush & tip inside dualBrush.Brsh!)
 	const dualObj = getObj(fields, 'dualBrush')
-	const dualTipUuid = dualObj ? getStr(dualObj, 'sampledData') : undefined
+	const useDual = Boolean(
+		getBool(fields, 'useDualBrush', false) ||
+		(dualObj ? getBool(dualObj, 'useDualBrush', false) : false)
+	)
+	const dualBrsh = dualObj ? (getObj(dualObj, 'Brsh') ?? dualObj) : null
+	const dualTipUuid = dualBrsh ? getStr(dualBrsh, 'sampledData') : undefined
 	const dualTipAsset = dualTipUuid ? tipMap.get(dualTipUuid) : undefined
+	const dualDmtr = dualBrsh ? getNum(dualBrsh, 'Dmtr', diameter) : diameter
+	const dualSpcnPct = dualBrsh ? getNum(dualBrsh, 'Spcn', 25) : 25
+	const dualRndnPct = dualBrsh ? getNum(dualBrsh, 'Rndn', 100) : 100
+	const dualHrdnPct = dualBrsh ? getNum(dualBrsh, 'Hrdn', 80) : 80
+	const dualRawAngl = dualBrsh ? getNum(dualBrsh, 'Angl', 0) : 0
+	const dualScDyn = dualObj ? getObj(dualObj, 'scatterDynamics') : null
+	const dualSctrPct = dualObj
+		? dualScDyn
+			? getNum(dualScDyn, 'jitter', getNum(dualObj, 'Sctr', 0))
+			: getNum(dualObj, 'Sctr', 0)
+		: 0
 
 	// Color Dynamics
 	const useColor = getBool(fields, 'useColorDynamics', false)
 	const clVr = getObj(fields, 'clVr')
 	const fgBgRaw = clVr ? getNum(clVr, 'jitter', 0) : getNum(fields, 'foregroundBackgroundColor', 0)
-	const wetEdges = getBool(fields, 'Wtdg', false) ? 0.35 : 0
+	const wetEdges = getBool(fields, 'Wtdg', false) ? 0.55 : 0
 	const buildup = getBool(fields, 'Rpt ', false)
-	const useSmoothing = getBool(fields, 'useSmoothing', true)
-	const smoothPct = useSmoothing ? getNum(fields, 'smoothingValue', 20) / 100 : 0
+	const noise = getBool(fields, 'Nose', false)
+	const hasSmooth = toolOpts
+		? getBool(toolOpts, 'smoothing', false)
+		: getBool(fields, 'useSmoothing', false)
+	const smoothPct = hasSmooth
+		? (toolOpts ? getNum(toolOpts, 'smoothingValue', 0) : getNum(fields, 'smoothingValue', 0)) / 100
+		: 0
 
 	return {
 		version: 1,
@@ -776,38 +920,50 @@ function buildPresetFromDescriptor(
 			spacing,
 			scatterX,
 			scatterY,
+			scatterBothAxes,
 			count,
 			flipX,
 			flipY,
+			flipXJitter,
+			flipYJitter,
 			followStroke,
-			ribbon: false
+			initialDirection,
+			ribbon: false,
+			noise,
+			tiltScale
 		},
 		dual: {
 			...DEFAULT_BRUSH_DUAL,
 			enabled: useDual,
-			tipKind: dualTipAsset ? 'bitmap' : 'charcoal',
+			tipKind: dualTipAsset ? 'bitmap' : 'round',
 			tipId: dualTipAsset?.id,
 			blendMode: psBlendToDualBlend(dualObj ? getEnum(dualObj, 'BlnM') : undefined),
-			sizeRatio: dualObj
-				? Math.max(0.15, Math.min(3, getNum(dualObj, 'Dmtr', diameter) / diameter))
-				: 0.85,
-			spacing: dualObj ? Math.max(0.05, Math.min(2, getNum(dualObj, 'Spcn', 25) / 100)) : 0.25,
-			scatter: dualObj ? Math.max(0, Math.min(2, getNum(dualObj, 'Sctr', 25) / 100)) : 0.25,
+			sizeRatio: Math.max(0.1, Math.min(4, dualDmtr / Math.max(1, diameter))),
+			spacing: Math.max(0.01, Math.min(10, dualSpcnPct / 100)),
+			scatter: Math.max(0, Math.min(10, dualSctrPct / 100)),
 			count: dualObj ? Math.max(1, Math.min(12, Math.round(getNum(dualObj, 'Cnt ', 1)))) : 1,
-			flipX: dualObj ? getBool(dualObj, 'flipX', false) : false,
-			flipY: dualObj ? getBool(dualObj, 'flipY', false) : false
+			roundness: Math.max(0.05, Math.min(1, dualRndnPct / 100)),
+			angle: dualRawAngl === 0 ? 0 : -dualRawAngl,
+			hardness: Math.max(0, Math.min(1, dualHrdnPct / 100)),
+			flipX: dualBrsh ? getBool(dualBrsh, 'flipX', false) : false,
+			flipY: dualBrsh ? getBool(dualBrsh, 'flipY', false) : false,
+			flip: dualObj ? getBool(dualObj, 'Flip', false) : false,
+			bothAxes: dualObj ? getBool(dualObj, 'bothAxes', false) : false
 		},
 		grain: {
 			...DEFAULT_BRUSH_GRAIN,
 			enabled: useTex,
 			grainId: grainAsset?.id ?? 'paper-cold',
-			mode: getBool(fields, 'textureEachTip', false) ? 'moving' : 'texturized',
-			scale: Math.max(0.25, Math.min(4, getNum(fields, 'Scl ', 100) / 100)),
+			// Photoshop Texture stays canvas-locked ('texturized'); TxtC enables per-tip depth dynamics
+			mode: texEachTip ? 'texturized' : 'texturized',
+			scale: Math.max(0.1, Math.min(10, texScalePct / 100)),
 			depth: Math.max(0, Math.min(1, getNum(fields, 'textureDepth', 50) / 100)),
+			minimumDepth: Math.max(0, Math.min(1, minDepthPct / 100)),
 			contrast: Math.max(-1, Math.min(1, getNum(fields, 'textureContrast', 0) / 100)),
 			brightness: Math.max(-1, Math.min(1, getNum(fields, 'textureBrightness', 0) / 100)),
 			blendMode: psBlendToGrainBlend(getEnum(fields, 'textureBlendMode')),
-			invertForTransparency: getBool(fields, 'InvT', false)
+			invertTexture: getBool(fields, 'InvT', false),
+			invertForTransparency: false
 		},
 		colorDynamics: {
 			...DEFAULT_BRUSH_COLOR_DYNAMICS,
@@ -823,7 +979,7 @@ function buildPresetFromDescriptor(
 		impasto: { ...DEFAULT_BRUSH_IMPASTO },
 		stabilization: {
 			...DEFAULT_BRUSH_STABILIZATION,
-			mode: smoothPct > 0.04 ? 'weighted' : 'off',
+			mode: smoothPct > 0.02 ? 'weighted' : 'off',
 			strength: Math.max(0, Math.min(0.95, smoothPct))
 		},
 		dynamics

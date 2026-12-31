@@ -5,7 +5,7 @@
 import { CheckCircle2, Cpu, KeyRound, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { checkOpenRouterKey } from '../../lib/aiClient'
-import { useT } from '../../lib/i18n'
+import { LOCALE_LIST, useT, type LocaleId, useTr } from '../../lib/i18n'
 import { getRuntimePlatform, type KeyStorageMode } from '../../lib/platform'
 import { formatUsd } from '../../lib/pricing'
 import {
@@ -21,6 +21,7 @@ import { useStudioStore } from '../../store/studioStore'
 import { useNativeDialog } from './useNativeDialog'
 
 export function SettingsDialog() {
+	const tr = useTr()
 	const t = useT()
 	const open = useStudioStore((s) => s.settingsOpen)
 	const settings = useStudioStore((s) => s.settings)
@@ -123,8 +124,8 @@ export function SettingsDialog() {
 							onChange={(e) => updateSettings({ provider: e.target.value as ProviderId })}
 							className="bg-panel border-border-strong w-full rounded border px-2 py-1.5"
 						>
-							<option value="openrouter">OpenRouter (CORS Browser-Ready)</option>
-							<option value="gemini-direct">Gemini Direct (v1beta/interactions)</option>
+							<option value="openrouter">{tr('OpenRouter (CORS Browser-Ready)')}</option>
+							<option value="gemini-direct">{tr('Gemini Direct (v1beta/interactions)')}</option>
 						</select>
 					</label>
 
@@ -138,10 +139,10 @@ export function SettingsDialog() {
 							className="bg-panel border-border-strong w-full rounded border px-2 py-1.5"
 						>
 							<option value="google/gemini-nano-banana-3">
-								Nano Banana 3 (gemini-nano-banana-3)
+								{tr('Nano Banana 3 (gemini-nano-banana-3)')}
 							</option>
 							<option value="google/gemini-nano-banana-2.1">
-								Nano Banana 2.1 (gemini-nano-banana-2.1)
+								{tr('Nano Banana 2.1 (gemini-nano-banana-2.1)')}
 							</option>
 						</select>
 					</label>
@@ -172,7 +173,7 @@ export function SettingsDialog() {
 						autoFocus
 						value={orKey}
 						onChange={(e) => setOrKey(e.target.value)}
-						placeholder="sk-or-v1-..."
+						placeholder={tr('sk-or-v1-...')}
 						className="bg-surface border-border-strong w-full rounded border px-2 py-1.5 font-mono text-xs"
 					/>
 					{budget && (
@@ -193,7 +194,7 @@ export function SettingsDialog() {
 				{/* Gemini Direct Key */}
 				<div
 					className="bg-panel border-border-subtle space-y-2 rounded border p-3"
-					title="Unlocks native svg_layering, custom pixel W×H, and server-side hard masks"
+					title={tr('Unlocks native svg_layering, custom pixel W×H, and server-side hard masks')}
 				>
 					<label htmlFor="gem-key-input" className="block font-medium">
 						{t('geminiKeyLabel')}
@@ -206,7 +207,7 @@ export function SettingsDialog() {
 						spellCheck={false}
 						value={gemKey}
 						onChange={(e) => setGemKey(e.target.value)}
-						placeholder="AIza..."
+						placeholder={tr('AIza...')}
 						className="bg-surface border-border-strong w-full rounded border px-2 py-1.5 font-mono text-xs"
 					/>
 				</div>
@@ -259,9 +260,9 @@ export function SettingsDialog() {
 							}
 							className="bg-panel border-border-strong w-full rounded border px-2 py-1.5"
 						>
-							<option value="0.5K">0.5K (Fast Draft)</option>
-							<option value="1K">1K (Standard)</option>
-							<option value="2K">2K (High)</option>
+							<option value="0.5K">{tr('0.5K (Fast Draft)')}</option>
+							<option value="1K">{tr('1K (Standard)')}</option>
+							<option value="2K">{tr('2K (High)')}</option>
 						</select>
 					</label>
 					<label htmlFor="settings-default-effort" className="space-y-1">
@@ -274,14 +275,16 @@ export function SettingsDialog() {
 							className="bg-panel border-border-strong w-full rounded border px-2 py-1.5"
 						>
 							<option value="none">none</option>
-							<option value="minimal">minimal</option>
+							<option value="minimal">{tr('minimal')}</option>
 							<option value="high">high</option>
 						</select>
 					</label>
 					<label
 						htmlFor="settings-spend-threshold"
 						className="space-y-1"
-						title="Ask for confirmation before running paid AI calls at or above this estimate"
+						title={tr(
+							'Ask for confirmation before running paid AI calls at or above this estimate'
+						)}
 					>
 						<span className="text-ink-muted block font-medium">{t('spendConfirmLabel')}</span>
 						<select
@@ -325,17 +328,22 @@ export function SettingsDialog() {
 							id="settings-locale"
 							name="locale"
 							value={settings.locale}
-							onChange={(e) => updateSettings({ locale: e.target.value as 'en' | 'fr' })}
+							onChange={(e) => updateSettings({ locale: e.target.value as LocaleId })}
 							className="bg-panel border-border-strong w-full rounded border px-2 py-1.5"
 						>
-							<option value="en">English</option>
-							<option value="fr">Français</option>
+							{LOCALE_LIST.map((loc) => (
+								<option key={loc.id} value={loc.id}>
+									{loc.id === 'en' ? loc.nativeName : `${loc.nativeName} — ${loc.englishName}`}
+								</option>
+							))}
 						</select>
 					</label>
 					<label
 						htmlFor="settings-keymap-mode"
 						className="space-y-1"
-						title="Adaptive switches paired shortcuts (M/W/O/K) by selected layer; Photoshop or Illustrator locks one keymap"
+						title={tr(
+							'Adaptive switches paired shortcuts (M/W/O/K) by selected layer; Photoshop or Illustrator locks one keymap'
+						)}
 					>
 						<span className="text-ink-muted block font-medium">{t('keymapLabel')}</span>
 						<select
@@ -398,7 +406,9 @@ export function SettingsDialog() {
 											{spec.label}{' '}
 											<span className="text-ink-faint font-mono text-[10px]">({spec.license})</span>
 										</div>
-										<div className="text-ink-faint truncate text-[10px]">{spec.description}</div>
+										<div className="text-ink-faint truncate text-[10px]">
+											{tr(spec.description)}
+										</div>
 									</div>
 									<span
 										className={`font-mono-num shrink-0 rounded px-1.5 py-0.5 text-[10px] ${

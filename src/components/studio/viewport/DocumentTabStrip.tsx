@@ -26,7 +26,7 @@ import {
 	type CloseTabMode
 } from '../../../lib/documentTabs'
 import { saveBytesToDocHandle } from '../../../lib/fileHandles'
-import { useT } from '../../../lib/i18n'
+import { useT, useTr } from '../../../lib/i18n'
 import type { ViewChannel } from '../../../lib/types'
 import { getDocViewCount, getDocViewOrdinal, type DocViewTab } from '../../../lib/viewportLayout'
 import { useStudioStore } from '../../../store/studioStore'
@@ -62,6 +62,7 @@ export function DocumentTabStrip({
 	showNewButton = true,
 	onActivateView
 }: DocumentTabStripProps) {
+	const tr = useTr()
 	const t = useT()
 	const documents = useStudioStore((s) => s.documents)
 	const viewportLayout = useStudioStore((s) => s.viewportLayout)
@@ -289,8 +290,8 @@ export function DocumentTabStrip({
 					{scrollState.canLeft && (
 						<button
 							type="button"
-							aria-label="Scroll open files left"
-							title="Scroll left"
+							aria-label={tr('Scroll open files left')}
+							title={tr('Scroll left')}
 							onClick={() => nudgeScroll(-180)}
 							className={`${fadeFromCls} text-ink-muted hover:text-ink absolute top-0 bottom-0 left-0 z-10 flex w-6 items-center justify-start bg-gradient-to-r to-transparent pl-0.5`}
 						>
@@ -307,7 +308,7 @@ export function DocumentTabStrip({
 								el.scrollLeft += e.deltaY
 							}
 						}}
-						className="ds-rail-scroller flex h-full min-w-0 flex-1 items-end gap-1 overflow-x-auto overflow-y-hidden"
+						className="ds-rail-scroller ds-tab-scroll-fade flex h-full min-w-0 flex-1 items-end gap-1 overflow-x-auto overflow-y-hidden"
 					>
 						{tabs.map((tab) => {
 							const doc = documents.find((d) => d.id === tab.docId)
@@ -400,8 +401,8 @@ export function DocumentTabStrip({
 											{isDirty && (
 												<span
 													className="bg-accent inline-block h-1.5 w-1.5 shrink-0 rounded-full"
-													title="Unsaved changes"
-													aria-label="Unsaved changes"
+													title={tr('Unsaved changes')}
+													aria-label={tr('Unsaved changes')}
 												/>
 											)}
 											<span className="truncate">{doc.name}</span>
@@ -445,8 +446,8 @@ export function DocumentTabStrip({
 					{scrollState.canRight && (
 						<button
 							type="button"
-							aria-label="Scroll open files right"
-							title="Scroll right"
+							aria-label={tr('Scroll open files right')}
+							title={tr('Scroll right')}
 							onClick={() => nudgeScroll(180)}
 							className={`${fadeFromCls} text-ink-muted hover:text-ink absolute top-0 right-0 bottom-0 z-10 flex w-6 items-center justify-end bg-gradient-to-l to-transparent pr-0.5`}
 						>
@@ -496,8 +497,8 @@ export function DocumentTabStrip({
 					<select
 						id={`pane-channel-${paneId}`}
 						name="paneViewChannel"
-						aria-label="Pane view channel"
-						title="Per-pane view channel override"
+						aria-label={tr('Pane view channel')}
+						title={tr('Per-pane view channel override')}
 						value={activeTab.channelOverride ?? 'global'}
 						onChange={(e) => {
 							const val = e.target.value
@@ -516,8 +517,8 @@ export function DocumentTabStrip({
 					</select>
 					<button
 						type="button"
-						title="Open live mirror view of this document"
-						aria-label="Open live mirror view"
+						title={tr('Open live mirror view of this document')}
+						aria-label={tr('Open live mirror view')}
 						onClick={() => openDuplicateDocView(activeTab.docId, 'split-right')}
 						className="hover:bg-hover text-ink-muted hover:text-ink rounded p-0.5"
 					>
@@ -525,8 +526,8 @@ export function DocumentTabStrip({
 					</button>
 					<button
 						type="button"
-						title="Pop out view to separate OS window"
-						aria-label="Pop out view to OS window"
+						title={tr('Pop out view to separate OS window')}
+						aria-label={tr('Pop out view to OS window')}
 						onClick={(e) => {
 							const paneEl = e.currentTarget.closest<HTMLElement>('[data-doc-pane]')
 							const rect = paneEl?.getBoundingClientRect()
@@ -556,7 +557,7 @@ export function DocumentTabStrip({
 						<div
 							ref={tabMenuRef}
 							role="menu"
-							aria-label="Document tab actions"
+							aria-label={tr('Document tab actions')}
 							style={{ left: tabMenu.x, top: tabMenu.y }}
 							className="floating-panel fixed z-[80] w-56 p-1 text-xs shadow-xl"
 						>
@@ -570,7 +571,9 @@ export function DocumentTabStrip({
 								className="hover:bg-hover flex w-full items-center gap-2 rounded px-2 py-1.5 text-left"
 							>
 								<CopyPlus className="text-accent h-3.5 w-3.5" aria-hidden="true" />
-								<span>New Window for {targetDoc.name}</span>
+								<span>
+									{tr('New Window for')} {targetDoc.name}
+								</span>
 							</button>
 							<button
 								type="button"
@@ -582,7 +585,7 @@ export function DocumentTabStrip({
 								className="hover:bg-hover flex w-full items-center gap-2 rounded px-2 py-1.5 text-left"
 							>
 								<Columns2 className="text-ink-muted h-3.5 w-3.5" aria-hidden="true" />
-								<span>Move to Split Right</span>
+								<span>{tr('Move to Split Right')}</span>
 							</button>
 							<button
 								type="button"
@@ -593,7 +596,7 @@ export function DocumentTabStrip({
 								}}
 								className="hover:bg-hover flex w-full items-center justify-between rounded px-2 py-1.5 text-left"
 							>
-								<span>Float in Window</span>
+								<span>{tr('Float in Window')}</span>
 							</button>
 							<button
 								type="button"
@@ -605,7 +608,7 @@ export function DocumentTabStrip({
 								className="hover:bg-hover flex w-full items-center gap-2 rounded px-2 py-1.5 text-left"
 							>
 								<AppWindow className="text-accent h-3.5 w-3.5" aria-hidden="true" />
-								<span>Pop Out to OS Window</span>
+								<span>{tr('Pop Out to OS Window')}</span>
 							</button>
 							<div className="border-border-subtle my-1 border-t" role="separator" />
 							<button
@@ -690,12 +693,12 @@ export function DocumentTabStrip({
 					<div
 						ref={overflowMenuRef}
 						role="menu"
-						aria-label="All open files"
+						aria-label={tr('All open files')}
 						style={{ top: overflowMenuPos.top, left: overflowMenuPos.left }}
 						className="floating-panel fixed z-[85] max-h-72 w-60 overflow-y-auto p-1 text-xs"
 					>
 						<div className="border-border-subtle text-ink-faint mb-1 flex items-center justify-between border-b px-2 py-1 text-[10px] font-semibold tracking-wide uppercase">
-							<span>Open Files</span>
+							<span>{tr('Open Files')}</span>
 							<span className="font-mono-num">{tabs.length}</span>
 						</div>
 						{tabs.map((tab) => {
@@ -727,7 +730,7 @@ export function DocumentTabStrip({
 											) : isDirty ? (
 												<span
 													className="bg-accent inline-block h-1.5 w-1.5 rounded-full"
-													title="Unsaved changes"
+													title={tr('Unsaved changes')}
 												/>
 											) : null}
 										</span>
@@ -735,7 +738,7 @@ export function DocumentTabStrip({
 										{isActiveTab && isDirty && (
 											<span
 												className="bg-accent inline-block h-1.5 w-1.5 shrink-0 rounded-full"
-												title="Unsaved changes"
+												title={tr('Unsaved changes')}
 											/>
 										)}
 										{ordinal > 0 && (

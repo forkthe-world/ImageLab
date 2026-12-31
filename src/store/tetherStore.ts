@@ -429,12 +429,37 @@ export const useTetherStore = create<TetherStoreState>((set, get) => {
 				const res = await captureTetherShot(nativeFolder, get().autoAfOnCapture)
 				if (res.virtualDataUrl && res.virtualName) {
 					const studio = useStudioStore.getState()
-					studio.addRasterLayer({
+					const cam = get().cameraState
+					const avRaw = cam.settings.av?.value?.replace(/^f\/?/i, '')
+					const avNum = avRaw ? Number.parseFloat(avRaw) : Number.NaN
+					const isoNum = cam.settings.iso?.value
+						? Number.parseInt(cam.settings.iso.value, 10)
+						: Number.NaN
+					const shotId = useShootStore.getState().ingestVirtualTetherShot({
 						name: res.virtualName,
-						srcDataUrl: res.virtualDataUrl,
-						width: 1200,
-						height: 800
+						dataUrl: res.virtualDataUrl,
+						exif: {
+							make: cam.device?.manufacturer,
+							model: cam.device?.name,
+							lens: cam.lens ?? undefined,
+							shutterSpeed: cam.settings.tv?.value,
+							aperture: Number.isFinite(avNum) ? avNum : undefined,
+							iso: Number.isFinite(isoNum) ? isoNum : undefined
+						}
 					})
+					if (studio.workspaceMode !== 'shoot') {
+						studio.addRasterLayer({
+							name: res.virtualName,
+							srcDataUrl: res.virtualDataUrl,
+							width: 1200,
+							height: 800
+						})
+					} else if (
+						studio.shootStageMode !== 'liveview' &&
+						useShootStore.getState().autoSelectNewest
+					) {
+						void useShootStore.getState().openShootItem(shotId)
+					}
 					studio.showToast(res.message, 'success')
 				} else if (res.savedFiles.length > 0 && nativeFolder) {
 					await latestShoot.refreshFolder(true)

@@ -47,7 +47,9 @@ export function DepthSliceGizmo({
 		<div className="bg-surface border-border-subtle space-y-1 rounded border p-1.5">
 			<div className="flex items-center justify-between text-[10px]">
 				<span className="text-ink-muted font-semibold uppercase">{t('depthSliceTitle')}</span>
-				<span className="font-mono-num text-ink-faint">0.00 Back → {MAX_Z.toFixed(1)} Front</span>
+				<span className="font-mono-num text-ink-faint">
+					0.00 {t('depthSliceBack')} → {MAX_Z.toFixed(1)} {t('depthSliceFront')}
+				</span>
 			</div>
 
 			<div

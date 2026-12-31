@@ -804,65 +804,108 @@ export function applyPixelOutline(
 	return out
 }
 
-/** Adds an elliptical ground contact shadow under the bottom footprint of a sprite. */
+/**
+ * Adds a physically grounded per-column contact shadow hugging the bottom foundation contour
+ * of a sprite (never floating detached beneath protruding steps or hovering under roof eaves).
+ */
 export function addProceduralGroundShadow(
 	src: RgbaBuffer,
-	shadowHex = '#181d17',
+	shadowHex = '#221a18',
 	opacity = 0.34
 ): RgbaBuffer {
 	if (opacity <= 0.01) return cloneRgbaBuffer(src)
 	const { width: w, height: h } = src
 	const out = cloneRgbaBuffer(src)
-	const xs: number[] = []
-	const ys: number[] = []
+
+	const colBottom = new Int32Array(w).fill(-1)
+	let yMin = h
+	let yMax = -1
+	let opaqueCount = 0
+
 	for (let y = 0; y < h; y++) {
 		for (let x = 0; x < w; x++) {
 			if (src.data[(y * w + x) * 4 + 3]! >= 128) {
-				xs.push(x)
-				ys.push(y)
+				opaqueCount++
+				if (y < yMin) yMin = y
+				if (y > yMax) yMax = y
+				if (y > colBottom[x]!) colBottom[x] = y
 			}
 		}
 	}
-	if (xs.length < 4) return out
+	if (opaqueCount < 4 || yMax < yMin) return out
 
-	let yMin = Infinity
-	let yMax = -Infinity
-	for (const y of ys) {
-		if (y < yMin) yMin = y
-		if (y > yMax) yMax = y
-	}
 	const spriteH = Math.max(1, yMax - yMin + 1)
-	const bandTop = Math.max(yMin, yMax - Math.max(2, Math.floor(spriteH / 6)))
-	let x0 = Infinity
-	let x1 = -Infinity
-	for (let i = 0; i < xs.length; i++) {
-		if (ys[i]! >= bandTop) {
-			if (xs[i]! < x0) x0 = xs[i]!
-			if (xs[i]! > x1) x1 = xs[i]!
+	// Only columns touching the grounded base band cast a contact shadow (excludes hanging eaves)
+	const bandTop = Math.max(yMin, yMax - Math.max(3, Math.floor(spriteH * 0.14)))
+	const grounded = new Int32Array(w).fill(-1)
+	let footX0 = w
+	let footX1 = -1
+	for (let x = 0; x < w; x++) {
+		if (colBottom[x]! >= bandTop) {
+			grounded[x] = colBottom[x]!
+			if (x < footX0) footX0 = x
+			if (x > footX1) footX1 = x
 		}
 	}
-	if (!Number.isFinite(x0) || !Number.isFinite(x1)) return out
+	if (footX1 < footX0) return out
 
-	const cx = (x0 + x1) * 0.5
-	const rx = Math.max(3, Math.min((w - 2) * 0.47, (x1 - x0) * 0.49))
-	const ry = Math.max(1.8, Math.min(4.2, rx * 0.13 + 1))
-	const cy = Math.min(h - 1.6, yMax - 0.3)
-	const [sr, sg, sb] = hexToRgb(normalizeHex(shadowHex) || '#181d17')
+	// Bridge tiny 1..3px gaps inside the grounded base span (e.g., narrow gaps between steps/legs)
+	const smoothBase = new Float32Array(w).fill(-1)
+	for (let x = footX0; x <= footX1; x++) {
+		if (grounded[x]! >= 0) {
+			smoothBase[x] = grounded[x]!
+		} else {
+			let lx = x - 1
+			while (lx >= footX0 && grounded[lx]! < 0) lx--
+			let rx = x + 1
+			while (rx <= footX1 && grounded[rx]! < 0) rx++
+			if (lx >= footX0 && rx <= footX1 && rx - lx <= 6) {
+				const t = (x - lx) / (rx - lx)
+				smoothBase[x] = grounded[lx]! * (1 - t) + grounded[rx]! * t
+			}
+		}
+	}
+
+	const footW = Math.max(1, footX1 - footX0 + 1)
+	const maxDepth = Math.max(1.8, Math.min(3.5, spriteH * 0.03 + 1.4))
+	const padX = footW >= 12 ? 2 : 1
+	const [sr, sg, sb] = hexToRgb(normalizeHex(shadowHex) || '#221a18')
 	const sa = Math.max(0, Math.min(255, Math.round(opacity * 255)))
 
-	for (let y = 0; y < h; y++) {
-		if (y < yMax - ry * 0.9) continue
-		for (let x = 0; x < w; x++) {
+	for (let x = Math.max(0, footX0 - padX); x <= Math.min(w - 1, footX1 + padX); x++) {
+		let baseY = smoothBase[x]!
+		let edgeDist = 0
+		if (baseY < 0) {
+			// Taper gently 1..2px beyond the grounded left/right corners
+			if (x < footX0) {
+				edgeDist = footX0 - x
+				baseY = smoothBase[footX0]!
+			} else if (x > footX1) {
+				edgeDist = x - footX1
+				baseY = smoothBase[footX1]!
+			} else {
+				continue
+			}
+		}
+		if (baseY < 0) continue
+
+		// Soft corner rounding at extreme left/right of footprint
+		const u = (x - footX0) / Math.max(1, footW)
+		const cornerTaper =
+			edgeDist > 0
+				? Math.max(0.35, 1 - edgeDist / (padX + 1))
+				: Math.min(1, Math.min(u, 1 - u) * 6 + 0.55)
+		const depth = Math.max(1, Math.round(maxDepth * cornerTaper))
+		const yStart = Math.max(0, Math.floor(baseY) - (edgeDist > 0 ? 0 : 1))
+		const yEnd = Math.min(h - 1, Math.round(baseY) + depth)
+
+		for (let y = yStart; y <= yEnd; y++) {
 			const idx = (y * w + x) * 4
 			if (src.data[idx + 3]! >= 128) continue
-			const dx = (x - cx) / rx
-			const dy = (y - cy) / ry
-			if (dx * dx + dy * dy <= 1) {
-				out.data[idx] = sr
-				out.data[idx + 1] = sg
-				out.data[idx + 2] = sb
-				out.data[idx + 3] = sa
-			}
+			out.data[idx] = sr
+			out.data[idx + 1] = sg
+			out.data[idx + 2] = sb
+			out.data[idx + 3] = sa
 		}
 	}
 	return out

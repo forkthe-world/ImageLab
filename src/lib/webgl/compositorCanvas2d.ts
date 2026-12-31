@@ -5,6 +5,7 @@
 
 import { CANVAS2D_BLEND_OP } from '../blendModes'
 import { evaluateDarkroomRgb } from '../darkroomMath'
+import { softProofRgb } from '../editorial/cmykProfiles'
 import { buildGroupMap, resolveEffectiveLayerProps } from '../layerGroups'
 import { clampMaskDensity, computeEffectiveMaskAlpha } from '../maskOps'
 import type { Layer, StudioDocument, TextLayerStyle } from '../types'
@@ -426,6 +427,133 @@ export function renderDocumentCanvas2D(
 		ctx.drawImage(drawSource, -absW * 0.5, -absH * 0.5, absW, absH)
 		ctx.restore()
 	}
+
+	// M3 Canvas2D Fallback: CMYK Soft-Proof, Gamut Warning & TAC Heatmap
+	const cmykCfg = doc.printSettings?.cmykSoftProof
+	if (channel === 'composite' && cmykCfg?.enabled && cmykCfg.profile !== 'none') {
+		const rx = Math.max(0, Math.round(artXCss))
+		const ry = Math.max(0, Math.round(artYCss))
+		const rw = Math.min(host.canvas.width - rx, Math.max(0, Math.round(artWCss)))
+		const rh = Math.min(host.canvas.height - ry, Math.max(0, Math.round(artHCss)))
+		if (rw > 0 && rh > 0) {
+			const img = ctx.getImageData(rx, ry, rw, rh)
+			const d = img.data
+			const tacLimit = cmykCfg.tacLimitPct ?? 300
+			const mode = cmykCfg.showTacHeatmap ? 3 : cmykCfg.showGamutWarning ? 2 : 1
+			const paperWhite = mode === 2 ? false : Boolean(cmykCfg.simulatePaperWhite)
+			for (let py = 0; py < rh; py++) {
+				for (let px = 0; px < rw; px++) {
+					const idx = (py * rw + px) * 4
+					if (d[idx + 3]! < 3) continue
+					const sp = softProofRgb(
+						d[idx]! / 255,
+						d[idx + 1]! / 255,
+						d[idx + 2]! / 255,
+						cmykCfg.profile,
+						paperWhite
+					)
+					let or = sp.r
+					let og = sp.g
+					let ob = sp.b
+					if (mode === 2 && sp.outOfGamut) {
+						const stripe = Math.floor((px + py) / 6) % 2
+						const hr = stripe === 0 ? 0.851 : 0.184
+						const hg = stripe === 0 ? 0.608 : 0.424
+						const hb = stripe === 0 ? 0.322 : 0.412
+						const w = Math.max(0.45, Math.min(0.88, 0.45 + (sp.gamutDelta - 0.145) * 1.4))
+						or = or + (hr - or) * w
+						og = og + (hg - og) * w
+						ob = ob + (hb - ob) * w
+					} else if (mode === 3) {
+						const luma = 0.2126 * or + 0.7152 * og + 0.0722 * ob
+						const mr = luma + (or - luma) * 0.32
+						const mg = luma + (og - luma) * 0.32
+						const mb = luma + (ob - luma) * 0.32
+						if (sp.rawTacPct > tacLimit) {
+							const over = Math.min(1, (sp.rawTacPct - tacLimit) / 65)
+							const hr = 0.9 + (0.85 - 0.9) * over
+							const hg = 0.61 + (0.22 - 0.61) * over
+							const hb = 0.2 + (0.16 - 0.2) * over
+							const mixW = 0.78 + over * 0.18
+							or = mr + (hr - mr) * mixW
+							og = mg + (hg - mg) * mixW
+							ob = mb + (hb - mb) * mixW
+						} else {
+							or = mr
+							og = mg
+							ob = mb
+						}
+					}
+					d[idx] = Math.round(or * 255)
+					d[idx + 1] = Math.round(og * 255)
+					d[idx + 2] = Math.round(ob * 255)
+				}
+			}
+			ctx.putImageData(img, rx, ry)
+		}
+	}
+
+	// Canvas2D Fallback: Visualize Spots High-Contrast Dust Map
+	const spotViz = host.latestOpts.visualizeSpots
+	if (channel === 'composite' && spotViz?.enabled) {
+		const rx = Math.max(0, Math.round(artXCss))
+		const ry = Math.max(0, Math.round(artYCss))
+		const rw = Math.min(host.canvas.width - rx, Math.max(0, Math.round(artWCss)))
+		const rh = Math.min(host.canvas.height - ry, Math.max(0, Math.round(artHCss)))
+		if (rw > 4 && rh > 4) {
+			const img = ctx.getImageData(rx, ry, rw, rh)
+			const d = img.data
+			const luma = new Float32Array(rw * rh)
+			for (let i = 0; i < rw * rh; i++) {
+				const p = i * 4
+				luma[i] = (0.2126 * d[p]! + 0.7152 * d[p + 1]! + 0.0722 * d[p + 2]!) / 255
+			}
+			const thresh = 0.015 + Math.max(0, Math.min(1, spotViz.threshold)) * 0.225
+			const lo = thresh * 0.45
+			const hi = Math.max(lo + 1e-4, thresh * 1.4)
+			for (let y = 0; y < rh; y++) {
+				const ym1 = Math.max(0, y - 1)
+				const yp1 = Math.min(rh - 1, y + 1)
+				const ym2 = Math.max(0, y - 2)
+				const yp2 = Math.min(rh - 1, y + 2)
+				for (let x = 0; x < rw; x++) {
+					const xm1 = Math.max(0, x - 1)
+					const xp1 = Math.min(rw - 1, x + 1)
+					const xm2 = Math.max(0, x - 2)
+					const xp2 = Math.min(rw - 1, x + 2)
+					const idx = y * rw + x
+					const p = idx * 4
+					if (d[p + 3]! < 12) continue
+					const lC = luma[idx]!
+					const lL = luma[y * rw + xm1]!
+					const lR = luma[y * rw + xp1]!
+					const lT = luma[ym1 * rw + x]!
+					const lB = luma[yp1 * rw + x]!
+					const avg1 = (lL + lR + lT + lB) * 0.25
+					const avg2 =
+						(luma[ym2 * rw + xm2]! +
+							luma[ym2 * rw + xp2]! +
+							luma[yp2 * rw + xm2]! +
+							luma[yp2 * rw + xp2]!) *
+						0.25
+					const maxJump = Math.max(
+						Math.abs(lC - lL),
+						Math.abs(lC - lR),
+						Math.abs(lC - lT),
+						Math.abs(lC - lB)
+					)
+					const mag = Math.abs(lC - avg1) * 1.45 + Math.abs(lC - avg2) * 1.15 + maxJump * 0.55
+					const t = Math.max(0, Math.min(1, (mag - lo) / (hi - lo)))
+					const s = t * t * (3 - 2 * t)
+					d[p] = Math.round((0.04 + s * 0.945) * 255)
+					d[p + 1] = Math.round((0.035 + s * 0.933) * 255)
+					d[p + 2] = Math.round((0.032 + s * 0.91) * 255)
+				}
+			}
+			ctx.putImageData(img, rx, ry)
+		}
+	}
+
 	ctx.restore()
 }
 

@@ -154,7 +154,9 @@ export function computePathTightBounds(
 	return acc
 }
 
-export function primitiveNodeToPathSpec(node: Extract<VectorNode, { type: 'primitive' }>): VectorPathSpec {
+export function primitiveNodeToPathSpec(
+	node: Extract<VectorNode, { type: 'primitive' }>
+): VectorPathSpec {
 	const raw = convertShapeSpecToPath({
 		kind: node.primitiveKind,
 		width: Math.max(1, node.width),
@@ -232,7 +234,8 @@ export function computeVectorSceneStats(scene: VectorScene): VectorSceneStats {
 		}
 		nodeCount++
 		for (const f of node.appearance.fills) {
-			if (f.visible) recordPaint(f.paint as { kind: string; color?: string; stops?: { color: string }[] })
+			if (f.visible)
+				recordPaint(f.paint as { kind: string; color?: string; stops?: { color: string }[] })
 		}
 		for (const s of node.appearance.strokes) {
 			if (s.visible && s.width > 0) {
@@ -325,10 +328,7 @@ function generateBezier(
 		c00 += dotVec(a1, a1)
 		c01 += dotVec(a1, a2)
 		c11 += dotVec(a2, a2)
-		const tmp = subVec(
-			pts[i]!,
-			addVec(scaleVec(first, b0 + b1), scaleVec(last, b2 + b3))
-		)
+		const tmp = subVec(pts[i]!, addVec(scaleVec(first, b0 + b1), scaleVec(last, b2 + b3)))
 		x0 += dotVec(a1, tmp)
 		x1 += dotVec(a2, tmp)
 	}
@@ -440,14 +440,7 @@ function fitCubicRecursive(
 	const split = Math.max(1, Math.min(pts.length - 2, splitIdx))
 	const tCenter = normVec(subVec(pts[split - 1]!, pts[split + 1]!))
 	fitCubicRecursive(pts.slice(0, split + 1), tHat1, tCenter, errSq, out, depth + 1)
-	fitCubicRecursive(
-		pts.slice(split),
-		scaleVec(tCenter, -1),
-		tHat2,
-		errSq,
-		out,
-		depth + 1
-	)
+	fitCubicRecursive(pts.slice(split), scaleVec(tCenter, -1), tHat2, errSq, out, depth + 1)
 }
 
 /**
@@ -527,4 +520,3 @@ export function fitCubicSubPathToPolyline(
 	}
 	return { id: makeId('sub'), closed, nodes }
 }
-

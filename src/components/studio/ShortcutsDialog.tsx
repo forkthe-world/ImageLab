@@ -5,8 +5,8 @@
 
 import { Search, X } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
-import { useT } from '../../lib/i18n'
-import { formatShortcut } from '../../lib/shortcuts'
+import { useT, useTr } from '../../lib/i18n'
+import { formatShortcut, isMacPlatform } from '../../lib/shortcuts'
 import { useStudioStore } from '../../store/studioStore'
 import { useNativeDialog } from './useNativeDialog'
 
@@ -42,7 +42,7 @@ const SHORTCUT_GROUPS = [
 		title: 'View & Selection',
 		items: [
 			['Ctrl+R', 'Toggle Rulers'],
-			['Ctrl+H', 'Toggle Extras (All Overlays)'],
+			[isMacPlatform() ? 'Cmd+Shift+H' : 'Ctrl+H', 'Toggle Extras (All Overlays)'],
 			['Ctrl+;', 'Toggle Guides Only'],
 			['Ctrl+Shift+;', 'Toggle Snap'],
 			["Ctrl+'", 'Toggle Grid'],
@@ -65,9 +65,9 @@ const SHORTCUT_GROUPS = [
 		title: 'Layers, Brush & Files',
 		items: [
 			['Ctrl+Shift+N', 'New Blank Layer'],
-			['Ctrl+C / Ctrl+X / Ctrl+V', 'Copy / Cut / Paste Layer'],
-			['Ctrl+Shift+C', 'Copy Merged PNG'],
-			['Ctrl+J', 'Duplicate Layer / Selection'],
+			['Ctrl+C / Ctrl+X / Ctrl+V', 'Copy / Cut / Paste Selection or Layer'],
+			['Ctrl+Shift+C', 'Copy Merged (Selection or Canvas)'],
+			['Ctrl+J / Ctrl+Shift+J', 'Layer via Copy / Layer via Cut'],
 			['Ctrl+G / Ctrl+Shift+G', 'Group / Ungroup'],
 			['Ctrl+E', 'Merge Down / Selected'],
 			['Ctrl+Alt+Shift+E', 'Stamp Visible Layer'],
@@ -83,7 +83,9 @@ const SHORTCUT_GROUPS = [
 			['Ctrl+Y', 'Outline View (Vector Wireframe)'],
 			['Alt+Ctrl+Y', 'Pixel Preview (1×)'],
 			['Ctrl+S / Ctrl+Shift+S', 'Save / Save As (.ilb)'],
+			['Ctrl+Shift+L', 'Project Library & Starters'],
 			['Ctrl+Shift+E', 'Export Studio'],
+			['Ctrl+Alt+E', 'Quick Export (Last Preset)'],
 			['Ctrl+N / Ctrl+K', 'New Project / Settings'],
 			['Ctrl+Alt+C', 'Crop & Canvas Resize']
 		]
@@ -91,6 +93,7 @@ const SHORTCUT_GROUPS = [
 ] as const
 
 export function ShortcutsDialog() {
+	const tr = useTr()
 	const t = useT()
 	const open = useStudioStore((s) => s.shortcutsOpen)
 	const setShortcutsOpen = useStudioStore((s) => s.setShortcutsOpen)
@@ -133,8 +136,8 @@ export function ShortcutsDialog() {
 						type="search"
 						value={query}
 						onChange={(e) => setQuery(e.target.value)}
-						placeholder="Filter shortcuts…"
-						aria-label="Filter shortcuts"
+						placeholder={tr('Filter shortcuts…')}
+						aria-label={tr('Filter shortcuts')}
 						className="ds-select h-6 w-full pr-2 pl-6 text-[11px]"
 					/>
 				</div>
@@ -166,7 +169,7 @@ export function ShortcutsDialog() {
 				))}
 				{filtered.length === 0 && (
 					<div className="text-ink-faint col-span-full py-8 text-center text-xs">
-						No matching shortcuts
+						{tr('No matching shortcuts')}
 					</div>
 				)}
 			</div>

@@ -1,6 +1,6 @@
 // Sprite Forge — Stage 3: Full 76-Item / 97-PNG Asset Catalog
 // -----------------------------------------------------------
-// Description: Complete Cloverpatch catalog browser with Vertical Slice (29) vs
+// Description: Complete Sunmill catalog browser with Vertical Slice (29) vs
 // Full Pack (76) scope, 1×/3×/4× parallel worker selector, 1-call Prop Atlases
 // (Nature 6 props, Village 8 props), $0 Reprocess All, category & status filters.
 
@@ -28,10 +28,12 @@ import {
 import { getTemplateAssetUrl } from '../../../lib/spriteWorldGenerator'
 import { worldImageKey } from '../../../lib/spriteWorldPersistence'
 import { useSpriteWorldStore } from '../../../store/spriteWorldStore'
+import { useTr } from '../../../lib/i18n'
 
 type StatusFilter = 'all' | 'pending' | 'ready' | 'qa'
 
 function CatalogCard({ item }: { item: CatalogItem }) {
+	const tr = useTr()
 	const slotState = useSpriteWorldStore((s) => s.assetStates[item.id])
 	const processedUrl = useSpriteWorldStore((s) => s.images[worldImageKey('processed', item.id)])
 	const selectedAssetId = useSpriteWorldStore((s) => s.selectedAssetId)
@@ -63,7 +65,7 @@ function CatalogCard({ item }: { item: CatalogItem }) {
 				isSelected
 					? 'border-border-strong ring-border-strong ring-1'
 					: approved
-						? 'border-emerald-500/35 hover:border-emerald-500/60'
+						? 'border-success/35 hover:border-success/60'
 						: 'border-border-subtle hover:border-border-strong'
 			}`}
 		>
@@ -73,7 +75,7 @@ function CatalogCard({ item }: { item: CatalogItem }) {
 				<div className="absolute top-1 left-1 z-10 flex items-center gap-0.5">
 					{item.isHero && (
 						<span
-							title="Hero Anchor"
+							title={tr('Hero Anchor')}
 							className="bg-accent-soft text-accent-ink flex h-4 w-4 items-center justify-center rounded"
 						>
 							<Star className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
@@ -81,7 +83,7 @@ function CatalogCard({ item }: { item: CatalogItem }) {
 					)}
 					{pinned && (
 						<span
-							title="Pinned Style Anchor"
+							title={tr('Pinned Style Anchor')}
 							className="bg-accent-soft text-accent-ink flex h-4 w-4 items-center justify-center rounded"
 						>
 							<Pin className="h-2.5 w-2.5" aria-hidden="true" />
@@ -89,7 +91,7 @@ function CatalogCard({ item }: { item: CatalogItem }) {
 					)}
 					{isFreeRecolor && (
 						<span
-							title="$0 OKLab Recolor Variant"
+							title={tr('$0 OKLab Recolor Variant')}
 							className="bg-elevated text-ink-muted font-mono-num rounded px-1 text-[9px] font-semibold"
 						>
 							$0
@@ -97,7 +99,7 @@ function CatalogCard({ item }: { item: CatalogItem }) {
 					)}
 					{isFreeIdle && (
 						<span
-							title="$0 Procedural Breathing Idle"
+							title={tr('$0 Procedural Breathing Idle')}
 							className="bg-elevated text-ink-muted font-mono-num rounded px-1 text-[9px] font-semibold"
 						>
 							$0
@@ -112,17 +114,17 @@ function CatalogCard({ item }: { item: CatalogItem }) {
 							title={qa.notes.join('\n') || `QA: ${qa.status}`}
 							className={`h-2 w-2 rounded-full ${
 								qa.status === 'ok'
-									? 'bg-emerald-400'
+									? 'bg-success'
 									: qa.status === 'warn'
-										? 'bg-amber-400'
-										: 'bg-red-400'
+										? 'bg-warning'
+										: 'bg-danger'
 							}`}
 						/>
 					)}
 					{approved && (
 						<span
-							title="Approved"
-							className="flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400"
+							title={tr('Approved')}
+							className="bg-success/15 text-success flex h-4 w-4 items-center justify-center rounded-full"
 						>
 							<Check className="h-2.5 w-2.5" aria-hidden="true" />
 						</span>
@@ -147,7 +149,7 @@ function CatalogCard({ item }: { item: CatalogItem }) {
 						style={{ imageRendering: 'pixelated' }}
 					/>
 				) : (
-					<span className="text-ink-muted text-[10px]">Turnaround</span>
+					<span className="text-ink-muted text-[10px]">{tr('Turnaround')}</span>
 				)}
 
 				{/* Bottom-right dimensions / sub count */}
@@ -186,6 +188,7 @@ function CatalogCard({ item }: { item: CatalogItem }) {
 }
 
 export function AssetCatalogStage() {
+	const tr = useTr()
 	const assetStates = useSpriteWorldStore((s) => s.assetStates)
 	const images = useSpriteWorldStore((s) => s.images)
 	const batchConcurrency = useSpriteWorldStore((s) => s.batchConcurrency)
@@ -278,7 +281,8 @@ export function AssetCatalogStage() {
 							onClick={() => setScope('slice')}
 							className="ds-segmented-btn h-6 px-2.5 text-[11px]"
 						>
-							Vertical Slice ({sliceCount})
+							{tr('Vertical Slice (')}
+							{sliceCount})
 						</button>
 						<button
 							type="button"
@@ -286,7 +290,8 @@ export function AssetCatalogStage() {
 							onClick={() => setScope('full')}
 							className="ds-segmented-btn h-6 px-2.5 text-[11px]"
 						>
-							Full Pack ({WORLD_CATALOG.length})
+							{tr('Full Pack (')}
+							{WORLD_CATALOG.length})
 						</button>
 					</div>
 
@@ -298,7 +303,7 @@ export function AssetCatalogStage() {
 							type="text"
 							value={query}
 							onChange={(e) => setQuery(e.target.value)}
-							placeholder="Filter assets…"
+							placeholder={tr('Filter assets…')}
 							className="text-ink placeholder:text-ink-muted w-28 bg-transparent text-[11px] outline-none"
 						/>
 					</div>
@@ -312,14 +317,14 @@ export function AssetCatalogStage() {
 								onClick={() => setStatusFilter(st)}
 								className="ds-segmented-btn h-6 px-2 text-[10.5px] capitalize"
 							>
-								{st === 'qa' ? 'QA' : st}
+								{st === 'qa' ? tr('QA') : st}
 							</button>
 						))}
 					</div>
 				</div>
 
 				<div className="flex items-center gap-2">
-					<div className="ds-segmented" title="Parallel AI workers">
+					<div className="ds-segmented" title={tr('Parallel AI workers')}>
 						{([1, 3, 4] as const).map((n) => (
 							<button
 								key={n}
@@ -340,7 +345,7 @@ export function AssetCatalogStage() {
 							className="ds-btn ds-btn-danger h-7 gap-1.5 px-3 text-[11px]"
 						>
 							<Square className="h-3 w-3 fill-current" aria-hidden="true" />
-							<span>Stop</span>
+							<span>{tr('Stop')}</span>
 						</button>
 					) : (
 						<button
@@ -351,7 +356,8 @@ export function AssetCatalogStage() {
 						>
 							<Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
 							<span>
-								Forge Remaining ({pendingInView.length} · ~{estCalls} calls)
+								{tr('Forge Remaining (')}
+								{pendingInView.length} · ~{estCalls} {tr('calls)')}
 							</span>
 						</button>
 					)}
@@ -389,34 +395,42 @@ export function AssetCatalogStage() {
 						type="button"
 						disabled={batchRunning}
 						onClick={() => void generatePropAtlas('nature_small')}
-						title="Generate 6 small nature props in a single co-scaled API call"
+						title={tr('Generate 6 small nature props in a single co-scaled API call')}
 						className="ds-btn ds-btn-secondary h-6 gap-1 px-2 text-[10.5px]"
 					>
 						<Grid3X3 className="text-accent h-3 w-3" aria-hidden="true" />
-						<span>Atlas Nature ({WORLD_PROP_ATLAS_PRESETS.nature_small.length})</span>
+						<span>
+							{tr('Atlas Nature (')}
+							{WORLD_PROP_ATLAS_PRESETS.nature_small.length})
+						</span>
 					</button>
 					<button
 						type="button"
 						disabled={batchRunning}
 						onClick={() => void generatePropAtlas('village_small')}
-						title="Generate 8 small village props in a single co-scaled API call"
+						title={tr('Generate 8 small village props in a single co-scaled API call')}
 						className="ds-btn ds-btn-secondary h-6 gap-1 px-2 text-[10.5px]"
 					>
 						<Grid3X3 className="text-accent h-3 w-3" aria-hidden="true" />
-						<span>Atlas Village ({WORLD_PROP_ATLAS_PRESETS.village_small.length})</span>
+						<span>
+							{tr('Atlas Village (')}
+							{WORLD_PROP_ATLAS_PRESETS.village_small.length})
+						</span>
 					</button>
 					<button
 						type="button"
 						disabled={reprocessingAll || readyRawCount === 0}
 						onClick={() => void reprocessAllReady()}
-						title="Re-run $0 pixel post-pipeline on all cached renders with current Style Bible"
+						title={tr(
+							'Re-run $0 pixel post-pipeline on all cached renders with current Style Bible'
+						)}
 						className="ds-btn ds-btn-secondary h-6 gap-1 px-2 text-[10.5px] disabled:opacity-45"
 					>
 						<RefreshCw
 							className={`h-3 w-3 ${reprocessingAll ? 'animate-spin' : ''}`}
 							aria-hidden="true"
 						/>
-						<span>Reprocess ($0)</span>
+						<span>{tr('Reprocess ($0)')}</span>
 					</button>
 				</div>
 			</div>
@@ -425,7 +439,7 @@ export function AssetCatalogStage() {
 			<div className="min-h-0 flex-1 overflow-y-auto p-3.5">
 				{filteredItems.length === 0 ? (
 					<div className="text-ink-muted flex h-40 items-center justify-center text-[12px]">
-						No assets match the current filter.
+						{tr('No assets match the current filter.')}
 					</div>
 				) : (
 					<div className="grid grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-2.5">

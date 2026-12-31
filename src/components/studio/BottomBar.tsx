@@ -3,15 +3,17 @@
 // Description: Two-row bottom bar with non-destructive op history strip and fuzzy '/' command bar + status readout.
 
 import { ChevronDown, ChevronUp, Terminal } from 'lucide-react'
-import { useRef, useState, type RefObject } from 'react'
+import { useMemo, useRef, useState, type RefObject } from 'react'
 import {
 	PALETTE_COMMANDS,
 	buildDynamicLayerCommands,
 	matchCommands,
 	type PaletteCommand
 } from '../../lib/commandPalette'
-import { useT } from '../../lib/i18n'
+import { runEditorialPreflight } from '../../lib/editorial'
+import { useT, useTr } from '../../lib/i18n'
 import { formatUsd } from '../../lib/pricing'
+import { formatShortcut } from '../../lib/shortcuts'
 import { isDirectoryPickerSupported } from '../../lib/shootLibrary'
 import { useShootStore } from '../../store/shootStore'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
@@ -21,9 +23,9 @@ import { ProceduralTimelineBar } from './timeline/ProceduralTimelineBar'
 import { getActiveCompositor } from './Viewport'
 
 const MARQUEE_HINTS: Record<SelectionShape, string> = {
-	rect: 'Drag Rect · Shift+M cycle · Shift Add / Alt Sub · Ctrl+Shift+I Invert · Ctrl+J Layer',
+	rect: 'Drag Rect · Right-click rail for Ellipse · Shift Add / Alt Sub · Ctrl+Shift+I Invert · Ctrl+J Layer',
 	ellipse:
-		'Drag Ellipse · Shift+M cycle · Shift Add / Alt Sub · Ctrl+Shift+I Invert · Ctrl+J Layer',
+		'Drag Ellipse · Right-click rail for Rect · Shift Add / Alt Sub · Ctrl+Shift+I Invert · Ctrl+J Layer',
 	lasso: 'Freehand Lasso · Shift Add / Alt Sub · Ctrl+Shift+I Invert · Del Clear',
 	'poly-lasso':
 		'Click vertices or drag freehand · Shift 45° · Backspace undo · Enter/Dbl-Click close',
@@ -50,9 +52,11 @@ const TOOL_HINTS: Record<ToolId, string> = {
 	crop: 'Drag corners/edges to crop or expand · Drag inside to pan frame · Enter apply · Esc cancel',
 	'pixel-pencil':
 		'Pixel Pencil (N): Crisp integer 1px/2px strokes · Alt sample color · Right-drag or E erase · Mirror-X in bar',
-	heal: 'Spot Heal (J): Paint over blemish ($0) · Shift+J Clone Stamp (Alt+Click source) · [ / ] brush size',
+	heal: 'Retouch (J): Spot Heal · Healing Brush (Alt+Click) · Remove · Patch · Shift+J cycle · [ / ] size',
+	clone:
+		'Clone Stamp (S): Alt+Click source · Alt+Shift+,/. rotate · Shift+S Symbol Sprayer · [ / ] size',
 	'tone-brush':
-		'Dodge / Burn / Sponge (O): Shift+O cycle mode · Target Shadows / Midtones / Highlights · [ / ] size',
+		'Dodge / Burn / Sponge (O): Right-click rail to switch mode · Target Shadows / Midtones / Highlights · [ / ] size',
 	hand: 'Drag to pan canvas · Scroll to zoom',
 	zoom: 'Click zoom in · Alt+Click zoom out',
 	paint:
@@ -94,6 +98,7 @@ type Props = {
 }
 
 export function BottomBar({ commandInputRef }: Props) {
+	const tr = useTr()
 	const t = useT()
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const activeTool = useStudioStore((s) => s.activeTool)
@@ -110,6 +115,7 @@ export function BottomBar({ commandInputRef }: Props) {
 	const timelineVisible = useStudioStore((s) => s.dockLayout.timelineVisible)
 	const setTimelineVisible = useStudioStore((s) => s.setTimelineVisible)
 	const toggleDockPanel = useStudioStore((s) => s.toggleDockPanel)
+	const activateDockPanel = useStudioStore((s) => s.activateDockPanel)
 	const captureSnapshot = useStudioStore((s) => s.captureSnapshot)
 	const setTimelinePlaying = useStudioStore((s) => s.setTimelinePlaying)
 	const setWipeEnabled = useStudioStore((s) => s.setWipeEnabled)
@@ -141,7 +147,10 @@ export function BottomBar({ commandInputRef }: Props) {
 	const footerRef = useRef<HTMLElement>(null)
 
 	const dynamicLayerCommands = buildDynamicLayerCommands(activeDoc.layers)
-	const matches = openList ? matchCommands(query, PALETTE_COMMANDS, dynamicLayerCommands) : []
+	const matches = openList
+		? matchCommands(query, PALETTE_COMMANDS, dynamicLayerCommands, settings.locale)
+		: []
+	const preflight = useMemo(() => runEditorialPreflight(activeDoc), [activeDoc])
 
 	const runCommand = (cmd: PaletteCommand) => {
 		setQuery('')
@@ -183,9 +192,17 @@ export function BottomBar({ commandInputRef }: Props) {
 			case 'new-project':
 				setNewDocOpen(true)
 				break
+			case 'project-library':
+				useStudioStore.getState().setProjectLibraryOpen(true)
+				break
 			case 'open-shoot':
 				if (isDirectoryPickerSupported()) {
 					void openFolderWithPicker()
+				} else {
+					const fallbackInput = document.getElementById(
+						'appbar-open-folder'
+					) as HTMLInputElement | null
+					fallbackInput?.click()
 				}
 				break
 			case 'crop-resize':
@@ -289,6 +306,17 @@ export function BottomBar({ commandInputRef }: Props) {
 			case 'magic-remove':
 				void useStudioStore.getState().runMagicObjectRemoval(getActiveCompositor())
 				break
+			case 'content-aware-fill':
+				useStudioStore.getState().setContentAwareFillDialogOpen(true)
+				break
+			case 'frequency-separation':
+				useStudioStore.getState().setFrequencySeparationDialogOpen(true)
+				break
+			case 'toggle-visualize-spots': {
+				const st = useStudioStore.getState()
+				st.setRetouchOptions({ visualizeSpots: { enabled: !st.visualizeSpots.enabled } })
+				break
+			}
 			case 'invert-selection':
 				void useStudioStore.getState().invertActiveSelection()
 				break
@@ -438,11 +466,15 @@ export function BottomBar({ commandInputRef }: Props) {
 										idx === activeIdx ? 'bg-accent-soft text-accent font-medium' : 'hover:bg-hover'
 									}`}
 								>
-									<span className="truncate">{cmd.label}</span>
+									<span className="truncate">{tr(cmd.label)}</span>
 									<span className="flex shrink-0 items-center gap-1.5">
-										<span className="text-ink-faint text-[9.5px] uppercase">{cmd.category}</span>
+										<span className="text-ink-faint text-[9.5px] uppercase">
+											{tr(cmd.category)}
+										</span>
 										{cmd.shortcut && (
-											<kbd className="text-ink-faint font-mono text-[10px]">{cmd.shortcut}</kbd>
+											<kbd className="text-ink-faint font-mono text-[10px]">
+												{formatShortcut(cmd.shortcut)}
+											</kbd>
 										)}
 									</span>
 								</button>
@@ -453,39 +485,77 @@ export function BottomBar({ commandInputRef }: Props) {
 
 				{/* Contextual Tool Hint */}
 				<span className="text-ink-faint hidden truncate text-[11px] xl:inline">
-					{(() => {
-						if (
-							layerEditTarget === 'mask' &&
-							activeDoc.layers.some((l) => l.id === activeDoc.selectedLayerId && l.maskDataUrl)
-						) {
-							return t('hintMaskEdit')
-						}
-						if (activeTool === 'light') return t('hintLightTool')
-						if (activeTool === 'select') return t('hintSelectTool')
-						if (activeTool === 'paint') return t('hintPaintTool')
-						if (activeTool === 'pen' && penMode === 'join') return t('hintJoinTool')
-						if (activeTool === 'pen' && penMode === 'scissors') {
-							return 'Scissors: Click any anchor or path segment to split open'
-						}
-						if (activeTool === 'pen' && penMode === 'knife') {
-							return 'Knife: Drag freehand across closed shapes to slice cleanly'
-						}
-						if (activeTool === 'pen' && penMode === 'path-eraser') {
-							return 'Path Eraser: Scrub along any segment to erase it cleanly'
-						}
-						if (
-							activeTool === 'marquee' ||
-							activeTool === 'lasso' ||
-							activeTool === 'smart-select'
-						) {
-							return MARQUEE_HINTS[marqueeShape]
-						}
-						return TOOL_HINTS[activeTool]
-					})()}
+					{formatShortcut(
+						(() => {
+							if (
+								layerEditTarget === 'mask' &&
+								activeDoc.layers.some((l) => l.id === activeDoc.selectedLayerId && l.maskDataUrl)
+							) {
+								return t('hintMaskEdit')
+							}
+							if (activeTool === 'light') return t('hintLightTool')
+							if (activeTool === 'select') return t('hintSelectTool')
+							if (activeTool === 'paint') return t('hintPaintTool')
+							if (activeTool === 'pen' && penMode === 'join') return t('hintJoinTool')
+							if (activeTool === 'pen' && penMode === 'scissors') {
+								return 'Scissors: Click any anchor or path segment to split open'
+							}
+							if (activeTool === 'pen' && penMode === 'knife') {
+								return 'Knife: Drag freehand across closed shapes to slice cleanly'
+							}
+							if (activeTool === 'pen' && penMode === 'path-eraser') {
+								return 'Path Eraser: Scrub along any segment to erase it cleanly'
+							}
+							if (
+								activeTool === 'marquee' ||
+								activeTool === 'lasso' ||
+								activeTool === 'smart-select'
+							) {
+								return MARQUEE_HINTS[marqueeShape]
+							}
+							return TOOL_HINTS[activeTool]
+						})()
+					)}
 				</span>
 
 				{/* Status Strip */}
 				<div className="font-mono-num text-ink-muted flex shrink-0 items-center gap-3">
+					<button
+						type="button"
+						onClick={() => activateDockPanel('preflight')}
+						title={tr('Print Preflight · {err} errors, {warn} warnings', {
+							err: preflight.errorCount,
+							warn: preflight.warningCount
+						})}
+						aria-label={tr('Print Preflight: {err} errors, {warn} warnings', {
+							err: preflight.errorCount,
+							warn: preflight.warningCount
+						})}
+						className={`hover:bg-hover flex items-center gap-1.5 rounded px-1.5 py-0.5 text-[10.5px] transition-colors ${
+							preflight.errorCount > 0
+								? 'bg-danger/12 text-danger font-semibold'
+								: preflight.warningCount > 0
+									? 'bg-accent-soft text-accent-ink font-medium'
+									: 'text-ink-muted'
+						}`}
+					>
+						<span
+							className={`inline-block h-1.5 w-1.5 rounded-full ${
+								preflight.errorCount > 0
+									? 'bg-danger'
+									: preflight.warningCount > 0
+										? 'bg-accent'
+										: 'bg-[#2f7d4d]'
+							}`}
+						/>
+						<span>
+							{preflight.errorCount > 0
+								? `${preflight.errorCount} ${tr('err')}${preflight.warningCount > 0 ? ` · ${preflight.warningCount}w` : ''}`
+								: preflight.warningCount > 0
+									? `${preflight.warningCount} ${tr('warn')}`
+									: tr('0 err')}
+						</span>
+					</button>
 					{eyedropperHex && (
 						<span className="flex items-center gap-1">
 							<span

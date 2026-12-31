@@ -122,4 +122,3 @@ export function deriveOklabRecolorVariantRgba(
 
 	return out
 }
-

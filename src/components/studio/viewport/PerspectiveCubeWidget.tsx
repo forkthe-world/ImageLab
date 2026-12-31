@@ -5,6 +5,7 @@
 
 import { X } from 'lucide-react'
 import type { PerspectiveGridSpec, PerspectivePlaneId } from '../../../lib/types'
+import { useTr } from '../../../lib/i18n'
 
 interface Props {
 	grid: PerspectiveGridSpec
@@ -19,21 +20,22 @@ const PLANE_COLOR: Record<Exclude<PerspectivePlaneId, 'none'>, string> = {
 }
 
 export function PerspectiveCubeWidget({ grid, onSelectPlane, onClose }: Props) {
+	const tr = useTr()
 	const active = grid.activePlane
 	const is1Pt = grid.mode === '1-point'
 
 	return (
 		<div
 			role="region"
-			aria-label="Perspective Plane Selector"
-			className="floating-panel border-border-strong absolute top-7 left-7 z-30 flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[10px] shadow-md select-none"
+			aria-label={tr('Perspective Plane Selector')}
+			className="ds-glass-hud absolute top-7 left-7 z-30 flex items-center gap-2 rounded-lg px-2 py-1.5 text-[10px] select-none"
 		>
 			{/* Interactive 3-Face Isometric Plane Cube */}
 			<svg
 				width="34"
 				height="34"
 				viewBox="0 0 36 36"
-				aria-label="Click cube face to select perspective plane"
+				aria-label={tr('Click cube face to select perspective plane')}
 				className="shrink-0"
 			>
 				{/* Left Face */}
@@ -46,7 +48,7 @@ export function PerspectiveCubeWidget({ grid, onSelectPlane, onClose }: Props) {
 					className="cursor-pointer transition-opacity hover:opacity-95"
 					onClick={() => onSelectPlane('left')}
 				>
-					<title>Left Plane (Key 1)</title>
+					<title>{tr('Left Plane (Key 1)')}</title>
 				</polygon>
 				{/* Right / Front Face */}
 				<polygon
@@ -58,7 +60,7 @@ export function PerspectiveCubeWidget({ grid, onSelectPlane, onClose }: Props) {
 					className="cursor-pointer transition-opacity hover:opacity-95"
 					onClick={() => onSelectPlane('right')}
 				>
-					<title>{is1Pt ? 'Front Wall (Key 2)' : 'Right Plane (Key 2)'}</title>
+					<title>{is1Pt ? tr('Front Wall (Key 2)') : tr('Right Plane (Key 2)')}</title>
 				</polygon>
 				{/* Floor Face */}
 				<polygon
@@ -70,7 +72,7 @@ export function PerspectiveCubeWidget({ grid, onSelectPlane, onClose }: Props) {
 					className="cursor-pointer transition-opacity hover:opacity-95"
 					onClick={() => onSelectPlane('floor')}
 				>
-					<title>Floor Plane (Key 3)</title>
+					<title>{tr('Floor Plane (Key 3)')}</title>
 				</polygon>
 			</svg>
 
@@ -81,15 +83,19 @@ export function PerspectiveCubeWidget({ grid, onSelectPlane, onClose }: Props) {
 					</span>
 					<button
 						type="button"
-						aria-label="Hide Perspective Grid"
-						title="Hide Perspective Grid"
+						aria-label={tr('Hide Perspective Grid')}
+						title={tr('Hide Perspective Grid')}
 						onClick={onClose}
 						className="text-ink-muted hover:text-ink hover:bg-hover rounded p-0.5"
 					>
 						<X className="h-3 w-3" aria-hidden="true" />
 					</button>
 				</div>
-				<div className="flex items-center gap-0.5" role="group" aria-label="Active perspective plane">
+				<div
+					className="flex items-center gap-0.5"
+					role="group"
+					aria-label={tr('Active perspective plane')}
+				>
 					{(
 						[
 							{ id: 'left', label: '1 L' },
@@ -117,4 +123,3 @@ export function PerspectiveCubeWidget({ grid, onSelectPlane, onClose }: Props) {
 		</div>
 	)
 }
-

@@ -68,8 +68,8 @@ import { buildVectorShapeSvg, buildVectorShapeSvgDataUrl } from '../vectorShapes
 const TINY_PNG =
 	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 
-test('toolRegistry: defines 30 canonical tools with unique Photoshop/Illustrator/Capture One hotkeys per workflow', () => {
-	assert.equal(ALL_TOOL_IDS.length, 30)
+test('toolRegistry: defines 31 canonical tools with unique Photoshop/Illustrator/Capture One hotkeys per workflow', () => {
+	assert.equal(ALL_TOOL_IDS.length, 31)
 	assert.deepEqual(ACTIVE_WORKFLOW_PERSONAS, ['compose', 'generate', 'shoot'])
 
 	const expectedHotkeys: Record<string, string> = {
@@ -81,6 +81,7 @@ test('toolRegistry: defines 30 canonical tools with unique Photoshop/Illustrator
 		crop: 'C',
 		'pixel-pencil': 'N',
 		heal: 'J',
+		clone: 'S',
 		'tone-brush': 'O',
 		paint: 'B',
 		eraser: 'E',
@@ -96,7 +97,7 @@ test('toolRegistry: defines 30 canonical tools with unique Photoshop/Illustrator
 		text: 'T',
 		'touch-type': 'T',
 		'symbol-sprayer': 'S',
-		artboard: 'O',
+		artboard: 'Shift+O',
 		'perspective-grid': 'Shift+P',
 		graph: 'J',
 		light: 'K',
@@ -113,6 +114,7 @@ test('toolRegistry: defines 30 canonical tools with unique Photoshop/Illustrator
 		'live-paint',
 		'intertwine',
 		'touch-type',
+		'symbol-sprayer',
 		'artboard',
 		'perspective-grid',
 		'graph'
@@ -126,12 +128,16 @@ test('toolRegistry: defines 30 canonical tools with unique Photoshop/Illustrator
 		}
 	}
 
-	// Compose exposes 20 raster/retouch/vector/3D base slots (10 even 2-col rows), Generate exposes 15, Shoot exposes 11
+	// Compose exposes 20 clean base slots (10 even 2-col rows), Generate exposes 15, Shoot exposes 12
 	const composeGroups = getToolGroupsForWorkflow('compose')
 	assert.equal(composeGroups.length, 4)
 	assert.equal(composeGroups.flat().length, 20)
 	assert.equal(
 		composeGroups.flat().some((t) => t.id === 'heal'),
+		true
+	)
+	assert.equal(
+		composeGroups.flat().some((t) => t.id === 'clone'),
 		true
 	)
 	assert.equal(
@@ -146,9 +152,13 @@ test('toolRegistry: defines 30 canonical tools with unique Photoshop/Illustrator
 	)
 
 	const shootGroups = getToolGroupsForWorkflow('shoot')
-	assert.equal(shootGroups.flat().length, 11)
+	assert.equal(shootGroups.flat().length, 12)
 	assert.equal(
 		shootGroups.flat().some((t) => t.id === 'heal'),
+		true
+	)
+	assert.equal(
+		shootGroups.flat().some((t) => t.id === 'clone'),
 		true
 	)
 	assert.equal(
@@ -219,8 +229,10 @@ test('toolRegistry & toolVariants: migrates legacy tools/modes and cycles Shift+
 	assert.equal(cyclePixelPencilSize(1), 2)
 	assert.equal(cyclePixelPencilSize(2), 1)
 
-	assert.equal(cycleHealMode('spot-heal'), 'clone')
-	assert.equal(cycleHealMode('clone'), 'spot-heal')
+	assert.equal(cycleHealMode('spot-heal'), 'heal-brush')
+	assert.equal(cycleHealMode('heal-brush'), 'remove')
+	assert.equal(cycleHealMode('remove'), 'patch')
+	assert.equal(cycleHealMode('patch'), 'spot-heal')
 
 	assert.equal(cycleToneBrushMode('dodge'), 'burn')
 	assert.equal(cycleToneBrushMode('burn'), 'sponge')

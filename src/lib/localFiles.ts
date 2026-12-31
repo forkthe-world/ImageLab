@@ -2,18 +2,32 @@
 // ----------------------------------
 // Description: IndexedDB workspace/autosave persistence + File System Access API save/open helpers.
 
-import { saveBinaryFile } from './platform'
+import { isTauriRuntime, saveBinaryFile } from './platform'
 import type { CustomPatternSwatch } from './types'
 import type { PackedWorkspaceRecord } from './workspacePersistence'
 
 const DB_NAME = 'imagelab_local_store'
-const DB_VERSION = 4
+const DB_VERSION = 5
 const AUTOSAVE_STORE = 'autosave'
 const AUTOSAVE_KEY = 'latest_project'
 const WORKSPACE_STORE = 'workspace'
 const WORKSPACE_KEY = 'current_workspace'
 const PATTERNS_STORE = 'patterns'
 const ASSET_BLOBS_STORE = 'asset_blobs'
+const PROJECT_LIBRARY_STORE = 'project_library'
+
+export interface LibraryProjectStoredRecord {
+	id: string
+	name: string
+	width: number
+	height: number
+	layerCount: number
+	aspectRatio: string
+	updatedAt: number
+	byteLength: number
+	thumbnailDataUrl?: string
+	ilbBytes: Uint8Array
+}
 
 export interface AssetBlobRecord {
 	hash: string
@@ -86,6 +100,9 @@ function openDb(): Promise<IDBDatabase> {
 			}
 			if (!req.result.objectStoreNames.contains(ASSET_BLOBS_STORE)) {
 				req.result.createObjectStore(ASSET_BLOBS_STORE, { keyPath: 'hash' })
+			}
+			if (!req.result.objectStoreNames.contains(PROJECT_LIBRARY_STORE)) {
+				req.result.createObjectStore(PROJECT_LIBRARY_STORE, { keyPath: 'id' })
 			}
 		}
 		req.onsuccess = () => {
@@ -385,11 +402,104 @@ export async function deleteCustomPatternRecord(id: string): Promise<void> {
 	}
 }
 
+export async function listLibraryProjectRecords(): Promise<LibraryProjectStoredRecord[]> {
+	try {
+		const db = await openDb()
+		return await new Promise((resolve, reject) => {
+			const tx = db.transaction(PROJECT_LIBRARY_STORE, 'readonly')
+			const req = tx.objectStore(PROJECT_LIBRARY_STORE).getAll()
+			req.onsuccess = () => {
+				const rows = (req.result as LibraryProjectStoredRecord[] | undefined) ?? []
+				resolve(rows.sort((a, b) => b.updatedAt - a.updatedAt))
+			}
+			req.onerror = () => reject(req.error)
+		})
+	} catch {
+		return []
+	}
+}
+
+export async function getLibraryProjectRecord(
+	id: string
+): Promise<LibraryProjectStoredRecord | null> {
+	try {
+		const db = await openDb()
+		return await new Promise((resolve, reject) => {
+			const tx = db.transaction(PROJECT_LIBRARY_STORE, 'readonly')
+			const req = tx.objectStore(PROJECT_LIBRARY_STORE).get(id)
+			req.onsuccess = () => resolve((req.result as LibraryProjectStoredRecord | undefined) ?? null)
+			req.onerror = () => reject(req.error)
+		})
+	} catch {
+		return null
+	}
+}
+
+export async function putLibraryProjectRecord(record: LibraryProjectStoredRecord): Promise<void> {
+	requestPersistentStorageOnce()
+	const db = await openDb()
+	await new Promise<void>((resolve, reject) => {
+		const tx = db.transaction(PROJECT_LIBRARY_STORE, 'readwrite')
+		tx.objectStore(PROJECT_LIBRARY_STORE).put(record)
+		tx.oncomplete = () => resolve()
+		tx.onerror = () => reject(tx.error ?? new Error('Failed to save project to library'))
+		tx.onabort = () => reject(tx.error ?? new Error('Project library save aborted'))
+	})
+}
+
+export async function deleteLibraryProjectRecord(id: string): Promise<void> {
+	try {
+		const db = await openDb()
+		await new Promise<void>((resolve, reject) => {
+			const tx = db.transaction(PROJECT_LIBRARY_STORE, 'readwrite')
+			tx.objectStore(PROJECT_LIBRARY_STORE).delete(id)
+			tx.oncomplete = () => resolve()
+			tx.onerror = () => reject(tx.error)
+		})
+	} catch {
+		// Non-fatal
+	}
+}
+
+export async function estimateLocalStorageUsage(): Promise<{
+	usageBytes: number
+	quotaBytes: number
+} | null> {
+	if (typeof navigator === 'undefined' || !navigator.storage?.estimate) return null
+	try {
+		const est = await navigator.storage.estimate()
+		return {
+			usageBytes: est.usage ?? 0,
+			quotaBytes: est.quota ?? 0
+		}
+	} catch {
+		return null
+	}
+}
+
 export function downloadBytesFile(
 	filename: string,
 	data: Blob | Uint8Array,
 	mime = 'application/octet-stream'
 ): void {
+	if (isTauriRuntime()) {
+		const extMatch = filename.match(/(\.[a-zA-Z0-9]+)$/)
+		const ext = extMatch ? extMatch[1] : '.bin'
+		const toBytes =
+			data instanceof Blob
+				? data.arrayBuffer().then((buf) => new Uint8Array(buf))
+				: Promise.resolve(data)
+		void toBytes.then((bytes) =>
+			saveBinaryFile({
+				filename,
+				bytes,
+				description: 'File Export',
+				mime,
+				extensions: [ext]
+			})
+		)
+		return
+	}
 	const blob = data instanceof Blob ? data : new Blob([new Uint8Array(data)], { type: mime })
 	const url = URL.createObjectURL(blob)
 	const a = document.createElement('a')

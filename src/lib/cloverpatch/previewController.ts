@@ -155,7 +155,7 @@ export class PreviewController {
 			this.freeCamera = false
 			if (next.zone === 'village') {
 				this.player.x = 12.0 * TILE_SIZE
-				this.player.y = 14.2 * TILE_SIZE
+				this.player.y = 17.2 * TILE_SIZE
 			} else {
 				this.player.x = 9.0 * TILE_SIZE
 				this.player.y = 12.5 * TILE_SIZE

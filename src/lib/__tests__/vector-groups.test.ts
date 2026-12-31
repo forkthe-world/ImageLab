@@ -104,7 +104,12 @@ test('vectorGroups: Ctrl+G Absorb & Ctrl+Shift+G Promote preserve exact artboard
 	})
 
 	const docBefore = {
-		...createCustomDocument({ name: 'Group Test', width: 800, height: 600, backgroundColor: '#ffffff' }),
+		...createCustomDocument({
+			name: 'Group Test',
+			width: 800,
+			height: 600,
+			backgroundColor: '#ffffff'
+		}),
 		layers: [l1, l2]
 	}
 	const b1Before = computeVectorTargetWorldBounds(docBefore, { kind: 'layer', layerId: l1.id })!
@@ -216,13 +221,7 @@ test('vectorSelection: reframeVectorSceneLayer & translateVectorNodeByArtDelta s
 	const ptBBefore = worldPtOf(transformedGroup, nodeBId)
 
 	// Translate ONLY nodeB by exact artboard delta (+43, -29) and reframe!
-	const movedScene = translateVectorNodeByArtDelta(
-		transformedGroup,
-		sceneBefore,
-		nodeBId,
-		43,
-		-29
-	)
+	const movedScene = translateVectorNodeByArtDelta(transformedGroup, sceneBefore, nodeBId, 43, -29)
 	const reframed = reframeVectorSceneLayer(transformedGroup, movedScene)
 
 	const ptAAfter = worldPtOf(reframed, nodeAId)
@@ -365,7 +364,12 @@ test('vectorGroups: Cross-Group Pathfinder booleans work across sibling nodes, T
 	)
 
 	const doc = {
-		...createCustomDocument({ name: 'Cross Group Bool', width: 600, height: 600, backgroundColor: '#fff' }),
+		...createCustomDocument({
+			name: 'Cross Group Bool',
+			width: 600,
+			height: 600,
+			backgroundColor: '#fff'
+		}),
 		layers: [g1.layer, g2.layer, standalone]
 	}
 
@@ -484,7 +488,12 @@ test('vectorGroups: .imagelab ZIP container round-trip preserves Vector Group hi
 		'Center Star'
 	)!
 	const doc = {
-		...createCustomDocument({ name: 'Vector Group ZIP', width: 512, height: 512, backgroundColor: '#ffffff' }),
+		...createCustomDocument({
+			name: 'Vector Group ZIP',
+			width: 512,
+			height: 512,
+			backgroundColor: '#ffffff'
+		}),
 		layers: [g2.layer],
 		selectedLayerId: g2.layer.id
 	}
@@ -502,4 +511,3 @@ test('vectorGroups: .imagelab ZIP container round-trip preserves Vector Group hi
 	const bRestored = computeVectorNodeFullBounds(rScene.root)!
 	assert.ok(Math.abs(bOrig.maxX - bRestored.maxX) < 1e-3)
 })
-

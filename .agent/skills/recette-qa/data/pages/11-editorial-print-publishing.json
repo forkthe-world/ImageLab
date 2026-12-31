@@ -1,0 +1,1682 @@
+{
+	"id": "PG-11",
+	"code": "editorial-print-publishing",
+	"title": "Édition, Mise en Page & Impression Pro",
+	"plane": "editorial",
+	"description": "Qualification complète de la suite éditoriale et prépresse intégrée dans l'espace Composer : pages et doubles pages en vis-à-vis, gabarits parents avec folios automatiques, fonds perdus, grilles de ligne de base, règles en millimètres, aperçu impression Alt+W, chemin de fer interactif et calque fantôme, articles multi-colonnes chaînés, feuilles de styles, habillage autour d'un sujet détouré, cadres image non-destructifs, tableaux éditoriaux, contrôle prépresse en direct, épreuvage CMJN / hors-gamut / encrage TAC, fusion de données CSV/JSON et export PDF vectoriel prêt pour l'imprimeur.",
+	"routes": ["/"],
+	"entrypoints": [
+		"src/lib/editorial/spreadEngine.ts",
+		"src/components/studio/panels/PagesPanel.tsx",
+		"src/components/studio/NewDocDialog.tsx",
+		"src/store/slices/editorialSlice.ts",
+		"src/lib/editorial/editorialTypes.ts",
+		"src/components/studio/viewport/editorialOverlay.ts",
+		"src/components/studio/options/ViewportLensStrip.tsx",
+		"src/components/studio/StudioRoot.tsx"
+	],
+	"submodules": [
+		{
+			"id": "SM-11.01",
+			"title": "Pages, Doubles Pages, Gabarits, Fonds Perdus & Chemin de Fer",
+			"description": "Organisation complète d'une publication multi-pages en vis-à-vis, gabarits réutilisables, repères d'impression et vue chemin de fer.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-11.01.01",
+					"title": "Panneau Pages & Gabarits (Doubles Pages & Folios)",
+					"kind": "panel",
+					"description": "Création, réorganisation et mise en gabarit d'une publication multi-pages avec numérotation automatique.",
+					"sourceFiles": [
+						"src/lib/editorial/spreadEngine.ts",
+						"src/components/studio/panels/PagesPanel.tsx",
+						"src/components/studio/NewDocDialog.tsx",
+						"src/store/slices/editorialSlice.ts"
+					],
+					"features": [
+						{
+							"id": "FT-11.01.01.01",
+							"legacyId": "FT-11.1.1.1",
+							"title": "Création de publication en doubles pages, gabarit A-Master et libération locale Ctrl+Shift+Clic",
+							"summary": "Une publication multi-pages affiche la couverture seule puis des doubles pages collées à la reliure, hérite des en-têtes et folios du gabarit A-Master, et permet de libérer localement un élément de gabarit sur une page précise.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["directeur-editorial"],
+							"sourceFiles": [
+								"src/lib/editorial/spreadEngine.ts",
+								"src/components/studio/panels/PagesPanel.tsx",
+								"src/components/studio/NewDocDialog.tsx",
+								"src/store/slices/editorialSlice.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-11.01.01.01",
+									"legacyId": "BES-P11-001",
+									"asA": "maquettiste",
+									"iWant": "créer une revue de 4 pages en vis-à-vis avec un gabarit A-Master numérotant automatiquement les pages, tout en pouvant déverrouiller un élément du gabarit sur une seule page",
+									"soThat": "travailler sans casser les autres",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-11.01.01.01-01",
+									"given": "ImageLab ouvert dans l'espace de travail Composer",
+									"when": "l'utilisateur exécute « Création de publication en doubles pages, gabarit A-Master et libération locale Ctrl+Shift+Clic »",
+									"then": "la page 1 est seule à droite (couverture) et les pages 2-3 sont collées bord à bord autour du pli central"
+								},
+								{
+									"id": "AC-11.01.01.01-02",
+									"given": "ImageLab ouvert dans l'espace de travail Composer",
+									"when": "l'utilisateur exécute « Création de publication en doubles pages, gabarit A-Master et libération locale Ctrl+Shift+Clic »",
+									"then": "les numéros de page du gabarit se mettent à jour automatiquement lors de l'ajout ou du réordonnancement des pages"
+								},
+								{
+									"id": "AC-11.01.01.01-03",
+									"given": "ImageLab ouvert dans l'espace de travail Composer",
+									"when": "l'utilisateur exécute « Création de publication en doubles pages, gabarit A-Master et libération locale Ctrl+Shift+Clic »",
+									"then": "un Ctrl+Shift+Clic sur un élément hérité du gabarit le copie localement sur cette page uniquement"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-11.01.01.01-01",
+									"legacyId": "TC-P11-001",
+									"title": "Publication 4 pages en vis-à-vis, gabarit A-Master avec folios et libération locale",
+									"requirementIds": ["REQ-11.01.01.01"],
+									"type": "nominal",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["ImageLab ouvert dans l'espace de travail Composer."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir Fichier → Nouveau projet, choisir l'onglet Impression (A4 Magazine), activer Pages en vis-à-vis, régler 4 pages et 3 mm de fond perdu, puis créer.",
+											"expected": "Un document de 4 pages s'ouvre avec la couverture 01, la double page 02-03, la page 04, les repères de fond perdu rouge-vermillon et le panneau Pages & Gabarits à gauche."
+										},
+										{
+											"step": 2,
+											"action": "Vérifier les numéros de page affichés sur les pages 02, 03 et 04, puis ajouter une nouvelle double page dans le panneau Pages & Gabarits.",
+											"expected": "La publication passe à 6 pages et tous les folios hérités du gabarit s'actualisent automatiquement."
+										},
+										{
+											"step": 3,
+											"action": "Maintenir Ctrl+Shift et cliquer sur l'en-tête hérité du gabarit sur la page 02, puis modifier son texte.",
+											"expected": "Seule la page 02 change ; l'en-tête des pages 03 et 04 reste fidèle au gabarit A-Master."
+										}
+									],
+									"expectedResult": "La mise en page en doubles pages, les gabarits parents et les exceptions locales fonctionnent sans décalage.",
+									"testData": [
+										"Variante à vérifier : Vérifier qu'assigner « Aucun gabarit » à la couverture masque proprement l'en-tête et le folio sur la page 01."
+									],
+									"tags": ["editorial", "pages", "masters", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/editorial-m1-pages.test.ts"]
+						}
+					]
+				},
+				{
+					"id": "TL-11.01.02",
+					"title": "Règles Physiques (mm / cm / in / pt) & Mode Aperçu Impression (Alt+W)",
+					"kind": "canvas",
+					"description": "Unités typographiques et métriques sur les règles et masquage instantané de tous les repères hors format rogné.",
+					"sourceFiles": [
+						"src/lib/editorial/editorialTypes.ts",
+						"src/components/studio/viewport/editorialOverlay.ts",
+						"src/components/studio/options/ViewportLensStrip.tsx",
+						"src/components/studio/StudioRoot.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-11.01.02.01",
+							"legacyId": "FT-11.1.2.1",
+							"title": "Bascule d'unité de règle au clic et Mode Aperçu Impression propre (Alt+W)",
+							"summary": "Cliquer le coin supérieur gauche des règles bascule entre px, mm, cm, in et pt, et Alt+W masque instantanément fonds perdus, marges, colonnes, grille de ligne de base et zone de montage.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["directeur-editorial"],
+							"sourceFiles": [
+								"src/lib/editorial/editorialTypes.ts",
+								"src/components/studio/viewport/editorialOverlay.ts",
+								"src/components/studio/options/ViewportLensStrip.tsx",
+								"src/components/studio/StudioRoot.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-11.01.02.01",
+									"legacyId": "BES-P11-002",
+									"asA": "directeur artistique",
+									"iWant": "lire les règles en millimètres et basculer en 1 raccourci (Alt+W) vers un aperçu rogné sans aucun repère",
+									"soThat": "juger l'équilibre réel de la page imprimée",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-11.01.02.01-01",
+									"given": "un document éditorial multi-pages avec fonds perdus, marges et colonnes visibles",
+									"when": "cliquer plusieurs fois sur la pastille d'unité dans le coin supérieur gauche des règles",
+									"then": "cliquer le coin des règles fait défiler px → mm → cm → in → pt et adapte aussitôt les graduations"
+								},
+								{
+									"id": "AC-11.01.02.01-02",
+									"given": "un document éditorial multi-pages avec fonds perdus, marges et colonnes visibles",
+									"when": "cliquer plusieurs fois sur la pastille d'unité dans le coin supérieur gauche des règles",
+									"then": "alt+W (ou le bouton Aperçu) masque tous les repères, cadres vides et débords hors page rognée ; rappuyer sur Alt+W les rétablit"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-11.01.02.01-01",
+									"legacyId": "TC-P11-002",
+									"title": "Conversion des règles en millimètres et bascule Aperçu Impression (Alt+W)",
+									"requirementIds": ["REQ-11.01.02.01"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un document éditorial multi-pages avec fonds perdus, marges et colonnes visibles."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Cliquer plusieurs fois sur la pastille d'unité dans le coin supérieur gauche des règles.",
+											"expected": "L'unité alterne proprement entre px, mm, cm, in et pt et les graduations s'ajustent à la définition du document."
+										},
+										{
+											"step": 2,
+											"action": "Appuyer sur Alt+W (ou cliquer Aperçu dans la barre supérieure droite).",
+											"expected": "Tous les repères (fond perdu, marges, colonnes, grille, étiquettes de page) disparaissent et la page apparaît rognée net sur fond neutre."
+										},
+										{
+											"step": 3,
+											"action": "Rappuyer sur Alt+W.",
+											"expected": "Tous les repères d'édition réapparaissent exactement comme avant."
+										}
+									],
+									"expectedResult": "Le passage entre travail technique et jugement visuel propre est instantané.",
+									"testData": [
+										"Variante à vérifier : Vérifier qu'en Mode Aperçu, la barre flottante de sélection ne masque pas la maquette."
+									],
+									"tags": ["editorial", "rulers", "preview", "p1"]
+								}
+							],
+							"shortcuts": ["Alt+W"],
+							"automatedTests": ["src/lib/__tests__/editorial-m1-pages.test.ts"]
+						}
+					],
+					"hotkey": "Alt+W"
+				},
+				{
+					"id": "TL-11.01.03",
+					"title": "Chemin de Fer (Flatplan) & Calque Fantôme sur Toile",
+					"kind": "panel",
+					"description": "Vue d'ensemble par doubles pages jusqu'à 128 pages, signatures d'impression, tamponnages de maquette, réordonnancement et calque fantôme semi-transparent sur la vraie page.",
+					"sourceFiles": [
+						"src/lib/editorial/flatplanEngine.ts",
+						"src/components/studio/FlatplanView.tsx",
+						"src/components/studio/viewport/editorialOverlay.ts",
+						"src/lib/editorial/storyLayout.ts"
+					],
+					"features": [
+						{
+							"id": "FT-11.01.03.01",
+							"legacyId": "FT-11.1.3.1",
+							"title": "Planification par doubles pages, réorganisation par glisser-déposer, calque fantôme et matérialisation en 1 clic",
+							"summary": "La vue Chemin de fer permet de planifier la structure du magazine par cahiers de 4/8/16 pages, de déplacer une double page entière, d'afficher le schéma en transparence sur la page réelle et de transformer le schéma en vrais blocs texte et cadres image.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["directeur-editorial"],
+							"sourceFiles": [
+								"src/lib/editorial/flatplanEngine.ts",
+								"src/components/studio/FlatplanView.tsx",
+								"src/components/studio/viewport/editorialOverlay.ts",
+								"src/lib/editorial/storyLayout.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-11.01.03.01",
+									"legacyId": "BES-P11-003",
+									"asA": "maquettiste",
+									"iWant": "voir tout mon numéro d'un coup d'œil dans le Chemin de fer, vérifier les cahiers de 4 pages, superposer le schéma en transparence sur la vraie page puis convertir ce schéma en cadres vivants en un clic",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-11.01.03.01-01",
+									"given": "un document éditorial de 4 pages ou plus ouvert dans Composer",
+									"when": "l'utilisateur exécute « Planification par doubles pages, réorganisation par glisser-déposer, calque fantôme et matérialisation en 1 clic »",
+									"then": "alt+Shift+F ouvre le mur de doubles pages avec barre de sections, contrôle de cahier (×4/×8/×16) et export planche SVG/PNG"
+								},
+								{
+									"id": "AC-11.01.03.01-02",
+									"given": "un document éditorial de 4 pages ou plus ouvert dans Composer",
+									"when": "l'utilisateur exécute « Planification par doubles pages, réorganisation par glisser-déposer, calque fantôme et matérialisation en 1 clic »",
+									"then": "activer le Calque fantôme affiche les blocs schématiques translucides directement par-dessus la page réelle avec opacité réglable (5 %–85 %)"
+								},
+								{
+									"id": "AC-11.01.03.01-03",
+									"given": "un document éditorial de 4 pages ou plus ouvert dans Composer",
+									"when": "l'utilisateur exécute « Planification par doubles pages, réorganisation par glisser-déposer, calque fantôme et matérialisation en 1 clic »",
+									"then": "le bouton de matérialisation crée les vrais cadres image et blocs d'article chaînés aux emplacements exacts du schéma"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-11.01.03.01-01",
+									"legacyId": "TC-P11-003",
+									"title": "Chemin de fer complet, calque fantôme sur toile et conversion en cadres réels",
+									"requirementIds": ["REQ-11.01.03.01"],
+									"type": "e2e",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un document éditorial de 4 pages ou plus ouvert dans Composer."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir le Chemin de fer (Alt+Shift+F ou bouton Chemin de fer), appliquer un modèle de double page (ex. Article + Photo) sur les pages 02-03, puis faire un double-clic sur cette double page.",
+											"expected": "La toile revient cadrée exactement sur la double page 02-03."
+										},
+										{
+											"step": 2,
+											"action": "Activer le Calque fantôme dans la barre supérieure et faire varier son curseur d'opacité entre 15 % et 60 %.",
+											"expected": "Les blocs schématiques étiquetés s'affichent proprement en surimpression translucide sur la page réelle et disparaissent en mode Aperçu (Alt+W)."
+										},
+										{
+											"step": 3,
+											"action": "Dans le panneau Pages & Gabarits, lancer la matérialisation du schéma en cadres vivants.",
+											"expected": "De vrais cadres image et blocs d'article chaînés sont créés aux positions exactes du chemin de fer."
+										}
+									],
+									"expectedResult": "Le passage de la planification globale au montage précis sur page s'effectue sans rupture mentale.",
+									"testData": [
+										"Variante à vérifier : Vérifier qu'un document de 5 pages signale l'écart de cahier (×4) et propose le complément automatique à 8 pages."
+									],
+									"tags": ["editorial", "flatplan", "chemin-de-fer", "p0"]
+								}
+							],
+							"shortcuts": ["Alt+Shift+F"],
+							"automatedTests": ["src/lib/__tests__/editorial-m15-flatplan.test.ts"]
+						}
+					],
+					"hotkey": "Alt+Shift+F"
+				}
+			]
+		},
+		{
+			"id": "SM-11.02",
+			"title": "Articles Chaînés, Feuilles de Styles & Habillage Silhouette",
+			"description": "Composition typographique longue multi-colonnes, enchaînement automatique entre cadres, styles en cascade et contournement organique autour des images détourées.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-11.02.01",
+					"title": "Blocs d'Article Chaînés & Saisie Directe sur Toile",
+					"kind": "canvas",
+					"description": "Chaînage multi-blocs et multi-pages avec témoin de texte en excès rouge (+) et saisie directe avec accents.",
+					"sourceFiles": [
+						"src/lib/editorial/storyLayout.ts",
+						"src/components/studio/viewport/editorialOverlay.ts",
+						"src/components/studio/viewport/viewportPointerDown.ts",
+						"src/components/studio/inspector/EditorialLayerSection.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-11.02.01.01",
+							"legacyId": "FT-11.2.1.1",
+							"title": "Chaînage de blocs d'article entre colonnes/pages, détection de débordement (+) et saisie directe",
+							"summary": "Lorsqu'un texte dépasse la hauteur d'un bloc d'article, un témoin rouge (+) apparaît ; cliquer ce port permet de tracer ou lier un bloc de suite où le texte continue automatiquement.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["directeur-editorial"],
+							"sourceFiles": [
+								"src/lib/editorial/storyLayout.ts",
+								"src/components/studio/viewport/editorialOverlay.ts",
+								"src/components/studio/viewport/viewportPointerDown.ts",
+								"src/components/studio/inspector/EditorialLayerSection.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-11.02.01.01",
+									"legacyId": "BES-P11-004",
+									"asA": "maquettiste",
+									"iWant": "faire couler un article long sur 2 colonnes puis sur la page suivante via le port de chaînage, éditer le texte directement avec les accents français et être averti dès qu'un mot déborde",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-11.02.01.01-01",
+									"given": "un document éditorial ouvert dans Composer",
+									"when": "créer un bloc d'article via Calque → Nouveau bloc d'article (chaîné), puis réduire sa hauteur à environ 120 px",
+									"then": "réduire la hauteur d'un bloc d'article affiche immédiatement le témoin rouge (+) en bas à droite"
+								},
+								{
+									"id": "AC-11.02.01.01-02",
+									"given": "un document éditorial ouvert dans Composer",
+									"when": "créer un bloc d'article via Calque → Nouveau bloc d'article (chaîné), puis réduire sa hauteur à environ 120 px",
+									"then": "cliquer le port (+) et tracer un second cadre fait basculer le texte manquant instantanément dans le second cadre"
+								},
+								{
+									"id": "AC-11.02.01.01-03",
+									"given": "un document éditorial ouvert dans Composer",
+									"when": "créer un bloc d'article via Calque → Nouveau bloc d'article (chaîné), puis réduire sa hauteur à environ 120 px",
+									"then": "un double-clic dans le bloc permet de saisir et corriger des caractères accentués (é, è, à, ç, œ) directement sur la page"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-11.02.01.01-01",
+									"legacyId": "TC-P11-004",
+									"title": "Chaînage d'un article entre deux blocs, résorption du débordement (+) et édition directe",
+									"requirementIds": ["REQ-11.02.01.01"],
+									"type": "nominal",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un document éditorial ouvert dans Composer."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Créer un bloc d'article via Calque → Nouveau bloc d'article (chaîné), puis réduire sa hauteur à environ 120 px.",
+											"expected": "Un carré rouge avec un signe « + » apparaît sur le bord inférieur droit du bloc pour signaler le texte en excès."
+										},
+										{
+											"step": 2,
+											"action": "Cliquer le port rouge (+) puis tracer un second bloc à droite sur la page (ou cliquer Suivant dans Propriétés).",
+											"expected": "Un fil de liaison relie les deux blocs, la suite de l'article s'affiche immédiatement dans le second bloc et le témoin rouge disparaît."
+										},
+										{
+											"step": 3,
+											"action": "Double-cliquer dans le premier bloc et taper une phrase accentuée (« Édition d'art à la française »).",
+											"expected": "Le curseur clignote sur la ligne exacte, les accents s'affichent proprement et le flux se redistribue en direct dans le second bloc."
+										}
+									],
+									"expectedResult": "Le chaînage multi-cadres et l'édition directe sur toile sont fluides et non destructifs.",
+									"testData": [
+										"Variante à vérifier : Vérifier que redimensionner le premier bloc ou changer son nombre de colonnes (1 → 2) recalcule aussitôt le texte du second bloc."
+									],
+									"tags": ["editorial", "story", "threading", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/editorial-m2-story-frames.test.ts"]
+						}
+					]
+				},
+				{
+					"id": "TL-11.02.02",
+					"title": "Panneau Styles de Texte (Paragraphe & Caractère)",
+					"kind": "panel",
+					"description": "Feuilles de styles réutilisables (Titre, Chapô, Corps, Citation, Légende, Lettrine) propagées en cascade sur tout le document.",
+					"sourceFiles": [
+						"src/components/studio/panels/TextStylesPanel.tsx",
+						"src/lib/editorial/storyLayout.ts",
+						"src/store/slices/editorialSlice.ts"
+					],
+					"features": [
+						{
+							"id": "FT-11.02.02.01",
+							"legacyId": "FT-11.2.2.1",
+							"title": "Modification en cascade d'un style de paragraphe (police, taille, lettrine, césure) sans fuite entre styles",
+							"summary": "Modifier la police, la taille, l'interligne ou le nombre de lignes de lettrine d'un style dans le panneau Styles met instantanément à jour tous les paragraphes associés sans altérer les autres styles.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["designer-vectoriel"],
+							"sourceFiles": [
+								"src/components/studio/panels/TextStylesPanel.tsx",
+								"src/lib/editorial/storyLayout.ts",
+								"src/store/slices/editorialSlice.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-11.02.02.01",
+									"legacyId": "BES-P11-005",
+									"asA": "typographe",
+									"iWant": "ajuster le corps du texte, l'interligne ou activer une lettrine de 3 lignes depuis le panneau Styles et voir tout l'article se mettre à jour d'un seul coup",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-11.02.02.01-01",
+									"given": "un document contenant un bloc d'article et le panneau Styles de texte ouvert",
+									"when": "sélectionner le style Corps dans le panneau Styles, saisir 26 dans Taille puis valider avec Entrée",
+									"then": "changer la taille ou l'interligne d'un style dans le panneau Styles met à jour tous les paragraphes liés en direct"
+								},
+								{
+									"id": "AC-11.02.02.01-02",
+									"given": "un document contenant un bloc d'article et le panneau Styles de texte ouvert",
+									"when": "sélectionner le style Corps dans le panneau Styles, saisir 26 dans Taille puis valider avec Entrée",
+									"then": "activer une lettrine sur le style Corps n'ajoute pas de lettrine aux styles Titre 1 ou Citation"
+								},
+								{
+									"id": "AC-11.02.02.01-03",
+									"given": "un document contenant un bloc d'article et le panneau Styles de texte ouvert",
+									"when": "sélectionner le style Corps dans le panneau Styles, saisir 26 dans Taille puis valider avec Entrée",
+									"then": "saisir une valeur à deux chiffres (ex. 46 px) dans le champ Taille ne réécrit pas le chiffre pendant la frappe"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-11.02.02.01-01",
+									"legacyId": "TC-P11-005",
+									"title": "Cascade en direct des Styles de texte, lettrine isolée et saisie fluide de la taille",
+									"requirementIds": ["REQ-11.02.02.01"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un document contenant un bloc d'article et le panneau Styles de texte ouvert."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Sélectionner le style Corps dans le panneau Styles, saisir 26 dans Taille puis valider avec Entrée.",
+											"expected": "La saisie 26 reste exacte (sans saut à 86) et tous les paragraphes de style Corps grossissent immédiatement."
+										},
+										{
+											"step": 2,
+											"action": "Régler Lettrine à 3 lignes sur le style Corps, puis vérifier un paragraphe en Titre 1 ou Citation.",
+											"expected": "La première lettre des paragraphes Corps forme une grande lettrine sur 3 lignes, tandis que Titre 1 et Citation restent sans lettrine."
+										},
+										{
+											"step": 3,
+											"action": "Appuyer sur Ctrl+Z.",
+											"expected": "La lettrine est annulée proprement en une étape."
+										}
+									],
+									"expectedResult": "Les feuilles de styles se propagent proprement et restent parfaitement isolées entre elles.",
+									"testData": [
+										"Variante à vérifier : Vérifier la saisie d'un interligne décimal fin (ex. 1,52) sans blocage de validation."
+									],
+									"tags": ["editorial", "styles", "dropcap", "p1"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/editorial-m2-story-frames.test.ts"]
+						}
+					]
+				},
+				{
+					"id": "TL-11.02.03",
+					"title": "Habillage de Texte (dont Silhouette Détourée Automatique)",
+					"kind": "tool",
+					"description": "5 modes d'habillage (Aucun, Cadre, Forme, Silhouette transparente, Saut d'objet) recalculés en direct au déplacement.",
+					"sourceFiles": [
+						"src/lib/editorial/textWrap.ts",
+						"src/lib/editorial/storyLayout.ts",
+						"src/components/studio/inspector/EditorialLayerSection.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-11.02.03.01",
+							"legacyId": "FT-11.2.3.1",
+							"title": "Habillage organique Silhouette autour d'un sujet détouré transparent",
+							"summary": "Activer l'habillage Silhouette sur une image détourée (comme le cactus détouré) fait épouser au texte la courbe organique exacte du sujet avec une marge réglable.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["directeur-editorial"],
+							"sourceFiles": [
+								"src/lib/editorial/textWrap.ts",
+								"src/lib/editorial/storyLayout.ts",
+								"src/components/studio/inspector/EditorialLayerSection.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-11.02.03.01",
+									"legacyId": "BES-P11-006",
+									"asA": "maquettiste",
+									"iWant": "poser une photo détourée par-dessus un article et activer l'habillage Silhouette",
+									"soThat": "que les lignes suivent naturellement le contour du sujet sans tracer de masque à la main",
+									"businessValue": "critique",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-11.02.03.01-01",
+									"given": "la démo Zine Atelier (4 pages) ouverte sur la page 03 (ou un sujet transparent posé sur un bloc d'article)",
+									"when": "sélectionner le calque du Cactus détouré sur la page 03 et vérifier dans Propriétés → Habillage que le mode Silhouette est actif",
+									"then": "en mode Silhouette, les lignes de texte s'arrêtent à la marge demandée autour de la forme réelle du sujet (et entrent dans les creux transparents)"
+								},
+								{
+									"id": "AC-11.02.03.01-02",
+									"given": "la démo Zine Atelier (4 pages) ouverte sur la page 03 (ou un sujet transparent posé sur un bloc d'article)",
+									"when": "sélectionner le calque du Cactus détouré sur la page 03 et vérifier dans Propriétés → Habillage que le mode Silhouette est actif",
+									"then": "déplacer ou agrandir l'image détourée recalcule le contournement du texte en temps réel"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-11.02.03.01-01",
+									"legacyId": "TC-P11-006",
+									"title": "Habillage Silhouette en direct autour du sujet détouré (Cactus)",
+									"requirementIds": ["REQ-11.02.03.01"],
+									"type": "visual",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"La démo Zine Atelier (4 pages) ouverte sur la page 03 (ou un sujet transparent posé sur un bloc d'article)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Sélectionner le calque du Cactus détouré sur la page 03 et vérifier dans Propriétés → Habillage que le mode Silhouette est actif.",
+											"expected": "Un contour pointillé vert-sauge matérialise la zone d'habillage et le texte suit fidèlement les bras du cactus et le tabouret."
+										},
+										{
+											"step": 2,
+											"action": "Déplacer le Cactus de 120 px vers la gauche puis ajuster le curseur Marge de 20 px à 44 px.",
+											"expected": "Le texte se réorganise immédiatement autour de la nouvelle position et s'écarte proprement du sujet selon la marge choisie."
+										}
+									],
+									"expectedResult": "L'habillage Silhouette suit la découpe organique réelle du sujet sans chevauchement.",
+									"testData": [
+										"Variante à vérifier : Vérifier également le mode Saut d'objet qui saute entièrement la bande horizontale de l'image."
+									],
+									"tags": ["editorial", "text-wrap", "alpha-silhouette", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/editorial-m2-story-frames.test.ts"]
+						}
+					]
+				}
+			]
+		},
+		{
+			"id": "SM-11.03",
+			"title": "Cadres Image Non-Destructifs & Tableaux Éditoriaux",
+			"description": "Recadrage dynamique par cadre avec anneau de cadrage interne et tableaux de données natifs redimensionnables sur toile.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-11.03.01",
+					"title": "Cadre Image Non-Destructif & Anneau Central",
+					"kind": "tool",
+					"description": "Cadres rectangulaires, arrondis, elliptiques ou polygonaux dissociant la taille du cadre du recadrage de la photo interne.",
+					"sourceFiles": [
+						"src/lib/editorial/pictureFrame.ts",
+						"src/components/studio/inspector/EditorialLayerSection.tsx",
+						"src/components/studio/viewport/editorialOverlay.ts",
+						"src/components/studio/viewport/viewportPointerDown.ts"
+					],
+					"features": [
+						{
+							"id": "FT-11.03.01.01",
+							"legacyId": "FT-11.3.1.1",
+							"title": "Placement d'image dans un cadre, recadrage non destructif par poignées externes et glissement par l'anneau central",
+							"summary": "Un cadre image vide affiche une croix en X jusqu'à l'import d'une photo ; ses poignées externes recadrent sans déformer l'image tandis que l'anneau central déplace la photo à l'intérieur.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["directeur-editorial"],
+							"sourceFiles": [
+								"src/lib/editorial/pictureFrame.ts",
+								"src/components/studio/inspector/EditorialLayerSection.tsx",
+								"src/components/studio/viewport/editorialOverlay.ts",
+								"src/components/studio/viewport/viewportPointerDown.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-11.03.01.01",
+									"legacyId": "BES-P11-007",
+									"asA": "maquettiste",
+									"iWant": "réserver des emplacements photo en X, y déposer une image puis recadrer le cadre ou recentrer la photo dedans avec l'anneau central",
+									"soThat": "travailler sans jamais écraser les pixels d'origine",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-11.03.01.01-01",
+									"given": "un document ouvert avec une image sur disque (ou la couverture de la démo Zine Atelier)",
+									"when": "créer un cadre via Calque → Nouveau cadre image",
+									"then": "un cadre image neuf affiche un X discret en édition (masqué en Aperçu Alt+W) et porte le badge FRM dans Calques"
+								},
+								{
+									"id": "AC-11.03.01.01-02",
+									"given": "un document ouvert avec une image sur disque (ou la couverture de la démo Zine Atelier)",
+									"when": "créer un cadre via Calque → Nouveau cadre image",
+									"then": "faire glisser l'anneau central déplace la photo dans sa fenêtre en affichant en filigrane la partie recadrée"
+								},
+								{
+									"id": "AC-11.03.01.01-03",
+									"given": "un document ouvert avec une image sur disque (ou la couverture de la démo Zine Atelier)",
+									"when": "créer un cadre via Calque → Nouveau cadre image",
+									"then": "changer la forme du cadre (Rect → Arrondi → Ellipse) découpe immédiatement la photo sans perte"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-11.03.01.01-01",
+									"legacyId": "TC-P11-007",
+									"title": "Cadre image vide en X, placement photo, recadrage externe et glissement via l'anneau central",
+									"requirementIds": ["REQ-11.03.01.01"],
+									"type": "nominal",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un document ouvert avec une image sur disque (ou la couverture de la démo Zine Atelier)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Créer un cadre via Calque → Nouveau cadre image.",
+											"expected": "Un cadre vide à diagonales en X apparaît sur la page et porte le badge FRM dans le panneau Calques."
+										},
+										{
+											"step": 2,
+											"action": "Cliquer « Placer une image… » dans Propriétés → Cadre image, choisir une photo, puis changer la forme sur Ellipse.",
+											"expected": "La photo remplit proportionnellement l'ellipse sans étirement."
+										},
+										{
+											"step": 3,
+											"action": "Saisir l'anneau circulaire au centre du cadre et le faire glisser de 60 px.",
+											"expected": "La photo coulisse à l'intérieur du cadre fixe avec un aperçu pointillé du débord masqué ; les boutons Remplir / Ajuster / Réinitialiser fonctionnent."
+										}
+									],
+									"expectedResult": "Le recadrage dans un cadre image est totalement non destructif et réversible.",
+									"testData": [
+										"Variante à vérifier : Vérifier qu'un cadre image vide ne propose pas d'actions de retouche photo inutiles dans la barre flottante de sélection."
+									],
+									"tags": ["editorial", "picture-frame", "crop", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/editorial-m2-story-frames.test.ts"]
+						},
+						{
+							"id": "FT-11.03.01.02",
+							"title": "Qualité d’affichage réglable par image dans une mise en page multi-pages",
+							"summary": "Permet d’ajuster facilement la qualité de rendu à l’écran d’une image placée sur une page (Brouillon, Normal, Haute qualité) sans altérer le fichier haute définition utilisé à l’export.",
+							"criticality": "P2",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["directeur-editorial"],
+							"sourceFiles": [
+								"src/components/studio/inspector/EditorialLayerSection.tsx",
+								"src/lib/pdfSourceCache.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-11.03.01.02",
+									"asA": "Maquettiste travaillant sur une brochure illustrée de plusieurs pages",
+									"iWant": "choisir rapidement la qualité d’affichage à l’écran d’une image placée sur ma page",
+									"soThat": "garder une mise en page ultra-fluide tout en vérifiant la netteté quand j’en ai besoin",
+									"businessValue": "moyenne",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-11.03.01.02-01",
+									"given": "une page importée ou illustrée contient un calque image sélectionné",
+									"when": "l’utilisateur change le sélecteur de qualité d’affichage dans l’inspecteur",
+									"then": "le rendu à l’écran s’adapte immédiatement tandis que l’export final conserve la qualité maximale choisie"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-11.03.01.02-01",
+									"title": "Réglage rapide de la qualité d’affichage d’une image dans un document multi-pages",
+									"requirementIds": ["REQ-11.03.01.02"],
+									"type": "nominal",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Publication multi-pages contenant au moins une image importée (PDF ou photo)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Sélectionner l’image sur la page et changer son réglage de qualité d’affichage dans l’inspecteur.",
+											"expected": "Le réglage s’applique immédiatement et reste mémorisé lors du changement de page."
+										}
+									],
+									"expectedResult": "Contrôle rapide et non destructif de la qualité visuelle par image.",
+									"tags": ["editorial", "multipage", "quality", "p2"]
+								}
+							]
+						}
+					]
+				},
+				{
+					"id": "TL-11.03.02",
+					"title": "Tableau Éditorial Natif & Éditeur Flottant",
+					"kind": "tool",
+					"description": "Tableaux structurés avec fusion/scission de cellules, collage tableur CSV/TSV, 4 styles Atelier et redimensionnement direct des colonnes sur toile.",
+					"sourceFiles": [
+						"src/lib/editorial/tableEngine.ts",
+						"src/components/studio/TableEditorPanel.tsx",
+						"src/components/studio/viewport/editorialOverlay.ts",
+						"src/components/studio/viewport/viewportPointerMove.ts"
+					],
+					"features": [
+						{
+							"id": "FT-11.03.02.01",
+							"legacyId": "FT-11.3.2.1",
+							"title": "Édition de cellules, fusion/scission, import CSV/TSV, styles Atelier et redimensionnement des colonnes sur toile",
+							"summary": "Un tableau éditorial s'édite dans une fenêtre flottante non bloquante (texte, collage CSV/TSV, fusion par glisser-sélectionner ou Maj+Clic, 4 styles Atelier) et ses séparateurs internes se redimensionnent directement sur la toile.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["directeur-editorial"],
+							"sourceFiles": [
+								"src/lib/editorial/tableEngine.ts",
+								"src/components/studio/TableEditorPanel.tsx",
+								"src/components/studio/viewport/editorialOverlay.ts",
+								"src/components/studio/viewport/viewportPointerMove.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-11.03.02.01",
+									"legacyId": "BES-P11-008",
+									"asA": "designer",
+									"iWant": "coller des données depuis un tableur dans un tableau natif, fusionner des en-têtes, choisir un style Verre Écru ou Verre Sombre et ajuster la largeur des colonnes directement à l'œil sur la page",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-11.03.02.01-01",
+									"given": "un document ouvert dans Composer",
+									"when": "créer un tableau via Calque → Nouveau tableau éditorial, cliquer CSV, coller 4 lignes séparées par virgules et appliquer",
+									"then": "calque → Nouveau tableau éditorial crée un calque badge TBL et ouvre l'éditeur flottant"
+								},
+								{
+									"id": "AC-11.03.02.01-02",
+									"given": "un document ouvert dans Composer",
+									"when": "créer un tableau via Calque → Nouveau tableau éditorial, cliquer CSV, coller 4 lignes séparées par virgules et appliquer",
+									"then": "le collage CSV/TSV reconstruit automatiquement les lignes, colonnes et alignements numériques à droite"
+								},
+								{
+									"id": "AC-11.03.02.01-03",
+									"given": "un document ouvert dans Composer",
+									"when": "créer un tableau via Calque → Nouveau tableau éditorial, cliquer CSV, coller 4 lignes séparées par virgules et appliquer",
+									"then": "sélectionner plusieurs cellules et cliquer Fusionner regroupe l'en-tête ; Scinder restaure les cellules"
+								},
+								{
+									"id": "AC-11.03.02.01-04",
+									"given": "un document ouvert dans Composer",
+									"when": "créer un tableau via Calque → Nouveau tableau éditorial, cliquer CSV, coller 4 lignes séparées par virgules et appliquer",
+									"then": "survoler une ligne interne du tableau sur la toile fait apparaître une poignée cuivrée permettant d'élargir la colonne en direct"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-11.03.02.01-01",
+									"legacyId": "TC-P11-008",
+									"title": "Tableau éditorial : import CSV, fusion d'en-tête, changement de style et redimensionnement de colonne sur toile",
+									"requirementIds": ["REQ-11.03.02.01"],
+									"type": "nominal",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un document ouvert dans Composer."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Créer un tableau via Calque → Nouveau tableau éditorial, cliquer CSV, coller 4 lignes séparées par virgules et appliquer.",
+											"expected": "Le tableau sur la toile se met à jour instantanément avec les nouvelles données et porte le badge TBL dans Calques."
+										},
+										{
+											"step": 2,
+											"action": "Glisser-sélectionner (ou Maj+Clic) les 2 premières cellules d'en-tête, cliquer Fusionner, puis basculer le style sur Verre Sombre.",
+											"expected": "Les 2 cellules fusionnent en un seul titre large et le thème Verre Sombre s'applique net avec reflet verre."
+										},
+										{
+											"step": 3,
+											"action": "Fermer l'éditeur, survoler un séparateur vertical interne du tableau sur la toile avec l'outil Déplacer (V), le faire glisser vers la droite de 80 px, puis double-cliquer sur le tableau.",
+											"expected": "La poignée cuivrée apparaît au survol, la colonne s'élargit proprement en direct et le double-clic rouvre l'éditeur flottant."
+										}
+									],
+									"expectedResult": "Le tableau reste entièrement éditable, net à tout niveau de zoom et manipulable directement sur la page.",
+									"testData": [
+										"Variante à vérifier : Tester l'enregistrement .ilb puis réouverture : les cellules fusionnées et le style choisi sont intacts."
+									],
+									"tags": ["editorial", "tables", "csv", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/editorial-m3-tables-cmyk.test.ts"]
+						}
+					]
+				}
+			]
+		},
+		{
+			"id": "SM-11.04",
+			"title": "Contrôle Prépresse en Direct & Épreuvage CMJN",
+			"description": "Détection automatique en temps réel des risques d'impression avec correctifs en 1 clic et simulation physique des encres sur papier.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-11.04.01",
+					"title": "Panneau Contrôle Prépresse & Pastille de Barre d'État",
+					"kind": "panel",
+					"description": "Audit permanent des 7 points critiques prépresse (débordement texte, faible résolution, fond perdu manquant, cadre vide, encrage/hors-gamut, police externe, calque guide).",
+					"sourceFiles": [
+						"src/lib/editorial/preflight.ts",
+						"src/components/studio/panels/PreflightPanel.tsx",
+						"src/components/studio/BottomBar.tsx",
+						"src/store/slices/editorialSlice.ts"
+					],
+					"features": [
+						{
+							"id": "FT-11.04.01.01",
+							"legacyId": "FT-11.4.1.1",
+							"title": "Détection temps réel, navigation au clic et correctifs en 1 clic (suite d'article, fond perdu, nuance CMJN)",
+							"summary": "La pastille en bas d'écran affiche en direct le nombre d'erreurs et d'avertissements prépresse ; un clic ouvre le panneau Prépresse avec saut direct vers l'objet fautif et boutons de correction automatique.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["directeur-editorial"],
+							"sourceFiles": [
+								"src/lib/editorial/preflight.ts",
+								"src/components/studio/panels/PreflightPanel.tsx",
+								"src/components/studio/BottomBar.tsx",
+								"src/store/slices/editorialSlice.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-11.04.01.01",
+									"legacyId": "BES-P11-009",
+									"asA": "maquettiste prêt à envoyer à l'imprimeur",
+									"iWant": "être alerté immédiatement en bas d'écran dès qu'un texte déborde, qu'une photo manque de fond perdu ou qu'une nuance sort de l'espace imprimable, et corriger ces défauts en un clic",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-11.04.01.01-01",
+									"given": "un document d'impression 4 pages avec 3 mm de fond perdu",
+									"when": "créer un cadre image vide et un bloc d'article réduit à 90 px de hauteur pour provoquer un débordement de texte",
+									"then": "un texte qui déborde fait passer la pastille inférieure au rouge (1 err) et liste l'erreur dans le panneau Prépresse"
+								},
+								{
+									"id": "AC-11.04.01.01-02",
+									"given": "un document d'impression 4 pages avec 3 mm de fond perdu",
+									"when": "créer un cadre image vide et un bloc d'article réduit à 90 px de hauteur pour provoquer un débordement de texte",
+									"then": "cliquer une anomalie cadre directement la page et sélectionne le calque concerné"
+								},
+								{
+									"id": "AC-11.04.01.01-03",
+									"given": "un document d'impression 4 pages avec 3 mm de fond perdu",
+									"when": "créer un cadre image vide et un bloc d'article réduit à 90 px de hauteur pour provoquer un débordement de texte",
+									"then": "cliquer le bouton de correctif (Ajouter cadre lié / Étendre au fond perdu / Aligner dans le gamut) résout l'anomalie et fait baisser le compteur en direct"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-11.04.01.01-01",
+									"legacyId": "TC-P11-009",
+									"title": "Détection prépresse temps réel, ouverture par la pastille basse et correctif 1-clic",
+									"requirementIds": ["REQ-11.04.01.01"],
+									"type": "nominal",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un document d'impression 4 pages avec 3 mm de fond perdu."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Créer un cadre image vide et un bloc d'article réduit à 90 px de hauteur pour provoquer un débordement de texte.",
+											"expected": "La pastille prépresse en bas à droite passe immédiatement au rouge avec « 1 err » et les avertissements associés."
+										},
+										{
+											"step": 2,
+											"action": "Cliquer sur la pastille rouge en bas à droite.",
+											"expected": "Le panneau Contrôle prépresse s'ouvre à droite et affiche « Texte en excès » avec le bouton d'action rapide ainsi que « Cadre image vide »."
+										},
+										{
+											"step": 3,
+											"action": "Cliquer sur le bouton « Add Linked Frame » (Ajouter cadre lié) sur l'erreur de texte en excès.",
+											"expected": "Un cadre de suite chaîné est ajouté, le texte s'y écoule et le compteur d'erreurs redescend immédiatement à 0 erreur dans le panneau et en bas d'écran."
+										}
+									],
+									"expectedResult": "Le contrôle prépresse identifie précisément les risques d'impression et accélère leur correction.",
+									"testData": [
+										"Variante à vérifier : Vérifier qu'un document écran à 72 ppp (sans épreuvage actif) n'affiche pas de fausse alerte rouge sur la résolution."
+									],
+									"tags": ["editorial", "preflight", "quick-fix", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/editorial-m3-tables-cmyk.test.ts"]
+						}
+					]
+				},
+				{
+					"id": "TL-11.04.02",
+					"title": "Épreuvage CMJN (FOGRA39 / SWOP / Non Couché / Journal), Hors-Gamut & Carte d'Encrage TAC",
+					"kind": "tool",
+					"description": "Simulation d'impression temps réel sur la toile avec profils presse calibrés, hachures hors-gamut sans violet et carte thermique de saturation d'encre.",
+					"sourceFiles": [
+						"src/lib/editorial/cmykProfiles.ts",
+						"src/lib/webgl/shaders.ts",
+						"src/lib/webgl/compositor.ts",
+						"src/components/studio/options/ViewportLensStrip.tsx",
+						"src/components/studio/panels/PreflightPanel.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-11.04.02.01",
+							"legacyId": "FT-11.4.2.1",
+							"title": "Épreuvage CMJN fluide, simulation blanc papier, hachures hors-gamut ambre/sarcelle et carte thermique d'encrage TAC",
+							"summary": "Depuis le sélecteur Épreuve en haut à droite (ou depuis Prépresse), l'utilisateur simule les 4 profils d'impression en direct, visualise les couleurs non imprimables en hachures ambre/sarcelle et repère les zones dépassant la limite d'encrage.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/editorial/cmykProfiles.ts",
+								"src/lib/webgl/shaders.ts",
+								"src/lib/webgl/compositor.ts",
+								"src/components/studio/options/ViewportLensStrip.tsx",
+								"src/components/studio/panels/PreflightPanel.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-11.04.02.01",
+									"legacyId": "BES-P11-010",
+									"asA": "créateur imprimant une affiche riche en néons et en ombres profondes",
+									"iWant": "prévisualiser en direct le rendu papier journal ou couché FOGRA39, repérer les couleurs trop vives et contrôler les zones sur-encrées avant l'export",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-11.04.02.01-01",
+									"given": "la démo Nocturne Bar (néons vifs + ombres profondes) ouverte dans Composer",
+									"when": "dans la barre supérieure droite, ouvrir le sélecteur Épreuve et choisir « Newsprint » (Papier journal), puis cliquer « Paper »",
+									"then": "choisir FOGRA39, SWOP v2, Non couché ou Journal adoucit immédiatement les noirs et les teintes saturées sans saccade"
+								},
+								{
+									"id": "AC-11.04.02.01-02",
+									"given": "la démo Nocturne Bar (néons vifs + ombres profondes) ouverte dans Composer",
+									"when": "dans la barre supérieure droite, ouvrir le sélecteur Épreuve et choisir « Newsprint » (Papier journal), puis cliquer « Paper »",
+									"then": "activer Hors-gamut hachure uniquement les couleurs fluo/hyper-saturées (en diagonales ambre/sarcelle, jamais en violet) sans hachurer les noirs neutres"
+								},
+								{
+									"id": "AC-11.04.02.01-03",
+									"given": "la démo Nocturne Bar (néons vifs + ombres profondes) ouverte dans Composer",
+									"when": "dans la barre supérieure droite, ouvrir le sélecteur Épreuve et choisir « Newsprint » (Papier journal), puis cliquer « Paper »",
+									"then": "activer TAC colore en ambre → rouge les ombres dépassant le seuil d'encrage (ex. 240 % sur papier journal) sans jamais altérer un export PNG"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-11.04.02.01-01",
+									"legacyId": "TC-P11-010",
+									"title": "Épreuvage CMJN papier journal, simulation blanc papier, hachures hors-gamut et carte d'encrage TAC",
+									"requirementIds": ["REQ-11.04.02.01"],
+									"type": "visual",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"La démo Nocturne Bar (néons vifs + ombres profondes) ouverte dans Composer."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Dans la barre supérieure droite, ouvrir le sélecteur Épreuve et choisir « Newsprint » (Papier journal), puis cliquer « Paper ».",
+											"expected": "Les noirs se relèvent instantanément en gris mat papier journal et les blancs prennent une teinte papier chaud."
+										},
+										{
+											"step": 2,
+											"action": "Cliquer le bouton « Gamut » à côté du sélecteur.",
+											"expected": "Des hachures diagonales ambre/sarcelle couvrent uniquement les reflets néon et zones hyper-saturées, sans aucune touche violette."
+										},
+										{
+											"step": 3,
+											"action": "Cliquer « TAC » puis fermer l'épreuvage avec la croix « × ».",
+											"expected": "Les ombres les plus denses s'allument en ambre/rouge tandis que les demi-teintes sûres passent en gris neutre ; cliquer « × » restaure instantanément l'image originale."
+										}
+									],
+									"expectedResult": "Les trois modes de diagnostic d'impression s'affichent à pleine fluidité et restent purement visuels à l'écran.",
+									"testData": [
+										"Variante à vérifier : Vérifier qu'un export PNG lancé pendant que l'épreuvage TAC est actif reste propre sans carte thermique incrustée."
+									],
+									"tags": ["editorial", "cmyk", "soft-proof", "tac", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/editorial-m3-tables-cmyk.test.ts"]
+						}
+					]
+				}
+			]
+		},
+		{
+			"id": "SM-11.05",
+			"title": "Export PDF Impression Vectoriel, Fusion de Données & Zine Atelier",
+			"description": "Livraison finale vers l'imprimeur en PDF 1.7 multi-pages vectoriel, production en série par fusion CSV/JSON et publication de démonstration complète.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-11.05.01",
+					"title": "Export PDF Impression 1.7 (Repères, CMJN & Vectorisation Texte)",
+					"kind": "modal",
+					"description": "Générateur PDF multi-pages avec traits de coupe, hirondelles de repérage, gammes de contrôle, espace CMJN et option texte vectorisé.",
+					"sourceFiles": [
+						"src/lib/editorial/pdfWriter.ts",
+						"src/components/studio/ExportDialog.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-11.05.01.01",
+							"legacyId": "FT-11.5.1.1",
+							"title": "Export PDF multi-pages (Pages ou Doubles pages, CMJN/RVB, Texte sélectionnable ou Vectorisé, Traits de coupe)",
+							"summary": "La fenêtre Exporter propose le format PDF Impression (.pdf) avec synthèse prépresse, choix Pages/Doubles pages, plage de pages, espace CMJN ou sRVB, texte sélectionnable ou vectorisé pour imprimeur et tous les repères presse.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["directeur-editorial"],
+							"sourceFiles": [
+								"src/lib/editorial/pdfWriter.ts",
+								"src/components/studio/ExportDialog.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-11.05.01.01",
+									"legacyId": "BES-P11-011",
+									"asA": "directeur artistique",
+									"iWant": "exporter ma revue de 4 pages directement en PDF prêt",
+									"soThat": "l'imprimeur (traits de coupe, fond perdu 3 mm, couleurs CMJN et option texte vectorisé) sans passer par un logiciel externe",
+									"businessValue": "critique",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-11.05.01.01-01",
+									"given": "la démo Zine Atelier (4 pages) ouverte dans Composer",
+									"when": "ouvrir Fichier → Exporter (Ctrl+Shift+E)",
+									"then": "ouvrir Exporter sur un document éditorial sélectionne automatiquement PDF Impression (.pdf) et affiche le résumé prépresse"
+								},
+								{
+									"id": "AC-11.05.01.01-02",
+									"given": "la démo Zine Atelier (4 pages) ouverte dans Composer",
+									"when": "ouvrir Fichier → Exporter (Ctrl+Shift+E)",
+									"then": "le PDF généré s'ouvre sans erreur dans le lecteur PDF du navigateur avec le nombre exact de pages, les traits de coupe, les cibles de repérage et le fond perdu"
+								},
+								{
+									"id": "AC-11.05.01.01-03",
+									"given": "la démo Zine Atelier (4 pages) ouverte dans Composer",
+									"when": "ouvrir Fichier → Exporter (Ctrl+Shift+E)",
+									"then": "l'option Vectorisé convertit les textes en courbes nettes à 1600 % de zoom ; l'option Doubles pages regroupe les pages 2-3 côte à côte"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-11.05.01.01-01",
+									"legacyId": "TC-P11-011",
+									"title": "Export PDF Impression 4 pages (CMJN, traits de coupe, repérage) et contrôle en lecteur PDF",
+									"requirementIds": ["REQ-11.05.01.01"],
+									"type": "interop",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["La démo Zine Atelier (4 pages) ouverte dans Composer."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir Fichier → Exporter (Ctrl+Shift+E).",
+											"expected": "Le format « PDF Impression (.pdf) » est sélectionné avec la synthèse prépresse verte et les options Mise en page, Couleur, Texte et Repères."
+										},
+										{
+											"step": 2,
+											"action": "Laisser Pages, CMJN (FOGRA39), Texte sélectionnable, Fond perdu, Traits de coupe et Repérage cochés, puis cliquer Exporter.",
+											"expected": "Un fichier .pdf de 4 pages est téléchargé sans erreur."
+										},
+										{
+											"step": 3,
+											"action": "Ouvrir ce fichier PDF dans le navigateur, zoomer à 400 % sur le graphique, le tableau et le texte, puis refaire un export en mode « Doubles pages » + « Vectorisé ».",
+											"expected": "Les traits de coupe et cibles encadrent chaque page, le graphique et le tableau restent nets comme du vectoriel pur, et le second export regroupe les pages 2-3 en double page."
+										}
+									],
+									"expectedResult": "Le PDF exporté est exploitable directement par un imprimeur numérique ou offset.",
+									"testData": [
+										"Variante à vérifier : Tester une plage filtrée (ex. « 2-3 ») : seules les pages 2 et 3 sont incluses."
+									],
+									"tags": ["editorial", "pdf", "print", "cmyk", "p0"]
+								},
+								{
+									"id": "TC-11.05.01.01-02",
+									"title": "Export multi-pages récursif (JPEG / PNG / WebP / PDF) avec qualité personnalisée sur toutes les pages ou une plage",
+									"requirementIds": ["REQ-11.05.01.01"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"automatedRef": "src/lib/__tests__/multi-page-export.test.ts",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Document multi-pages de 4 pages ouvert dans ImageLab."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir Exporter, choisir JPEG 85 %, sélectionner la plage de pages « 1-3 » et lancer l’export.",
+											"expected": "Un pack contenant exactement les pages 1, 2 et 3 exportées à la qualité 85 % est produit sans avoir à répéter l’opération page par page."
+										}
+									],
+									"expectedResult": "Export en lot récursif fidèle sur toutes les pages ou une plage choisie.",
+									"tags": ["editorial", "multipage", "export", "range", "p1"]
+								}
+							],
+							"automatedTests": [
+								"src/lib/__tests__/editorial-m4-pdf-merge.test.ts",
+								"src/lib/__tests__/multi-page-export.test.ts"
+							]
+						}
+					]
+				},
+				{
+					"id": "TL-11.05.02",
+					"title": "Fusion de Données (CSV / JSON) & Génération en Série",
+					"kind": "tool",
+					"description": "Production automatique de badges, fiches ou cartes personnalisées depuis un tableau CSV/JSON avec prévisualisation en direct et export PDF par lot.",
+					"sourceFiles": [
+						"src/lib/editorial/dataMerge.ts",
+						"src/components/studio/DataMergePanel.tsx",
+						"src/lib/webgl/compositor.ts",
+						"src/store/slices/editorialSlice.ts"
+					],
+					"features": [
+						{
+							"id": "FT-11.05.02.01",
+							"legacyId": "FT-11.5.2.1",
+							"title": "Import CSV/JSON, insertion de champs {{colonne}}, défilement d'aperçu en direct et génération multi-pages / planche N-up",
+							"summary": "La fenêtre Fusion de données charge un fichier CSV/TSV/JSON (ou un jeu d'exemple), insère des balises {{champ}}, fait défiler l'aperçu de chaque fiche en direct sur la toile sans altérer le modèle, et génère un document fusionné ou un PDF par lot.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["designer-vectoriel"],
+							"sourceFiles": [
+								"src/lib/editorial/dataMerge.ts",
+								"src/components/studio/DataMergePanel.tsx",
+								"src/lib/webgl/compositor.ts",
+								"src/store/slices/editorialSlice.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-11.05.02.01",
+									"legacyId": "BES-P11-012",
+									"asA": "designer préparant des cartes d'invités ou fiches catalogue",
+									"iWant": "lier un fichier CSV à ma maquette, vérifier chaque fiche avec les flèches précédent/suivant puis générer automatiquement toutes les pages ou planches 2×2 en un clic",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-11.05.02.01-01",
+									"given": "un document ouvert dans Composer",
+									"when": "ouvrir Fenêtre → Fusion de données (CSV / JSON)… puis cliquer « Sample » pour charger les 4 fiches d'exemple",
+									"then": "charger le jeu d'exemple ou un CSV affiche les pastilles cliquables {{champ}}"
+								},
+								{
+									"id": "AC-11.05.02.01-02",
+									"given": "un document ouvert dans Composer",
+									"when": "ouvrir Fenêtre → Fusion de données (CSV / JSON)… puis cliquer « Sample » pour charger les 4 fiches d'exemple",
+									"then": "activer l'aperçu et cliquer Suivant remplace immédiatement les balises sur la toile fiche par fiche sans modifier le texte modèle"
+								},
+								{
+									"id": "AC-11.05.02.01-03",
+									"given": "un document ouvert dans Composer",
+									"when": "ouvrir Fenêtre → Fusion de données (CSV / JSON)… puis cliquer « Sample » pour charger les 4 fiches d'exemple",
+									"then": "générer le document fusionné crée un nouveau document propre contenant exactement toutes les fiches (1/page, grille 2×2 ou 2×4)"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-11.05.02.01-01",
+									"legacyId": "TC-P11-012",
+									"title": "Fusion de données CSV : insertion de balise, défilement d'aperçu et génération de document fusionné",
+									"requirementIds": ["REQ-11.05.02.01"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un document ouvert dans Composer."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir Fenêtre → Fusion de données (CSV / JSON)… puis cliquer « Sample » pour charger les 4 fiches d'exemple.",
+											"expected": "Les pastilles {{name}}, {{role}}, {{edition}}, {{city}}, {{quote}} apparaissent avec le compteur « 1 / 4 »."
+										},
+										{
+											"step": 2,
+											"action": "Cliquer sur {{name}} et {{city}} pour placer les balises sur la toile, activer « Preview » et cliquer la flèche Suivant (1/4 → 2/4 → 3/4).",
+											"expected": "La toile affiche successivement Claire Moreau / Paris, Kenji Takahashi / Kyoto, Elena Rossi / Milan ; désactiver Preview réaffiche les balises {{name}} intactes."
+										},
+										{
+											"step": 3,
+											"action": "Choisir « 1 / Page » et cliquer « Generate Merged Doc » (puis tester aussi « 2×2 Grid »).",
+											"expected": "Un nouveau document fusionné de 4 pages (ou 1 planche 2×2) s'ouvre avec chaque fiche distincte et prête à exporter en PDF."
+										}
+									],
+									"expectedResult": "La mise en page variable de séries complètes fonctionne sans saisie manuelle répétitive.",
+									"testData": [
+										"Variante à vérifier : Vérifier que les balises système de gabarit ({{page}}, {{total}}) ne sont pas écrasées lors d'une fusion de données."
+									],
+									"tags": ["editorial", "data-merge", "csv", "json", "p1"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/editorial-m4-pdf-merge.test.ts"]
+						}
+					]
+				},
+				{
+					"id": "TL-11.05.03",
+					"title": "Scénario Complet Démo Zine Atelier (4 Pages)",
+					"kind": "workflow",
+					"description": "Validation transversale de bout en bout réunissant toutes les fonctionnalités éditoriales et impression dans un seul magazine de démonstration gratuit.",
+					"sourceFiles": [
+						"src/lib/demoProjects.ts",
+						"src/store/studioStore.ts",
+						"src/components/studio/AppMenuBar.tsx",
+						"src/lib/editorial/pdfWriter.ts"
+					],
+					"features": [
+						{
+							"id": "FT-11.05.03.01",
+							"legacyId": "FT-11.5.3.1",
+							"title": "Parcours complet Zine Atelier : ouverture 4 pages, chemin de fer, habillage cactus, tableau/graphique, épreuvage et PDF",
+							"summary": "La démo Zine Atelier s'ouvre instantanément sans clé API en configuration éditoriale complète avec couverture 3 mm fond perdu, double page chaînée autour du cactus détouré, page données avec graphique et tableau natifs, et zéro erreur prépresse.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["directeur-editorial"],
+							"sourceFiles": [
+								"src/lib/demoProjects.ts",
+								"src/store/studioStore.ts",
+								"src/components/studio/AppMenuBar.tsx",
+								"src/lib/editorial/pdfWriter.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-11.05.03.01",
+									"legacyId": "BES-P11-013",
+									"asA": "nouvel utilisateur découvrant les outils d'édition d'ImageLab",
+									"iWant": "ouvrir en un clic un vrai magazine d'exemple de 4 pages gratuit",
+									"soThat": "explorer immédiatement doubles pages, gabarits, habillage silhouette, graphique, tableau et export PDF",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-11.05.03.01-01",
+									"given": "ImageLab ouvert dans le navigateur sans aucune clé API requise",
+									"when": "cliquer Fichier → Projets d'exemple → Démo : Zine Atelier (4 pages print)",
+									"then": "fichier → Projets d'exemple → Démo : Zine Atelier (4 pages print) charge les 4 pages et l'espace éditorial en moins de 2 secondes sans erreur"
+								},
+								{
+									"id": "AC-11.05.03.01-02",
+									"given": "ImageLab ouvert dans le navigateur sans aucune clé API requise",
+									"when": "cliquer Fichier → Projets d'exemple → Démo : Zine Atelier (4 pages print)",
+									"then": "le contrôle prépresse démarre propre (0 erreur) et les 4 pages s'exportent en PDF vectoriel propre"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-11.05.03.01-01",
+									"legacyId": "TC-P11-013",
+									"title": "E2E Démo Zine Atelier 4 pages : chargement, exploration complète, épreuvage FOGRA39 et export PDF",
+									"requirementIds": ["REQ-11.05.03.01"],
+									"type": "e2e",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"ImageLab ouvert dans le navigateur sans aucune clé API requise."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Cliquer Fichier → Projets d'exemple → Démo : Zine Atelier (4 pages print).",
+											"expected": "Le zine de 4 pages s'ouvre avec le panneau Pages & Gabarits à gauche, les panneaux Styles et Prépresse à droite, et une pastille verte « 0 err » en bas."
+										},
+										{
+											"step": 2,
+											"action": "Inspecter la couverture (P01), la double page (P02-P03 avec folios 02/03, lettrine et habillage du cactus), la page 04 (graphique + tableau), puis basculer sur le Chemin de fer (Alt+Shift+F) et l'Aperçu (Alt+W).",
+											"expected": "Toutes les pages, le chemin de fer et l'aperçu rogné s'affichent nettement sans artefact."
+										},
+										{
+											"step": 3,
+											"action": "Activer brièvement l'épreuvage FOGRA39, puis exporter le zine en PDF Impression 4 pages.",
+											"expected": "L'épreuvage répond en direct et le PDF de 4 pages se génère sans erreur."
+										}
+									],
+									"expectedResult": "La chaîne éditoriale complète de la maquette à la livraison imprimeur est validée de bout en bout.",
+									"testData": [
+										"Variante à vérifier : Vérifier l'enregistrement au format .ilb puis la réouverture complète du zine 4 pages."
+									],
+									"tags": ["editorial", "e2e", "demo", "zine", "pdf", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/editorial-m4-pdf-merge.test.ts"]
+						}
+					]
+				},
+				{
+					"id": "TL-11.05.04",
+					"title": "Import PDF Multi-Pages & Extraction d'Images",
+					"kind": "modal",
+					"description": "Ouverture et glisser-déposer locaux de fichiers PDF avec galerie de vignettes paresseuse, sélection par plage ou clic, choix de résolution et de boîte de recadrage, texte éditable optionnel et extraction des images intégrées.",
+					"sourceFiles": [
+						"src/components/studio/PdfImportDialog.tsx",
+						"src/lib/pdfImportMath.ts",
+						"src/lib/pdfImportEngine.ts"
+					],
+					"features": [
+						{
+							"id": "FT-11.05.04.01",
+							"legacyId": "FT-11.5.4.1",
+							"title": "Sélection visuelle de pages PDF, plage personnalisée, doubles pages, texte éditable et extraction d'images",
+							"summary": "Ouvrir ou déposer un fichier PDF affiche une fenêtre d'import visuelle hors-ligne permettant de parcourir les pages en vignettes, de filtrer par plage ou clic, d'ouvrir tout ou partie du document en pages simples, doubles pages, onglets séparés ou calques dans le document actif, ou d'extraire directement les images intégrées.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["directeur-editorial"],
+							"sourceFiles": [
+								"src/components/studio/PdfImportDialog.tsx",
+								"src/lib/pdfImportMath.ts",
+								"src/lib/pdfImportEngine.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-11.05.04.01",
+									"legacyId": "BES-P11-014",
+									"asA": "maquettiste recevant un PDF multi-pages d'un client",
+									"iWant": "choisir visuellement certaines pages ou tout le document, régler la résolution et le fond blanc ou transparent, puis les importer soit en document multipage prêt",
+									"soThat": "le chemin de fer, soit directement comme calques ou images extraites",
+									"businessValue": "critique",
+									"category": "ux-erreur",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-11.05.04.01-01",
+									"given": "un fichier PDF multi-pages (ex. le zine 4 pages exporté depuis ImageLab) disponible sur le disque",
+									"when": "ouvrir le fichier PDF via Fichier → Ouvrir ou en le déposant dans la fenêtre",
+									"then": "ouvrir ou déposer un PDF ouvre la fenêtre d'import avec les vignettes des pages et une sélection par défaut claire"
+								},
+								{
+									"id": "AC-11.05.04.01-02",
+									"given": "un fichier PDF multi-pages (ex. le zine 4 pages exporté depuis ImageLab) disponible sur le disque",
+									"when": "ouvrir le fichier PDF via Fichier → Ouvrir ou en le déposant dans la fenêtre",
+									"then": "saisir une plage (ex. 1, 3-4), utiliser Maj+Clic ou les boutons Tout/Aucune/Impaires/Paires met immédiatement la sélection à jour"
+								},
+								{
+									"id": "AC-11.05.04.01-03",
+									"given": "un fichier PDF multi-pages (ex. le zine 4 pages exporté depuis ImageLab) disponible sur le disque",
+									"when": "ouvrir le fichier PDF via Fichier → Ouvrir ou en le déposant dans la fenêtre",
+									"then": "importer en Document multipage (Pages simples ou Doubles pages) ouvre le document dans Composer avec le panneau Pages et les textes éditables si demandés ; l'onglet Images extrait les visuels intégrés ; placer dans le document actif s'annule en un seul Ctrl+Z"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-11.05.04.01-01",
+									"legacyId": "TC-P11-014",
+									"title": "Import PDF multi-pages : plage de pages, doubles pages + texte éditable, extraction d'images et placement sur calques",
+									"requirementIds": ["REQ-11.05.04.01"],
+									"type": "interop",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un fichier PDF multi-pages (ex. le zine 4 pages exporté depuis ImageLab) disponible sur le disque."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir le fichier PDF via Fichier → Ouvrir ou en le déposant dans la fenêtre.",
+											"expected": "La fenêtre d'import PDF s'ouvre avec le titre du fichier, le nombre total de pages et les vignettes rendues au fil du défilement."
+										},
+										{
+											"step": 2,
+											"action": "Taper « 1, 3-4 » dans la zone de plage de pages, tester « Paires » puis « Tout », choisir « Document multipage », « Doubles pages », 150 DPI et « Image + texte éditable », puis cliquer Importer.",
+											"expected": "Un nouveau document multipage s'ouvre avec les doubles pages disposées dans Composer, le panneau Pages actif et des calques de texte éditables au-dessus de chaque page."
+										},
+										{
+											"step": 3,
+											"action": "Réouvrir le même PDF, basculer sur l'onglet « Images », vérifier les images extraites, puis repasser sur « Pages », choisir « Placer dans le document actif » avec fond Transparent, importer 1 page et appuyer sur Ctrl+Z.",
+											"expected": "Les images intégrées du PDF apparaissent à leur taille native, la page placée s'ajoute comme calque centré dans le document ouvert et un seul Ctrl+Z retire proprement l'import."
+										}
+									],
+									"expectedResult": "Tout PDF local s'importe sélectivement ou intégralement sans service externe, en pages éditables, doubles pages ou images extraites.",
+									"testData": [
+										"Variante à vérifier : Vérifier qu'un PDF protégé par mot de passe affiche un champ de déverrouillage dédié, et qu'un grand format à 600 DPI plafonne automatiquement la taille sans planter."
+									],
+									"tags": ["editorial", "pdf", "import", "interop", "p0"]
+								},
+								{
+									"id": "TC-11.05.04.01-02",
+									"title": "Import PDF corrompu ou protégé par mot de passe : message clair sans fermeture ni perte",
+									"requirementIds": ["REQ-11.05.04.01"],
+									"type": "error",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"automatedRef": "src/lib/__tests__/pdf-import.test.ts",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Document sain déjà ouvert + un fichier PDF tronqué ou protégé."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Tenter d’importer le fichier PDF corrompu ou verrouillé.",
+											"expected": "Une alerte claire explique que le PDF ne peut pas être lu ; la fenêtre se ferme proprement et le document ouvert reste intact."
+										}
+									],
+									"expectedResult": "Gestion d’erreur propre sur PDF invalides ou chiffrés.",
+									"tags": ["pdf", "import", "error", "p1"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/pdf-import.test.ts"],
+							"coverageRefs": {
+								"dialogs": ["PdfImportDialog.tsx"]
+							}
+						}
+					]
+				},
+				{
+					"id": "TL-11.05.05",
+					"title": "Import InDesign (.idml / .indd) & Liaison du dossier Links/",
+					"kind": "modal",
+					"description": "Import éditorial natif des maquettes InDesign (.idml) avec doubles pages, gabarits, nuancier, styles, articles chaînés, tableaux, vecteurs et reliaison en un clic du dossier d'images, plus inspecteur rapide des fichiers binaires .indd.",
+					"sourceFiles": [
+						"src/components/studio/IndesignImportDialog.tsx",
+						"src/lib/editorial/idmlImporter.ts",
+						"src/lib/editorial/inddXmpInspector.ts",
+						"src/lib/xmlMiniParser.ts"
+					],
+					"features": [
+						{
+							"id": "FT-11.05.05.01",
+							"legacyId": "FT-11.5.5.1",
+							"title": "Import natif de publication .idml (avec reliaison dossier Links/) et inspecteur d'aperçu .indd",
+							"summary": "Ouvrir ou déposer un fichier .idml reconstruit directement la publication complète (doubles pages, fonds perdus, gabarits avec folios dynamiques, nuancier, styles de paragraphe et caractère, textes chaînés, formes vectorielles, tableaux et cadres image avec reliaison en un clic du dossier d'images). Ouvrir un fichier binaire .indd affiche ses métadonnées, polices, couleurs et aperçu intégré avec création de maquette assortie.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["directeur-editorial"],
+							"sourceFiles": [
+								"src/components/studio/IndesignImportDialog.tsx",
+								"src/lib/editorial/idmlImporter.ts",
+								"src/lib/editorial/inddXmpInspector.ts",
+								"src/lib/xmlMiniParser.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-11.05.05.01",
+									"legacyId": "BES-P11-015",
+									"asA": "maquettiste migrant une revue ou un livre depuis InDesign",
+									"iWant": "ouvrir un fichier .idml avec ses doubles pages, gabarits, styles, textes chaînés et tableaux tout en reliant mes photos du dossier Links en un clic, et pouvoir inspecter rapidement un fichier .indd reçu d'un client",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "ux-erreur",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-11.05.05.01-01",
+									"given": "un dossier de maquette contenant un fichier .idml multi-pages, un sous-dossier Links/ avec ses photos, ainsi qu'un fichier binaire .indd",
+									"when": "ouvrir ou déposer le fichier .idml dans ImageLab et vérifier le résumé affiché dans la fenêtre d'import",
+									"then": "ouvrir un fichier .idml ouvre la fenêtre d'import affichant le résumé de la publication (pages, gabarits, articles, styles, vecteurs, tableaux, nuancier) et la liste des liens image externes"
+								},
+								{
+									"id": "AC-11.05.05.01-02",
+									"given": "un dossier de maquette contenant un fichier .idml multi-pages, un sous-dossier Links/ avec ses photos, ainsi qu'un fichier binaire .indd",
+									"when": "ouvrir ou déposer le fichier .idml dans ImageLab et vérifier le résumé affiché dans la fenêtre d'import",
+									"then": "cliquer sur « Relier dossier Links/… » associe automatiquement les photos correspondantes puis l'import crée un document multipage natif avec doubles pages, gabarits actifs, articles chaînés, tableaux et cadres image"
+								},
+								{
+									"id": "AC-11.05.05.01-03",
+									"given": "un dossier de maquette contenant un fichier .idml multi-pages, un sous-dossier Links/ avec ses photos, ainsi qu'un fichier binaire .indd",
+									"when": "ouvrir ou déposer le fichier .idml dans ImageLab et vérifier le résumé affiché dans la fenêtre d'import",
+									"then": "ouvrir un fichier binaire .indd affiche son aperçu intégré, son nombre de pages, ses dimensions en mm, ses polices et ses couleurs, et permet soit d'ouvrir l'aperçu, soit de créer la maquette multipage assortie avec un rappel clair vers l'export .idml"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-11.05.05.01-01",
+									"legacyId": "TC-P11-015",
+									"title": "Import complet d'une publication .idml avec reliaison Links/ et inspection d'un fichier .indd",
+									"requirementIds": ["REQ-11.05.05.01"],
+									"type": "interop",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un dossier de maquette contenant un fichier .idml multi-pages, un sous-dossier Links/ avec ses photos, ainsi qu'un fichier binaire .indd."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir ou déposer le fichier .idml dans ImageLab et vérifier le résumé affiché dans la fenêtre d'import.",
+											"expected": "La fenêtre affiche les compteurs exacts (pages, gabarits, articles, styles, vecteurs, tableaux), les pastilles de couleurs extraites et la liste des images externes à relier."
+										},
+										{
+											"step": 2,
+											"action": "Cliquer sur « Relier dossier Links/… », sélectionner le dossier d'images, vérifier le compteur vert de liens résolus puis cliquer « Importer la publication ».",
+											"expected": "La publication s'ouvre en doubles pages avec les gabarits et numéros de page résolus, les textes chaînés modifiables, les tableaux, les formes vectorielles et les cadres image remplis par les photos reliées."
+										},
+										{
+											"step": 3,
+											"action": "Ouvrir ensuite le fichier .indd, inspecter l'aperçu et les pastilles de couleurs, puis cliquer sur « Créer la mise en page ».",
+											"expected": "La fenêtre affiche l'aperçu intégré, le format en mm, les polices et les couleurs, un rappel clair pour exporter en .idml, et génère une maquette multipage aux bonnes dimensions avec le nuancier importé."
+										}
+									],
+									"expectedResult": "Migration fluide et locale des publications InDesign (.idml) et inspection utile sans blocage des fichiers propriétaires (.indd).",
+									"testData": [
+										"Variante à vérifier : Vérifier que l'import d'un .idml sans relier le dossier Links/ crée des cadres image vides propres sans erreur, et que l'enregistrement en .ilb puis réouverture conserve toute la maquette."
+									],
+									"tags": ["editorial", "indesign", "idml", "indd", "interop", "p0"]
+								},
+								{
+									"id": "TC-11.05.05.01-02",
+									"title": "Import .idml avec images liées manquantes : alerte claire & reliaison dossier Links/",
+									"requirementIds": ["REQ-11.05.05.01"],
+									"type": "edge",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"automatedRef": "src/lib/__tests__/idml-indd-import.test.ts",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un fichier .idml dont le dossier Links/ n’est pas encore relié."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir le fichier .idml sans son dossier Links/ puis observer les avertissements.",
+											"expected": "La mise en page et les textes s’importent proprement avec une indication claire des images manquantes."
+										},
+										{
+											"step": 2,
+											"action": "Fournir le dossier Links/ contenant les images correspondantes.",
+											"expected": "Les cadres image se remplissent aussitôt avec les visuels haute définition."
+										}
+									],
+									"expectedResult": "Tolérance complète aux liens manquants et reliaison simple en un clic.",
+									"tags": ["idml", "indesign", "links", "edge", "p1"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/idml-indd-import.test.ts"],
+							"coverageRefs": {
+								"dialogs": ["IndesignImportDialog.tsx"]
+							}
+						}
+					]
+				}
+			]
+		}
+	]
+}

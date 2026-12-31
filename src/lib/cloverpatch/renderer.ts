@@ -121,10 +121,12 @@ export interface PackTheme {
 }
 
 const DEFAULT_THEME: PackTheme = {
-	grassHex: '#75A743',
-	grassDarkHex: '#6B9C3C',
-	grassLightHex: '#82B54C',
-	borderHex: '#3c5d2c'
+	grassHex: '#748c4d',
+	grassDarkHex: '#647b3d',
+	grassLightHex: '#849d5d',
+	borderHex: '#465926',
+	shadowHex: '#161c22',
+	hasGrassPatch64: true
 }
 
 const PATH_AUTOTILE: AutotileSpec = { outerCol: 11, outerRow: 0, innerCol: 13, innerRow: 3 }
@@ -149,6 +151,7 @@ const VILLAGE_FIREFLIES = buildFireflies(VILLAGE_WIDTH, VILLAGE_HEIGHT, 18)
 export class HomesteadRenderer {
 	private homesteadGround: HTMLCanvasElement
 	private villageGround: HTMLCanvasElement
+	private meadowSheet: HTMLCanvasElement | HTMLImageElement
 	private theme: PackTheme
 
 	constructor(
@@ -156,6 +159,7 @@ export class HomesteadRenderer {
 		theme?: Partial<PackTheme>
 	) {
 		this.theme = { ...DEFAULT_THEME, ...theme }
+		this.meadowSheet = this.sanitizeMeadowSheet(this.sprites['tiles/meadow'])
 		this.homesteadGround = this.createOffscreen(WORLD_WIDTH, WORLD_HEIGHT)
 		this.villageGround = this.createOffscreen(VILLAGE_WIDTH, VILLAGE_HEIGHT)
 		this.bakeGround(this.homesteadGround, {
@@ -178,6 +182,93 @@ export class HomesteadRenderer {
 		})
 	}
 
+	/**
+	 * Strips flat opaque template grass (#75a743) around PATH, SOIL and POND autotile margins
+	 * so underlying 4×4 textured grass blends cleanly around pond corners, and removes stray
+	 * single-pixel dark specks in tilled-soil outer corner quadrants.
+	 */
+	private sanitizeMeadowSheet(src: HTMLImageElement): HTMLCanvasElement | HTMLImageElement {
+		const w = src.naturalWidth || src.width
+		const h = src.naturalHeight || src.height
+		if (w <= 0 || h <= 0) return src
+		const c = document.createElement('canvas')
+		c.width = w
+		c.height = h
+		const ctx = c.getContext('2d', { willReadFrequently: true })
+		if (!ctx) return src
+		ctx.drawImage(src, 0, 0)
+		const img = ctx.getImageData(0, 0, w, h)
+		const d = img.data
+
+		const blocks: Array<{ bx: number; by: number; cleanSoilCorners?: boolean }> = [
+			{ bx: PATH_AUTOTILE.outerCol * TILE_SIZE, by: PATH_AUTOTILE.outerRow * TILE_SIZE },
+			{
+				bx: SOIL_AUTOTILE.outerCol * TILE_SIZE,
+				by: SOIL_AUTOTILE.outerRow * TILE_SIZE,
+				cleanSoilCorners: true
+			},
+			{ bx: 32, by: 48 } // 48x48 pond block
+		]
+
+		for (const blk of blocks) {
+			if (blk.bx + 48 > w || blk.by + 48 > h) continue
+			// Sample flat background grass RGB from (bx+0, by+0) if opaque
+			const c0 = (blk.by * w + blk.bx) * 4
+			const bgA = d[c0 + 3]!
+			const bgR = d[c0]!
+			const bgG = d[c0 + 1]!
+			const bgB = d[c0 + 2]!
+			if (bgA >= 200) {
+				for (let ly = 0; ly < 48; ly++) {
+					for (let lx = 0; lx < 48; lx++) {
+						// Keep inner core strictly untouched
+						if (lx >= 10 && lx < 38 && ly >= 10 && ly < 38) continue
+						const idx = ((blk.by + ly) * w + (blk.bx + lx)) * 4
+						if (d[idx + 3]! === 0) continue
+						const diff =
+							Math.abs(d[idx]! - bgR) + Math.abs(d[idx + 1]! - bgG) + Math.abs(d[idx + 2]! - bgB)
+						if (diff <= 18) {
+							d[idx] = 0
+							d[idx + 1] = 0
+							d[idx + 2] = 0
+							d[idx + 3] = 0
+						}
+					}
+				}
+			}
+
+			if (blk.cleanSoilCorners) {
+				// Clear isolated single-pixel dark specks at the inner tips of outer 8x8 corner quadrants
+				const strayCorners: Array<[number, number]> = [
+					[7, 7],
+					[40, 7],
+					[7, 40],
+					[40, 40]
+				]
+				for (const [lx, ly] of strayCorners) {
+					const idx = ((blk.by + ly) * w + (blk.bx + lx)) * 4
+					const qx0 = lx < 24 ? 0 : 40
+					const qy0 = ly < 24 ? 0 : 40
+					let opaqueInQuad = 0
+					for (let y = qy0; y < qy0 + 8; y++) {
+						for (let x = qx0; x < qx0 + 8; x++) {
+							if (d[((blk.by + y) * w + (blk.bx + x)) * 4 + 3]! > 128) opaqueInQuad++
+						}
+					}
+					if (opaqueInQuad <= 3) {
+						d[idx] = 0
+						d[idx + 1] = 0
+						d[idx + 2] = 0
+						d[idx + 3] = 0
+					}
+				}
+			}
+		}
+
+		ctx.putImageData(img, 0, 0)
+		return c
+	}
+
 	private createOffscreen(width: number, height: number): HTMLCanvasElement {
 		const canvas = document.createElement('canvas')
 		canvas.width = width
@@ -193,7 +284,7 @@ export class HomesteadRenderer {
 		hasTile: (x: number, y: number) => boolean,
 		spec: AutotileSpec
 	) {
-		const sheet = this.sprites['tiles/meadow']
+		const sheet = this.meadowSheet
 		const ox = spec.outerCol * TILE_SIZE
 		const oy = spec.outerRow * TILE_SIZE
 		const ix = spec.innerCol * TILE_SIZE
@@ -210,13 +301,14 @@ export class HomesteadRenderer {
 		const sw = hasTile(tx - 1, ty + 1)
 		const se = hasTile(tx + 1, ty + 1)
 
-		// Utilise tout le cœur 32x32 (8..39) en variante 2x2 pour quadrupler la variété visuelle des routes/sols
-		const hx = (tx & 1) * 16
-		const hy = (ty & 1) * 16
-		const xL = ox + 8 + hx
-		const xR = ox + 16 + hx
-		const yT = oy + 8 + hy
-		const yB = oy + 16 + hy
+		// Échantillonne strictement dans le cœur intérieur pur 24x24 (12..35) en variante 2x2
+		// afin qu'aucun pixel de bordure/herbe (0..11, 36..47) ne crée de grille pointillée intérieure.
+		const hx = (tx & 1) * 8
+		const hy = (ty & 1) * 8
+		const xL = ox + 12 + hx
+		const xR = ox + 20 + hx
+		const yT = oy + 12 + hy
+		const yB = oy + 20 + hy
 
 		// Quart supérieur gauche
 		const tl =
@@ -278,7 +370,7 @@ export class HomesteadRenderer {
 		if (!ctx) return
 		ctx.imageSmoothingEnabled = false
 
-		const sheet = this.sprites['tiles/meadow']
+		const sheet = this.meadowSheet
 		ctx.fillStyle = this.theme.grassHex
 		ctx.fillRect(0, 0, target.width, target.height)
 
@@ -610,24 +702,22 @@ export class HomesteadRenderer {
 				ctx.drawImage(img, x, y)
 				if (dusk > 0.05) {
 					ctx.save()
-					ctx.globalAlpha = dusk * 0.88
+					ctx.globalAlpha = dusk * 0.85
 					ctx.fillStyle = '#ffcb6b'
-					ctx.fillRect(x + 47, y + 69, 21, 13)
+					ctx.fillRect(x + 27, y + 75, 8, 7)
+					ctx.fillRect(x + 64, y + 75, 8, 7)
 					ctx.fillStyle = '#5c3118'
-					ctx.fillRect(x + 57, y + 69, 1, 13)
-					ctx.fillRect(x + 47, y + 75, 21, 1)
-					ctx.fillStyle = '#ffd984'
-					ctx.fillRect(x + 38, y + 48, 7, 7)
-					ctx.fillStyle = '#5c3118'
-					ctx.fillRect(x + 41, y + 48, 1, 7)
-					ctx.fillRect(x + 38, y + 51, 7, 1)
+					ctx.fillRect(x + 31, y + 75, 1, 7)
+					ctx.fillRect(x + 27, y + 78, 8, 1)
+					ctx.fillRect(x + 68, y + 75, 1, 7)
+					ctx.fillRect(x + 64, y + 78, 8, 1)
 					ctx.restore()
 				}
 				const smokeIdx = (Math.floor(time * 5.5) % 8) + 1
 				const smoke = this.sprites[`props/smoke-${smokeIdx}` as AssetKey]
 				ctx.save()
 				ctx.globalAlpha = 0.72
-				ctx.drawImage(smoke, x + 3, y - 22)
+				ctx.drawImage(smoke, x + 71 - Math.floor(smoke.width / 2), y + 36 - (smoke.height - 1))
 				ctx.restore()
 			}
 		})
@@ -804,14 +894,17 @@ export class HomesteadRenderer {
 					ctx.save()
 					ctx.globalAlpha = dusk * 0.85
 					ctx.fillStyle = '#ffcf70'
-					ctx.fillRect(mx + 35, my + 80, 12, 16)
+					ctx.fillRect(mx + 36, my + 57, 7, 7)
+					ctx.fillRect(mx + 36, my + 81, 7, 7)
 					ctx.fillStyle = '#4e2c18'
-					ctx.fillRect(mx + 40, my + 80, 2, 16)
-					ctx.fillRect(mx + 35, my + 87, 12, 2)
+					ctx.fillRect(mx + 39, my + 57, 1, 7)
+					ctx.fillRect(mx + 36, my + 60, 7, 1)
+					ctx.fillRect(mx + 39, my + 81, 1, 7)
+					ctx.fillRect(mx + 36, my + 84, 7, 1)
 					ctx.restore()
 				}
 				ctx.save()
-				ctx.translate(mx + 41, my + 49)
+				ctx.translate(mx + 39, my + 43)
 				ctx.rotate(time * 0.36)
 				ctx.drawImage(sails, -Math.floor(sails.width / 2), -Math.floor(sails.height / 2))
 				ctx.restore()
@@ -846,7 +939,7 @@ export class HomesteadRenderer {
 					ctx.drawImage(
 						smoke,
 						hx + house.chimneyOffsetX - Math.floor(smoke.width / 2),
-						hy + house.chimneyOffsetY - 36
+						hy + house.chimneyOffsetY - (smoke.height - 1)
 					)
 					ctx.restore()
 				}

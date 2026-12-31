@@ -1,0 +1,3264 @@
+{
+	"id": "PG-05",
+	"code": "compose-color-darkroom",
+	"title": "Composer : Couleurs, Scopes, Développement Photo RAW & Éclairage 3D",
+	"plane": "compose",
+	"description": "Sélecteur de couleurs harmonieux (OKLab), 3 graphes photo séparés (Histogramme, Parade RVB, Vectorscope + alertes), courbes et roues 3-voies, ouverture des 24 formats photo RAW un par un + 6 réglages de développement RAW, et éclairage 3D en direct (6 lumières, 5 ambiances, liaison par calque, 5 cartes de relief, ombres 3D, flou d'arrière-plan au clic, brouillard, relief interactif et 5 rendus cinéma).",
+	"routes": ["/"],
+	"entrypoints": [
+		"src/components/studio/panels/ColorPanel.tsx",
+		"src/lib/oklabPalette.ts",
+		"src/lib/colorMath.ts",
+		"src/components/studio/ScopesPanel.tsx",
+		"src/lib/scopes.ts",
+		"src/components/studio/inspector/ToneCurveEditor.tsx",
+		"src/lib/toneCurve.ts",
+		"src/components/studio/panels/DarkroomGradingPanel.tsx"
+	],
+	"submodules": [
+		{
+			"id": "SM-05.01",
+			"title": "Panneau Couleur, Harmonies & 3 Graphes Photo (Scopes)",
+			"description": "Choix de couleurs équilibrées, harmonies prêtes à l'emploi et 3 instruments de contrôle lumineux/couleur séparés.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-05.01.01",
+					"title": "Panneau Couleur & Harmonies",
+					"kind": "panel",
+					"description": "Roue chromatique perceptuelle (OKLab), codes HEX/RVB, inversion rapide (X), réinitialisation (D) et palettes harmonieuses.",
+					"sourceFiles": [
+						"src/components/studio/panels/ColorPanel.tsx",
+						"src/lib/oklabPalette.ts",
+						"src/lib/colorMath.ts"
+					],
+					"features": [
+						{
+							"id": "FT-05.01.01.01",
+							"legacyId": "FT-5.1.1.1",
+							"title": "Sélecteur de couleur, Raccourcis X / D & Saisie de code HEX",
+							"summary": "Choisit une teinte sans saut brutal de luminosité, inverse les deux couleurs avec X, remet noir/blanc avec D et ignore proprement un code HEX mal tapé.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/components/studio/panels/ColorPanel.tsx",
+								"src/lib/oklabPalette.ts",
+								"src/lib/colorMath.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.01.01.01",
+									"legacyId": "BES-P5-001",
+									"asA": "coloriste",
+									"iWant": "choisir mes couleurs avec des nuances cohérentes, inverser mes deux pastilles avec X et taper un code HEX",
+									"soThat": "travailler sans risque de bug si je fais une faute de frappe",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.01.01.01-01",
+									"given": "panneau Couleur ouvert sur un document actif",
+									"when": "taper « #c4681e » dans le champ HEX puis tourner autour de la roue des teintes",
+									"then": "changer la teinte en gardant la même clarté conserve une luminosité visuelle équilibrée"
+								},
+								{
+									"id": "AC-05.01.01.01-02",
+									"given": "panneau Couleur ouvert sur un document actif",
+									"when": "taper « #c4681e » dans le champ HEX puis tourner autour de la roue des teintes",
+									"then": "x inverse les deux pastilles ; D remet noir et blanc ; saisir un code HEX valide met à jour la couleur"
+								},
+								{
+									"id": "AC-05.01.01.01-03",
+									"given": "panneau Couleur ouvert sur un document actif",
+									"when": "taper « #c4681e » dans le champ HEX puis tourner autour de la roue des teintes",
+									"then": "taper un faux code comme « #ZZZZZZ » ne provoque aucun bug et revient à la couleur précédente"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.01.01.01-01",
+									"legacyId": "TC-P5-001",
+									"title": "Sélecteur de couleur, touches X et D, et saisie d'un code HEX invalide",
+									"requirementIds": ["REQ-05.01.01.01"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Panneau Couleur ouvert sur un document actif."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Taper « #c4681e » dans le champ HEX puis tourner autour de la roue des teintes.",
+											"expected": "La couleur cuivre s'affiche aussitôt et la luminosité reste harmonieuse quand on tourne la teinte."
+										},
+										{
+											"step": 2,
+											"action": "Appuyer sur X, puis sur D, puis taper « #ZZZZZZ » dans le champ HEX et appuyer sur Entrée.",
+											"expected": "X échange les deux couleurs, D réinitialise en noir/blanc, et le faux code est ignoré proprement sans bloquer."
+										}
+									],
+									"expectedResult": "Sélecteur de couleurs fluide, cohérent et résistant aux fautes de saisie.",
+									"automatedRef": "src/lib/__tests__/dock-color.test.ts",
+									"testData": [
+										"Variante à vérifier : Code court à 3 caractères (#c61)",
+										"Variante à vérifier : Coller un code avec des espaces autour"
+									],
+									"tags": ["color", "oklab", "swatches"]
+								}
+							],
+							"shortcuts": ["X / D"],
+							"automatedTests": [
+								"src/lib/__tests__/dock-color.test.ts",
+								"src/lib/__tests__/pixel-pipeline-oklab.test.ts"
+							]
+						},
+						{
+							"id": "FT-05.01.01.02",
+							"legacyId": "FT-5.1.1.2",
+							"title": "Harmonies de couleurs (Complémentaire, Analogue, Triadique, Tétradique)",
+							"summary": "Propose automatiquement des teintes assorties à la couleur active, cliquables en un geste pour peindre.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/components/studio/panels/ColorPanel.tsx",
+								"src/lib/oklabPalette.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.01.01.02",
+									"legacyId": "BES-P5-002",
+									"asA": "Directeur Artistique",
+									"iWant": "générer en un clic des couleurs harmonieuses à partir de ma couleur active et les utiliser aussitôt au pinceau",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.01.01.02-01",
+									"given": "panneau Couleur visible avec la couleur cuivre #c4681e active",
+									"when": "parcourir les 4 modes d'harmonie, cliquer sur une pastille proposée puis donner un coup de pinceau sur la toile",
+									"then": "changer le mode d'harmonie (Complémentaire, Analogue, Triadique, Tétradique) recalcule aussitôt les pastilles"
+								},
+								{
+									"id": "AC-05.01.01.02-02",
+									"given": "panneau Couleur visible avec la couleur cuivre #c4681e active",
+									"when": "parcourir les 4 modes d'harmonie, cliquer sur une pastille proposée puis donner un coup de pinceau sur la toile",
+									"then": "cliquer une pastille la rend active immédiatement pour peindre"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.01.01.02-01",
+									"legacyId": "TC-P5-002",
+									"title": "Calcul et application au pinceau des 4 modes d'harmonies de couleurs",
+									"requirementIds": ["REQ-05.01.01.02"],
+									"type": "nominal",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Panneau Couleur visible avec la couleur cuivre #c4681e active."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Parcourir les 4 modes d'harmonie, cliquer sur une pastille proposée puis donner un coup de pinceau sur la toile.",
+											"expected": "Les pastilles changent à chaque mode et le pinceau peint exactement dans la couleur cliquée."
+										}
+									],
+									"expectedResult": "Harmonies équilibrées et directement utilisables.",
+									"tags": ["color", "harmonies", "oklab"]
+								}
+							],
+							"shortcuts": ["X / D"],
+							"automatedTests": ["src/lib/__tests__/dock-color.test.ts"]
+						}
+					],
+					"hotkey": "X / D"
+				},
+				{
+					"id": "TL-05.01.02",
+					"title": "Panneau Scopes Photo — 3 Graphes Séparés",
+					"kind": "panel",
+					"description": "Histogramme de luminosité, Parade des 3 couleurs (R/V/B) et Vectorscope + alertes de zones brûlées/bouchées testés séparément.",
+					"sourceFiles": ["src/components/studio/ScopesPanel.tsx", "src/lib/scopes.ts"],
+					"features": [
+						{
+							"id": "FT-05.01.02.01",
+							"legacyId": "FT-5.1.2.1",
+							"title": "Graphe : Histogramme de luminosité et RVB en direct",
+							"summary": "Montre la répartition des ombres et lumières de l'image en temps réel pendant qu'on bouge les curseurs.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": ["src/components/studio/ScopesPanel.tsx", "src/lib/scopes.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-05.01.02.01",
+									"legacyId": "BES-P5-003",
+									"asA": "photographe",
+									"iWant": "voir l'histogramme bouger en direct quand je change l'exposition",
+									"soThat": "travailler sans que cela ralentisse le logiciel",
+									"businessValue": "elevee",
+									"category": "performance-gpu",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.01.02.01-01",
+									"given": "une photo ouverte, panneau Scopes affiché sur Histogramme",
+									"when": "faire glisser le curseur Exposition de sombre (-2) à très clair (+2) tout en observant l'Histogramme",
+									"then": "bouger l'exposition vers le clair ou le sombre décale aussitôt la courbe vers la droite ou la gauche de façon fluide"
+								},
+								{
+									"id": "AC-05.01.02.01-02",
+									"given": "une photo ouverte, panneau Scopes affiché sur Histogramme",
+									"when": "faire glisser le curseur Exposition de sombre (-2) à très clair (+2) tout en observant l'Histogramme",
+									"then": "le graphe reste bien lisible en thème clair comme en thème sombre"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.01.02.01-01",
+									"legacyId": "TC-P5-003",
+									"title": "Histogramme en direct sous variation d'exposition (-2 à +2)",
+									"requirementIds": ["REQ-05.01.02.01"],
+									"type": "performance",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Une photo ouverte, panneau Scopes affiché sur Histogramme."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Faire glisser le curseur Exposition de sombre (-2) à très clair (+2) tout en observant l'Histogramme.",
+											"expected": "Les courbes glissent fluidement vers la gauche puis vers la droite sans saccader."
+										}
+									],
+									"expectedResult": "Histogramme réactif et lisible.",
+									"automatedRef": "src/lib/__tests__/shoot-curves-retouch.test.ts",
+									"tags": ["scopes", "histogram", "perf"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/shoot-curves-retouch.test.ts"]
+						},
+						{
+							"id": "FT-05.01.02.02",
+							"legacyId": "FT-5.1.2.2",
+							"title": "Graphe : Parade RVB (Rouge, Vert, Bleu côte à côte)",
+							"summary": "Sépare l'image en 3 colonnes Rouge, Vert et Bleu pour repérer d'un coup d'œil si une photo tire trop vers le chaud ou le froid.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": ["src/components/studio/ScopesPanel.tsx", "src/lib/scopes.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-05.01.02.02",
+									"legacyId": "BES-P5-004",
+									"asA": "étalonneur",
+									"iWant": "comparer côte à côte le Rouge, le Vert et le Bleu dans la Parade",
+									"soThat": "corriger facilement une dominante de couleur",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.01.02.02-01",
+									"given": "une photo ouverte, panneau Scopes réglé sur Parade",
+									"when": "tirer le curseur Température franchement vers le chaud puis vers le froid",
+									"then": "les 3 graphiques Rouge, Vert et Bleu s'affichent nettement côte à côte"
+								},
+								{
+									"id": "AC-05.01.02.02-02",
+									"given": "une photo ouverte, panneau Scopes réglé sur Parade",
+									"when": "tirer le curseur Température franchement vers le chaud puis vers le froid",
+									"then": "réchauffer la Température fait monter le Rouge et baisser le Bleu en direct"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.01.02.02-01",
+									"legacyId": "TC-P5-004",
+									"title": "Parade RVB : réaction immédiate à la Température (chaud / froid)",
+									"requirementIds": ["REQ-05.01.02.02"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Une photo ouverte, panneau Scopes réglé sur Parade."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Tirer le curseur Température franchement vers le chaud puis vers le froid.",
+											"expected": "La colonne Rouge monte (et la Bleue descend) en chaud, puis l'inverse exactement en froid."
+										}
+									],
+									"expectedResult": "Parade RVB fidèle et réactive.",
+									"tags": ["scopes", "parade", "color-balance"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/shoot-curves-retouch.test.ts"]
+						},
+						{
+							"id": "FT-05.01.02.03",
+							"legacyId": "FT-5.1.2.3",
+							"title": "Graphe : Vectorscope (Couleurs) & Alertes zones brûlées / noires (Zébras)",
+							"summary": "Affiche la roue d'intensité des couleurs et signale visuellement les zones totalement blanches (brûlées) ou totalement noires (bouchées).",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": ["src/components/studio/ScopesPanel.tsx", "src/lib/scopes.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-05.01.02.03",
+									"legacyId": "BES-P5-005",
+									"asA": "photographe",
+									"iWant": "contrôler la saturation sur le Vectorscope et voir tout de suite les zones brûlées ou bouchées grâce aux alertes",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.01.02.03-01",
+									"given": "une photo colorée ouverte, panneau Scopes sur Vectorscope",
+									"when": "baisser la Saturation au minimum (-100) puis la remonter très haut (+80)",
+									"then": "mettre la photo en noir et blanc ramène tous les points du Vectorscope au centre"
+								},
+								{
+									"id": "AC-05.01.02.03-02",
+									"given": "une photo colorée ouverte, panneau Scopes sur Vectorscope",
+									"when": "baisser la Saturation au minimum (-100) puis la remonter très haut (+80)",
+									"then": "pousser l'exposition très haut (+3) ou très bas (-3) allume les alertes/zébras sur les zones brûlées ou noires"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.01.02.03-01",
+									"legacyId": "TC-P5-005",
+									"title": "Vectorscope (saturation) et déclenchement des alertes zones brûlées / bouchées",
+									"requirementIds": ["REQ-05.01.02.03"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Une photo colorée ouverte, panneau Scopes sur Vectorscope."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Baisser la Saturation au minimum (-100) puis la remonter très haut (+80).",
+											"expected": "Le nuage se concentre en un point au centre en noir et blanc, puis s'étale vers les couleurs à +80."
+										},
+										{
+											"step": 2,
+											"action": "Activer les alertes d'écrêtage (zébras) et pousser l'Exposition à +3 puis à -3.",
+											"expected": "Les zones trop blanches puis trop noires sont clairement signalées."
+										}
+									],
+									"expectedResult": "Vectorscope juste et détection des zones écrêtées fiable.",
+									"tags": ["scopes", "vectorscope", "zebras", "clipping"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/shoot-curves-retouch.test.ts"]
+						}
+					]
+				}
+			]
+		},
+		{
+			"id": "SM-05.02",
+			"title": "Étalonnage Photo : Courbes & Roues de Couleurs 3-Voies",
+			"description": "Réglages photo avancés sans détruire l'image : courbes de contraste/couleur point par point et roues Ombres / Tons moyens / Hautes lumières.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-05.02.01",
+					"title": "Éditeur de Courbes (Global / Rouge / Vert / Bleu)",
+					"kind": "tool",
+					"description": "Courbes lisses sans bosses parasites, modifiables point par point et annulables proprement.",
+					"sourceFiles": [
+						"src/components/studio/inspector/ToneCurveEditor.tsx",
+						"src/lib/toneCurve.ts",
+						"src/components/studio/panels/DarkroomGradingPanel.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-05.02.01.01",
+							"legacyId": "FT-5.2.1.1",
+							"title": "Courbes Global / R / V / B, Ajout & Suppression de points, Reset par couleur",
+							"summary": "Ajoute des points au clic, supprime un point au double-clic ou en le sortant du cadre, réinitialise une couleur sans toucher aux autres et groupe un glissement en 1 seul Ctrl+Z.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/components/studio/inspector/ToneCurveEditor.tsx",
+								"src/lib/toneCurve.ts",
+								"src/components/studio/panels/DarkroomGradingPanel.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.02.01.01",
+									"legacyId": "BES-P5-006",
+									"asA": "photographe",
+									"iWant": "créer une courbe en S",
+									"soThat": "le contraste, ajuster séparément Rouge/Vert/Bleu et qu'un glissement de point ne compte que pour un seul Ctrl+Z",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.02.01.01-01",
+									"given": "une photo ouverte dans Composer, onglet Darkroom / Courbes affiché",
+									"when": "sur la courbe Globale (Master), baisser légèrement le bas-gauche et remonter le haut-droit pour former un S doux",
+									"then": "cliquer pose un point, glisser change l'image en direct, double-cliquer ou tirer hors du carré supprime le point"
+								},
+								{
+									"id": "AC-05.02.01.01-02",
+									"given": "une photo ouverte dans Composer, onglet Darkroom / Courbes affiché",
+									"when": "sur la courbe Globale (Master), baisser légèrement le bas-gauche et remonter le haut-droit pour former un S doux",
+									"then": "réinitialiser la courbe Rouge laisse la courbe Globale intacte"
+								},
+								{
+									"id": "AC-05.02.01.01-03",
+									"given": "une photo ouverte dans Composer, onglet Darkroom / Courbes affiché",
+									"when": "sur la courbe Globale (Master), baisser légèrement le bas-gauche et remonter le haut-droit pour former un S doux",
+									"then": "un glissement continu compte pour une seule étape dans Ctrl+Z"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.02.01.01-01",
+									"legacyId": "TC-P5-006",
+									"title": "Courbe en S globale + courbe Rouge, réinitialisation d'un canal et Ctrl+Z",
+									"requirementIds": ["REQ-05.02.01.01"],
+									"type": "undo-redo",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Une photo ouverte dans Composer, onglet Darkroom / Courbes affiché."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Sur la courbe Globale (Master), baisser légèrement le bas-gauche et remonter le haut-droit pour former un S doux.",
+											"expected": "Le contraste augmente fluidement sur l'image sans bosse bizarre sur la courbe."
+										},
+										{
+											"step": 2,
+											"action": "Passer sur la courbe Rouge, relever les clairs puis cliquer « Réinitialiser ce canal », ensuite supprimer un point de la courbe Globale et faire Ctrl+Z.",
+											"expected": "Seul le Rouge revient à plat ; Ctrl+Z remet exactement le point supprimé."
+										}
+									],
+									"expectedResult": "Éditeur de courbes souple, précis et proprement annulable.",
+									"automatedRef": "src/lib/__tests__/shoot-curves-retouch.test.ts",
+									"tags": ["darkroom", "curves", "undo"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/shoot-curves-retouch.test.ts"]
+						}
+					]
+				},
+				{
+					"id": "TL-05.02.02",
+					"title": "Roues de Couleurs 3-Voies (Ombres / Tons moyens / Lumières)",
+					"kind": "tool",
+					"description": "Coloration séparée des ombres (Lift), tons moyens (Gamma) et hautes lumières (Gain), avec remise à zéro au double-clic.",
+					"sourceFiles": [
+						"src/components/studio/ColorWheelControl.tsx",
+						"src/components/studio/panels/DarkroomGradingPanel.tsx",
+						"src/lib/darkroomMath.ts"
+					],
+					"features": [
+						{
+							"id": "FT-05.02.02.01",
+							"legacyId": "FT-5.2.2.1",
+							"title": "Roues Lift / Gamma / Gain, Double-clic Reset, Vibrance & Sauvegarde .ilb",
+							"summary": "Pose une ambiance cinéma en quelques secondes avec recentrage au double-clic et conservation exacte dans le fichier .ilb.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/components/studio/ColorWheelControl.tsx",
+								"src/components/studio/panels/DarkroomGradingPanel.tsx",
+								"src/lib/darkroomMath.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.02.02.01",
+									"legacyId": "BES-P5-007",
+									"asA": "étalonneur",
+									"iWant": "teinter séparément ombres, tons moyens et hautes lumières avec des roues intuitives, recentrer au double-clic et retrouver mes réglages à la réouverture .ilb",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.02.02.01-01",
+									"given": "une photo ouverte, panneau Darkroom affiché",
+									"when": "l'utilisateur exécute « Roues Lift / Gamma / Gain, Double-clic Reset, Vibrance & Sauvegarde .ilb »",
+									"then": "tirer la roue Ombres (Lift) vers le bleu-vert teinte les zones sombres sans colorer les blancs"
+								},
+								{
+									"id": "AC-05.02.02.01-02",
+									"given": "une photo ouverte, panneau Darkroom affiché",
+									"when": "l'utilisateur exécute « Roues Lift / Gamma / Gain, Double-clic Reset, Vibrance & Sauvegarde .ilb »",
+									"then": "double-cliquer une roue la remet pile au centre"
+								},
+								{
+									"id": "AC-05.02.02.01-03",
+									"given": "une photo ouverte, panneau Darkroom affiché",
+									"when": "l'utilisateur exécute « Roues Lift / Gamma / Gain, Double-clic Reset, Vibrance & Sauvegarde .ilb »",
+									"then": "sauvegarder en .ilb puis rouvrir remet exactement les 3 roues à leurs positions"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.02.02.01-01",
+									"legacyId": "TC-P5-007",
+									"title": "Roues 3-voies (Lift/Gamma/Gain), remise au centre double-clic et sauvegarde .ilb",
+									"requirementIds": ["REQ-05.02.02.01"],
+									"type": "persistence",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Une photo ouverte, panneau Darkroom affiché."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Tirer Ombres (Lift) vers le bleu froid, Hautes lumières (Gain) vers le cuivre chaud, monter Vibrance à +25, puis décaler Tons moyens (Gamma) et double-cliquer dessus.",
+											"expected": "Rendu cinéma fluide sans escaliers de couleurs ; le double-clic remet Gamma pile au centre."
+										},
+										{
+											"step": 2,
+											"action": "Sauvegarder en .ilb, fermer l'onglet puis rouvrir le fichier .ilb.",
+											"expected": "Les 3 roues et la Vibrance reviennent exactement aux mêmes réglages."
+										}
+									],
+									"expectedResult": "Étalonnage 3-voies fluide, précis et conservé après sauvegarde.",
+									"tags": ["darkroom", "color-wheels", "grading", "ilb"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/shoot-curves-retouch.test.ts"]
+						}
+					]
+				}
+			]
+		},
+		{
+			"id": "SM-05.03",
+			"title": "Photos RAW 16 bits (24 Formats Appareils Un par Un & 6 Réglages Chambre Noire)",
+			"description": "1 test séparé pour chacun des 24 formats d'appareils photo RAW (marquez simplement N/A ceux que vous n'avez pas), gestion d'un fichier RAW abîmé et 6 réglages de développement RAW.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-05.03.01",
+					"title": "Ouverture des 24 Formats Photo RAW (1 test par marque / format)",
+					"kind": "io",
+					"description": "Testez les formats des appareils que vous possédez et marquez N/A pour les boîtiers que vous n'avez pas.",
+					"sourceFiles": [
+						"src/lib/raw/rawFormats.ts",
+						"src/lib/raw/rawDecoder.ts",
+						"src/lib/raw/rawImport.ts",
+						"src-tauri/src/raw_decode.rs",
+						"src/lib/raw/rawTextureCache.ts"
+					],
+					"features": [
+						{
+							"id": "FT-05.03.01.01",
+							"legacyId": "FT-5.3.1.1",
+							"title": "Photo RAW Canon récent (.CR3 — EOS R)",
+							"summary": "Ouverture en haute précision 16 bits d'un fichier Canon .CR3 avec lecture des infos boîtier (EXIF) et couleurs d'origine.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src/lib/raw/rawImport.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.01",
+									"legacyId": "BES-P5-008",
+									"asA": "photographe Canon récent",
+									"iWant": "ouvrir mes photos .CR3 directement en qualité RAW 16 bits avec leurs informations de prise de vue",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.01-01",
+									"given": "disposer d'une photo Canon .CR3 sur l'ordinateur (sinon marquer N/A)",
+									"when": "glisser-déposer ou ouvrir le fichier .CR3 dans ImageLab",
+									"then": "ouvrir ou glisser un .CR3 affiche la photo sans dominante rose/verte, badgée RAW/CR3 avec les réglages RAW actifs"
+								},
+								{
+									"id": "AC-05.03.01.01-02",
+									"given": "disposer d'une photo Canon .CR3 sur l'ordinateur (sinon marquer N/A)",
+									"when": "glisser-déposer ou ouvrir le fichier .CR3 dans ImageLab",
+									"then": "les infos EXIF (appareil, objectif, vitesse, ouverture, ISO) et l'orientation portrait/paysage sont exactes"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.01-01",
+									"legacyId": "TC-P5-008",
+									"title": "Ouverture d'une photo Canon .CR3 (si vous n'en avez pas, marquez N/A)",
+									"requirementIds": ["REQ-05.03.01.01"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Disposer d'une photo Canon .CR3 sur l'ordinateur (sinon marquer N/A)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Glisser-déposer ou ouvrir le fichier .CR3 dans ImageLab.",
+											"expected": "La photo s'ouvre proprement avec le badge CR3, les bonnes couleurs de départ, ses infos EXIF et les curseurs RAW utilisables."
+										}
+									],
+									"expectedResult": "Photo Canon .CR3 ouverte en haute précision sans anomalie.",
+									"automatedRef": "src/lib/__tests__/raw-pipeline.test.ts",
+									"testData": [
+										"Variante à vérifier : Essayer une photo prise à la verticale (portrait) pour vérifier la rotation"
+									],
+									"tags": ["raw", "canon", "cr3"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["cr3"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.02",
+							"legacyId": "FT-5.3.1.2",
+							"title": "Photo RAW Canon Reflex (.CR2)",
+							"summary": "Ouverture directe d'une photo Canon Reflex .CR2 en mode développement RAW 16 bits.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.02",
+									"legacyId": "BES-P5-009",
+									"asA": "photographe Canon Reflex",
+									"iWant": "ouvrir mes fichiers .CR2 directement",
+									"soThat": "les développer",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.02-01",
+									"given": "un fichier Canon .CR2 (ou marquer N/A si vous n'en avez pas)",
+									"when": "ouvrir le fichier .CR2 et baisser légèrement l'Exposition (-1)",
+									"then": "le fichier .CR2 s'ouvre badgé CR2 avec des couleurs naturelles et les réglages RAW actifs"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.02-01",
+									"legacyId": "TC-P5-009",
+									"title": "Ouverture d'une photo Canon .CR2 (marquer N/A si absent)",
+									"requirementIds": ["REQ-05.03.01.02"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un fichier Canon .CR2 (ou marquer N/A si vous n'en avez pas)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir le fichier .CR2 et baisser légèrement l'Exposition (-1).",
+											"expected": "Ouverture propre, badge CR2 visible et curseur d'exposition réactif."
+										}
+									],
+									"expectedResult": "Support Canon .CR2 opérationnel.",
+									"tags": ["raw", "canon", "cr2"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["cr2"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.03",
+							"legacyId": "FT-5.3.1.3",
+							"title": "Photo RAW Canon Ancien (.CRW)",
+							"summary": "Ouverture d'anciennes archives photo Canon au format .CRW.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.03",
+									"legacyId": "BES-P5-010",
+									"asA": "photographe ouvrant d'anciennes photos Canon",
+									"iWant": "pouvoir ouvrir le format .CRW en mode RAW",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.03-01",
+									"given": "un fichier .CRW (sinon marquer N/A)",
+									"when": "ouvrir un fichier .CRW dans ImageLab",
+									"then": "le fichier .CRW est reconnu comme RAW (badge CRW) et s'ouvre sans erreur"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.03-01",
+									"legacyId": "TC-P5-010",
+									"title": "Ouverture d'une photo Canon ancien .CRW (marquer N/A si absent)",
+									"requirementIds": ["REQ-05.03.01.03"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un fichier .CRW (sinon marquer N/A)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir un fichier .CRW dans ImageLab.",
+											"expected": "Photo ouverte avec badge CRW et contrôles RAW disponibles."
+										}
+									],
+									"expectedResult": "Format Canon .CRW reconnu et ouvrable.",
+									"tags": ["raw", "canon", "crw"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["crw"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.04",
+							"legacyId": "FT-5.3.1.4",
+							"title": "Photo RAW Nikon (.NEF — Reflex & Série Z)",
+							"summary": "Ouverture directe d'une photo Nikon .NEF en développement RAW 16 bits.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.04",
+									"legacyId": "BES-P5-011",
+									"asA": "photographe Nikon",
+									"iWant": "ouvrir et développer directement mes photos .NEF",
+									"soThat": "travailler sans conversion préalable",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.04-01",
+									"given": "une photo Nikon .NEF (sinon marquer N/A)",
+									"when": "ouvrir le fichier .NEF et tester Température et Hautes lumières",
+									"then": "le fichier .NEF s'ouvre badgé NEF avec ses infos EXIF et des couleurs propres"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.04-01",
+									"legacyId": "TC-P5-011",
+									"title": "Ouverture d'une photo Nikon .NEF (marquer N/A si absent)",
+									"requirementIds": ["REQ-05.03.01.04"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Une photo Nikon .NEF (sinon marquer N/A)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir le fichier .NEF et tester Température et Hautes lumières.",
+											"expected": "Rendu naturel sans dominante étrange, réglages RAW fluides."
+										}
+									],
+									"expectedResult": "Support Nikon .NEF opérationnel.",
+									"tags": ["raw", "nikon", "nef"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["nef"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.05",
+							"legacyId": "FT-5.3.1.5",
+							"title": "Photo RAW Nikon Coolpix (.NRW)",
+							"summary": "Ouverture d'une photo d'appareil compact expert Nikon .NRW.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.05",
+									"legacyId": "BES-P5-012",
+									"asA": "utilisateur d'un compact Nikon",
+									"iWant": "ouvrir mes photos .NRW directement en RAW",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.05-01",
+									"given": "un fichier .NRW (sinon marquer N/A)",
+									"when": "ouvrir un fichier .NRW dans ImageLab",
+									"then": "le fichier .NRW s'ouvre badgé NRW avec réglages RAW actifs"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.05-01",
+									"legacyId": "TC-P5-012",
+									"title": "Ouverture d'une photo Nikon .NRW (marquer N/A si absent)",
+									"requirementIds": ["REQ-05.03.01.05"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un fichier .NRW (sinon marquer N/A)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir un fichier .NRW dans ImageLab.",
+											"expected": "Ouverture propre avec badge NRW."
+										}
+									],
+									"expectedResult": "Support Nikon .NRW conforme.",
+									"tags": ["raw", "nikon", "nrw"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["nrw"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.06",
+							"legacyId": "FT-5.3.1.6",
+							"title": "Photo RAW Sony Alpha (.ARW)",
+							"summary": "Ouverture directe d'une photo Sony Alpha .ARW en développement RAW 16 bits.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.06",
+									"legacyId": "BES-P5-013",
+									"asA": "photographe Sony Alpha",
+									"iWant": "ouvrir mes .ARW directement en RAW 16 bits",
+									"soThat": "les développer",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.06-01",
+									"given": "une photo Sony .ARW (sinon marquer N/A)",
+									"when": "ouvrir le fichier .ARW et bouger Exposition et Balance des blancs",
+									"then": "le fichier .ARW s'ouvre badgé ARW avec ses infos EXIF et une grande réserve dans les zones claires"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.06-01",
+									"legacyId": "TC-P5-013",
+									"title": "Ouverture d'une photo Sony .ARW (marquer N/A si absent)",
+									"requirementIds": ["REQ-05.03.01.06"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Une photo Sony .ARW (sinon marquer N/A)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir le fichier .ARW et bouger Exposition et Balance des blancs.",
+											"expected": "Photo ARW fluide et couleurs fidèles."
+										}
+									],
+									"expectedResult": "Support Sony .ARW opérationnel.",
+									"tags": ["raw", "sony", "arw"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["arw"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.07",
+							"legacyId": "FT-5.3.1.7",
+							"title": "Photo RAW Sony Ancien (.SRF)",
+							"summary": "Ouverture d'anciennes archives photo Sony au format .SRF.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.07",
+									"legacyId": "BES-P5-014",
+									"asA": "photographe consultant d'anciennes archives Sony",
+									"iWant": "que le format .SRF s'ouvre en RAW",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.07-01",
+									"given": "un fichier .SRF (sinon marquer N/A)",
+									"when": "ouvrir un fichier .SRF dans ImageLab",
+									"then": "le format .SRF est reconnu et s'ouvre badgé SRF"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.07-01",
+									"legacyId": "TC-P5-014",
+									"title": "Ouverture d'une photo Sony ancien .SRF (marquer N/A si absent)",
+									"requirementIds": ["REQ-05.03.01.07"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un fichier .SRF (sinon marquer N/A)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir un fichier .SRF dans ImageLab.",
+											"expected": "Reconnaissance SRF et affichage propre sans erreur."
+										}
+									],
+									"expectedResult": "Support Sony .SRF conforme.",
+									"tags": ["raw", "sony", "srf"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["srf"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.08",
+							"legacyId": "FT-5.3.1.8",
+							"title": "Photo RAW Sony Ancien (.SR2)",
+							"summary": "Ouverture d'anciennes archives photo Sony au format .SR2.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.08",
+									"legacyId": "BES-P5-015",
+									"asA": "photographe ouvrant d'anciennes photos Sony",
+									"iWant": "que le format .SR2 s'ouvre en RAW",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.08-01",
+									"given": "un fichier .SR2 (sinon marquer N/A)",
+									"when": "ouvrir un fichier .SR2 dans ImageLab",
+									"then": "le format .SR2 est reconnu et s'ouvre badgé SR2"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.08-01",
+									"legacyId": "TC-P5-015",
+									"title": "Ouverture d'une photo Sony ancien .SR2 (marquer N/A si absent)",
+									"requirementIds": ["REQ-05.03.01.08"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un fichier .SR2 (sinon marquer N/A)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir un fichier .SR2 dans ImageLab.",
+											"expected": "Ouverture propre avec badge SR2 et réglages RAW."
+										}
+									],
+									"expectedResult": "Support Sony .SR2 conforme.",
+									"tags": ["raw", "sony", "sr2"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["sr2"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.09",
+							"legacyId": "FT-5.3.1.9",
+							"title": "Photo RAW Fujifilm (.RAF — Séries X & GFX)",
+							"summary": "Ouverture directe d'une photo Fujifilm .RAF avec détails fins nets (sans motif en damier sur les feuillages).",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.09",
+									"legacyId": "BES-P5-016",
+									"asA": "photographe Fujifilm",
+									"iWant": "développer mes fichiers .RAF avec des détails fins propres",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.09-01",
+									"given": "une photo Fujifilm .RAF (sinon marquer N/A)",
+									"when": "ouvrir le fichier .RAF, zoomer à 200 % sur des détails fins et essayer le profil « Classic Chrome »",
+									"then": "le fichier .RAF s'ouvre badgé RAF avec des détails propres même zoomé à 200 %"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.09-01",
+									"legacyId": "TC-P5-016",
+									"title": "Ouverture d'une photo Fujifilm .RAF (marquer N/A si absent)",
+									"requirementIds": ["REQ-05.03.01.09"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Une photo Fujifilm .RAF (sinon marquer N/A)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir le fichier .RAF, zoomer à 200 % sur des détails fins et essayer le profil « Classic Chrome ».",
+											"expected": "Détails propres sans défaut de texture et rendu couleur réactif."
+										}
+									],
+									"expectedResult": "Support Fujifilm .RAF opérationnel.",
+									"tags": ["raw", "fujifilm", "raf"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["raf"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.10",
+							"legacyId": "FT-5.3.1.10",
+							"title": "Photo RAW Olympus / OM System (.ORF)",
+							"summary": "Ouverture directe d'une photo Olympus ou OM System .ORF en RAW 16 bits.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.10",
+									"legacyId": "BES-P5-017",
+									"asA": "photographe Olympus/OM System",
+									"iWant": "ouvrir et développer mes .ORF directement",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.10-01",
+									"given": "un fichier .ORF (sinon marquer N/A)",
+									"when": "ouvrir un fichier .ORF et tester Exposition et Balance des blancs",
+									"then": "le fichier .ORF s'ouvre badgé ORF avec ses infos EXIF"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.10-01",
+									"legacyId": "TC-P5-017",
+									"title": "Ouverture d'une photo Olympus / OM System .ORF (marquer N/A si absent)",
+									"requirementIds": ["REQ-05.03.01.10"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un fichier .ORF (sinon marquer N/A)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir un fichier .ORF et tester Exposition et Balance des blancs.",
+											"expected": "Ouverture propre sans dérive de couleur."
+										}
+									],
+									"expectedResult": "Support Olympus .ORF conforme.",
+									"tags": ["raw", "olympus", "orf"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["orf"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.11",
+							"legacyId": "FT-5.3.1.11",
+							"title": "Photo RAW Panasonic Lumix (.RW2)",
+							"summary": "Ouverture directe d'une photo Panasonic Lumix .RW2 en RAW 16 bits.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.11",
+									"legacyId": "BES-P5-018",
+									"asA": "photographe Lumix",
+									"iWant": "ouvrir mes photos .RW2 directement en RAW",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.11-01",
+									"given": "un fichier .RW2 (sinon marquer N/A)",
+									"when": "ouvrir un fichier .RW2 et tester les réglages RAW",
+									"then": "le fichier .RW2 s'ouvre badgé RW2 avec les réglages RAW actifs"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.11-01",
+									"legacyId": "TC-P5-018",
+									"title": "Ouverture d'une photo Panasonic .RW2 (marquer N/A si absent)",
+									"requirementIds": ["REQ-05.03.01.11"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un fichier .RW2 (sinon marquer N/A)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir un fichier .RW2 et tester les réglages RAW.",
+											"expected": "Ouverture et réglages fluides."
+										}
+									],
+									"expectedResult": "Support Panasonic .RW2 conforme.",
+									"tags": ["raw", "panasonic", "rw2"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["rw2"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.12",
+							"legacyId": "FT-5.3.1.12",
+							"title": "Photo RAW Universel (.DNG — Smartphone, Drone, Leica, Adobe)",
+							"summary": "Ouverture directe du format RAW universel .DNG (iPhone ProRAW, Android RAW, DJI, Leica, Ricoh) en haute précision 16 bits.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src/lib/raw/rawImport.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.12",
+									"legacyId": "BES-P5-019",
+									"asA": "photographe utilisant le format universel .DNG",
+									"iWant": "ouvrir mes photos directement avec la pleine réserve de lumière RAW",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.12-01",
+									"given": "une photo .DNG sur l'ordinateur (sinon marquer N/A)",
+									"when": "glisser-déposer le fichier .DNG dans ImageLab puis baisser Exposition (-1.5) et Hautes lumières (-80)",
+									"then": "le fichier .DNG s'ouvre badgé DNG avec ses infos EXIF et des détails récupérables dans les zones claires"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.12-01",
+									"legacyId": "TC-P5-019",
+									"title": "Ouverture d'une photo universelle .DNG (si vous n'en avez pas, marquez N/A)",
+									"requirementIds": ["REQ-05.03.01.12"],
+									"type": "interop",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Une photo .DNG sur l'ordinateur (sinon marquer N/A)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Glisser-déposer le fichier .DNG dans ImageLab puis baisser Exposition (-1.5) et Hautes lumières (-80).",
+											"expected": "Badge DNG affiché, infos EXIF présentes et détails récupérés dans les zones lumineuses."
+										}
+									],
+									"expectedResult": "Support du format universel .DNG fiable et complet.",
+									"automatedRef": "src/lib/__tests__/raw-pipeline.test.ts",
+									"tags": ["raw", "dng"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["dng"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.13",
+							"legacyId": "FT-5.3.1.13",
+							"title": "Photo RAW Pentax / Ricoh (.PEF)",
+							"summary": "Ouverture directe d'une photo Pentax .PEF en RAW.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.13",
+									"legacyId": "BES-P5-020",
+									"asA": "photographe Pentax",
+									"iWant": "ouvrir mes photos .PEF dans ImageLab",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.13-01",
+									"given": "un fichier .PEF (sinon marquer N/A)",
+									"when": "ouvrir un fichier .PEF dans ImageLab",
+									"then": "le fichier .PEF s'ouvre badgé PEF avec les réglages RAW"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.13-01",
+									"legacyId": "TC-P5-020",
+									"title": "Ouverture d'une photo Pentax .PEF (marquer N/A si absent)",
+									"requirementIds": ["REQ-05.03.01.13"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un fichier .PEF (sinon marquer N/A)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir un fichier .PEF dans ImageLab.",
+											"expected": "Photo PEF ouverte et développable."
+										}
+									],
+									"expectedResult": "Support Pentax .PEF conforme.",
+									"tags": ["raw", "pentax", "pef"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["pef"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.14",
+							"legacyId": "FT-5.3.1.14",
+							"title": "Photo RAW Samsung NX (.SRW)",
+							"summary": "Ouverture d'une photo Samsung NX au format .SRW.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.14",
+									"legacyId": "BES-P5-021",
+									"asA": "utilisateur d'archives Samsung NX",
+									"iWant": "ouvrir mes fichiers .SRW en RAW",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.14-01",
+									"given": "un fichier .SRW (sinon marquer N/A)",
+									"when": "ouvrir un fichier .SRW dans ImageLab",
+									"then": "le fichier .SRW s'ouvre badgé SRW sans erreur"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.14-01",
+									"legacyId": "TC-P5-021",
+									"title": "Ouverture d'une photo Samsung .SRW (marquer N/A si absent)",
+									"requirementIds": ["REQ-05.03.01.14"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un fichier .SRW (sinon marquer N/A)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir un fichier .SRW dans ImageLab.",
+											"expected": "Photo SRW affichée sans erreur."
+										}
+									],
+									"expectedResult": "Support Samsung .SRW conforme.",
+									"tags": ["raw", "samsung", "srw"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["srw"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.15",
+							"legacyId": "FT-5.3.1.15",
+							"title": "Photo RAW Hasselblad Moyen Format (.3FR)",
+							"summary": "Ouverture d'une photo moyen format Hasselblad .3FR avec affichage fluide.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.15",
+									"legacyId": "BES-P5-022",
+									"asA": "photographe Hasselblad",
+									"iWant": "ouvrir mes .3FR haute définition de façon fluide",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.15-01",
+									"given": "un fichier .3FR (sinon marquer N/A)",
+									"when": "ouvrir un fichier .3FR dans ImageLab",
+									"then": "le fichier .3FR s'ouvre badgé 3FR avec réglages fluides"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.15-01",
+									"legacyId": "TC-P5-022",
+									"title": "Ouverture d'une photo Hasselblad .3FR (marquer N/A si absent)",
+									"requirementIds": ["REQ-05.03.01.15"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un fichier .3FR (sinon marquer N/A)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir un fichier .3FR dans ImageLab.",
+											"expected": "Ouverture fluide avec badge 3FR et infos EXIF."
+										}
+									],
+									"expectedResult": "Support Hasselblad .3FR conforme.",
+									"tags": ["raw", "hasselblad", "3fr"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["3fr"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.16",
+							"legacyId": "FT-5.3.1.16",
+							"title": "Photo RAW Hasselblad Flextight (.FFF)",
+							"summary": "Ouverture d'un fichier Hasselblad / scan Flextight .FFF.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.16",
+									"legacyId": "BES-P5-023",
+									"asA": "photographe travaillant sur scans Hasselblad .FFF",
+									"iWant": "ouvrir ce format dans ImageLab",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.16-01",
+									"given": "un fichier .FFF (sinon marquer N/A)",
+									"when": "ouvrir un fichier .FFF dans ImageLab",
+									"then": "le fichier .FFF est reconnu et s'ouvre badgé FFF"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.16-01",
+									"legacyId": "TC-P5-023",
+									"title": "Ouverture d'une photo Hasselblad .FFF (marquer N/A si absent)",
+									"requirementIds": ["REQ-05.03.01.16"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un fichier .FFF (sinon marquer N/A)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir un fichier .FFF dans ImageLab.",
+											"expected": "Photo FFF ouverte sans erreur."
+										}
+									],
+									"expectedResult": "Support Hasselblad .FFF conforme.",
+									"tags": ["raw", "hasselblad", "fff"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["fff"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.17",
+							"legacyId": "FT-5.3.1.17",
+							"title": "Photo RAW Leica (.RWL)",
+							"summary": "Ouverture directe d'une photo Leica .RWL en mode RAW.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.17",
+									"legacyId": "BES-P5-024",
+									"asA": "photographe Leica",
+									"iWant": "ouvrir mes photos .RWL directement dans ImageLab",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.17-01",
+									"given": "un fichier .RWL (sinon marquer N/A)",
+									"when": "ouvrir un fichier .RWL dans ImageLab",
+									"then": "le fichier .RWL s'ouvre badgé RWL et reste développable"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.17-01",
+									"legacyId": "TC-P5-024",
+									"title": "Ouverture d'une photo Leica .RWL (marquer N/A si absent)",
+									"requirementIds": ["REQ-05.03.01.17"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un fichier .RWL (sinon marquer N/A)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir un fichier .RWL dans ImageLab.",
+											"expected": "Photo RWL ouverte et réglages RAW actifs."
+										}
+									],
+									"expectedResult": "Support Leica .RWL conforme.",
+									"tags": ["raw", "leica", "rwl"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["rwl"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.18",
+							"legacyId": "FT-5.3.1.18",
+							"title": "Photo RAW Phase One Moyen Format (.IIQ)",
+							"summary": "Ouverture d'une photo de dos moyen format Phase One .IIQ.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.18",
+									"legacyId": "BES-P5-025",
+									"asA": "photographe Phase One",
+									"iWant": "que mes fichiers .IIQ soient reconnus dans ImageLab",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.18-01",
+									"given": "un fichier .IIQ (sinon marquer N/A)",
+									"when": "ouvrir un fichier .IIQ dans ImageLab",
+									"then": "le fichier .IIQ s'ouvre badgé IIQ sans erreur"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.18-01",
+									"legacyId": "TC-P5-025",
+									"title": "Ouverture d'une photo Phase One .IIQ (marquer N/A si absent)",
+									"requirementIds": ["REQ-05.03.01.18"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un fichier .IIQ (sinon marquer N/A)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir un fichier .IIQ dans ImageLab.",
+											"expected": "Photo IIQ reconnue et ouverte sans plantage."
+										}
+									],
+									"expectedResult": "Support Phase One .IIQ conforme.",
+									"tags": ["raw", "phase-one", "iiq"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["iiq"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.19",
+							"legacyId": "FT-5.3.1.19",
+							"title": "Photo RAW Epson (.ERF)",
+							"summary": "Ouverture d'anciennes archives Epson R-D1 au format .ERF.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.19",
+									"legacyId": "BES-P5-026",
+									"asA": "photographe ouvrant des archives Epson",
+									"iWant": "que le format .ERF soit reconnu",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.19-01",
+									"given": "un fichier .ERF (sinon marquer N/A)",
+									"when": "ouvrir un fichier .ERF dans ImageLab",
+									"then": "le fichier .ERF s'ouvre badgé ERF"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.19-01",
+									"legacyId": "TC-P5-026",
+									"title": "Ouverture d'une photo Epson .ERF (marquer N/A si absent)",
+									"requirementIds": ["REQ-05.03.01.19"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un fichier .ERF (sinon marquer N/A)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir un fichier .ERF dans ImageLab.",
+											"expected": "Photo ERF reconnue et ouverte proprement."
+										}
+									],
+									"expectedResult": "Support Epson .ERF conforme.",
+									"tags": ["raw", "epson", "erf"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["erf"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.20",
+							"legacyId": "FT-5.3.1.20",
+							"title": "Photo RAW Kodak EasyShare (.KDC)",
+							"summary": "Ouverture d'archives photo Kodak au format .KDC.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.20",
+									"legacyId": "BES-P5-027",
+									"asA": "photographe ouvrant d'anciennes archives Kodak",
+									"iWant": "que le format .KDC soit reconnu",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.20-01",
+									"given": "un fichier .KDC (sinon marquer N/A)",
+									"when": "ouvrir un fichier .KDC dans ImageLab",
+									"then": "le fichier .KDC s'ouvre badgé KDC"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.20-01",
+									"legacyId": "TC-P5-027",
+									"title": "Ouverture d'une photo Kodak .KDC (marquer N/A si absent)",
+									"requirementIds": ["REQ-05.03.01.20"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un fichier .KDC (sinon marquer N/A)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir un fichier .KDC dans ImageLab.",
+											"expected": "Photo KDC reconnue sans plantage."
+										}
+									],
+									"expectedResult": "Support Kodak .KDC conforme.",
+									"tags": ["raw", "kodak", "kdc"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["kdc"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.21",
+							"legacyId": "FT-5.3.1.21",
+							"title": "Photo RAW Kodak Pro (.DCR)",
+							"summary": "Ouverture d'archives Kodak Pro DCS au format .DCR.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.21",
+									"legacyId": "BES-P5-028",
+									"asA": "photographe ouvrant des archives Kodak Pro",
+									"iWant": "que le format .DCR soit reconnu",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.21-01",
+									"given": "un fichier .DCR (sinon marquer N/A)",
+									"when": "ouvrir un fichier .DCR dans ImageLab",
+									"then": "le fichier .DCR s'ouvre badgé DCR"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.21-01",
+									"legacyId": "TC-P5-028",
+									"title": "Ouverture d'une photo Kodak .DCR (marquer N/A si absent)",
+									"requirementIds": ["REQ-05.03.01.21"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un fichier .DCR (sinon marquer N/A)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir un fichier .DCR dans ImageLab.",
+											"expected": "Photo DCR reconnue sans erreur."
+										}
+									],
+									"expectedResult": "Support Kodak .DCR conforme.",
+									"tags": ["raw", "kodak", "dcr"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["dcr"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.22",
+							"legacyId": "FT-5.3.1.22",
+							"title": "Photo RAW Konica Minolta (.MRW)",
+							"summary": "Ouverture d'archives photo Konica Minolta au format .MRW.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.22",
+									"legacyId": "BES-P5-029",
+									"asA": "photographe ouvrant d'anciennes photos Minolta",
+									"iWant": "que le format .MRW soit reconnu",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.22-01",
+									"given": "un fichier .MRW (sinon marquer N/A)",
+									"when": "ouvrir un fichier .MRW dans ImageLab",
+									"then": "le fichier .MRW s'ouvre badgé MRW"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.22-01",
+									"legacyId": "TC-P5-029",
+									"title": "Ouverture d'une photo Minolta .MRW (marquer N/A si absent)",
+									"requirementIds": ["REQ-05.03.01.22"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un fichier .MRW (sinon marquer N/A)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir un fichier .MRW dans ImageLab.",
+											"expected": "Photo MRW reconnue proprement."
+										}
+									],
+									"expectedResult": "Support Minolta .MRW conforme.",
+									"tags": ["raw", "minolta", "mrw"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["mrw"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.23",
+							"legacyId": "FT-5.3.1.23",
+							"title": "Photo RAW Leaf Moyen Format (.MOS)",
+							"summary": "Ouverture d'une photo de dos moyen format Leaf .MOS.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.23",
+									"legacyId": "BES-P5-030",
+									"asA": "photographe moyen format Leaf",
+									"iWant": "que le format .MOS soit reconnu",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.23-01",
+									"given": "un fichier .MOS (sinon marquer N/A)",
+									"when": "ouvrir un fichier .MOS dans ImageLab",
+									"then": "le fichier .MOS s'ouvre badgé MOS"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.23-01",
+									"legacyId": "TC-P5-030",
+									"title": "Ouverture d'une photo Leaf .MOS (marquer N/A si absent)",
+									"requirementIds": ["REQ-05.03.01.23"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un fichier .MOS (sinon marquer N/A)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir un fichier .MOS dans ImageLab.",
+											"expected": "Photo MOS reconnue sans plantage."
+										}
+									],
+									"expectedResult": "Support Leaf .MOS conforme.",
+									"tags": ["raw", "leaf", "mos"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["mos"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.24",
+							"legacyId": "FT-5.3.1.24",
+							"title": "Photo RAW Sigma (.X3F)",
+							"summary": "Ouverture d'une photo Sigma Foveon au format .X3F.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawDecoder.ts",
+								"src-tauri/src/raw_decode.rs"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.24",
+									"legacyId": "BES-P5-031",
+									"asA": "photographe Sigma",
+									"iWant": "que le format .X3F soit reconnu dans ImageLab",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "interop-formats",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.24-01",
+									"given": "un fichier .X3F (sinon marquer N/A)",
+									"when": "ouvrir un fichier .X3F dans ImageLab",
+									"then": "le fichier .X3F s'ouvre badgé X3F"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.24-01",
+									"legacyId": "TC-P5-031",
+									"title": "Ouverture d'une photo Sigma .X3F (marquer N/A si absent)",
+									"requirementIds": ["REQ-05.03.01.24"],
+									"type": "interop",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un fichier .X3F (sinon marquer N/A)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir un fichier .X3F dans ImageLab.",
+											"expected": "Photo X3F reconnue sans plantage."
+										}
+									],
+									"expectedResult": "Support Sigma .X3F conforme.",
+									"tags": ["raw", "sigma", "x3f"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"],
+							"coverageRefs": {
+								"rawFormats": ["x3f"]
+							}
+						},
+						{
+							"id": "FT-05.03.01.25",
+							"legacyId": "FT-5.3.1.25",
+							"title": "Gestion d'une photo RAW corrompue ou invalide",
+							"summary": "Affiche un message d'erreur clair si un fichier RAW est abîmé, sans bloquer l'application ni fermer les documents en cours.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/lib/raw/rawDecoder.ts",
+								"src/lib/raw/rawImport.ts",
+								"src/lib/raw/rawTextureCache.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.01.25",
+									"legacyId": "BES-P5-032",
+									"asA": "photographe, si une photo sur ma carte SD est corrompue",
+									"iWant": "voir un message d'erreur clair",
+									"soThat": "travailler sans perdre mon travail déjà ouvert",
+									"businessValue": "critique",
+									"category": "ux-erreur",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.01.25-01",
+									"given": "créer un petit fichier texte quelconque et le renommer en « casse.cr3 »",
+									"when": "essayer d'ouvrir « casse.cr3 » via Fichier > Ouvrir ou glisser-déposer",
+									"then": "essayer d'ouvrir un fichier texte renommé en « casse.cr3 » affiche une alerte claire et laisse mes onglets ouverts intacts"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.01.25-01",
+									"legacyId": "TC-P5-032",
+									"title": "Import d'un faux fichier .CR3 abîmé : message d'erreur propre sans plantage",
+									"requirementIds": ["REQ-05.03.01.25"],
+									"type": "error",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Créer un petit fichier texte quelconque et le renommer en « casse.cr3 »."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Essayer d'ouvrir « casse.cr3 » via Fichier > Ouvrir ou glisser-déposer.",
+											"expected": "Un message d'erreur clair indique que le fichier est illisible ; l'application continue de fonctionner normalement."
+										}
+									],
+									"expectedResult": "Fichier RAW corrompu rejeté proprement sans bloquer le studio.",
+									"tags": ["raw", "error-handling"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"]
+						}
+					]
+				},
+				{
+					"id": "TL-05.03.02",
+					"title": "Réglages Chambre Noire RAW — 6 Contrôles Séparés",
+					"kind": "io",
+					"description": "Balance des blancs & Exposition, 8 Profils photo, Auto Tone, Mixeur 8 couleurs (HSL), Corrections d'objectif / Bruit et Comparaison Avant/Après.",
+					"sourceFiles": [
+						"src/components/studio/inspector/RawDevelopControls.tsx",
+						"src/lib/raw/rawMath.ts",
+						"src/lib/webgl/shaders.ts",
+						"src/lib/webgl/compositor.ts",
+						"src/lib/raw/rawFormats.ts"
+					],
+					"features": [
+						{
+							"id": "FT-05.03.02.01",
+							"legacyId": "FT-5.3.2.1",
+							"title": "RAW : Balance des blancs (Kelvin / Teinte), Exposition & Récupération zones claires",
+							"summary": "Ajuste la température de couleur et l'exposition en haute précision 16 bits pour retrouver des détails dans un ciel ou un reflet surexposé.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/components/studio/inspector/RawDevelopControls.tsx",
+								"src/lib/raw/rawMath.ts",
+								"src/lib/webgl/shaders.ts",
+								"src/lib/webgl/compositor.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.02.01",
+									"legacyId": "BES-P5-033",
+									"asA": "photographe",
+									"iWant": "rattraper des zones trop claires et ajuster ma balance des blancs en Kelvin",
+									"soThat": "travailler sans bande rose ni gris terne",
+									"businessValue": "critique",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.02.01-01",
+									"given": "une photo RAW (.CR3 ou .DNG) ouverte dans Composer",
+									"when": "baisser Exposition à -1.5 et Hautes lumières à -80 sur une zone lumineuse, puis faire glisser la Température de 2800K à 9000K",
+									"then": "baisser Exposition (-1.5) et Hautes lumières (-80) fait réapparaître de vrais détails dans les zones claires sans tache rose"
+								},
+								{
+									"id": "AC-05.03.02.01-02",
+									"given": "une photo RAW (.CR3 ou .DNG) ouverte dans Composer",
+									"when": "baisser Exposition à -1.5 et Hautes lumières à -80 sur une zone lumineuse, puis faire glisser la Température de 2800K à 9000K",
+									"then": "glisser la Température de froid (2800K) à chaud (9000K) réagit fluidement en direct"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.02.01-01",
+									"legacyId": "TC-P5-033",
+									"title": "RAW : Balance des blancs (Kelvin), Exposition et récupération des zones très claires",
+									"requirementIds": ["REQ-05.03.02.01"],
+									"type": "visual",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Une photo RAW (.CR3 ou .DNG) ouverte dans Composer."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Baisser Exposition à -1.5 et Hautes lumières à -80 sur une zone lumineuse, puis faire glisser la Température de 2800K à 9000K.",
+											"expected": "De vrais détails réapparaissent dans les blancs sans bande rose ; la température change en direct de façon très fluide."
+										}
+									],
+									"expectedResult": "Réglages Exposition et Balance des blancs RAW précis et naturels.",
+									"automatedRef": "src/lib/__tests__/raw-pipeline.test.ts",
+									"tags": ["raw", "exposure", "highlights", "kelvin", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"]
+						},
+						{
+							"id": "FT-05.03.02.02",
+							"legacyId": "FT-5.3.2.2",
+							"title": "RAW : 8 Profils Photo (Naturel, Film, Portrait, Paysage, Classic Chrome, Noir & Blanc)",
+							"summary": "Change instantanément le rendu global de la photo parmi 8 profils prêts à l'emploi, incluant un vrai Noir & Blanc avec filtre couleur optique.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/components/studio/inspector/RawDevelopControls.tsx",
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawMath.ts",
+								"src/lib/webgl/shaders.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.02.02",
+									"legacyId": "BES-P5-034",
+									"asA": "photographe",
+									"iWant": "essayer en un clic les 8 profils photo (dont Classic Chrome et Noir & Blanc avec filtre de teinte) et doser leur intensité",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.02.02-01",
+									"given": "une photo RAW colorée ouverte dans Composer",
+									"when": "l'utilisateur exécute « RAW : 8 Profils Photo (Naturel, Film, Portrait, Paysage, Classic Chrome, Noir & Blanc) »",
+									"then": "parcourir les 8 profils transforme immédiatement le rendu de la photo avec fluidité"
+								},
+								{
+									"id": "AC-05.03.02.02-02",
+									"given": "une photo RAW colorée ouverte dans Composer",
+									"when": "l'utilisateur exécute « RAW : 8 Profils Photo (Naturel, Film, Portrait, Paysage, Classic Chrome, Noir & Blanc) »",
+									"then": "en Noir & Blanc, bouger le curseur du filtre optique éclaircit ou assombrit les ciels et les visages comme un filtre sur l'objectif"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.02.02-01",
+									"legacyId": "TC-P5-034",
+									"title": "RAW : Essai des 8 profils photo et du filtre optique Noir & Blanc",
+									"requirementIds": ["REQ-05.03.02.02"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Une photo RAW colorée ouverte dans Composer."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Tester chacun des 8 profils proposés, doser leur force, puis choisir Noir & Blanc (Monochrome) et bouger le curseur de filtre couleur.",
+											"expected": "Chaque profil change nettement le caractère de la photo ; en Noir & Blanc, le filtre varie le contraste entre ciel et peau en direct."
+										}
+									],
+									"expectedResult": "8 profils photo variés, fluides et expressifs.",
+									"tags": ["raw", "profiles", "monochrome"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"]
+						},
+						{
+							"id": "FT-05.03.02.03",
+							"legacyId": "FT-5.3.2.3",
+							"title": "RAW : Réglage Automatique (Auto Tone) & Annulation Ctrl+Z",
+							"summary": "Équilibre automatiquement exposition, contraste, ombres et hautes lumières en un clic, annulable aussitôt par Ctrl+Z.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/components/studio/inspector/RawDevelopControls.tsx",
+								"src/lib/raw/rawMath.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.02.03",
+									"legacyId": "BES-P5-035",
+									"asA": "photographe pressé",
+									"iWant": "obtenir un bon point de départ équilibré en un clic (Auto Tone) et pouvoir annuler si cela ne me convient pas",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.02.03-01",
+									"given": "une photo RAW un peu sombre ou plate ouverte",
+									"when": "cliquer sur Auto Tone, observer le résultat sur l'image puis appuyer sur Ctrl+Z",
+									"then": "cliquer sur Auto Tone règle automatiquement la lumière et le contraste de façon équilibrée"
+								},
+								{
+									"id": "AC-05.03.02.03-02",
+									"given": "une photo RAW un peu sombre ou plate ouverte",
+									"when": "cliquer sur Auto Tone, observer le résultat sur l'image puis appuyer sur Ctrl+Z",
+									"then": "ctrl+Z remet exactement les curseurs comme avant en un coup"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.02.03-01",
+									"legacyId": "TC-P5-035",
+									"title": "RAW : Réglage Auto Tone en 1 clic et annulation Ctrl+Z",
+									"requirementIds": ["REQ-05.03.02.03"],
+									"type": "undo-redo",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Une photo RAW un peu sombre ou plate ouverte."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Cliquer sur Auto Tone, observer le résultat sur l'image puis appuyer sur Ctrl+Z.",
+											"expected": "L'image gagne en équilibre sans brûler les blancs ; Ctrl+Z annule proprement."
+										}
+									],
+									"expectedResult": "Auto Tone pertinent et 100 % annulable.",
+									"tags": ["raw", "auto-tone", "undo"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"]
+						},
+						{
+							"id": "FT-05.03.02.04",
+							"legacyId": "FT-5.3.2.4",
+							"title": "RAW : Mixeur de 8 Couleurs (Teinte / Saturation / Luminosité)",
+							"summary": "Ajuste séparément chacune des 8 familles de couleurs (Rouge, Orange, Jaune, Vert, Turquoise, Bleu, Indigo, Magenta) sans toucher aux autres teintes.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/components/studio/inspector/RawDevelopControls.tsx",
+								"src/lib/raw/rawFormats.ts",
+								"src/lib/raw/rawMath.ts",
+								"src/lib/webgl/shaders.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.02.04",
+									"legacyId": "BES-P5-036",
+									"asA": "photographe",
+									"iWant": "assombrir uniquement un ciel bleu ou réchauffer les tons orange/peau grâce au mixeur 8 couleurs",
+									"soThat": "travailler sans créer de taches",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.02.04-01",
+									"given": "une photo RAW colorée ouverte dans Composer",
+									"when": "dans le mixeur de couleurs (HSL), baisser Luminosité Bleu à -40, monter Saturation Orange à +30 et décaler la Teinte Vert",
+									"then": "baisser la Luminosité du Bleu assombrit les bleus sans dénaturer les tons chauds"
+								},
+								{
+									"id": "AC-05.03.02.04-02",
+									"given": "une photo RAW colorée ouverte dans Composer",
+									"when": "dans le mixeur de couleurs (HSL), baisser Luminosité Bleu à -40, monter Saturation Orange à +30 et décaler la Teinte Vert",
+									"then": "bouger la Saturation de l'Orange intensifie les tons chauds avec des transitions douces"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.02.04-01",
+									"legacyId": "TC-P5-036",
+									"title": "RAW : Mixeur 8 couleurs (HSL) sur ciel bleu et tons chauds",
+									"requirementIds": ["REQ-05.03.02.04"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Une photo RAW colorée ouverte dans Composer."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Dans le mixeur de couleurs (HSL), baisser Luminosité Bleu à -40, monter Saturation Orange à +30 et décaler la Teinte Vert.",
+											"expected": "Chaque famille de couleurs réagit isolément avec des transitions douces sans taches brutales."
+										}
+									],
+									"expectedResult": "Mixeur 8 couleurs ciblé et propre.",
+									"tags": ["raw", "hsl", "calibration"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"]
+						},
+						{
+							"id": "FT-05.03.02.05",
+							"legacyId": "FT-5.3.2.5",
+							"title": "RAW : Corrections d'Objectif (Distorsion, Franges, Vignettage), Bruit & Netteté",
+							"summary": "Redresse les courbures d'objectif, enlève les franges colorées sur les bords, éclaircit les coins sombres, lisse le grain photo de nuit et accentue uniquement les contours nets.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/components/studio/inspector/RawDevelopControls.tsx",
+								"src/lib/raw/rawMath.ts",
+								"src/lib/webgl/shaders.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.02.05",
+									"legacyId": "BES-P5-037",
+									"asA": "photographe",
+									"iWant": "corriger le vignettage et la déformation de mon objectif, réduire le bruit de nuit et renforcer la netteté",
+									"soThat": "travailler sans faire ressortir du grain dans le ciel",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.02.05-01",
+									"given": "une photo RAW ouverte (vérifier à 100 % puis Ajuster)",
+									"when": "essayer successivement Vignettage (+35), Distorsion, Franges (CA), Débruitage Couleur (+45) et Netteté (+40) avec Masque (+60)",
+									"then": "monter Vignettage éclaircit les 4 coins ; Distorsion redresse les lignes"
+								},
+								{
+									"id": "AC-05.03.02.05-02",
+									"given": "une photo RAW ouverte (vérifier à 100 % puis Ajuster)",
+									"when": "essayer successivement Vignettage (+35), Distorsion, Franges (CA), Débruitage Couleur (+45) et Netteté (+40) avec Masque (+60)",
+									"then": "réduction du bruit couleur enlève les petits points colorés ; le masque de netteté limite l'accentuation aux bords nets"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.02.05-01",
+									"legacyId": "TC-P5-037",
+									"title": "RAW : Vignettage, Distorsion, Franges, Réduction de bruit et Netteté masquée",
+									"requirementIds": ["REQ-05.03.02.05"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Une photo RAW ouverte (vérifier à 100 % puis Ajuster)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Essayer successivement Vignettage (+35), Distorsion, Franges (CA), Débruitage Couleur (+45) et Netteté (+40) avec Masque (+60).",
+											"expected": "Les coins s'éclaircissent, la géométrie s'ajuste, le bruit coloré diminue et la netteté cible les contours sans abîmer les zones lisses."
+										}
+									],
+									"expectedResult": "Corrections d'objectif et traitement bruit/netteté efficaces en direct.",
+									"tags": ["raw", "optics", "denoise", "sharpen"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"]
+						},
+						{
+							"id": "FT-05.03.02.06",
+							"legacyId": "FT-5.3.2.6",
+							"title": "RAW : Comparaison Avant/Après (Original Boîtier) & Tout Réinitialiser",
+							"summary": "Montre en un clic la photo telle qu'elle est sortie de l'appareil sans perdre les curseurs en cours, et propose un bouton pour tout remettre à zéro.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/components/studio/inspector/RawDevelopControls.tsx",
+								"src/lib/raw/rawFormats.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.03.02.06",
+									"legacyId": "BES-P5-038",
+									"asA": "photographe",
+									"iWant": "comparer mes retouches avec la photo brute d'origine",
+									"soThat": "travailler sans perdre mes curseurs, et tout remettre à zéro si je veux recommencer",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.03.02.06-01",
+									"given": "une photo RAW avec plusieurs réglages déjà modifiés",
+									"when": "activer puis désactiver la comparaison Avant/Après (As-Shot), puis cliquer sur Réinitialiser et tester Ctrl+Z",
+									"then": "basculer Avant/Après (ou maintenir \\) montre l'image d'origine puis rétablit tous mes réglages"
+								},
+								{
+									"id": "AC-05.03.02.06-02",
+									"given": "une photo RAW avec plusieurs réglages déjà modifiés",
+									"when": "activer puis désactiver la comparaison Avant/Après (As-Shot), puis cliquer sur Réinitialiser et tester Ctrl+Z",
+									"then": "cliquer sur Réinitialiser remet tous les curseurs RAW aux valeurs d'origine (annulable par Ctrl+Z)"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.03.02.06-01",
+									"legacyId": "TC-P5-038",
+									"title": "RAW : Bascule Avant/Après sans perte et Réinitialisation complète",
+									"requirementIds": ["REQ-05.03.02.06"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Une photo RAW avec plusieurs réglages déjà modifiés."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Activer puis désactiver la comparaison Avant/Après (As-Shot), puis cliquer sur Réinitialiser et tester Ctrl+Z.",
+											"expected": "La photo brute s'affiche puis les réglages reviennent ; Réinitialiser remet tout à zéro et Ctrl+Z restaure les réglages."
+										}
+									],
+									"expectedResult": "Comparaison et réinitialisation RAW fiables et réversibles.",
+									"tags": ["raw", "as-shot", "compare", "reset"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/raw-pipeline.test.ts"]
+						}
+					]
+				}
+			]
+		},
+		{
+			"id": "SM-05.04",
+			"title": "Éclairage 3D en Direct (Relight), Cartes de Relief & Effets Optiques",
+			"description": "Tests séparés de chaque fonction de l'éclairage 3D : 6 lumières déplaçables, 5 ambiances, liaison par calque, 5 cartes de relief, ombres 3D, flou d'arrière-plan au clic, brouillard, relief interactif et 5 rendus cinéma.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-05.04.01",
+					"title": "Outil Lumière 3D (K), 5 Ambiances & Liaison par Calque",
+					"kind": "tool",
+					"description": "Déplacement direct jusqu'à 6 lampes 3D sur la photo, 5 ambiances prêtes à l'emploi + vos ambiances enregistrées, et choix des calques éclairés par chaque lampe.",
+					"sourceFiles": [
+						"src/components/studio/inspector/RelightInspectorTab.tsx",
+						"src/components/studio/options/TextLightOptions.tsx",
+						"src/lib/webgl/pbrMath.ts",
+						"src/lib/webgl/shaders.ts",
+						"src/lib/webgl/compositor.ts",
+						"src/store/slices/relightSlice.ts",
+						"src/lib/relightPresets.ts"
+					],
+					"features": [
+						{
+							"id": "FT-05.04.01.01",
+							"legacyId": "FT-5.4.1.1",
+							"title": "Outil Lumière 3D (K) : Jusqu'à 6 lampes, Profondeur (Shift+Glisser) & Puissance (Alt+Molette)",
+							"summary": "Déplace librement jusqu'à 6 sources lumineuses (Ampoule, Soleil, Projecteur) sur l'image, les passe derrière l'objet en contre-jour avec Shift+Glisser et règle leur puissance avec Alt+Molette.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/components/studio/inspector/RelightInspectorTab.tsx",
+								"src/components/studio/options/TextLightOptions.tsx",
+								"src/lib/webgl/pbrMath.ts",
+								"src/lib/webgl/shaders.ts",
+								"src/lib/webgl/compositor.ts",
+								"src/store/slices/relightSlice.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.04.01.01",
+									"legacyId": "BES-P5-039",
+									"asA": "retoucheur produit",
+									"iWant": "déplacer jusqu'à 6 lumières directement sur ma photo, passer une lumière derrière l'objet (contre-jour) et ajuster son intensité à la molette de façon fluide",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "performance-gpu",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.04.01.01-01",
+									"given": "ouvrir le projet démo « Mug 3D Relight » (gratuit)",
+									"when": "l'utilisateur exécute « Outil Lumière 3D (K) : Jusqu'à 6 lampes, Profondeur (Shift+Glisser) & Puissance (Alt+Molette) »",
+									"then": "prendre l'outil Lumière (K) affiche les poignées de lampes sur le projet démo Mug"
+								},
+								{
+									"id": "AC-05.04.01.01-02",
+									"given": "ouvrir le projet démo « Mug 3D Relight » (gratuit)",
+									"when": "l'utilisateur exécute « Outil Lumière 3D (K) : Jusqu'à 6 lampes, Profondeur (Shift+Glisser) & Puissance (Alt+Molette) »",
+									"then": "déplacer une lampe fait tourner les reflets et les ombres de façon fluide ; Shift+Glisser la passe en contre-jour derrière le mug ; Alt+Molette change sa puissance"
+								},
+								{
+									"id": "AC-05.04.01.01-03",
+									"given": "ouvrir le projet démo « Mug 3D Relight » (gratuit)",
+									"when": "l'utilisateur exécute « Outil Lumière 3D (K) : Jusqu'à 6 lampes, Profondeur (Shift+Glisser) & Puissance (Alt+Molette) »",
+									"then": "on peut ajouter jusqu'à 6 lampes puis tout désactiver d'un clic avec l'interrupteur Relight"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.04.01.01-01",
+									"legacyId": "TC-P5-039",
+									"title": "Démo Mug : déplacer 6 lumières (K), contre-jour (Shift+Glisser) et intensité (Alt+Molette)",
+									"requirementIds": ["REQ-05.04.01.01"],
+									"type": "performance",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Ouvrir le projet démo « Mug 3D Relight » (gratuit)."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Appuyer sur K, déplacer la lumière autour du mug, maintenir Shift+Glisser pour la passer derrière (contre-jour) puis faire Alt+Molette.",
+											"expected": "Les reflets sur la céramique suivent fluidement, le contre-jour éclaire le bord de la silhouette et la molette varie la puissance."
+										},
+										{
+											"step": 2,
+											"action": "Ajouter des lampes jusqu'à 6 (tester Ampoule, Directionnelle, Spot) puis couper l'interrupteur général Relight.",
+											"expected": "Les 6 lumières fonctionnent ensemble avec fluidité ; couper l'interrupteur redonne l'image non rééclairée."
+										}
+									],
+									"expectedResult": "Éclairage 3D multi-sources fluide, réaliste et intuitif.",
+									"automatedRef": "src/lib/__tests__/relight-presets.test.ts",
+									"tags": ["relight", "light-tool", "p0"]
+								}
+							],
+							"shortcuts": ["K"],
+							"automatedTests": [
+								"src/lib/__tests__/relight-presets.test.ts",
+								"src/lib/__tests__/core.test.ts"
+							],
+							"coverageRefs": {
+								"tools": ["light"]
+							}
+						},
+						{
+							"id": "FT-05.04.01.02",
+							"legacyId": "FT-5.4.1.2",
+							"title": "5 Ambiances d'éclairage prêtes à l'emploi & Ambiances personnalisées",
+							"summary": "Applique en un clic les 5 ambiances intégrées (Studio, Golden, Cyber, Noir, Flat) et permet d'enregistrer ses propres ambiances mémorisées sur l'ordinateur.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/relightPresets.ts",
+								"src/components/studio/inspector/RelightInspectorTab.tsx",
+								"src/store/slices/relightSlice.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.04.01.02",
+									"legacyId": "BES-P5-040",
+									"asA": "Directeur Artistique",
+									"iWant": "essayer en un clic les 5 ambiances lumineuses intégrées et sauvegarder mes propres réglages d'éclairage",
+									"soThat": "les réutiliser plus tard",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.04.01.02-01",
+									"given": "projet démo « Mug 3D Relight » ouvert, onglet Relight visible",
+									"when": "cliquer successivement sur Studio, Golden, Cyber, Noir et Flat",
+									"then": "les 5 boutons (Studio, Golden, Cyber, Noir, Flat) sont bien lisibles sans texte coupé et transforment aussitôt l'ambiance"
+								},
+								{
+									"id": "AC-05.04.01.02-02",
+									"given": "projet démo « Mug 3D Relight » ouvert, onglet Relight visible",
+									"when": "cliquer successivement sur Studio, Golden, Cyber, Noir et Flat",
+									"then": "enregistrer une ambiance personnalisée la garde en mémoire même après rechargement (F5)"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.04.01.02-01",
+									"legacyId": "TC-P5-040",
+									"title": "Essai des 5 ambiances Relight et sauvegarde d'une ambiance personnelle après F5",
+									"requirementIds": ["REQ-05.04.01.02"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Projet démo « Mug 3D Relight » ouvert, onglet Relight visible."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Cliquer successivement sur Studio, Golden, Cyber, Noir et Flat.",
+											"expected": "Chaque ambiance change immédiatement l'éclairage et les 5 noms sont parfaitement lisibles."
+										},
+										{
+											"step": 2,
+											"action": "Régler une couleur de lampe personnalisée, enregistrer cette ambiance sous « Mon Cuivre », recharger (F5) et la réappliquer.",
+											"expected": "L'ambiance « Mon Cuivre » est toujours présente après F5 et s'applique proprement."
+										}
+									],
+									"expectedResult": "Ambiances intégrées et personnalisées fiables et conservées.",
+									"automatedRef": "src/lib/__tests__/relight-presets.test.ts",
+									"tags": ["relight", "presets"]
+								}
+							],
+							"shortcuts": ["K"],
+							"automatedTests": ["src/lib/__tests__/relight-presets.test.ts"]
+						},
+						{
+							"id": "FT-05.04.01.03",
+							"legacyId": "FT-5.4.1.3",
+							"title": "Liaison Lumière ↔ Calques (Light Linking)",
+							"summary": "Choisit précisément quels calques sont éclairés par une lampe donnée (par exemple éclairer uniquement le mug sans éclairer l'arrière-plan).",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/components/studio/inspector/RelightInspectorTab.tsx",
+								"src/lib/webgl/compositor.ts",
+								"src/store/slices/relightSlice.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.04.01.03",
+									"legacyId": "BES-P5-041",
+									"asA": "retoucheur produit",
+									"iWant": "qu'une lumière d'accent colorée éclaire uniquement mon objet",
+									"soThat": "travailler sans baver sur le fond",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.04.01.03-01",
+									"given": "projet avec un calque Sujet et un calque Fond séparés",
+									"when": "l'utilisateur exécute « Liaison Lumière ↔ Calques (Light Linking) »",
+									"then": "décocher le calque Fond pour la Lampe 2 supprime immédiatement l'effet de cette lampe sur le fond tout en gardant le sujet éclairé"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.04.01.03-01",
+									"legacyId": "TC-P5-041",
+									"title": "Liaison par calque (Light Linking) : éclairer le sujet sans toucher au fond",
+									"requirementIds": ["REQ-05.04.01.03"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Projet avec un calque Sujet et un calque Fond séparés."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ajouter une 2e lumière de couleur vive (ex. bleu ou cuivre) puis, dans la liaison par calque (Light Linking), ne cocher que le Sujet.",
+											"expected": "Le Sujet reçoit cette lumière colorée tandis que le Fond ne change pas du tout."
+										}
+									],
+									"expectedResult": "Isolation de chaque lampe par calque exacte.",
+									"tags": ["relight", "light-linking", "layers"]
+								}
+							],
+							"shortcuts": ["K"],
+							"automatedTests": ["src/lib/__tests__/relight-presets.test.ts"]
+						}
+					],
+					"hotkey": "K"
+				},
+				{
+					"id": "TL-05.04.02",
+					"title": "Cartes de Relief & Matière (5 cartes) + Orientation de la Lumière",
+					"kind": "tool",
+					"description": "Alignement parfait entre la photo et ses cartes (Relief/Normales, Profondeur, Rugosité, Métal, Couleur brute) et vérification que la lumière vient bien du bon côté.",
+					"sourceFiles": [
+						"src/components/studio/inspector/RelightInspectorTab.tsx",
+						"src/lib/perceptionAlign.ts",
+						"src/lib/webgl/normalMath.ts",
+						"src/lib/webgl/compositorInspect.ts"
+					],
+					"features": [
+						{
+							"id": "FT-05.04.02.01",
+							"legacyId": "FT-5.4.2.1",
+							"title": "5 Cartes de relief/matière alignées & Vérification direction haut/bas de la lumière",
+							"summary": "Vérifie que les cartes de relief et profondeur collent exactement à la silhouette de l'objet et qu'une lampe placée en haut à gauche éclaire bien le haut-gauche.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/components/studio/inspector/RelightInspectorTab.tsx",
+								"src/lib/perceptionAlign.ts",
+								"src/lib/webgl/normalMath.ts",
+								"src/lib/webgl/compositorInspect.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.04.02.01",
+									"legacyId": "BES-P5-042",
+									"asA": "retoucheur",
+									"iWant": "vérifier que le relief est aligné au pixel près sur l'objet et qu'une lumière placée en haut à gauche éclaire bien le haut à gauche (et pas l'inverse)",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.04.02.01-01",
+									"given": "projet démo « Mug 3D Relight » ouvert",
+									"when": "placer une seule lumière franchement en HAUT À GAUCHE du mug",
+									"then": "placer la lumière en haut à gauche illumine le bord supérieur gauche du mug et laisse le bas-droit dans l'ombre"
+								},
+								{
+									"id": "AC-05.04.02.01-02",
+									"given": "projet démo « Mug 3D Relight » ouvert",
+									"when": "placer une seule lumière franchement en HAUT À GAUCHE du mug",
+									"then": "changer Rugosité (Mat ↔ Brillant) et Métallique transforme aussitôt l'aspect de la matière (céramique mate ↔ métal brillant)"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.04.02.01-01",
+									"legacyId": "TC-P5-042",
+									"title": "Direction exacte de la lumière (haut-gauche) et réglage matière Mat ↔ Métal",
+									"requirementIds": ["REQ-05.04.02.01"],
+									"type": "visual",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Projet démo « Mug 3D Relight » ouvert."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Placer une seule lumière franchement en HAUT À GAUCHE du mug.",
+											"expected": "Le haut et la gauche du mug s'illuminent ; le bas et la droite passent dans l'ombre (aucune inversion haut/bas)."
+										},
+										{
+											"step": 2,
+											"action": "Afficher les vues Normals et Depth puis revenir en normal, ensuite monter Métallique (0.9) et baisser Rugosité (0.15).",
+											"expected": "Les contours coïncident exactement avec le mug ; la surface prend un vrai reflet métallique net."
+										}
+									],
+									"expectedResult": "Relief aligné au pixel près et comportement lumineux réaliste.",
+									"tags": ["relight", "normals", "depth", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/core.test.ts"]
+						}
+					]
+				},
+				{
+					"id": "TL-05.04.03",
+					"title": "Ombres 3D, Flou d'Arrière-Plan (Bokeh), Brouillard, Relief 2.5D & Rendus Cinéma",
+					"kind": "tool",
+					"description": "Tests séparés de chacun des effets optiques et de profondeur de l'onglet Relight.",
+					"sourceFiles": [
+						"src/components/studio/DepthSliceGizmo.tsx",
+						"src/components/studio/inspector/RelightInspectorTab.tsx",
+						"src/lib/webgl/shaders.ts",
+						"src/lib/webgl/compositor.ts",
+						"src/components/studio/viewport/viewportCursor.ts",
+						"src/components/studio/Viewport.tsx",
+						"src/lib/types.ts"
+					],
+					"features": [
+						{
+							"id": "FT-05.04.03.01",
+							"legacyId": "FT-5.4.3.1",
+							"title": "Ombres portées 3D, Ombres de contact & Position en profondeur des calques",
+							"summary": "Place les calques plus ou moins loin en profondeur pour qu'un sujet projette son ombre sur le fond et qu'une lampe placée entre les deux éclaire le fond en contre-jour.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/components/studio/DepthSliceGizmo.tsx",
+								"src/components/studio/inspector/RelightInspectorTab.tsx",
+								"src/lib/webgl/shaders.ts",
+								"src/lib/webgl/compositor.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.04.03.01",
+									"legacyId": "BES-P5-043",
+									"asA": "compositeur",
+									"iWant": "régler la distance entre mon sujet et le fond",
+									"soThat": "obtenir une ombre portée réaliste et pouvoir glisser une lumière derrière le sujet",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.04.03.01-01",
+									"given": "projet démo « SOL 3-Layer » ou « Mug » avec fond séparé",
+									"when": "activer les ombres portées 3D (Cast Shadows) et déplacer la profondeur Z du sujet",
+									"then": "éloigner le sujet du fond (curseur profondeur Z) décale et adoucit son ombre portée sur l'arrière-plan"
+								},
+								{
+									"id": "AC-05.04.03.01-02",
+									"given": "projet démo « SOL 3-Layer » ou « Mug » avec fond séparé",
+									"when": "activer les ombres portées 3D (Cast Shadows) et déplacer la profondeur Z du sujet",
+									"then": "glisser une lumière colorée entre le sujet et le fond éclaire le fond et crée un fin liseré lumineux autour du sujet"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.04.03.01-01",
+									"legacyId": "TC-P5-043",
+									"title": "Ombres portées entre calques, distance de profondeur et contre-jour",
+									"requirementIds": ["REQ-05.04.03.01"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Projet démo « SOL 3-Layer » ou « Mug » avec fond séparé."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Activer les ombres portées 3D (Cast Shadows) et déplacer la profondeur Z du sujet.",
+											"expected": "L'ombre sur le fond s'éloigne et devient plus douce quand le sujet s'avance."
+										},
+										{
+											"step": 2,
+											"action": "Placer une lumière colorée entre le sujet et le fond puis activer les ombres de creux (occlusion).",
+											"expected": "Le fond s'illumine en direct, le bord du sujet attrape un liseré lumineux et les creux gagnent en volume."
+										}
+									],
+									"expectedResult": "Ombres et profondeur entre plans cohérentes et naturelles.",
+									"tags": ["relight", "cast-shadows", "depth-slice"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/relight-presets.test.ts"]
+						},
+						{
+							"id": "FT-05.04.03.02",
+							"legacyId": "FT-5.4.3.2",
+							"title": "Flou d'arrière-plan (Bokeh) & Mise au point au clic",
+							"summary": "Crée un flou d'objectif réaliste selon la profondeur et permet de cliquer directement sur le sujet ou le fond (curseur viseur) pour choisir la zone nette.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/components/studio/inspector/RelightInspectorTab.tsx",
+								"src/components/studio/viewport/viewportCursor.ts",
+								"src/lib/webgl/shaders.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.04.03.02",
+									"legacyId": "BES-P5-044",
+									"asA": "photographe",
+									"iWant": "cliquer directement sur un élément de mon image",
+									"soThat": "faire la mise au point (et flouter le reste) avec un curseur viseur bien clair",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.04.03.02-01",
+									"given": "projet démo « Mug 3D Relight » ouvert, onglet Relight > Optique",
+									"when": "activer Depth Bokeh (ouverture f/1.8), cliquer « Pick Focus » et passer la souris sur l'image",
+									"then": "cliquer sur le bouton « Choisir la mise au point » (Pick Focus) change aussitôt la souris en viseur en croix"
+								},
+								{
+									"id": "AC-05.04.03.02-02",
+									"given": "projet démo « Mug 3D Relight » ouvert, onglet Relight > Optique",
+									"when": "activer Depth Bokeh (ouverture f/1.8), cliquer « Pick Focus » et passer la souris sur l'image",
+									"then": "cliquer sur le mug rend le mug net et floute le fond ; cliquer sur le fond inverse la netteté, puis la souris redevient normale"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.04.03.02-01",
+									"legacyId": "TC-P5-044",
+									"title": "Flou d'arrière-plan (Bokeh f/1.8) et mise au point directe au clic",
+									"requirementIds": ["REQ-05.04.03.02"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Projet démo « Mug 3D Relight » ouvert, onglet Relight > Optique."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Activer Depth Bokeh (ouverture f/1.8), cliquer « Pick Focus » et passer la souris sur l'image.",
+											"expected": "Le curseur devient immédiatement une croix de visée bien reconnaissable."
+										},
+										{
+											"step": 2,
+											"action": "Cliquer sur le mug, puis recliquer « Pick Focus » et cliquer sur le fond éloigné.",
+											"expected": "D'abord le mug est net et le fond flou, puis l'inverse ; après chaque clic le curseur redevient normal."
+										}
+									],
+									"expectedResult": "Mise au point au clic évidente et flou optique crédible.",
+									"tags": ["relight", "bokeh", "click-to-focus", "cursor"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/relight-presets.test.ts"]
+						},
+						{
+							"id": "FT-05.04.03.03",
+							"legacyId": "FT-5.4.3.3",
+							"title": "Brouillard de profondeur (Depth Fog)",
+							"summary": "Ajoute une brume colorée progressive dans l'arrière-plan selon la distance, en gardant le premier plan bien net.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/components/studio/inspector/RelightInspectorTab.tsx",
+								"src/lib/webgl/shaders.ts",
+								"src/lib/webgl/compositor.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.04.03.03",
+									"legacyId": "BES-P5-045",
+									"asA": "compositeur",
+									"iWant": "ajouter une brume d'atmosphère dans le fond",
+									"soThat": "détacher mon sujet au premier plan",
+									"businessValue": "moyenne",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.04.03.03-01",
+									"given": "projet démo « Mug 3D Relight » chargé",
+									"when": "activer Depth Fog puis faire varier Densité, Distance et Couleur (ex. ambre chaud)",
+									"then": "monter la densité voile progressivement l'arrière-plan tout en laissant le devant du mug net"
+								},
+								{
+									"id": "AC-05.04.03.03-02",
+									"given": "projet démo « Mug 3D Relight » chargé",
+									"when": "activer Depth Fog puis faire varier Densité, Distance et Couleur (ex. ambre chaud)",
+									"then": "changer la couleur du brouillard met à jour l'atmosphère en direct"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.04.03.03-01",
+									"legacyId": "TC-P5-045",
+									"title": "Brouillard de profondeur (densité, distance et couleur)",
+									"requirementIds": ["REQ-05.04.03.03"],
+									"type": "visual",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Projet démo « Mug 3D Relight » chargé."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Activer Depth Fog puis faire varier Densité, Distance et Couleur (ex. ambre chaud).",
+											"expected": "Le fond se voile en douceur dans la couleur choisie pendant que le mug devant reste contrasté."
+										}
+									],
+									"expectedResult": "Effet de brume progressif et sans démarcation brutale.",
+									"tags": ["relight", "depth-fog", "atmosphere"]
+								}
+							]
+						},
+						{
+							"id": "FT-05.04.03.04",
+							"legacyId": "FT-5.4.3.4",
+							"title": "Effet de relief interactif 2.5D (Parallaxe au mouvement de la souris)",
+							"summary": "Fait légèrement pivoter la scène en relief quand on bouge la souris grâce au bouton « 2.5D » en bas de la toile.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/components/studio/Viewport.tsx",
+								"src/lib/webgl/shaders.ts",
+								"src/lib/webgl/compositor.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.04.03.04",
+									"legacyId": "BES-P5-046",
+									"asA": "Directeur Artistique",
+									"iWant": "activer la vue 2.5D",
+									"soThat": "sentir le volume de ma scène au survol de la souris puis revenir à plat en un clic",
+									"businessValue": "moyenne",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.04.03.04-01",
+									"given": "projet démo « Mug 3D Relight » ouvert",
+									"when": "cliquer sur le bouton « 2.5D » près du zoom, bouger la souris de gauche à droite puis désactiver « 2.5D »",
+									"then": "cliquer sur « 2.5D » anime doucement la perspective quand on bouge la souris sans déchirer l'image"
+								},
+								{
+									"id": "AC-05.04.03.04-02",
+									"given": "projet démo « Mug 3D Relight » ouvert",
+									"when": "cliquer sur le bouton « 2.5D » près du zoom, bouger la souris de gauche à droite puis désactiver « 2.5D »",
+									"then": "recliquer sur « 2.5D » remet l'image exactement à plat"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.04.03.04-01",
+									"legacyId": "TC-P5-046",
+									"title": "Mode relief 2.5D au survol de la souris puis retour à plat",
+									"requirementIds": ["REQ-05.04.03.04"],
+									"type": "visual",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Projet démo « Mug 3D Relight » ouvert."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Cliquer sur le bouton « 2.5D » près du zoom, bouger la souris de gauche à droite puis désactiver « 2.5D ».",
+											"expected": "La scène donne une impression fluide de volume en suivant la souris, puis revient parfaitement droite à la désactivation."
+										}
+									],
+									"expectedResult": "Parallaxe 2.5D fluide et proprement réversible.",
+									"tags": ["relight", "parallax-25d", "depth"]
+								}
+							]
+						},
+						{
+							"id": "FT-05.04.03.05",
+							"legacyId": "FT-5.4.3.5",
+							"title": "5 Rendus lumière Cinéma (ACES / AgX / Neutre / Reinhard / Linéaire)",
+							"summary": "Choisit la façon dont les reflets très lumineux sont adoucis (5 styles cinéma/photo : ACES, AgX, Neutre, Reinhard, Linéaire) sans taches blanches brutales.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/components/studio/inspector/RelightInspectorTab.tsx",
+								"src/lib/types.ts",
+								"src/lib/webgl/shaders.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-05.04.03.05",
+									"legacyId": "BES-P5-047",
+									"asA": "étalonneur",
+									"iWant": "comparer les 5 rendus de gestion des hautes lumières (ACES, AgX, Neutre, Reinhard, Linéaire)",
+									"soThat": "obtenir des reflets doux et naturels",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-05.04.03.05-01",
+									"given": "projet démo « Mug 3D Relight » avec une lumière assez forte créant un beau reflet brillant",
+									"when": "parcourir les 5 choix (ACES, AgX, Neutre, Reinhard, Linéaire) en observant le reflet le plus brillant sur le mug",
+									"then": "changer entre les 5 options modifie aussitôt le rendu des reflets intenses sans tache anormale"
+								},
+								{
+									"id": "AC-05.04.03.05-02",
+									"given": "projet démo « Mug 3D Relight » avec une lumière assez forte créant un beau reflet brillant",
+									"when": "parcourir les 5 choix (ACES, AgX, Neutre, Reinhard, Linéaire) en observant le reflet le plus brillant sur le mug",
+									"then": "le choix retenu est conservé dans la sauvegarde .ilb et à l'export"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-05.04.03.05-01",
+									"legacyId": "TC-P5-047",
+									"title": "Comparaison des 5 rendus hautes lumières (ACES, AgX, Neutre, Reinhard, Linéaire)",
+									"requirementIds": ["REQ-05.04.03.05"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Projet démo « Mug 3D Relight » avec une lumière assez forte créant un beau reflet brillant."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Parcourir les 5 choix (ACES, AgX, Neutre, Reinhard, Linéaire) en observant le reflet le plus brillant sur le mug.",
+											"expected": "Chaque option adoucit différemment le reflet brillant sans défaut ni couleur cassée."
+										}
+									],
+									"expectedResult": "5 rendus hautes lumières opérationnels et fidèles.",
+									"tags": ["relight", "tone-mapping", "aces", "agx"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/relight-presets.test.ts"]
+						}
+					]
+				}
+			]
+		}
+	]
+}

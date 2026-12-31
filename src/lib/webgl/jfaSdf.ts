@@ -107,6 +107,7 @@ uniform sampler2D uOutSeedTex;
 uniform sampler2D uInSeedTex;
 uniform vec2 uResolution;
 uniform int uIsFloatTarget;
+uniform float uThreshold;
 
 ${JFA_ENCODE_HELPERS}
 
@@ -123,11 +124,12 @@ void main() {
 		: 512.0;
 
 	// Sub-pixel edge offset from alpha gives smooth AA gradients across curved silhouettes
-	float subPx = 0.5 - clamp(a, 0.0, 1.0);
-	float signedDist = (a >= 0.5 ? -max(0.0, dIn - 0.5) : max(0.0, dOut - 0.5)) + subPx * 0.5;
+	float normA = clamp(a / max(0.01, uThreshold * 2.0), 0.0, 1.0);
+	float subPx = 0.5 - normA;
+	float signedDist = (a >= uThreshold ? -max(0.0, dIn - 0.5) : max(0.0, dOut - 0.5)) + subPx * 0.5;
 
 	if (uIsFloatTarget == 1) {
-		vec2 nearUv = a >= 0.5
+		vec2 nearUv = a >= uThreshold
 			? (jfaIsValidSeed(iSeed) ? jfaUnpackUv(iSeed) : vFboUv)
 			: (jfaIsValidSeed(oSeed) ? jfaUnpackUv(oSeed) : vFboUv);
 		fragColor = vec4(signedDist, a, nearUv.x, nearUv.y);
@@ -258,7 +260,8 @@ export class JfaSdfEngine {
 		h: number,
 		dest: JfaFbo | null,
 		steps: readonly number[],
-		scissor: SdfScissorRect | null
+		scissor: SdfScissorRect | null,
+		threshold: number
 	): JfaFbo {
 		const seedProg = this.progSeed!
 		const stepProg = this.progStep!
@@ -286,7 +289,7 @@ export class JfaSdfEngine {
 		gl.bindTexture(gl.TEXTURE_2D, srcTex)
 		gl.uniform1i(this.getLoc(gl, seedProg, 'uSrcTex'), 0)
 		gl.uniform1i(this.getLoc(gl, seedProg, 'uPolarity'), polarity)
-		gl.uniform1f(this.getLoc(gl, seedProg, 'uThreshold'), 0.5)
+		gl.uniform1f(this.getLoc(gl, seedProg, 'uThreshold'), threshold)
 		gl.drawArrays(gl.TRIANGLES, 0, 6)
 
 		let read = this.tmpA!
@@ -333,6 +336,7 @@ export class JfaSdfEngine {
 		useFloat: boolean
 		radiusPx?: number
 		scissor?: SdfScissorRect | null
+		threshold?: number
 	}): { tex: WebGLTexture; isFloat: boolean } | null {
 		const {
 			gl,
@@ -345,13 +349,15 @@ export class JfaSdfEngine {
 			h,
 			useFloat,
 			radiusPx = 128,
-			scissor = null
+			scissor = null,
+			threshold = 0.5
 		} = opts
+		const fullKey = threshold === 0.5 ? cacheKey : `${cacheKey}:t${threshold}`
 		const tierRadius = Math.max(16, Math.min(256, radiusPx))
 		const hit = this.cache.get(layerId)
 		if (
 			hit &&
-			hit.key === cacheKey &&
+			hit.key === fullKey &&
 			hit.radiusPx >= tierRadius &&
 			hit.fbo.w === w &&
 			hit.fbo.h === h
@@ -393,8 +399,19 @@ export class JfaSdfEngine {
 		const steps = buildJfaStepSchedule(tierRadius)
 		const prevScissor = gl.isEnabled(gl.SCISSOR_TEST)
 		try {
-			this.runPolarity(gl, emptyVao, srcTex, 0, w, h, this.outSeed!, steps, scissor)
-			const inSeedResult = this.runPolarity(gl, emptyVao, srcTex, 1, w, h, null, steps, scissor)
+			this.runPolarity(gl, emptyVao, srcTex, 0, w, h, this.outSeed!, steps, scissor, threshold)
+			const inSeedResult = this.runPolarity(
+				gl,
+				emptyVao,
+				srcTex,
+				1,
+				w,
+				h,
+				null,
+				steps,
+				scissor,
+				threshold
+			)
 
 			// Clear resolved SDF outside scissor to far-positive outside distance so shaders never read stale texels
 			gl.disable(gl.SCISSOR_TEST)
@@ -424,18 +441,26 @@ export class JfaSdfEngine {
 			gl.uniform1i(this.getLoc(gl, resProg, 'uInSeedTex'), 2)
 			gl.uniform2f(this.getLoc(gl, resProg, 'uResolution'), w, h)
 			gl.uniform1i(this.getLoc(gl, resProg, 'uIsFloatTarget'), useFloat ? 1 : 0)
+			gl.uniform1f(this.getLoc(gl, resProg, 'uThreshold'), threshold)
 			gl.drawArrays(gl.TRIANGLES, 0, 6)
 		} finally {
 			if (!prevScissor) gl.disable(gl.SCISSOR_TEST)
 		}
 
 		this.cache.set(layerId, {
-			key: cacheKey,
+			key: fullKey,
 			radiusPx: tierRadius,
 			fbo: targetFbo,
 			lastUsed: ++this.tick
 		})
 		return { tex: targetFbo.tex, isFloat: useFloat }
+	}
+
+	public invalidateLayer(layerId: string): void {
+		const hit = this.cache.get(layerId)
+		if (hit) {
+			hit.key = ''
+		}
 	}
 
 	public pruneLayers(activeIds: Set<string>): void {

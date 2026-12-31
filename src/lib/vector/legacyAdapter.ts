@@ -33,7 +33,12 @@ export function shapeSpecToVectorScene(spec: VectorShapeSpec): VectorScene {
 	const fills: VectorFillEntry[] = []
 	const fillOp = spec.fillOpacity ?? 1
 
-	if (fillOp > 0 && spec.fillColor !== 'transparent' && spec.fillColor !== 'none') {
+	if (
+		spec.kind !== 'line' &&
+		fillOp > 0 &&
+		spec.fillColor !== 'transparent' &&
+		spec.fillColor !== 'none'
+	) {
 		if (spec.useGradient && spec.fillColor2) {
 			const rad = (((spec.gradientAngle ?? 45) - 90) * Math.PI) / 180
 			const dx = Math.cos(rad) * 0.5

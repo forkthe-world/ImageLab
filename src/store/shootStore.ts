@@ -68,6 +68,8 @@ export interface ShootStoreState {
 	openFolderByNativePath: (folderPath: string, folderName: string) => Promise<boolean>
 	ensureAutoSessionFolder: (cameraLabel?: string) => Promise<boolean>
 	openFolderFromFileList: (files: FileList) => Promise<void>
+	ingestVirtualTetherShot: (opts: { name: string; dataUrl: string; exif?: RawExifMeta }) => string
+	sendItemToCompose: (itemId?: string) => Promise<void>
 	refreshFolder: (silent?: boolean) => Promise<void>
 	openShootItem: (itemId: string) => Promise<void>
 	stepShootItem: (delta: -1 | 1) => Promise<void>
@@ -319,6 +321,19 @@ async function hydrateThumbnailsProgressively(
 						}
 						return
 					}
+					if (item.virtualDataUrl) {
+						const dims = await measureImageDataUrl(item.virtualDataUrl)
+						const doc = createDocumentFromImages([
+							{
+								name: item.name,
+								srcDataUrl: item.virtualDataUrl,
+								width: dims.width,
+								height: dims.height
+							}
+						])
+						doc.sourceFileName = item.sidecarFileName
+						return doc
+					}
 					const file = item.file ?? (item.fileHandle ? await item.fileHandle.getFile() : undefined)
 					if (!file) return
 					const url = await createThumbnailObjectUrl(file, 320)
@@ -411,6 +426,14 @@ async function loadDocumentForShootItem(item: ShootItem): Promise<StudioDocument
 			)
 		return doc
 	}
+	if (item.virtualDataUrl) {
+		const dims = await measureImageDataUrl(item.virtualDataUrl)
+		const doc = createDocumentFromImages([
+			{ name: item.name, srcDataUrl: item.virtualDataUrl, width: dims.width, height: dims.height }
+		])
+		doc.sourceFileName = item.sidecarFileName
+		return doc
+	}
 	const file = item.file ?? (item.fileHandle ? await item.fileHandle.getFile() : undefined)
 	if (!file) return null
 	const srcDataUrl = await fileToDataUrl(file)
@@ -432,7 +455,7 @@ async function loadPickedShootDirectory(
 ): Promise<boolean> {
 	const prevItems = get().items
 	for (const it of prevItems) {
-		if (it.thumbUrl) URL.revokeObjectURL(it.thumbUrl)
+		if (it.thumbUrl?.startsWith('blob:')) URL.revokeObjectURL(it.thumbUrl)
 	}
 
 	thumbSessionSeq += 1
@@ -562,6 +585,54 @@ export const useShootStore = create<ShootStoreState>((set, get) => ({
 		if (firstId && activeDoc.layers.length === 0) {
 			void get().openShootItem(firstId)
 		}
+	},
+
+	ingestVirtualTetherShot: ({ name, dataUrl, exif }) => {
+		const now = Date.now()
+		const baseName = stripFileExtension(name) || name
+		const id = `virtual_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+		const item: ShootItem = {
+			id,
+			name,
+			baseName,
+			relativePath: name,
+			lastModified: now,
+			size: Math.round((dataUrl.length * 3) / 4),
+			mime: dataUrl.startsWith('data:image/png') ? 'image/png' : 'image/jpeg',
+			hasSidecar: false,
+			sidecarFileName: `${baseName}.ilb`,
+			exif,
+			virtualDataUrl: dataUrl,
+			thumbUrl: dataUrl,
+			rating: 0,
+			flag: 'none'
+		}
+		set((s) => ({
+			folderName: s.folderName || 'Tether Capture Session',
+			items: [...s.items, item],
+			activeItemId: id,
+			selectedItemIds: [id],
+			viewMode: s.viewMode === 'closed' ? 'strip' : s.viewMode
+		}))
+		return id
+	},
+
+	sendItemToCompose: async (itemId) => {
+		const st = get()
+		const targetId = itemId ?? st.activeItemId ?? st.selectedItemIds[0] ?? null
+		if (targetId) {
+			await get().openShootItem(targetId)
+		}
+		const studio = useStudioStore.getState()
+		if (studio.shootStageMode === 'liveview') {
+			studio.setShootStageMode('loupe')
+		}
+		studio.setWorkspaceMode('compose')
+		const targetItem = targetId ? get().items.find((it) => it.id === targetId) : null
+		studio.showToast(
+			targetItem ? `Sent "${targetItem.name}" to Compose` : 'Switched to Compose',
+			'success'
+		)
 	},
 
 	refreshFolder: async (silent = false) => {
@@ -962,7 +1033,7 @@ export const useShootStore = create<ShootStoreState>((set, get) => ({
 	closeLibrary: () => {
 		thumbSessionSeq += 1
 		for (const it of get().items) {
-			if (it.thumbUrl) URL.revokeObjectURL(it.thumbUrl)
+			if (it.thumbUrl?.startsWith('blob:')) URL.revokeObjectURL(it.thumbUrl)
 		}
 		set({
 			folderName: null,

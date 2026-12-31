@@ -2,10 +2,23 @@
 // ---------------
 // Description: Shared TypeScript types for ImageLab documents, layers, 3D lights, AI requests, and settings.
 
+import type { LocaleId } from './i18n/locales'
+
 export type ProviderId = 'openrouter' | 'gemini-direct'
 
 export type ModelId =
 	'google/gemini-nano-banana-3' | 'google/gemini-nano-banana-2.1' | (string & {})
+
+export type ViewportDisplayQuality = 'fast' | 'typical' | 'high'
+
+export interface PdfLayerSourceMeta {
+	sourceId: string
+	fileName: string
+	pageNumber: number
+	dpi: number
+	cropBox: 'crop' | 'media' | 'trim' | 'bleed'
+	backdrop: 'white' | 'transparent'
+}
 
 export type ResolutionTier = '0.5K' | '1K' | '2K' | '4K' | '8K'
 
@@ -92,6 +105,7 @@ export type ToolId =
 	| 'crop'
 	| 'pixel-pencil'
 	| 'heal'
+	| 'clone'
 	| 'tone-brush'
 	| 'paint'
 	| 'eraser'
@@ -115,7 +129,45 @@ export type ToolId =
 	| 'hand'
 	| 'zoom'
 
-export type HealToolMode = 'spot-heal' | 'clone'
+export type HealToolMode = 'spot-heal' | 'heal-brush' | 'remove' | 'patch'
+
+export type RetouchSampleMode = 'current' | 'current-and-below' | 'all'
+
+export type RetouchBlendMode = 'normal' | 'replace' | 'lighten' | 'darken'
+
+export type PatchToolMode = 'source' | 'destination'
+
+export type RemoveBrushMode = 'auto' | 'multi-stroke'
+
+export type RemoveEngineMode = 'local' | 'ai'
+
+export interface CloneSourceTransform {
+	rotationDeg: number
+	scale: number
+	flipX: boolean
+	flipY: boolean
+	showOverlay: boolean
+	overlayOpacity: number
+}
+
+export interface VisualizeSpotsSettings {
+	enabled: boolean
+	threshold: number
+}
+
+export interface RetouchPinSpec {
+	id: string
+	kind: 'spot-heal' | 'heal-brush' | 'clone'
+	enabled: boolean
+	points: Array<{ x: number; y: number }>
+	radius: number
+	hardness: number
+	opacity: number
+	diffusion: number
+	blendMode: RetouchBlendMode
+	sourceOffset: { dx: number; dy: number }
+	sourceTransform?: { rotationDeg: number; scale: number; flipX: boolean; flipY: boolean }
+}
 
 export type ToneBrushMode = 'dodge' | 'burn' | 'sponge'
 
@@ -642,6 +694,22 @@ export interface ColorAdjustments {
 	midtoneTint?: [number, number]
 	highlightTint?: [number, number]
 	curves?: ToneCurveSet
+	// Extended Non-Destructive Adjustment Layer controls (optional, zero-overhead when unset)
+	levelsBlack?: number
+	levelsGamma?: number
+	levelsWhite?: number
+	vibrance?: number
+	bwEnabled?: boolean
+	bwFilterDeg?: number
+	gradientMapEnabled?: boolean
+	gradientMapShadow?: string
+	gradientMapMid?: string
+	gradientMapHighlight?: string
+	photoFilterColor?: string
+	photoFilterDensity?: number
+	invert?: boolean
+	threshold?: number
+	posterize?: number
 }
 
 export interface PostFilterSettings {
@@ -703,6 +771,17 @@ export interface ArtboardSpec {
 	height: number
 	preset?: string
 	backgroundColor?: string | 'transparent'
+	// Editorial Page & Spread fields (.ilb v1.10 — all optional)
+	spreadId?: string
+	pageSide?: 'single' | 'left' | 'right'
+	masterPageId?: string | null
+	overriddenMasterLayerIds?: string[]
+	marginsMm?: import('./editorial/editorialTypes').EdgeInsetsMm
+	columns?: number
+	columnGutterMm?: number
+	sectionPrefix?: string
+	pageNumberOverride?: number
+	flatplan?: import('./editorial/editorialTypes').PageFlatplanSpec
 }
 
 export type PerspectiveGridMode = '1-point' | '2-point' | '3-point'
@@ -729,6 +808,16 @@ export interface PerspectiveGridSpec {
 
 export type VectorGraphKind = 'column' | 'line' | 'area' | 'pie' | 'radar' | 'scatter'
 
+export type VectorGraphThemeId =
+	| 'ecru-glass-satin'
+	| 'ecru-glass-copper'
+	| 'ecru-glass-linen'
+	| 'dark-glass-espresso'
+	| 'dark-glass-copper'
+	| 'dark-glass-obsidian'
+	| 'editorial-minimal'
+	| 'transparent'
+
 export interface VectorGraphRow {
 	label: string
 	values: number[]
@@ -737,6 +826,10 @@ export interface VectorGraphRow {
 export interface VectorGraphSpec {
 	kind: VectorGraphKind
 	title?: string
+	subtitle?: string
+	themeId?: VectorGraphThemeId
+	backdropGlass?: boolean
+	barRadius?: number
 	headers: string[]
 	rows: VectorGraphRow[]
 	stacked?: boolean
@@ -877,6 +970,18 @@ export interface Layer {
 	vectorBrushStrokes?: import('./brush/brushTypes').VectorBrushStroke[]
 	enabledModules?: LayerModuleId[]
 	textStyle?: TextLayerStyle
+	/** Linked Rich Story frame binding (.ilb v1.10 Editorial M2). */
+	storyFrame?: import('./editorial/editorialTypes').StoryFrameSpec
+	/** Opt-in non-destructive Picture Frame crop & inner content transform (.ilb v1.10 Editorial M2). */
+	frameSpec?: import('./editorial/editorialTypes').PictureFrameSpec
+	/** Editorial Text Wrap obstacle contour (.ilb v1.10 Editorial M2). */
+	textWrap?: import('./editorial/editorialTypes').TextWrapSpec
+	/** First-class live Editorial Table geometry (.ilb v1.10 Editorial M3). */
+	tableSpec?: import('./editorial/editorialTypes').VectorTableSpec
+	/** Lightweight session binding for imported PDF pages enabling 1-click DPI re-render. */
+	pdfSource?: PdfLayerSourceMeta
+	/** Non-destructive parametric Heal/Clone pins auto-re-evaluated over RAW/Raster layers (.ilb v1.12). */
+	retouchPins?: RetouchPinSpec[]
 	adjustments: ColorAdjustments
 	perception: PerceptionMaps
 	relight?: LayerRelightOverride
@@ -1160,6 +1265,12 @@ export interface DocumentContentSnapshot {
 	guides?: CanvasGuide[]
 	artboards?: ArtboardSpec[]
 	activeArtboardId?: string | null
+	printSettings?: import('./editorial/editorialTypes').PrintDocSettings
+	masterPages?: import('./editorial/editorialTypes').MasterPageDef[]
+	stories?: import('./editorial/editorialTypes').EditorialStory[]
+	paragraphStyles?: import('./editorial/editorialTypes').ParagraphStyleDef[]
+	characterStyles?: import('./editorial/editorialTypes').CharacterStyleDef[]
+	dataMerge?: import('./editorial/editorialTypes').DataMergeSpec
 	vectorSymbols?: import('./vector/vectorTypes').VectorSymbolDef[]
 	perspectiveGrid?: PerspectiveGridSpec
 	postFx?: PostFilterSettings
@@ -1185,6 +1296,12 @@ export interface DocumentHistoryDelta {
 	guides?: CanvasGuide[] | null
 	artboards?: ArtboardSpec[] | null
 	activeArtboardId?: string | null
+	printSettings?: import('./editorial/editorialTypes').PrintDocSettings | null
+	masterPages?: import('./editorial/editorialTypes').MasterPageDef[] | null
+	stories?: import('./editorial/editorialTypes').EditorialStory[] | null
+	paragraphStyles?: import('./editorial/editorialTypes').ParagraphStyleDef[] | null
+	characterStyles?: import('./editorial/editorialTypes').CharacterStyleDef[] | null
+	dataMerge?: import('./editorial/editorialTypes').DataMergeSpec | null
 	vectorSymbols?: import('./vector/vectorTypes').VectorSymbolDef[] | null
 	perspectiveGrid?: PerspectiveGridSpec | null
 	postFx?: PostFilterSettings | null
@@ -1258,9 +1375,23 @@ export interface StudioDocument {
 	graphicStyles?: import('./vector/vectorTypes').VectorGraphicStyle[]
 	/** Document-level reusable Vector Symbol masters (Phase 5). */
 	vectorSymbols?: import('./vector/vectorTypes').VectorSymbolDef[]
-	/** Multi-Artboard desk frames (Phase 5). Empty/undefined implies a single implicit artboard at (0,0,width,height). */
+	/** Multi-Artboard / Multi-Page desk frames (Phase 5 & Editorial M1). Empty/undefined implies a single implicit artboard at (0,0,width,height). */
 	artboards?: ArtboardSpec[]
 	activeArtboardId?: string | null
+	/** Editorial & Print Publishing document settings (.ilb v1.10). */
+	printSettings?: import('./editorial/editorialTypes').PrintDocSettings
+	/** Master (Parent) Pages whose layers inherit dynamically across assigned pages (.ilb v1.10). */
+	masterPages?: import('./editorial/editorialTypes').MasterPageDef[]
+	/** Linked multi-frame Rich Text Stories (.ilb v1.10). */
+	stories?: import('./editorial/editorialTypes').EditorialStory[]
+	/** Reusable document-level Paragraph Styles (.ilb v1.10). */
+	paragraphStyles?: import('./editorial/editorialTypes').ParagraphStyleDef[]
+	/** Reusable document-level Character Styles (.ilb v1.10). */
+	characterStyles?: import('./editorial/editorialTypes').CharacterStyleDef[]
+	/** Optional CSV/JSON Data Merge source & preview record (.ilb v1.10). */
+	dataMerge?: import('./editorial/editorialTypes').DataMergeSpec
+	/** Shared physical Paper Substrate heightfield for watercolor granulation & live wet diffusion (.ilb v1.11). */
+	paperSubstrate?: import('./brush/brushTypes').DocumentPaperSubstrate
 	/** Interactive 1/2/3-point Perspective Grid configuration (Phase 5B). */
 	perspectiveGrid?: PerspectiveGridSpec
 	conversation: ConversationTurn[]
@@ -1286,7 +1417,7 @@ export interface ApiSettings {
 	webSearchEnabled: boolean
 	spendConfirmThresholdUsd?: number
 	colorScheme: 'system' | 'light' | 'dark'
-	locale: 'en' | 'fr'
+	locale: LocaleId
 	keymapMode?: KeymapMode
 }
 

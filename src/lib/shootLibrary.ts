@@ -113,6 +113,7 @@ export interface ScannedShootEntry {
 	fileHandle?: ShootFileHandleLike
 	sidecarHandle?: ShootFileHandleLike
 	sidecarFile?: File
+	virtualDataUrl?: string
 }
 
 export interface ShootItem extends ScannedShootEntry {

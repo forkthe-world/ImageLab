@@ -14,8 +14,10 @@ import {
 import type { Layer } from '../../../lib/types'
 import { useStudioStore } from '../../../store/studioStore'
 import { StudioSlider } from '../StudioSlider'
+import { useTr } from '../../../lib/i18n'
 
 export function LayerFxControls({ layer }: { layer: Layer }) {
+	const tr = useTr()
 	const openLayerStyleDialog = useStudioStore((s) => s.openLayerStyleDialog)
 	const updateLayerEffects = useStudioStore((s) => s.updateLayerEffects)
 	const addLayerFxItem = useStudioStore((s) => s.addLayerFxItem)
@@ -39,12 +41,12 @@ export function LayerFxControls({ layer }: { layer: Layer }) {
 					className="ds-btn ds-btn-secondary h-6 flex-1 justify-center gap-1.5 px-2 text-[10.5px]"
 				>
 					<SlidersHorizontal className="h-3 w-3" aria-hidden="true" />
-					<span>Edit FX…</span>
+					<span>{tr('Edit FX…')}</span>
 				</button>
 				<button
 					type="button"
 					aria-pressed={masterOn}
-					title={masterOn ? 'Hide all Layer FX' : 'Show all Layer FX'}
+					title={masterOn ? tr('Hide all Layer FX') : tr('Show all Layer FX')}
 					onClick={() => setLayerFxEnabled(layer.id, !masterOn)}
 					className={`hover:bg-hover flex h-6 w-6 shrink-0 items-center justify-center rounded border ${
 						masterOn
@@ -118,7 +120,7 @@ export function LayerFxControls({ layer }: { layer: Layer }) {
 									onClick={() => openLayerStyleDialog(layer.id, item.id)}
 									className="min-w-0 flex-1 truncate text-left text-[10.5px] font-medium"
 								>
-									{entry.label}
+									{tr(entry.label)}
 								</button>
 								<button
 									type="button"
@@ -138,7 +140,7 @@ export function LayerFxControls({ layer }: { layer: Layer }) {
 			<label className="border-border-subtle flex items-center gap-1.5 border-t pt-1.5">
 				<Plus className="text-ink-muted h-3 w-3 shrink-0" aria-hidden="true" />
 				<select
-					aria-label="Add Layer Style"
+					aria-label={tr('Add Layer Style')}
 					value=""
 					onChange={(e) => {
 						const kind = e.target.value as FxKind
@@ -148,18 +150,18 @@ export function LayerFxControls({ layer }: { layer: Layer }) {
 					}}
 					className="ds-select h-6 min-w-0 flex-1 text-[10.5px]"
 				>
-					<option value="">Add Layer Style…</option>
-					<optgroup label="Photoshop Core">
+					<option value="">{tr('Add Layer Style…')}</option>
+					<optgroup label={tr('Photoshop Core')}>
 						{FX_CATALOG.filter((e) => !e.modern).map((entry) => (
 							<option key={entry.kind} value={entry.kind}>
-								{entry.label}
+								{tr(entry.label)}
 							</option>
 						))}
 					</optgroup>
-					<optgroup label="Modern &amp; 3D">
+					<optgroup label={tr('Modern & 3D')}>
 						{FX_CATALOG.filter((e) => e.modern).map((entry) => (
 							<option key={entry.kind} value={entry.kind}>
-								{entry.label}
+								{tr(entry.label)}
 							</option>
 						))}
 					</optgroup>

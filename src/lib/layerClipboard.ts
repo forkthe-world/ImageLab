@@ -16,6 +16,8 @@ export interface LayerClipboardPayload {
 	version: 1
 	sourceDocId: string
 	copiedAt: number
+	/** True when copied/cut from an active pixel selection (pastes in-place without +16px offset). */
+	selectionCutout?: boolean
 	layers: Layer[]
 	smartSources?: Record<string, SmartContainerSource>
 }
@@ -176,7 +178,7 @@ export function cloneClipboardLayersForDoc(
 	opts?: { offsetPx?: number }
 ): { layers: Layer[]; smartSources: Record<string, SmartContainerSource> } {
 	const sameDoc = payload.sourceDocId === dstDoc.id
-	const offsetPx = opts?.offsetPx ?? 16
+	const offsetPx = opts?.offsetPx ?? (payload.selectionCutout ? 0 : 16)
 	const dstGroupIds = new Set((dstDoc.groups ?? []).map((g) => g.id))
 
 	let minX = Infinity

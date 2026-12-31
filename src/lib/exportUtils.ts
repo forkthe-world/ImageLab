@@ -1,7 +1,9 @@
-// Export Pipeline Helpers — Resampling, Trim, Matte, AVIF Probe & DPI Metadata
-// ----------------------------------------------------------------------------
+// Export Pipeline Helpers — Resampling, Trim, Matte, AVIF/WebP Probes & DPI Metadata
+// ----------------------------------------------------------------------------------
 // Description: Pure byte formatting, export dimension/aspect math, transparent-bounds trimming,
-// PNG pHYs & JPEG JFIF DPI injectors, browser AVIF capability detection, and raster export pipeline.
+// PNG pHYs & JPEG JFIF DPI injectors, AVIF/WebP capability detection, and raster export pipeline.
+
+import { encodeWebpNative, isTauriRuntime } from './platform'
 
 export type ExportImageFormat = 'image/png' | 'image/webp' | 'image/jpeg' | 'image/avif'
 export type ExportScale = 0.25 | 0.5 | 1 | 2 | 3
@@ -285,9 +287,12 @@ export function readJpegDpi(jpegBytes: Uint8Array): number | null {
 	return null
 }
 
-// --- Browser AVIF Capability Probe & Full Export Pipeline ---
+// --- Browser AVIF / WebP Capability Probes & Full Export Pipeline ---
+
+export type WebpEncodeSupport = 'canvas' | 'native-lossless' | 'none'
 
 let avifSupportPromise: Promise<boolean> | null = null
+let webpSupportPromise: Promise<WebpEncodeSupport> | null = null
 
 export function detectAvifEncodeSupport(): Promise<boolean> {
 	if (typeof document === 'undefined') return Promise.resolve(false)
@@ -304,6 +309,42 @@ export function detectAvifEncodeSupport(): Promise<boolean> {
 		})
 	}
 	return avifSupportPromise
+}
+
+/**
+ * Probes WebP encoding capability honestly:
+ * - `'canvas'`: Chromium / WebView2 / Firefox natively encodes lossy/lossless WebP via `canvas.toBlob`.
+ * - `'native-lossless'`: macOS WKWebView / Linux WebKitGTK (where canvas falls back to PNG),
+ *   handled via ImageLab's pure-Rust `encode_webp_native` Tauri command.
+ * - `'none'`: Browser WebKit without native WebP encode support (never misname PNG as `.webp`).
+ */
+export function detectWebpEncodeSupport(): Promise<WebpEncodeSupport> {
+	if (typeof document === 'undefined') return Promise.resolve('none')
+	if (!webpSupportPromise) {
+		webpSupportPromise = new Promise<WebpEncodeSupport>((resolve) => {
+			try {
+				const c = document.createElement('canvas')
+				c.width = 2
+				c.height = 2
+				c.toBlob(
+					(b) => {
+						if (b && b.type === 'image/webp') {
+							resolve('canvas')
+						} else if (isTauriRuntime()) {
+							resolve('native-lossless')
+						} else {
+							resolve('none')
+						}
+					},
+					'image/webp',
+					0.8
+				)
+			} catch {
+				resolve(isTauriRuntime() ? 'native-lossless' : 'none')
+			}
+		})
+	}
+	return webpSupportPromise
 }
 
 export async function resampleBlobToScale(
@@ -394,16 +435,49 @@ export async function processExportCanvas(
 	ctx.imageSmoothingQuality = 'high'
 	ctx.drawImage(sourceCanvas, crop.x, crop.y, crop.width, crop.height, 0, 0, outW, outH)
 
-	const encodedBlob = await new Promise<Blob>((resolve, reject) => {
-		canvas.toBlob(
-			(b) => (b ? resolve(b) : reject(new Error(`Failed to encode ${params.format}`))),
-			params.format,
-			params.format === 'image/png' ? undefined : params.quality
-		)
-	})
+	let bytes: Uint8Array
+	let actualMime: string
 
-	let bytes: Uint8Array = new Uint8Array(await encodedBlob.arrayBuffer())
-	const actualMime = encodedBlob.type || params.format
+	if (params.format === 'image/webp') {
+		const encodedBlob = await new Promise<Blob>((resolve, reject) => {
+			canvas.toBlob(
+				(b) => (b ? resolve(b) : reject(new Error(`Failed to encode ${params.format}`))),
+				params.format,
+				params.quality
+			)
+		})
+		if (encodedBlob.type === 'image/webp') {
+			bytes = new Uint8Array(await encodedBlob.arrayBuffer())
+			actualMime = 'image/webp'
+		} else if (isTauriRuntime()) {
+			const rgba = ctx.getImageData(0, 0, outW, outH).data
+			const nativeWebp = await encodeWebpNative(
+				new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength),
+				outW,
+				outH
+			)
+			if (nativeWebp) {
+				bytes = nativeWebp
+				actualMime = 'image/webp'
+			} else {
+				bytes = new Uint8Array(await encodedBlob.arrayBuffer())
+				actualMime = encodedBlob.type || 'image/png'
+			}
+		} else {
+			bytes = new Uint8Array(await encodedBlob.arrayBuffer())
+			actualMime = encodedBlob.type || 'image/png'
+		}
+	} else {
+		const encodedBlob = await new Promise<Blob>((resolve, reject) => {
+			canvas.toBlob(
+				(b) => (b ? resolve(b) : reject(new Error(`Failed to encode ${params.format}`))),
+				params.format,
+				params.format === 'image/png' ? undefined : params.quality
+			)
+		})
+		bytes = new Uint8Array(await encodedBlob.arrayBuffer())
+		actualMime = encodedBlob.type || params.format
+	}
 
 	if (params.dpi > 0) {
 		if (actualMime === 'image/png') {

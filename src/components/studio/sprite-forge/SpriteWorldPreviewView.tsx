@@ -12,6 +12,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SpriteForgeCard, SpriteTerrainRole } from '../../../lib/spriteForge'
 import { useSpriteForgeStore } from '../../../store/spriteForgeStore'
+import { useTr } from '../../../lib/i18n'
 
 type WorldTool =
 	| { kind: 'terrain'; terrain: SpriteTerrainRole }
@@ -69,6 +70,7 @@ function loadImgElement(src: string): Promise<HTMLImageElement | null> {
 }
 
 export function SpriteWorldPreviewView() {
+	const tr = useTr()
 	const cards = useSpriteForgeStore((s) => s.cards)
 	const worldMap = useSpriteForgeStore((s) => s.worldMap)
 	const paintWorldTile = useSpriteForgeStore((s) => s.paintWorldTile)
@@ -650,7 +652,7 @@ export function SpriteWorldPreviewView() {
 				<div>
 					<div className="text-ink-faint mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold tracking-wider uppercase">
 						<Paintbrush className="h-3 w-3" aria-hidden="true" />
-						<span>Paint Terrain</span>
+						<span>{tr('Paint Terrain')}</span>
 					</div>
 					<div className="grid grid-cols-2 gap-1.5">
 						{TERRAIN_META.map((t) => {
@@ -669,7 +671,7 @@ export function SpriteWorldPreviewView() {
 									}
 									className={`flex h-7 items-center gap-2 rounded-md border px-2 text-[11px] font-medium transition-colors ${
 										active
-											? 'border-transparent bg-accent-soft text-accent-ink'
+											? 'bg-accent-soft text-accent-ink border-transparent'
 											: 'border-border-subtle bg-surface text-ink-muted hover:text-ink'
 									}`}
 								>
@@ -689,13 +691,16 @@ export function SpriteWorldPreviewView() {
 					<div className="mb-1.5 flex items-center justify-between">
 						<div className="text-ink-faint flex items-center gap-1.5 text-[10px] font-semibold tracking-wider uppercase">
 							<Stamp className="h-3 w-3" aria-hidden="true" />
-							<span>Stamp Sprites ({stampCandidates.length})</span>
+							<span>
+								{tr('Stamp Sprites (')}
+								{stampCandidates.length})
+							</span>
 						</div>
 						<button
 							type="button"
 							aria-pressed={tool.kind === 'erase'}
 							onClick={() => setTool({ kind: 'erase' })}
-							title="Erase stamped props (or right-click map)"
+							title={tr('Erase stamped props (or right-click map)')}
 							className={`flex h-5 items-center gap-1 rounded px-1.5 text-[10px] transition-colors ${
 								tool.kind === 'erase'
 									? 'bg-accent-soft text-accent-ink font-medium'
@@ -703,13 +708,13 @@ export function SpriteWorldPreviewView() {
 							}`}
 						>
 							<Eraser className="h-3 w-3" aria-hidden="true" />
-							<span>Erase</span>
+							<span>{tr('Erase')}</span>
 						</button>
 					</div>
 
 					{stampCandidates.length === 0 ? (
 						<div className="text-ink-faint bg-well rounded-md px-2.5 py-3 text-center text-[10.5px]">
-							Forge props or buildings in Step 2 to stamp them here.
+							{tr('Forge props or buildings in Step 2 to stamp them here.')}
 						</div>
 					) : (
 						<div className="grid max-h-[210px] grid-cols-3 gap-1.5 overflow-y-auto pr-0.5">
@@ -724,7 +729,7 @@ export function SpriteWorldPreviewView() {
 										title={`Stamp ${c.name} (${c.params.targetW}×${c.params.targetH})`}
 										className={`flex flex-col items-center gap-1 rounded-md border p-1.5 transition-colors ${
 											active
-												? 'border-transparent bg-accent-soft text-accent-ink'
+												? 'bg-accent-soft text-accent-ink border-transparent'
 												: 'border-border-subtle bg-surface text-ink-muted hover:border-border-strong'
 										}`}
 									>
@@ -747,10 +752,10 @@ export function SpriteWorldPreviewView() {
 					<div className="text-ink-faint mb-1.5 flex items-center justify-between text-[10px] font-semibold tracking-wider uppercase">
 						<span className="flex items-center gap-1.5">
 							<Gamepad2 className="h-3 w-3" aria-hidden="true" />
-							<span>Playable Hero</span>
+							<span>{tr('Playable Hero')}</span>
 						</span>
 						<span className="bg-well text-ink-muted font-mono-num rounded px-1.5 py-0.5 text-[9.5px] normal-case">
-							WASD / Arrows
+							{tr('WASD / Arrows')}
 						</span>
 					</div>
 					<select
@@ -758,11 +763,11 @@ export function SpriteWorldPreviewView() {
 						name="sf-world-hero-select"
 						value={activeHeroCard?.id ?? ''}
 						onChange={(e) => setSelectedHeroId(e.target.value)}
-						aria-label="Playable hero sprite"
+						aria-label={tr('Playable hero sprite')}
 						className="bg-surface border-border-subtle text-ink h-7 w-full rounded border px-2 text-[11px]"
 					>
 						{heroCandidates.length === 0 ? (
-							<option value="">Fallback Pawn</option>
+							<option value="">{tr('Fallback Pawn')}</option>
 						) : (
 							heroCandidates.map((c) => (
 								<option key={c.id} value={c.id}>
@@ -775,7 +780,7 @@ export function SpriteWorldPreviewView() {
 
 				{/* Atmosphere & Map Controls */}
 				<div className="border-border-subtle mt-auto flex flex-col gap-2 border-t pt-2.5">
-					<div role="group" aria-label="Lighting atmosphere" className="ds-segmented w-full">
+					<div role="group" aria-label={tr('Lighting atmosphere')} className="ds-segmented w-full">
 						{(
 							[
 								{ id: 'day', label: 'Day', Icon: Sun },
@@ -801,23 +806,23 @@ export function SpriteWorldPreviewView() {
 							type="button"
 							aria-pressed={showGrid}
 							onClick={() => setShowGrid((v) => !v)}
-							title="Toggle 16px tile grid"
+							title={tr('Toggle 16px tile grid')}
 							className={`ds-btn h-6 flex-1 justify-center text-[10.5px] ${
 								showGrid ? 'bg-accent-soft text-accent-ink border-transparent' : 'ds-btn-ghost'
 							}`}
 						>
 							<Grid3X3 className="h-3 w-3" aria-hidden="true" />
-							<span>Grid</span>
+							<span>{tr('Grid')}</span>
 						</button>
 						<select
 							id="sf-world-zoom"
 							name="sf-world-zoom"
 							value={zoomMult}
 							onChange={(e) => setZoomMult(Number(e.target.value))}
-							aria-label="World map zoom"
+							aria-label={tr('World map zoom')}
 							className="bg-surface border-border-subtle text-ink font-mono-num h-6 rounded border px-1.5 text-[10.5px]"
 						>
-							<option value={0}>Auto</option>
+							<option value={0}>{tr('Auto')}</option>
 							<option value={2}>2×</option>
 							<option value={3}>3×</option>
 							<option value={4}>4×</option>
@@ -825,7 +830,7 @@ export function SpriteWorldPreviewView() {
 						<button
 							type="button"
 							onClick={() => resetWorldMap()}
-							title="Reset starter village layout"
+							title={tr('Reset starter village layout')}
 							className="ds-btn ds-btn-ghost h-6 px-2 text-[10.5px]"
 						>
 							<RotateCcw className="h-3 w-3" aria-hidden="true" />

@@ -42,34 +42,51 @@ interface PickerWindow extends Window {
 	showSaveFilePicker?: (opts: unknown) => Promise<FileSystemFileHandle>
 }
 
-export async function openProjectWithHandle(): Promise<{
-	file: File
-	handle?: FileSystemFileHandle
-} | null> {
-	if (typeof window === 'undefined') return null
+export type OpenPickerResult =
+	| { status: 'picked'; items: Array<{ file: File; handle?: FileSystemFileHandle }> }
+	| { status: 'cancelled' }
+	| { status: 'unsupported' }
+
+export async function openProjectWithHandle(): Promise<OpenPickerResult> {
+	if (typeof window === 'undefined') return { status: 'unsupported' }
 	const w = window as PickerWindow
-	if (typeof w.showOpenFilePicker !== 'function') return null
+	if (typeof w.showOpenFilePicker !== 'function') return { status: 'unsupported' }
 	try {
 		const handles = await w.showOpenFilePicker({
-			multiple: false,
+			multiple: true,
 			types: [
 				{
-					description: 'ImageLab Project, PSD, or Image',
+					description:
+						'ImageLab Project, PDF, Illustrator (.ai), InDesign (.idml/.indd), PSD, or Image',
 					accept: {
 						'application/vnd.imagelab+zip': ['.ilb', '.imagelab'],
+						'application/pdf': ['.pdf'],
+						'application/postscript': ['.ai'],
+						'application/vnd.adobe.indesign-idml-package': ['.idml'],
+						'application/x-indesign': ['.indd'],
+						'application/octet-stream': ['.abr', '.ilbr', '.imagelab-brush'],
 						'image/vnd.adobe.photoshop': ['.psd'],
 						'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.avif', '.svg']
+					}
+				},
+				{
+					description: 'Photoshop & ImageLab Brush Packs (.abr, .ilbr)',
+					accept: {
+						'application/octet-stream': ['.abr', '.ilbr', '.imagelab-brush']
 					}
 				}
 			]
 		})
-		const handle = handles[0]
-		if (!handle) return null
-		const file = await handle.getFile()
-		return { file, handle }
+		const items: Array<{ file: File; handle?: FileSystemFileHandle }> = []
+		for (const handle of handles) {
+			const file = await handle.getFile()
+			items.push({ file, handle })
+		}
+		if (items.length === 0) return { status: 'cancelled' }
+		return { status: 'picked', items }
 	} catch (err) {
-		if ((err as { name?: string })?.name === 'AbortError') return null
-		return null
+		if ((err as { name?: string })?.name === 'AbortError') return { status: 'cancelled' }
+		return { status: 'unsupported' }
 	}
 }
 

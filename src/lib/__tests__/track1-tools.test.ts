@@ -241,7 +241,7 @@ test('fillEngine & toolVariants: Atelier zero-purple gradients, 45° snap, CIELA
 	assert.equal(patFilled[(5 * w + 3) * 4 + 1], 235, 'Unselected pixel remains untouched')
 
 	// 30 tool cursors (19 base + 6 M1 + 3 M2 + 2 M3 vector tools) + fill flyout cycling
-	assert.equal(Object.keys(TOOL_CURSOR_SPEC).length, 30)
+	assert.equal(Object.keys(TOOL_CURSOR_SPEC).length, 31)
 	assert.ok(TOOL_CURSOR_SPEC.fill)
 	assert.equal(cycleFillToolMode('linear'), 'radial')
 	assert.equal(cycleFillToolMode('bucket'), 'linear')

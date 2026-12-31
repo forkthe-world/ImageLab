@@ -1,0 +1,2154 @@
+{
+	"id": "PG-01",
+	"code": "shell-navigation",
+	"title": "Interface Générale, Navigation & Fenêtres",
+	"plane": "shell",
+	"description": "Barre du haut, passage entre les 3 espaces de travail (Composer · Générer · Shoot), 7 menus principaux testés un par un, bouton d'aide (?), raccourcis clavier, recherche rapide de commandes (/), multi-documents, écran partagé, vues jumelles, fenêtres détachables, panneaux redimensionnables, glisser-déposer de fichiers et copier-coller.",
+	"routes": ["/"],
+	"entrypoints": [
+		"src/components/studio/AppBar.tsx",
+		"src/lib/toolRegistry.ts",
+		"src/lib/dockLayout.ts",
+		"src/layouts/BaseLayout.astro",
+		"src/styles/global.css",
+		"src/lib/i18n/fr.ts",
+		"src/lib/i18n/en.ts",
+		"src/lib/i18n/index.ts"
+	],
+	"submodules": [
+		{
+			"id": "SM-01.01",
+			"title": "Barre du haut, Espaces de travail & Menus",
+			"description": "Barre principale en haut de l'écran, choix de l'espace de travail (Composer / Générer / Shoot), thèmes clair/sombre, langue FR/EN, les 7 menus (Fichier à Fenêtre), aide (?) et barre de recherche de commandes (/).",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-01.01.01",
+					"title": "Barre du haut, Espaces de travail, Thème & Langue",
+					"kind": "ui-component",
+					"description": "Passage d'un espace de travail à l'autre sans perte de travail, thèmes Atelier Papier Écru / Sombre et changement de langue FR/EN.",
+					"sourceFiles": [
+						"src/components/studio/AppBar.tsx",
+						"src/lib/toolRegistry.ts",
+						"src/lib/dockLayout.ts",
+						"src/layouts/BaseLayout.astro",
+						"src/styles/global.css",
+						"src/lib/i18n/fr.ts",
+						"src/lib/i18n/en.ts",
+						"src/lib/i18n/index.ts"
+					],
+					"features": [
+						{
+							"id": "FT-01.01.01.01",
+							"legacyId": "FT-1.1.1.1",
+							"title": "Changement d'espace de travail (Composer · Générer · Shoot)",
+							"summary": "Adapte instantanément les outils et les panneaux au métier choisi sans fermer le document ouvert ni perdre l'historique.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/components/studio/AppBar.tsx",
+								"src/lib/toolRegistry.ts",
+								"src/lib/dockLayout.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-01.01.01.01",
+									"legacyId": "BES-P1-001",
+									"asA": "créateur",
+									"iWant": "passer entre les espaces Composer, Générer et Shoot en un clic",
+									"soThat": "avoir les bons outils sous la main sans fermer mon projet",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.01.01.01-01",
+									"given": "ouvrir le projet démo « Mug 3D Relight » dans Composer",
+									"when": "cliquer sur « Générer » dans la barre du haut",
+									"then": "chaque espace affiche les outils et panneaux adaptés à son usage et mémorise sa disposition"
+								},
+								{
+									"id": "AC-01.01.01.01-02",
+									"given": "ouvrir le projet démo « Mug 3D Relight » dans Composer",
+									"when": "cliquer sur « Générer » dans la barre du haut",
+									"then": "les calques, l'historique d'annulation et le zoom du document ouvert restent intacts"
+								},
+								{
+									"id": "AC-01.01.01.01-03",
+									"given": "ouvrir le projet démo « Mug 3D Relight » dans Composer",
+									"when": "cliquer sur « Générer » dans la barre du haut",
+									"then": "l'onglet de l'espace actif reste visuellement doux (fond légèrement teinté, sans bordure orange agressive)"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.01.01.01-01",
+									"legacyId": "TC-P1-001",
+									"title": "Passage entre Composer → Générer → Shoot → Composer sans perte",
+									"requirementIds": ["REQ-01.01.01.01"],
+									"type": "nominal",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Ouvrir le projet démo « Mug 3D Relight » dans Composer."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Cliquer sur « Générer » dans la barre du haut.",
+											"expected": "Les panneaux de génération s'affichent, l'outil Crayon Pixel (N) est accessible et le document Mug reste intact."
+										},
+										{
+											"step": 2,
+											"action": "Cliquer sur « Shoot » dans la barre du haut.",
+											"expected": "Les panneaux photo (session de tri, pilotage appareil photo et outils de retouche J/O) apparaissent proprement."
+										},
+										{
+											"step": 3,
+											"action": "Revenir sur « Composer ».",
+											"expected": "Tous les calques, effets d'éclairage 3D et l'historique du Mug sont intacts ; aucune bordure orange parasite sur l'onglet actif."
+										}
+									],
+									"expectedResult": "Passage fluide d'un espace de travail à l'autre sans perte d'état ni défaut visuel.",
+									"testData": [
+										"Variante à vérifier : Changer d'espace pendant qu'une zone est sélectionnée",
+										"Variante à vérifier : Quitter Shoot pendant que la visée en direct de l'appareil photo est ouverte (doit s'arrêter proprement)"
+									],
+									"tags": ["workspace", "shell", "p0"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/toolrail-vector.test.ts"]
+						},
+						{
+							"id": "FT-01.01.01.02",
+							"legacyId": "FT-1.1.1.2",
+							"title": "Thèmes visuels : Papier Écru (Clair), Sombre & Automatique",
+							"summary": "Bascule proprement entre le thème clair par défaut, le thème sombre chocolat/espresso et le thème du système, sans flash au chargement.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/components/studio/AppBar.tsx",
+								"src/layouts/BaseLayout.astro",
+								"src/styles/global.css"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-01.01.01.02",
+									"legacyId": "BES-P1-002",
+									"asA": "utilisateur",
+									"iWant": "choisir entre le thème clair Papier Écru (par défaut), le thème sombre chaleureux et le réglage automatique de mon ordinateur",
+									"soThat": "travailler sans flash désagréable au démarrage",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.01.01.02-01",
+									"given": "ImageLab ouvert dans le navigateur ou l'application bureau",
+									"when": "cliquer sur le bouton de thème dans la barre du haut pour passer de Clair à Sombre",
+									"then": "au premier démarrage, l'application s'ouvre en thème clair Papier Écru sans flash noir"
+								},
+								{
+									"id": "AC-01.01.01.02-02",
+									"given": "ImageLab ouvert dans le navigateur ou l'application bureau",
+									"when": "cliquer sur le bouton de thème dans la barre du haut pour passer de Clair à Sombre",
+									"then": "passer en thème sombre applique des tons brun-gris chaleureux et ce choix reste mémorisé après actualisation (F5)"
+								},
+								{
+									"id": "AC-01.01.01.02-03",
+									"given": "ImageLab ouvert dans le navigateur ou l'application bureau",
+									"when": "cliquer sur le bouton de thème dans la barre du haut pour passer de Clair à Sombre",
+									"then": "aucune couleur violette ni bordure orange criarde n'apparaît sur les boutons actifs dans les deux thèmes"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.01.01.02-01",
+									"legacyId": "TC-P1-002",
+									"title": "Bascule Clair ↔ Sombre ↔ Automatique et mémorisation après F5",
+									"requirementIds": ["REQ-01.01.01.02"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["ImageLab ouvert dans le navigateur ou l'application bureau."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Cliquer sur le bouton de thème dans la barre du haut pour passer de Clair à Sombre.",
+											"expected": "Toutes les barres, panneaux, menus et le fond autour de la toile passent immédiatement en tons bruns sombres lisibles."
+										},
+										{
+											"step": 2,
+											"action": "Recharger l'application (touche F5).",
+											"expected": "Le thème sombre s'affiche tout de suite à l'ouverture, sans flash blanc au chargement."
+										}
+									],
+									"expectedResult": "Thèmes clair et sombre cohérents, bien contrastés et conservés au rechargement.",
+									"tags": ["theme", "light-dark"]
+								}
+							]
+						},
+						{
+							"id": "FT-01.01.01.03",
+							"legacyId": "FT-1.1.1.3",
+							"title": "Interface multilingue 9 langues (EN, ZH-CN, JA, FR, IT, ES, DE, KO, PT-BR) & auto-détection",
+							"summary": "Détecte automatiquement la langue du navigateur/système au premier lancement et permet de basculer à chaud entre 9 langues avec chargement différé des packs, polices CJK natives et recherche bilingue dans la palette de commandes.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/components/studio/AppBar.tsx",
+								"src/components/studio/SettingsDialog.tsx",
+								"src/lib/i18n/locales.ts",
+								"src/lib/i18n/fr.ts",
+								"src/lib/i18n/en.ts",
+								"src/lib/i18n/index.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-01.01.01.03",
+									"legacyId": "BES-P1-003",
+									"asA": "utilisateur international",
+									"iWant": "utiliser l'interface dans ma langue (anglais, chinois simplifié, japonais, français, italien, espagnol, allemand, coréen ou portugais brésilien) avec détection automatique au démarrage",
+									"soThat": "retrouver immédiatement le vocabulaire créatif natif sans texte tronqué ni code interne visible",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.01.01.03-01",
+									"given": "ImageLab ouvert dans une fenêtre de taille moyenne (ex. 1280×800)",
+									"when": "changer de langue dans les Paramètres parmi les 9 langues disponibles (EN, 简体中文, 日本語, Français, Italiano, Español, Deutsch, 한국어, Português)",
+									"then": "les menus, outils, modes de fusion, filtres, pinceaux, réglages et boîtes de dialogue passent immédiatement dans la langue choisie (couverture ≥ 95 %)"
+								},
+								{
+									"id": "AC-01.01.01.03-02",
+									"given": "ImageLab ouvert en allemand, japonais, chinois simplifié, coréen ou français",
+									"when": "parcourir la barre supérieure, l'inspecteur, les menus et le studio d'exportation",
+									"then": "aucune clé technique brute n'apparaît, les caractères CJK sont nets et aucun bouton ne déborde de sa barre"
+								},
+								{
+									"id": "AC-01.01.01.03-03",
+									"given": "un premier lancement sans préférence enregistrée",
+									"when": "le navigateur ou le système est configuré dans l'une des 9 langues supportées",
+									"then": "l'application démarre automatiquement dans cette langue (ou en anglais par défaut si non supportée) et la mémorise après rechargement"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.01.01.03-01",
+									"legacyId": "TC-P1-003",
+									"title": "Bascule complète 9 langues (EN/ZH-CN/JA/FR/IT/ES/DE/KO/PT-BR), CJK & auto-détection",
+									"requirementIds": ["REQ-01.01.01.03"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"ImageLab ouvert dans une fenêtre de taille moyenne (ex. 1280×800)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir les Paramètres et sélectionner successivement Français, Deutsch, 日本語, 简体中文, 한국어, Italiano, Español et Português (Brasil).",
+											"expected": "Les 7 menus (Fichier à Fenêtre), les espaces (Composer / Générer / Shoot), l'inspecteur, les modes de fusion et le studio d'exportation se traduisent intégralement."
+										},
+										{
+											"step": 2,
+											"action": "Vérifier l'alignement de la barre du haut, des options d'outil et du dialogue Paramètres en allemand (chaînes longues) ainsi qu'en japonais/chinois/coréen.",
+											"expected": "Les glyphes CJK sont lisibles, aucun texte ne déborde hors de sa barre et aucune clé technique non traduite n'est visible."
+										},
+										{
+											"step": 3,
+											"action": "Dans une langue non anglaise, ouvrir la barre de commande (/) et taper un terme dans la langue active ou en anglais.",
+											"expected": "Les commandes correspondantes s'affichent et restent accessibles dans les deux langues."
+										}
+									],
+									"expectedResult": "Traduction complète des 9 langues (≥ 95 % de couverture), polices CJK propres et mise en page intacte.",
+									"tags": [
+										"i18n",
+										"multilingual",
+										"cjk",
+										"fr",
+										"en",
+										"de",
+										"ja",
+										"zh-CN",
+										"ko",
+										"es",
+										"it",
+										"pt"
+									]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/i18n-multilingual.test.ts"]
+						}
+					]
+				},
+				{
+					"id": "TL-01.01.02",
+					"title": "Barre de menus principale (7 menus testés un par un)",
+					"kind": "ui-component",
+					"description": "Vérification individuelle de chacun des 7 menus en haut (Fichier, Édition, Image, Calque, Sélection, Filtres, Fenêtre) à la souris et au clavier.",
+					"sourceFiles": ["src/components/studio/AppMenuBar.tsx"],
+					"features": [
+						{
+							"id": "FT-01.01.02.01",
+							"legacyId": "FT-1.1.2.1",
+							"title": "Menu Fichier (Nouveau, Ouvrir, Shoot, Enregistrer, Exporter, Démos, Réinitialiser)",
+							"summary": "Regroupe la création/ouverture/sauvegarde de documents, l'import d'un dossier photo, les projets démo et la réinitialisation sécurisée de l'espace.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": ["src/components/studio/AppMenuBar.tsx"],
+							"userNeeds": [
+								{
+									"id": "REQ-01.01.02.01",
+									"legacyId": "BES-P1-004",
+									"asA": "utilisateur",
+									"iWant": "retrouver dans le menu Fichier toutes les actions courantes (Nouveau, Ouvrir, Enregistrer, Exporter, Projets démo) et une demande de confirmation avant de tout réinitialiser",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.01.02.01-01",
+									"given": "ImageLab ouvert",
+									"when": "ouvrir le menu Fichier, tester Nouveau et Exporter, puis survoler Projets Démo et cliquer sur « Mug 3D Relight »",
+									"then": "chaque commande ouvre la bonne fenêtre ou charge le projet démo choisi (Mug / SOL)"
+								},
+								{
+									"id": "AC-01.01.02.01-02",
+									"given": "ImageLab ouvert",
+									"when": "ouvrir le menu Fichier, tester Nouveau et Exporter, puis survoler Projets Démo et cliquer sur « Mug 3D Relight »",
+									"then": "cliquer sur Réinitialiser l'espace demande toujours confirmation avant d'effacer quoi que ce soit"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.01.02.01-01",
+									"legacyId": "TC-P1-004",
+									"title": "Commandes du menu Fichier et ouverture des Projets Démo",
+									"requirementIds": ["REQ-01.01.02.01"],
+									"type": "nominal",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["ImageLab ouvert."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir le menu Fichier, tester Nouveau et Exporter, puis survoler Projets Démo et cliquer sur « Mug 3D Relight ».",
+											"expected": "Chaque fenêtre s'ouvre proprement au premier plan et le projet démo Mug se charge."
+										},
+										{
+											"step": 2,
+											"action": "Cliquer sur « Réinitialiser l'espace » puis cliquer sur « Annuler » dans la fenêtre de confirmation.",
+											"expected": "Une confirmation s'affiche ; cliquer sur Annuler conserve le document ouvert intact."
+										}
+									],
+									"expectedResult": "Menu Fichier complet et sécurisé contre les effacements accidentels.",
+									"tags": ["menu", "file", "p0"]
+								}
+							]
+						},
+						{
+							"id": "FT-01.01.02.02",
+							"legacyId": "FT-1.1.2.2",
+							"title": "Menu Édition (Annuler/Rétablir, Copier avec fusion, Remplir, Retourner, Centrer, Motif)",
+							"summary": "Centralise l'annulation, la copie de l'image aplatie, les retournements/centrages rapides du calque, la création de motif et l'accès aux Paramètres.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": ["src/components/studio/AppMenuBar.tsx"],
+							"userNeeds": [
+								{
+									"id": "REQ-01.01.02.02",
+									"legacyId": "BES-P1-005",
+									"asA": "designer",
+									"iWant": "retrouver dans Édition Annuler/Rétablir, Copier l'image fusionnée, les retournements/centrages et la création de motifs, avec les options inapplicables grisées",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.01.02.02-01",
+									"given": "document avec au moins 1 image visible et aucune zone sélectionnée",
+									"when": "ouvrir le menu Édition sans sélection active et observer les lignes Remplir / Effacer la sélection",
+									"then": "les options qui nécessitent une sélection (Remplir / Effacer la sélection) sont grisées quand rien n'est sélectionné"
+								},
+								{
+									"id": "AC-01.01.02.02-02",
+									"given": "document avec au moins 1 image visible et aucune zone sélectionnée",
+									"when": "ouvrir le menu Édition sans sélection active et observer les lignes Remplir / Effacer la sélection",
+									"then": "« Copier avec fusion (PNG) » copie l'image visible dans le presse-papiers et affiche une confirmation"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.01.02.02-01",
+									"legacyId": "TC-P1-005",
+									"title": "Actions du menu Édition et grisage des options inapplicables",
+									"requirementIds": ["REQ-01.01.02.02"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Document avec au moins 1 image visible et aucune zone sélectionnée."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir le menu Édition sans sélection active et observer les lignes Remplir / Effacer la sélection.",
+											"expected": "Elles apparaissent grisées (non cliquables)."
+										},
+										{
+											"step": 2,
+											"action": "Cliquer sur Retourner horizontalement, Centrer le calque puis Copier avec fusion (PNG).",
+											"expected": "Le calque se retourne en miroir, se recentre et une notification confirme la copie dans le presse-papiers."
+										}
+									],
+									"expectedResult": "Menu Édition précis et adapté au contexte.",
+									"tags": ["menu", "edit"]
+								}
+							]
+						},
+						{
+							"id": "FT-01.01.02.03",
+							"legacyId": "FT-1.1.2.3",
+							"title": "Menu Image (Recadrer/Taille, Rogner, Aplatir, Fusionner sur nouveau calque, Dupliquer, Décaler 50 %)",
+							"summary": "Actions sur l'ensemble du document : taille de toile, rognage automatique, aplatissement, copie aplatie sur un nouveau calque (Ctrl+Alt+Shift+E) et décalage de moitié pour vérifier les motifs sans couture.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": ["src/components/studio/AppMenuBar.tsx"],
+							"userNeeds": [
+								{
+									"id": "REQ-01.01.02.03",
+									"legacyId": "BES-P1-006",
+									"asA": "créateur",
+									"iWant": "créer un calque résumé de tout ce qui est visible sans perdre mes calques dessous, dupliquer mon document ou décaler un calque de 50 %",
+									"soThat": "vérifier les raccords d'un motif",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.01.02.03-01",
+									"given": "ouvrir le projet démo « SOL 3-Layer »",
+									"when": "dans le menu Image, cliquer sur « Tampon visible / Fusionner sur un nouveau calque » puis sur « Décaler 50 % »",
+									"then": "« Fusionner les calques visibles sur un nouveau calque » (Stamp Visible) ajoute un calque complet en haut sans supprimer les calques d'origine"
+								},
+								{
+									"id": "AC-01.01.02.03-02",
+									"given": "ouvrir le projet démo « SOL 3-Layer »",
+									"when": "dans le menu Image, cliquer sur « Tampon visible / Fusionner sur un nouveau calque » puis sur « Décaler 50 % »",
+									"then": "« Décaler 50 % » fait passer les bords de l'image au centre pour inspecter facilement les raccords"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.01.02.03-01",
+									"legacyId": "TC-P1-006",
+									"title": "Menu Image : Fusion sur nouveau calque, Dupliquer le document et Décaler 50 %",
+									"requirementIds": ["REQ-01.01.02.03"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Ouvrir le projet démo « SOL 3-Layer »."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Dans le menu Image, cliquer sur « Tampon visible / Fusionner sur un nouveau calque » puis sur « Décaler 50 % ».",
+											"expected": "Un nouveau calque regroupant l'image complète apparaît en haut sans supprimer les 3 calques dessous, puis se décale de moitié horizontalement et verticalement."
+										},
+										{
+											"step": 2,
+											"action": "Cliquer sur Image > Dupliquer le document.",
+											"expected": "Un nouvel onglet indépendant s'ouvre avec une copie exacte du document."
+										}
+									],
+									"expectedResult": "Toutes les commandes globales du menu Image fonctionnent comme attendu.",
+									"tags": ["menu", "image", "stamp-visible", "offset50"]
+								}
+							]
+						},
+						{
+							"id": "FT-01.01.02.04",
+							"legacyId": "FT-1.1.2.4",
+							"title": "Menu Calque (Nouveau, Groupes, Fusion, Écrêtage, Verrouillage transparence & Masques)",
+							"summary": "Regroupe toutes les actions de gestion des calques et masques, avec des coches indiquant les options déjà actives sur le calque sélectionné.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": ["src/components/studio/AppMenuBar.tsx"],
+							"userNeeds": [
+								{
+									"id": "REQ-01.01.02.04",
+									"legacyId": "BES-P1-007",
+									"asA": "retoucheur",
+									"iWant": "retrouver dans le menu Calque toutes les actions sur mes calques et masques, avec des coches qui reflètent l'état actuel du calque sélectionné",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.01.02.04-01",
+									"given": "document avec au moins 2 calques",
+									"when": "l'utilisateur exécute « Menu Calque (Nouveau, Groupes, Fusion, Écrêtage, Verrouillage transparence & Masques) »",
+									"then": "les coches (Écrêtage, Verrouiller la transparence, Voile rouge du masque) correspondent exactement à l'état du calque actif"
+								},
+								{
+									"id": "AC-01.01.02.04-02",
+									"given": "document avec au moins 2 calques",
+									"when": "l'utilisateur exécute « Menu Calque (Nouveau, Groupes, Fusion, Écrêtage, Verrouillage transparence & Masques) »",
+									"then": "les actions sur le masque (Inverser, Désactiver, Appliquer, Supprimer) deviennent cliquables dès qu'un masque est ajouté"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.01.02.04-01",
+									"legacyId": "TC-P1-007",
+									"title": "Menu Calque : Verrouillage transparence et gestion complète d'un masque",
+									"requirementIds": ["REQ-01.01.02.04"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Document avec au moins 2 calques."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir Calque > Verrouiller la transparence (Alpha Lock), puis Calque > Ajouter un masque, puis Calque > Inverser le masque et Afficher le voile rouge.",
+											"expected": "Les coches se mettent à jour dans le menu et les effets apparaissent aussitôt à l'écran (masque inversé + voile rouge)."
+										}
+									],
+									"expectedResult": "Menu Calque clair, synchronisé et complet.",
+									"tags": ["menu", "layer", "mask"]
+								}
+							]
+						},
+						{
+							"id": "FT-01.01.02.05",
+							"legacyId": "FT-1.1.2.5",
+							"title": "Menu Sélection (Tout, Désélectionner, Inverser, Sujet auto, Agrandir/Réduire, Vers Masque)",
+							"summary": "Pilote la zone sélectionnée : tout sélectionner, désélectionner, inverser, détecter le sujet automatiquement, élargir/rétrécir les bords et transformer la sélection en masque.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": ["src/components/studio/AppMenuBar.tsx"],
+							"userNeeds": [
+								{
+									"id": "REQ-01.01.02.05",
+									"legacyId": "BES-P1-008",
+									"asA": "retoucheur",
+									"iWant": "inverser, élargir, réduire ou convertir ma sélection en masque directement depuis le menu Sélection",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.01.02.05-01",
+									"given": "une photo ouverte dans Composer",
+									"when": "l'utilisateur exécute « Menu Sélection (Tout, Désélectionner, Inverser, Sujet auto, Agrandir/Réduire, Vers Masque) »",
+									"then": "tout (Ctrl+A), Désélectionner (Ctrl+D) et Inverser (Ctrl+Shift+I) mettent immédiatement à jour les pointillés de sélection"
+								},
+								{
+									"id": "AC-01.01.02.05-02",
+									"given": "une photo ouverte dans Composer",
+									"when": "l'utilisateur exécute « Menu Sélection (Tout, Désélectionner, Inverser, Sujet auto, Agrandir/Réduire, Vers Masque) »",
+									"then": "élargir/Réduire et Convertir en masque agissent exactement sur la sélection en cours"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.01.02.05-01",
+									"legacyId": "TC-P1-008",
+									"title": "Menu Sélection : Inverser, Élargir et Convertir en masque",
+									"requirementIds": ["REQ-01.01.02.05"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Une photo ouverte dans Composer."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Tracer un rectangle de sélection (outil M), puis cliquer sur Sélection > Inverser, Sélection > Dilater (agrandir), puis Sélection > Vers Masque.",
+											"expected": "Les pointillés s'inversent, s'élargissent, puis créent un masque sur le calque correspondant exactement à cette zone."
+										}
+									],
+									"expectedResult": "Menu Sélection rapide et exact.",
+									"tags": ["menu", "select"]
+								}
+							]
+						},
+						{
+							"id": "FT-01.01.02.06",
+							"legacyId": "FT-1.1.2.6",
+							"title": "Menu Filtres (6 catégories, 45 filtres en direct & Galerie de filtres)",
+							"summary": "Donne accès par sous-menus aux 6 familles de filtres visuels (Flou, Netteté, Déformation, Artistique, Film, Effets 3D) ainsi qu'à la Galerie de filtres.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": ["src/components/studio/AppMenuBar.tsx"],
+							"userNeeds": [
+								{
+									"id": "REQ-01.01.02.06",
+									"legacyId": "BES-P1-009",
+									"asA": "artiste",
+									"iWant": "parcourir et appliquer n'importe lequel des 45 filtres depuis le menu Filtres",
+									"soThat": "travailler sans que les sous-menus ne sortent de l'écran",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.01.02.06-01",
+									"given": "un document avec une photo ouverte",
+									"when": "ouvrir le menu Filtres, survoler la catégorie « Déformation / Distort » et cliquer sur « Verre cannelé (Fluted Glass) »",
+									"then": "survoler chaque famille ouvre son sous-menu confortablement dans l'écran sans se refermer trop vite"
+								},
+								{
+									"id": "AC-01.01.02.06-02",
+									"given": "un document avec une photo ouverte",
+									"when": "ouvrir le menu Filtres, survoler la catégorie « Déformation / Distort » et cliquer sur « Verre cannelé (Fluted Glass) »",
+									"then": "cliquer un filtre l'applique aussitôt sur le calque (réglable ensuite sans détruire l'image) et affiche ses curseurs"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.01.02.06-01",
+									"legacyId": "TC-P1-009",
+									"title": "Navigation dans les 6 familles du menu Filtres et ajout d'un filtre",
+									"requirementIds": ["REQ-01.01.02.06"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un document avec une photo ouverte."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir le menu Filtres, survoler la catégorie « Déformation / Distort » et cliquer sur « Verre cannelé (Fluted Glass) ».",
+											"expected": "Le sous-menu reste bien visible dans la fenêtre, l'effet verre strié s'applique en direct et ses réglages s'affichent."
+										}
+									],
+									"expectedResult": "Menu Filtres fluide et facile à parcourir.",
+									"tags": ["menu", "filter", "submenu"]
+								}
+							]
+						},
+						{
+							"id": "FT-01.01.02.07",
+							"legacyId": "FT-1.1.2.7",
+							"title": "Menu Fenêtre (Afficher/Masquer panneaux, Dispositions, Frise, Mode Zen & Clavier)",
+							"summary": "Permet d'afficher ou masquer chaque panneau, de réinitialiser l'agencement, de choisir une disposition d'écran et de naviguer entre les 7 menus au clavier.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": ["src/components/studio/AppMenuBar.tsx"],
+							"userNeeds": [
+								{
+									"id": "REQ-01.01.02.07",
+									"legacyId": "BES-P1-010",
+									"asA": "utilisateur habitué au clavier",
+									"iWant": "parcourir les 7 menus avec les flèches directionnelles, fermer avec Échap et afficher/masquer mes panneaux depuis le menu Fenêtre",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "ergonomie",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.01.02.07-01",
+									"given": "ImageLab ouvert",
+									"when": "l'utilisateur exécute « Menu Fenêtre (Afficher/Masquer panneaux, Dispositions, Frise, Mode Zen & Clavier) »",
+									"then": "une fois un menu ouvert, les flèches Gauche/Droite passent au menu voisin et Échap referme tout proprement"
+								},
+								{
+									"id": "AC-01.01.02.07-02",
+									"given": "ImageLab ouvert",
+									"when": "l'utilisateur exécute « Menu Fenêtre (Afficher/Masquer panneaux, Dispositions, Frise, Mode Zen & Clavier) »",
+									"then": "afficher/masquer la frise du bas ou les graphes couleur et réinitialiser la disposition fonctionnent en un clic"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.01.02.07-01",
+									"legacyId": "TC-P1-010",
+									"title": "Navigation clavier entre les 7 menus et options du menu Fenêtre",
+									"requirementIds": ["REQ-01.01.02.07"],
+									"type": "ux-a11y",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["ImageLab ouvert."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir le menu Fichier, appuyer plusieurs fois sur Flèche Droite jusqu'à Fenêtre, descendre avec Flèche Bas puis appuyer sur Échap.",
+											"expected": "On passe d'un menu à l'autre sans recliquer ; Échap ferme le menu proprement."
+										},
+										{
+											"step": 2,
+											"action": "Dans le menu Fenêtre, masquer puis réafficher la frise du bas et le panneau Scopes, puis cliquer sur « Réinitialiser la disposition ».",
+											"expected": "Les panneaux disparaissent puis réapparaissent et la réinitialisation remet tout en place."
+										}
+									],
+									"expectedResult": "Menus entièrement utilisables au clavier et contrôle fiable des panneaux.",
+									"tags": ["menu", "window", "keyboard"]
+								}
+							]
+						}
+					]
+				},
+				{
+					"id": "TL-01.01.03",
+					"title": "Bouton d'Aide (?), Raccourcis clavier & À propos",
+					"kind": "ui-component",
+					"description": "Bouton compact « ? » à droite de la barre du haut donnant accès aux raccourcis clavier, à la fiche À propos et aux projets démo.",
+					"sourceFiles": [
+						"src/components/studio/AppBar.tsx",
+						"src/components/studio/ShortcutsDialog.tsx",
+						"src/lib/shortcuts.ts",
+						"src/components/studio/AboutDialog.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-01.01.03.01",
+							"legacyId": "FT-1.1.3.1",
+							"title": "Bouton d'aide compact (?) & Accès rapide aux démos",
+							"summary": "Regroupe Raccourcis, À propos et Projets démo sous un bouton discret « ? » pour alléger la barre de menus.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": ["src/components/studio/AppBar.tsx"],
+							"userNeeds": [
+								{
+									"id": "REQ-01.01.03.01",
+									"legacyId": "BES-P1-011",
+									"asA": "nouvel utilisateur",
+									"iWant": "un bouton « ? » discret en haut à droite",
+									"soThat": "accéder vite aux raccourcis et aux projets de démonstration",
+									"businessValue": "moyenne",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.01.03.01-01",
+									"given": "ImageLab ouvert",
+									"when": "vérifier que la barre de menus se termine à « Fenêtre », cliquer sur « ? » à droite puis appuyer sur Échap",
+									"then": "la barre de menus s'arrête à « Fenêtre » (pas de doublon « Aide ») et le bouton « ? » ouvre un menu bien placé"
+								},
+								{
+									"id": "AC-01.01.03.01-02",
+									"given": "ImageLab ouvert",
+									"when": "vérifier que la barre de menus se termine à « Fenêtre », cliquer sur « ? » à droite puis appuyer sur Échap",
+									"then": "cliquer à côté ou appuyer sur Échap ferme ce menu proprement"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.01.03.01-01",
+									"legacyId": "TC-P1-011",
+									"title": "Ouverture et fermeture du bouton d'aide (?)",
+									"requirementIds": ["REQ-01.01.03.01"],
+									"type": "nominal",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["ImageLab ouvert."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Vérifier que la barre de menus se termine à « Fenêtre », cliquer sur « ? » à droite puis appuyer sur Échap.",
+											"expected": "Le menu propose Raccourcis, À propos et Projets démo, puis se referme proprement sur Échap."
+										}
+									],
+									"expectedResult": "Barre du haut épurée et aide accessible en un clic.",
+									"tags": ["help", "menubar"]
+								}
+							]
+						},
+						{
+							"id": "FT-01.01.03.02",
+							"legacyId": "FT-1.1.3.2",
+							"title": "Fenêtre des Raccourcis clavier",
+							"summary": "Affiche tous les raccourcis clavier classés par thème (Outils, Calques, Navigation, Shoot, Édition).",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": ["src/components/studio/ShortcutsDialog.tsx", "src/lib/shortcuts.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-01.01.03.02",
+									"legacyId": "BES-P1-012",
+									"asA": "utilisateur",
+									"iWant": "consulter la liste complète des raccourcis clavier dans une fenêtre lisible et la refermer facilement par Échap ou en cliquant à l'extérieur",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "ergonomie",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.01.03.02-01",
+									"given": "ImageLab ouvert",
+									"when": "cliquer sur ? > Raccourcis clavier (ou appuyer sur la touche ?), parcourir les catégories puis appuyer sur Échap",
+									"then": "les raccourcis affichés sont lisibles en thème clair comme en sombre et correspondent aux vraies touches du logiciel"
+								},
+								{
+									"id": "AC-01.01.03.02-02",
+									"given": "ImageLab ouvert",
+									"when": "cliquer sur ? > Raccourcis clavier (ou appuyer sur la touche ?), parcourir les catégories puis appuyer sur Échap",
+									"then": "échap ou un clic en dehors de la fenêtre la referme immédiatement"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.01.03.02-01",
+									"legacyId": "TC-P1-012",
+									"title": "Ouverture, lisibilité et fermeture de la fenêtre Raccourcis clavier",
+									"requirementIds": ["REQ-01.01.03.02"],
+									"type": "ux-a11y",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["ImageLab ouvert."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Cliquer sur ? > Raccourcis clavier (ou appuyer sur la touche ?), parcourir les catégories puis appuyer sur Échap.",
+											"expected": "La fenêtre s'affiche centrée au premier plan avec des touches bien contrastées, et se ferme aussitôt sur Échap."
+										}
+									],
+									"expectedResult": "Fiche des raccourcis claire, exacte et facile à fermer.",
+									"tags": ["dialog", "shortcuts"]
+								}
+							],
+							"coverageRefs": {
+								"dialogs": ["ShortcutsDialog.tsx"]
+							}
+						},
+						{
+							"id": "FT-01.01.03.03",
+							"legacyId": "FT-1.1.3.3",
+							"title": "Fenêtre À propos",
+							"summary": "Présente la version d'ImageLab, sa licence libre (MIT-0, sans compte ni abonnement) et les informations d'affichage.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": ["src/components/studio/AboutDialog.tsx"],
+							"userNeeds": [
+								{
+									"id": "REQ-01.01.03.03",
+									"legacyId": "BES-P1-013",
+									"asA": "utilisateur",
+									"iWant": "pouvoir consulter la version d'ImageLab et sa licence libre dans la fenêtre À propos",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.01.03.03-01",
+									"given": "ImageLab ouvert",
+									"when": "cliquer sur ? > À propos puis cliquer en dehors de la fenêtre",
+									"then": "la fenêtre À propos s'affiche proprement sans texte coupé et mentionne la version et la licence MIT-0"
+								},
+								{
+									"id": "AC-01.01.03.03-02",
+									"given": "ImageLab ouvert",
+									"when": "cliquer sur ? > À propos puis cliquer en dehors de la fenêtre",
+									"then": "elle se ferme proprement par son bouton, un clic extérieur ou Échap"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.01.03.03-01",
+									"legacyId": "TC-P1-013",
+									"title": "Ouverture, contenu et fermeture de la fenêtre À propos",
+									"requirementIds": ["REQ-01.01.03.03"],
+									"type": "nominal",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["ImageLab ouvert."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Cliquer sur ? > À propos puis cliquer en dehors de la fenêtre.",
+											"expected": "La version et les infos libres s'affichent nettement et le clic extérieur referme la fenêtre."
+										}
+									],
+									"expectedResult": "Fenêtre À propos propre et conforme.",
+									"tags": ["dialog", "about"]
+								}
+							],
+							"coverageRefs": {
+								"dialogs": ["AboutDialog.tsx"]
+							}
+						}
+					]
+				},
+				{
+					"id": "TL-01.01.04",
+					"title": "Recherche rapide de commandes (/)",
+					"kind": "ui-component",
+					"description": "Barre de recherche rapide en bas de l'écran permettant de trouver et lancer n'importe quelle action au clavier.",
+					"sourceFiles": ["src/components/studio/BottomBar.tsx", "src/lib/commandPalette.ts"],
+					"features": [
+						{
+							"id": "FT-01.01.04.01",
+							"legacyId": "FT-1.1.4.1",
+							"title": "Recherche rapide (/), navigation aux flèches et lancement par Entrée",
+							"summary": "Trouve une commande même avec un mot partiel (ex. « exp » pour Exporter) et la lance avec Entrée sans gêner lorsqu'on saisit du texte.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": ["src/components/studio/BottomBar.tsx", "src/lib/commandPalette.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-01.01.04.01",
+									"legacyId": "BES-P1-014",
+									"asA": "utilisateur pressé",
+									"iWant": "appuyer sur « / »",
+									"soThat": "trouver et lancer n'importe quelle action (filtre, export, calque) sans parcourir les menus",
+									"businessValue": "elevee",
+									"category": "ergonomie",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.01.04.01-01",
+									"given": "un document est ouvert",
+									"when": "appuyer sur la touche « / », taper « export » puis appuyer sur Entrée",
+									"then": "appuyer sur « / » place le curseur dans la recherche rapide (sauf si je suis déjà en train d'écrire dans un champ texte)"
+								},
+								{
+									"id": "AC-01.01.04.01-02",
+									"given": "un document est ouvert",
+									"when": "appuyer sur la touche « / », taper « export » puis appuyer sur Entrée",
+									"then": "les flèches Haut/Bas choisissent la commande, Entrée la lance, Échap annule"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.01.04.01-01",
+									"legacyId": "TC-P1-014",
+									"title": "Recherche rapide « / », lancement par Entrée et respect des zones de texte",
+									"requirementIds": ["REQ-01.01.04.01"],
+									"type": "ux-a11y",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un document est ouvert."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Appuyer sur la touche « / », taper « export » puis appuyer sur Entrée.",
+											"expected": "La commande Exporter apparaît en premier et Entrée ouvre directement la fenêtre Exporter."
+										},
+										{
+											"step": 2,
+											"action": "Fermer la fenêtre Exporter, cliquer dans une zone de texte (ex. zone de prompt IA) et taper « / ».",
+											"expected": "Le caractère « / » s'écrit normalement dans le texte sans déclencher la barre de commandes."
+										}
+									],
+									"expectedResult": "Recherche de commandes rapide et jamais gênante pendant la frappe.",
+									"automatedRef": "src/lib/__tests__/core.test.ts",
+									"tags": ["command-palette", "keyboard"]
+								}
+							],
+							"shortcuts": ["/"],
+							"automatedTests": ["src/lib/__tests__/core.test.ts"]
+						}
+					],
+					"hotkey": "/"
+				}
+			]
+		},
+		{
+			"id": "SM-01.02",
+			"title": "Multi-Documents, Écran Partagé & Multi-Fenêtres",
+			"description": "Création de nouveaux documents, onglets ouverts, confirmations de fermeture, partage d'écran en plusieurs vues, vues jumelles et fenêtres détachées.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-01.02.01",
+					"title": "Nouveau Document, Onglets & Confirmation de fermeture",
+					"kind": "ui-component",
+					"description": "Création de toiles vierges, organisation des onglets et protection contre la fermeture par erreur.",
+					"sourceFiles": [
+						"src/components/studio/NewDocDialog.tsx",
+						"src/lib/documentFactory.ts",
+						"src/components/studio/viewport/DocumentTabStrip.tsx",
+						"src/lib/documentTabs.ts",
+						"src/components/studio/ConfirmDialog.tsx",
+						"src/lib/confirmDialog.ts",
+						"src/components/studio/ProjectLibraryDialog.tsx",
+						"src/lib/projectLibrary.ts",
+						"src/lib/localFiles.ts"
+					],
+					"features": [
+						{
+							"id": "FT-01.02.01.01",
+							"legacyId": "FT-1.2.1.1",
+							"title": "Fenêtre Nouveau Document (Formats prêts à l'emploi, Taille, Résolution & Fond)",
+							"summary": "Crée un document vierge à partir de formats standards (HD, 4K, A4 impression, Carré, Sprite) ou de dimensions personnalisées.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/components/studio/NewDocDialog.tsx",
+								"src/lib/documentFactory.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-01.02.01.01",
+									"legacyId": "BES-P1-015",
+									"asA": "designer",
+									"iWant": "créer rapidement un document neuf aux dimensions, à la résolution d'impression et à la couleur de fond souhaitées",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.02.01.01-01",
+									"given": "ImageLab ouvert",
+									"when": "cliquer sur + (ou Fichier > Nouveau), sélectionner un format prêt à l'emploi (ex. A4 300 ppp) puis valider",
+									"then": "choisir un format prêt à l'emploi (ex. 1920×1080 ou A4 300 ppp) pré-remplit les champs et crée un nouvel onglet aux bonnes dimensions"
+								},
+								{
+									"id": "AC-01.02.01.01-02",
+									"given": "ImageLab ouvert",
+									"when": "cliquer sur + (ou Fichier > Nouveau), sélectionner un format prêt à l'emploi (ex. A4 300 ppp) puis valider",
+									"then": "saisir une taille aberrante (0 ou 99999) est automatiquement corrigé dans des limites raisonnables sans plantage"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.02.01.01-01",
+									"legacyId": "TC-P1-015",
+									"title": "Création d'un document depuis un format standard et contrôle des tailles extrêmes",
+									"requirementIds": ["REQ-01.02.01.01"],
+									"type": "nominal",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["ImageLab ouvert."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Cliquer sur + (ou Fichier > Nouveau), sélectionner un format prêt à l'emploi (ex. A4 300 ppp) puis valider.",
+											"expected": "Un nouvel onglet s'ouvre avec les dimensions exactes affichées dans la barre du bas."
+										},
+										{
+											"step": 2,
+											"action": "Rouvrir Nouveau Document, taper une largeur de 0 puis de 99999 et valider.",
+											"expected": "Les dimensions sont automatiquement ramenées dans des bornes valides, sans erreur ni blocage."
+										}
+									],
+									"expectedResult": "Création de documents fiable et protégée contre les erreurs de saisie.",
+									"tags": ["dialog", "new-doc", "p0"]
+								}
+							],
+							"shortcuts": ["Ctrl+N / Ctrl+W"],
+							"coverageRefs": {
+								"dialogs": ["NewDocDialog.tsx"]
+							}
+						},
+						{
+							"id": "FT-01.02.01.02",
+							"legacyId": "FT-1.2.1.2",
+							"title": "Barre d'onglets documents (Réorganiser & Indicateur non sauvegardé)",
+							"summary": "Permet de passer d'un document à l'autre, de changer l'ordre des onglets à la souris et de repérer les fichiers modifiés non encore enregistrés.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/components/studio/viewport/DocumentTabStrip.tsx",
+								"src/lib/documentTabs.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-01.02.01.02",
+									"legacyId": "BES-P1-016",
+									"asA": "créateur travaillant sur plusieurs visuels en même temps",
+									"iWant": "réorganiser mes onglets et voir immédiatement lesquels ont des modifications non enregistrées",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.02.01.02-01",
+									"given": "3 documents ouverts en même temps dans ImageLab",
+									"when": "cliquer rapidement d'un onglet à l'autre, modifier légèrement un document puis glisser le 3e onglet en 1re position",
+									"then": "modifier un document affiche un petit point indicateur sur son onglet ; l'onglet actif reste sobre sans bordure blanche ou orange qui clignote"
+								},
+								{
+									"id": "AC-01.02.01.02-02",
+									"given": "3 documents ouverts en même temps dans ImageLab",
+									"when": "cliquer rapidement d'un onglet à l'autre, modifier légèrement un document puis glisser le 3e onglet en 1re position",
+									"then": "glisser un onglet vers la gauche ou la droite change immédiatement son ordre"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.02.01.02-01",
+									"legacyId": "TC-P1-016",
+									"title": "Réorganisation des onglets, indicateur modifié et propreté visuelle",
+									"requirementIds": ["REQ-01.02.01.02"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["3 documents ouverts en même temps dans ImageLab."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Cliquer rapidement d'un onglet à l'autre, modifier légèrement un document puis glisser le 3e onglet en 1re position.",
+											"expected": "Aucun flash blanc ou orange sur les contours ; le petit point indique le document modifié et l'ordre des onglets se met à jour proprement."
+										}
+									],
+									"expectedResult": "Barre d'onglets fluide, lisible et visuellement calme.",
+									"tags": ["tabs", "multi-doc"]
+								}
+							],
+							"shortcuts": ["Ctrl+N / Ctrl+W"],
+							"automatedTests": ["src/lib/__tests__/viewport-multiwindow.test.ts"]
+						},
+						{
+							"id": "FT-01.02.01.03",
+							"legacyId": "FT-1.2.1.3",
+							"title": "Fenêtre de confirmation avant perte de travail",
+							"summary": "Demande confirmation avant de fermer un onglet modifié non enregistré ou d'effacer des données, avec le bouton sûr « Annuler » sélectionné par défaut.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/components/studio/ConfirmDialog.tsx",
+								"src/lib/confirmDialog.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-01.02.01.03",
+									"legacyId": "BES-P1-017",
+									"asA": "utilisateur",
+									"iWant": "une alerte claire avant de fermer un document modifié",
+									"soThat": "ne jamais perdre mon travail par un clic malheureux",
+									"businessValue": "critique",
+									"category": "ergonomie",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.02.01.03-01",
+									"given": "un document contenant au moins une modification non sauvegardée",
+									"when": "cliquer sur la croix de l'onglet modifié puis appuyer sur Échap",
+									"then": "cliquer sur la croix d'un onglet modifié ouvre une fenêtre de confirmation ; appuyer sur Échap annule sans fermer le document"
+								},
+								{
+									"id": "AC-01.02.01.03-02",
+									"given": "un document contenant au moins une modification non sauvegardée",
+									"when": "cliquer sur la croix de l'onglet modifié puis appuyer sur Échap",
+									"then": "confirmer ferme uniquement cet onglet et affiche l'onglet voisin"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.02.01.03-01",
+									"legacyId": "TC-P1-017",
+									"title": "Protection contre la fermeture accidentelle d'un onglet modifié",
+									"requirementIds": ["REQ-01.02.01.03"],
+									"type": "ux-a11y",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un document contenant au moins une modification non sauvegardée."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Cliquer sur la croix de l'onglet modifié puis appuyer sur Échap.",
+											"expected": "La confirmation se ferme et le document reste ouvert sans perte."
+										},
+										{
+											"step": 2,
+											"action": "Recliquer sur la croix puis confirmer la fermeture.",
+											"expected": "L'onglet se ferme proprement."
+										}
+									],
+									"expectedResult": "Confirmation de fermeture protectrice et prévisible.",
+									"tags": ["dialog", "confirm", "p0"]
+								}
+							],
+							"shortcuts": ["Ctrl+N / Ctrl+W"],
+							"coverageRefs": {
+								"dialogs": ["ConfirmDialog.tsx"]
+							}
+						},
+						{
+							"id": "FT-01.02.01.04",
+							"legacyId": "FT-1.2.1.4",
+							"title": "Bibliothèque de projets locaux & scènes de démonstration (Ctrl+Maj+L)",
+							"summary": "Enregistre vos projets localement avec aperçu miniature, recherche rapide, renommage, duplication, export de sauvegarde .ilb, jauge d'espace disque et accès direct aux scènes de démonstration.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/components/studio/ProjectLibraryDialog.tsx",
+								"src/lib/projectLibrary.ts",
+								"src/lib/localFiles.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-01.02.01.04",
+									"legacyId": "BES-P1-029",
+									"asA": "créateur travaillant en local sans compte en ligne",
+									"iWant": "retrouver, rechercher, renommer, dupliquer et rouvrir mes projets enregistrés ainsi que des scènes d'exemple depuis une bibliothèque claire",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.02.01.04-01",
+									"given": "ImageLab ouvert avec un document actif",
+									"when": "l'utilisateur exécute « Bibliothèque de projets locaux & scènes de démonstration (Ctrl+Maj+L) »",
+									"then": "enregistrer le document actif dans la bibliothèque l'affiche aussitôt avec sa miniature, sa taille et le nombre de calques"
+								},
+								{
+									"id": "AC-01.02.01.04-02",
+									"given": "ImageLab ouvert avec un document actif",
+									"when": "l'utilisateur exécute « Bibliothèque de projets locaux & scènes de démonstration (Ctrl+Maj+L) »",
+									"then": "on peut rechercher, renommer, dupliquer, exporter en .ilb, rouvrir ou supprimer un projet local sans perdre les autres"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.02.01.04-01",
+									"legacyId": "TC-P1-029",
+									"title": "Bibliothèque de projets : enregistrer, rechercher, renommer, dupliquer, rouvrir et supprimer",
+									"requirementIds": ["REQ-01.02.01.04"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["ImageLab ouvert avec un document actif."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Ouvrir Fichier > Bibliothèque de projets… (ou Ctrl+Maj+L), cliquer sur « Enregistrer le projet actif », puis tester la recherche, le renommage, la duplication et la réouverture.",
+											"expected": "Le projet apparaît avec sa miniature et ses dimensions, se renomme et se duplique immédiatement, puis se rouvre fidèlement dans un onglet."
+										}
+									],
+									"expectedResult": "Gestion locale complète des projets et scènes de démarrage.",
+									"automatedRef": "src/lib/__tests__/qa-fixes-and-polish.test.ts",
+									"tags": ["dialog", "library", "projects"]
+								}
+							],
+							"shortcuts": ["Ctrl+N / Ctrl+W"],
+							"automatedTests": ["src/lib/__tests__/qa-fixes-and-polish.test.ts"],
+							"coverageRefs": {
+								"dialogs": ["ProjectLibraryDialog.tsx"]
+							}
+						}
+					],
+					"hotkey": "Ctrl+N / Ctrl+W"
+				},
+				{
+					"id": "TL-01.02.02",
+					"title": "Écran partagé, Vues jumelles & Fenêtres détachées",
+					"kind": "modal",
+					"description": "Affichage côte à côte de plusieurs documents, vue double d'un même document à deux zooms différents et fenêtres séparées pour multi-écrans.",
+					"sourceFiles": [
+						"src/lib/viewportLayout.ts",
+						"src/components/studio/StudioRoot.tsx",
+						"src/components/studio/Viewport.tsx",
+						"src/lib/multiWindowController.ts",
+						"src/lib/multiWindowSync.ts",
+						"src/components/studio/dock/DetachedViewShell.tsx",
+						"src/components/studio/dock/DetachedPanelShell.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-01.02.02.01",
+							"legacyId": "FT-1.2.2.1",
+							"title": "Dispositions d'écran partagé (2, 3 ou 4 volets) & Regroupement",
+							"summary": "Partage la zone centrale en plusieurs volets redimensionnables côte à côte (vertical, horizontal, grille) puis regroupe tout en onglets en un clic.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": ["src/lib/viewportLayout.ts", "src/components/studio/StudioRoot.tsx"],
+							"userNeeds": [
+								{
+									"id": "REQ-01.02.02.01",
+									"legacyId": "BES-P1-018",
+									"asA": "retoucheur",
+									"iWant": "afficher 2 à 4 documents côte à côte et ajuster la barre de séparation",
+									"soThat": "les comparer confortablement",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.02.02.01-01",
+									"given": "2 documents différents ouverts",
+									"when": "l'utilisateur exécute « Dispositions d'écran partagé (2, 3 ou 4 volets) & Regroupement »",
+									"then": "chaque disposition (2 colonnes, 2 lignes, grille, Tout regrouper) affiche les images proprement sans zone blanche ni coupure"
+								},
+								{
+									"id": "AC-01.02.02.01-02",
+									"given": "2 documents différents ouverts",
+									"when": "l'utilisateur exécute « Dispositions d'écran partagé (2, 3 ou 4 volets) & Regroupement »",
+									"then": "cliquer dans un volet le rend actif de façon discrète sans bordure orange"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.02.02.01-01",
+									"legacyId": "TC-P1-018",
+									"title": "Écran partagé 2 colonnes / 2 lignes, redimensionnement et regroupement",
+									"requirementIds": ["REQ-01.02.02.01"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["2 documents différents ouverts."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Cliquer sur Fenêtre > Disposer (Arrange) > 2 colonnes, puis 2 lignes, déplacer la barre de séparation, puis cliquer sur Tout regrouper.",
+											"expected": "Les deux images s'affichent ensemble sans clignoter, la barre bouge fluidement, puis tout redevient des onglets simples."
+										}
+									],
+									"expectedResult": "Partage d'écran souple et stable.",
+									"automatedRef": "src/lib/__tests__/viewport-multiwindow.test.ts",
+									"tags": ["split-view", "arrange"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/viewport-multiwindow.test.ts"]
+						},
+						{
+							"id": "FT-01.02.02.02",
+							"legacyId": "FT-1.2.2.2",
+							"title": "Vues jumelles synchronisées (Même image à deux zooms différents)",
+							"summary": "Ouvre un second aperçu du même document (ex. très zoomé à gauche pour les détails, dézoomé à droite pour voir l'ensemble) mis à jour en direct.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": ["src/lib/viewportLayout.ts", "src/components/studio/Viewport.tsx"],
+							"userNeeds": [
+								{
+									"id": "REQ-01.02.02.02",
+									"legacyId": "BES-P1-019",
+									"asA": "illustrateur",
+									"iWant": "travailler en gros plan d'un côté tout en voyant mon image entière de l'autre côté se mettre à jour en temps réel",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "elevee",
+									"category": "rendu-visuel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.02.02.02-01",
+									"given": "un document ouvert dans Composer",
+									"when": "l'utilisateur exécute « Vues jumelles synchronisées (Même image à deux zooms différents) »",
+									"then": "créer une nouvelle vue du même document ouvre un second onglet (:2) avec son propre niveau de zoom indépendant"
+								},
+								{
+									"id": "AC-01.02.02.02-02",
+									"given": "un document ouvert dans Composer",
+									"when": "l'utilisateur exécute « Vues jumelles synchronisées (Même image à deux zooms différents) »",
+									"then": "chaque coup de pinceau ou masquage de calque dans une vue apparaît aussitôt dans l'autre"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.02.02.02-01",
+									"legacyId": "TC-P1-019",
+									"title": "Vue jumelle (:2) mise à jour en direct pendant qu'on peint",
+									"requirementIds": ["REQ-01.02.02.02"],
+									"type": "visual",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Un document ouvert dans Composer."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Cliquer sur Fenêtre > Nouvelle vue pour ce document, placer les 2 vues côte à côte (300 % à gauche, 50 % à droite) puis peindre un trait à gauche.",
+											"expected": "Le trait apparaît immédiatement sur la vue de droite sans modifier son zoom à 50 %."
+										}
+									],
+									"expectedResult": "Double vue synchronisée avec zooms indépendants.",
+									"tags": ["mirror-view", "viewport"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/viewport-multiwindow.test.ts"]
+						},
+						{
+							"id": "FT-01.02.02.03",
+							"legacyId": "FT-1.2.2.3",
+							"title": "Fenêtres détachées pour multi-écrans & Réintégration",
+							"summary": "Détache une vue ou un panneau dans une fenêtre séparée (déplaçable sur un 2e écran) synchronisée en direct, sans perte lorsqu'on la referme.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/multiWindowController.ts",
+								"src/lib/multiWindowSync.ts",
+								"src/components/studio/dock/DetachedViewShell.tsx",
+								"src/components/studio/dock/DetachedPanelShell.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-01.02.02.03",
+									"legacyId": "BES-P1-020",
+									"asA": "utilisateur avec deux écrans",
+									"iWant": "détacher une image ou un panneau dans une seconde fenêtre et tout rapatrier en un clic",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.02.02.03-01",
+									"given": "2 documents ouverts",
+									"when": "cliquer sur Fenêtre > Détacher la vue, peindre un trait dans la fenêtre principale, puis refermer la fenêtre détachée",
+									"then": "détacher une vue ouvre une seconde fenêtre synchronisée ; refermer cette fenêtre remet le document dans la fenêtre principale sans rien perdre"
+								},
+								{
+									"id": "AC-01.02.02.03-02",
+									"given": "2 documents ouverts",
+									"when": "cliquer sur Fenêtre > Détacher la vue, peindre un trait dans la fenêtre principale, puis refermer la fenêtre détachée",
+									"then": "la commande « Ramener les fenêtres » réintègre toutes les fenêtres détachées"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.02.02.03-01",
+									"legacyId": "TC-P1-020",
+									"title": "Détachement d'une fenêtre, mise à jour en direct et réintégration sans perte",
+									"requirementIds": ["REQ-01.02.02.03"],
+									"type": "nominal",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["2 documents ouverts."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Cliquer sur Fenêtre > Détacher la vue, peindre un trait dans la fenêtre principale, puis refermer la fenêtre détachée.",
+											"expected": "Le trait s'affiche dans la seconde fenêtre et fermer celle-ci ramène le document sans perte."
+										}
+									],
+									"expectedResult": "Multi-fenêtres fluide et sécurisé.",
+									"automatedRef": "src/lib/__tests__/viewport-multiwindow.test.ts",
+									"tags": ["multi-window", "detach"]
+								}
+							],
+							"automatedTests": ["src/lib/__tests__/viewport-multiwindow.test.ts"]
+						}
+					]
+				}
+			]
+		},
+		{
+			"id": "SM-01.03",
+			"title": "Panneaux Latéraux, Glisser-Déposer de Fichiers & Copier-Coller",
+			"description": "Redimensionnement et réorganisation des panneaux, mode plein cadre (Tab), glisser-déposer d'images depuis l'ordinateur (même avec zoom d'écran Windows 125 % / 150 %) et collage d'images ou de formes.",
+			"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+			"tools": [
+				{
+					"id": "TL-01.03.01",
+					"title": "Panneaux latéraux & Mode Plein Cadre (Tab)",
+					"kind": "panel",
+					"description": "Colonnes de panneaux redimensionnables, onglets déplaçables et masquage éclair de toute l'interface.",
+					"sourceFiles": [
+						"src/lib/dockLayout.ts",
+						"src/components/studio/dock/DockColumnView.tsx",
+						"src/components/studio/dock/DockGroupView.tsx",
+						"src/components/studio/dock/dockDragContext.tsx",
+						"src/components/studio/dock/FloatingDockView.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-01.03.01.01",
+							"legacyId": "FT-1.3.1.1",
+							"title": "Redimensionner les panneaux & Mode Plein Cadre (Tab)",
+							"summary": "Ajuste la largeur des panneaux latéraux à la souris et masque/réaffiche toute l'interface d'une simple pression sur Tab.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["illustrateur-peintre"],
+							"sourceFiles": [
+								"src/lib/dockLayout.ts",
+								"src/components/studio/dock/DockColumnView.tsx",
+								"src/components/studio/dock/DockGroupView.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-01.03.01.01",
+									"legacyId": "BES-P1-021",
+									"asA": "illustrateur",
+									"iWant": "ajuster la largeur de mes panneaux ou appuyer sur Tab",
+									"soThat": "libérer tout l'écran autour de mon dessin",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.03.01.01-01",
+									"given": "ImageLab ouvert dans Composer",
+									"when": "élargir puis rétrécir la colonne de droite à la souris, appuyer sur Tab puis réappuyer sur Tab",
+									"then": "glisser le bord d'une colonne de panneaux change sa largeur fluidement sans écraser les boutons à l'intérieur"
+								},
+								{
+									"id": "AC-01.03.01.01-02",
+									"given": "ImageLab ouvert dans Composer",
+									"when": "élargir puis rétrécir la colonne de droite à la souris, appuyer sur Tab puis réappuyer sur Tab",
+									"then": "appuyer sur Tab masque les barres et panneaux ; réappuyer sur Tab les remet exactement à leur place"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.03.01.01-01",
+									"legacyId": "TC-P1-021",
+									"title": "Redimensionnement des panneaux latéraux et bascule Plein Cadre (Tab)",
+									"requirementIds": ["REQ-01.03.01.01"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["ImageLab ouvert dans Composer."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Élargir puis rétrécir la colonne de droite à la souris, appuyer sur Tab puis réappuyer sur Tab.",
+											"expected": "La largeur suit la souris proprement ; Tab dégage complètement l'image puis tout revient identique."
+										}
+									],
+									"expectedResult": "Panneaux souples et mode plein cadre instantané.",
+									"tags": ["dock", "zen-mode"]
+								}
+							],
+							"shortcuts": ["Tab"],
+							"automatedTests": ["src/lib/__tests__/dock-color.test.ts"]
+						},
+						{
+							"id": "FT-01.03.01.02",
+							"legacyId": "FT-1.3.1.2",
+							"title": "Déplacer les onglets de panneaux & Réinitialiser la disposition",
+							"summary": "Permet de glisser un panneau (ex. Couleur, Historique, Pinceaux) dans un autre bloc ou de le faire flotter librement.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/components/studio/dock/dockDragContext.tsx",
+								"src/components/studio/dock/FloatingDockView.tsx",
+								"src/lib/dockLayout.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-01.03.01.02",
+									"legacyId": "BES-P1-022",
+									"asA": "utilisateur avancé",
+									"iWant": "réorganiser mes panneaux selon mes habitudes et pouvoir revenir à la disposition d'origine en un clic",
+									"soThat": "travailler avec précision et fiabilité dans mon projet",
+									"businessValue": "moyenne",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.03.01.02-01",
+									"given": "composer ouvert avec les panneaux de droite visibles",
+									"when": "glisser l'onglet Historique vers un autre bloc de panneaux puis cliquer sur Fenêtre > Réinitialiser la disposition",
+									"then": "glisser l'onglet d'un panneau vers un autre bloc le déplace sans perdre son contenu"
+								},
+								{
+									"id": "AC-01.03.01.02-02",
+									"given": "composer ouvert avec les panneaux de droite visibles",
+									"when": "glisser l'onglet Historique vers un autre bloc de panneaux puis cliquer sur Fenêtre > Réinitialiser la disposition",
+									"then": "cliquer sur Réinitialiser la disposition (menu Fenêtre) remet tous les panneaux à leur place d'usine"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.03.01.02-01",
+									"legacyId": "TC-P1-022",
+									"title": "Déplacement d'un panneau vers un autre bloc et réinitialisation",
+									"requirementIds": ["REQ-01.03.01.02"],
+									"type": "nominal",
+									"priority": "P2",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": ["Composer ouvert avec les panneaux de droite visibles."],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Glisser l'onglet Historique vers un autre bloc de panneaux puis cliquer sur Fenêtre > Réinitialiser la disposition.",
+											"expected": "Le panneau change de place proprement puis la réinitialisation remet la disposition par défaut."
+										}
+									],
+									"expectedResult": "Panneaux modulables sans blocage.",
+									"tags": ["dock", "floating", "drag-drop"]
+								}
+							],
+							"shortcuts": ["Tab"],
+							"automatedTests": ["src/lib/__tests__/dock-color.test.ts"]
+						}
+					],
+					"hotkey": "Tab"
+				},
+				{
+					"id": "TL-01.03.02",
+					"title": "Glisser-déposer de fichiers & Copier-coller (Ctrl+V)",
+					"kind": "io",
+					"description": "Import d'images depuis l'Explorateur Windows / Finder (à 100 %, 125 % et 150 % de zoom d'écran) et collage depuis le presse-papiers.",
+					"sourceFiles": [
+						"src/components/studio/StudioRoot.tsx",
+						"src/components/studio/Viewport.tsx",
+						"src/lib/platform.ts",
+						"src/components/studio/viewport/DocumentTabStrip.tsx",
+						"src/lib/svgParser.ts",
+						"src/lib/layerClipboard.ts",
+						"src/store/slices/layerSlice.ts",
+						"src/components/studio/AppMenuBar.tsx",
+						"src/components/studio/layers/LayerContextMenu.tsx"
+					],
+					"features": [
+						{
+							"id": "FT-01.03.02.01",
+							"legacyId": "FT-1.3.2.1",
+							"title": "Glisser une image sur la toile → Ajout en nouveau calque (Zoom écran 100/125/150 %)",
+							"summary": "Déposer une image sur la zone de dessin l'ajoute comme nouveau calque dans le document en cours, avec un seul cadre de dépôt clair et sans icône rouge d'interdiction.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/components/studio/StudioRoot.tsx",
+								"src/components/studio/Viewport.tsx",
+								"src/lib/platform.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-01.03.02.01",
+									"legacyId": "BES-P1-023",
+									"asA": "créateur (même avec un zoom d'affichage Windows à 125 % ou 150 %)",
+									"iWant": "glisser une image sur ma toile",
+									"soThat": "l'ajouter en calque sans curseur interdit ni zones qui clignotent",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.03.02.01-01",
+									"given": "ImageLab ouvert (idéalement avec zoom Windows à 125 %) et une image PNG prête sur le bureau",
+									"when": "glisser le fichier PNG depuis le bureau au centre de la toile sans encore relâcher, et observer le curseur",
+									"then": "glisser un PNG ou JPEG sur la zone centrale affiche une seule indication visuelle claire (pas deux cadres qui se battent) et ajoute l'image en nouveau calque"
+								},
+								{
+									"id": "AC-01.03.02.01-02",
+									"given": "ImageLab ouvert (idéalement avec zoom Windows à 125 %) et une image PNG prête sur le bureau",
+									"when": "glisser le fichier PNG depuis le bureau au centre de la toile sans encore relâcher, et observer le curseur",
+									"then": "fonctionne de manière précise à 100 %, 125 % et 150 % d'échelle d'affichage Windows, en navigateur comme en application bureau"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.03.02.01-01",
+									"legacyId": "TC-P1-023",
+									"title": "Glisser-déposer d'une image sur la toile (zoom d'écran 125 %) → Nouveau calque",
+									"requirementIds": ["REQ-01.03.02.01"],
+									"type": "nominal",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"ImageLab ouvert (idéalement avec zoom Windows à 125 %) et une image PNG prête sur le bureau."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Glisser le fichier PNG depuis le bureau au centre de la toile sans encore relâcher, et observer le curseur.",
+											"expected": "Aucun signe rouge d'interdiction ; une seule zone de dépôt s'éclaire proprement."
+										},
+										{
+											"step": 2,
+											"action": "Relâcher le fichier au centre de la toile.",
+											"expected": "L'image s'ajoute en nouveau calque dans le document actuel (elle n'ouvre pas un nouvel onglet)."
+										}
+									],
+									"expectedResult": "Dépôt sur la toile précis, clair et fiable à toute échelle d'écran.",
+									"tags": ["drag-drop", "scale", "p0"]
+								}
+							],
+							"shortcuts": ["Ctrl+V"]
+						},
+						{
+							"id": "FT-01.03.02.02",
+							"legacyId": "FT-1.3.2.2",
+							"title": "Glisser une image sur la barre d'onglets → Ouverture en nouveau document",
+							"summary": "Déposer une image ou un projet .ilb sur la barre d'onglets en haut ouvre un nouvel onglet indépendant au lieu d'ajouter un calque.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/components/studio/StudioRoot.tsx",
+								"src/components/studio/viewport/DocumentTabStrip.tsx",
+								"src/lib/platform.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-01.03.02.02",
+									"legacyId": "BES-P1-024",
+									"asA": "créateur",
+									"iWant": "glisser une image directement sur la barre d'onglets",
+									"soThat": "l'ouvrir dans un nouveau document séparé",
+									"businessValue": "critique",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.03.02.02-01",
+									"given": "un document déjà ouvert et une image PNG prête sur le bureau",
+									"when": "glisser l'image directement sur la barre d'onglets en haut de la toile et relâcher",
+									"then": "survoler la barre d'onglets avec un fichier éclaire uniquement la barre d'onglets (pas la toile) et ouvre un nouvel onglet aux dimensions de l'image"
+								},
+								{
+									"id": "AC-01.03.02.02-02",
+									"given": "un document déjà ouvert et une image PNG prête sur le bureau",
+									"when": "glisser l'image directement sur la barre d'onglets en haut de la toile et relâcher",
+									"then": "fonctionne de la même manière sur navigateur et sur l'application bureau (100 % / 125 % / 150 %)"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.03.02.02-01",
+									"legacyId": "TC-P1-024",
+									"title": "Glisser-déposer d'une image sur la barre d'onglets → Nouvel onglet document",
+									"requirementIds": ["REQ-01.03.02.02"],
+									"type": "nominal",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Un document déjà ouvert et une image PNG prête sur le bureau."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Glisser l'image directement sur la barre d'onglets en haut de la toile et relâcher.",
+											"expected": "Un nouvel onglet s'ouvre avec cette image ; le document précédent n'a pas été modifié."
+										}
+									],
+									"expectedResult": "Distinction nette entre ajout de calque (sur la toile) et nouveau document (sur les onglets).",
+									"tags": ["drag-drop", "tabs", "p0"]
+								}
+							],
+							"shortcuts": ["Ctrl+V"]
+						},
+						{
+							"id": "FT-01.03.02.03",
+							"legacyId": "FT-1.3.2.3",
+							"title": "Coller une capture d'écran ou une image (Ctrl+V)",
+							"summary": "Colle directement une capture d'écran ou une image copiée ailleurs en un nouveau calque centré.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": ["src/components/studio/StudioRoot.tsx", "src/lib/platform.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-01.03.02.03",
+									"legacyId": "BES-P1-025",
+									"asA": "designer",
+									"iWant": "faire Ctrl+V juste après une capture d'écran",
+									"soThat": "qu'elle se pose instantanément en nouveau calque",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.03.02.03-01",
+									"given": "faire une capture d'écran (Win+Shift+S ou Cmd+Shift+4) pour la mettre dans le presse-papiers",
+									"when": "cliquer sur la toile ImageLab puis appuyer sur Ctrl+V",
+									"then": "ctrl+V crée un nouveau calque contenant exactement la capture d'écran sans écraser les autres calques"
+								},
+								{
+									"id": "AC-01.03.02.03-02",
+									"given": "faire une capture d'écran (Win+Shift+S ou Cmd+Shift+4) pour la mettre dans le presse-papiers",
+									"when": "cliquer sur la toile ImageLab puis appuyer sur Ctrl+V",
+									"then": "un Ctrl+Z annule immédiatement ce collage"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.03.02.03-01",
+									"legacyId": "TC-P1-025",
+									"title": "Collage Ctrl+V d'une capture d'écran en nouveau calque",
+									"requirementIds": ["REQ-01.03.02.03"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "manual",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Faire une capture d'écran (Win+Shift+S ou Cmd+Shift+4) pour la mettre dans le presse-papiers."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Cliquer sur la toile ImageLab puis appuyer sur Ctrl+V.",
+											"expected": "La capture apparaît en nouveau calque dans la liste et disparaît proprement si on fait Ctrl+Z."
+										}
+									],
+									"expectedResult": "Collage d'image instantané et annulable.",
+									"tags": ["clipboard", "paste"]
+								}
+							],
+							"shortcuts": ["Ctrl+V"]
+						},
+						{
+							"id": "FT-01.03.02.04",
+							"legacyId": "FT-1.3.2.4",
+							"title": "Coller un dessin vectoriel SVG (sécurisé) ou du texte",
+							"summary": "Colle un graphique SVG copié depuis un autre outil (ex. Figma/Inkscape) en nettoyant automatiquement tout code malveillant caché, ou colle du texte normalement dans les champs de saisie.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["designer-vectoriel"],
+							"sourceFiles": ["src/components/studio/StudioRoot.tsx", "src/lib/svgParser.ts"],
+							"userNeeds": [
+								{
+									"id": "REQ-01.03.02.04",
+									"legacyId": "BES-P1-026",
+									"asA": "designer",
+									"iWant": "coller un dessin SVG copié depuis Figma ou un texte simple en toute sécurité,",
+									"soThat": "travailler sans qu'un fichier piégé ne puisse exécuter de code indésirable",
+									"businessValue": "elevee",
+									"category": "securite-locale",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.03.02.04-01",
+									"given": "copier une forme SVG depuis Figma/Inkscape (ou un fichier SVG de test contenant un bloc de code caché)",
+									"when": "cliquer sur la toile et faire Ctrl+V",
+									"then": "coller un dessin SVG même contenant du code caché importe uniquement les formes visuelles sans afficher de popup ni erreur"
+								},
+								{
+									"id": "AC-01.03.02.04-02",
+									"given": "copier une forme SVG depuis Figma/Inkscape (ou un fichier SVG de test contenant un bloc de code caché)",
+									"when": "cliquer sur la toile et faire Ctrl+V",
+									"then": "coller du texte dans un champ de saisie fonctionne normalement sans créer de calque sur la toile"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.03.02.04-01",
+									"legacyId": "TC-P1-026",
+									"title": "Sécurité — Collage Ctrl+V d'un dessin SVG (y compris piégé) et collage dans un champ texte",
+									"requirementIds": ["REQ-01.03.02.04"],
+									"type": "security",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Copier une forme SVG depuis Figma/Inkscape (ou un fichier SVG de test contenant un bloc de code caché)."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Cliquer sur la toile et faire Ctrl+V.",
+											"expected": "Seule la forme graphique s'importe proprement ; aucune fenêtre d'alerte ni comportement anormal ne se déclenche."
+										},
+										{
+											"step": 2,
+											"action": "Copier une phrase simple, cliquer dans un champ de texte de l'interface et faire Ctrl+V.",
+											"expected": "Le texte se colle dans le champ sans créer de calque sur l'image."
+										}
+									],
+									"expectedResult": "Collage SVG propre et sécurisé, collage texte sans interférence.",
+									"automatedRef": "src/lib/__tests__/alpha-hardening.test.ts",
+									"tags": ["clipboard", "svg", "security", "p0"]
+								}
+							],
+							"shortcuts": ["Ctrl+V"],
+							"automatedTests": ["src/lib/__tests__/alpha-hardening.test.ts"]
+						},
+						{
+							"id": "FT-01.03.02.05",
+							"legacyId": "FT-1.3.2.5",
+							"title": "Copier, couper et coller des calques entre fichiers et fenêtres",
+							"summary": "Copie ou coupe un ou plusieurs calques sélectionnés et les colle dans le même document, dans un autre onglet ouvert ou dans une autre fenêtre ImageLab en conservant leurs masques, réglages et effets.",
+							"criticality": "P0",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["createur-polyvalent"],
+							"sourceFiles": [
+								"src/lib/layerClipboard.ts",
+								"src/store/slices/layerSlice.ts",
+								"src/components/studio/StudioRoot.tsx",
+								"src/components/studio/AppMenuBar.tsx",
+								"src/components/studio/layers/LayerContextMenu.tsx"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-01.03.02.05",
+									"legacyId": "BES-P1-027",
+									"asA": "designer",
+									"iWant": "copier, couper et coller des calques d'un fichier ou d'une fenêtre à l'autre avec Ctrl+C, Ctrl+X et Ctrl+V",
+									"soThat": "réutiliser mes éléments sans les recréer",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.03.02.05-01",
+									"given": "ouvrir au moins deux documents ImageLab (deux onglets), dont un contenant un calque avec un effet de style et un masque",
+									"when": "sélectionner le calque, faire Ctrl+C puis Ctrl+V dans le même document",
+									"then": "copier puis coller dans le même document duplique le calque légèrement décalé avec tous ses effets, filtres et masques"
+								},
+								{
+									"id": "AC-01.03.02.05-02",
+									"given": "ouvrir au moins deux documents ImageLab (deux onglets), dont un contenant un calque avec un effet de style et un masque",
+									"when": "sélectionner le calque, faire Ctrl+C puis Ctrl+V dans le même document",
+									"then": "copier dans un onglet ou une fenêtre puis coller dans un autre centre le groupe collé tout en conservant les écarts relatifs"
+								},
+								{
+									"id": "AC-01.03.02.05-03",
+									"given": "ouvrir au moins deux documents ImageLab (deux onglets), dont un contenant un calque avec un effet de style et un masque",
+									"when": "sélectionner le calque, faire Ctrl+C puis Ctrl+V dans le même document",
+									"then": "couper un calque verrouillé le copie dans le presse-papiers sans le supprimer"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.03.02.05-01",
+									"legacyId": "TC-P1-027",
+									"title": "Copier, couper et coller des calques (même document, entre onglets et entre fenêtres)",
+									"requirementIds": ["REQ-01.03.02.05"],
+									"type": "nominal",
+									"priority": "P0",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Ouvrir au moins deux documents ImageLab (deux onglets), dont un contenant un calque avec un effet de style et un masque."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Sélectionner le calque, faire Ctrl+C puis Ctrl+V dans le même document.",
+											"expected": "Un nouveau calque identique apparaît légèrement décalé en bas à droite, avec son masque et ses effets conservés."
+										},
+										{
+											"step": 2,
+											"action": "Passer sur le deuxième onglet et faire Ctrl+V (ou menu Édition > Coller le calque).",
+											"expected": "Le calque arrive centré dans le second document avec tous ses réglages intactes."
+										},
+										{
+											"step": 3,
+											"action": "Faire clic droit > Couper le calque (Ctrl+X) sur un calque déverrouillé puis Ctrl+V.",
+											"expected": "Le calque disparaît au moment du couper et revient au collage ; un calque verrouillé reste protégé."
+										}
+									],
+									"expectedResult": "Transfert fidèle des calques par copier, couper et coller entre documents et fenêtres.",
+									"automatedRef": "src/lib/__tests__/layer-clipboard.test.ts",
+									"tags": ["clipboard", "layers", "cross-doc", "p0"]
+								}
+							],
+							"shortcuts": ["Ctrl+V"],
+							"automatedTests": ["src/lib/__tests__/layer-clipboard.test.ts"]
+						},
+						{
+							"id": "FT-01.03.02.06",
+							"legacyId": "FT-1.3.2.6",
+							"title": "Coller un fichier image ou dessin depuis l'ordinateur",
+							"summary": "Colle un fichier image ou vectoriel copié depuis le gestionnaire de fichiers de l'ordinateur pour créer immédiatement un nouveau calque centré et ajusté à la taille de la toile.",
+							"criticality": "P1",
+							"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+							"personas": ["photographe-pro"],
+							"sourceFiles": [
+								"src/components/studio/StudioRoot.tsx",
+								"src/lib/platform.ts",
+								"src/lib/layerClipboard.ts"
+							],
+							"userNeeds": [
+								{
+									"id": "REQ-01.03.02.06",
+									"legacyId": "BES-P1-028",
+									"asA": "utilisateur",
+									"iWant": "copier un fichier photo ou une image depuis mon ordinateur puis faire Ctrl+V dans ImageLab",
+									"soThat": "l'ajouter en calque sans passer par la fenêtre Ouvrir",
+									"businessValue": "elevee",
+									"category": "fonctionnel",
+									"deliveryStatus": "livre"
+								}
+							],
+							"acceptanceCriteria": [
+								{
+									"id": "AC-01.03.02.06-01",
+									"given": "avoir un fichier image (ex. photo très grande en PNG ou JPG) dans l'Explorateur de fichiers ou le Finder",
+									"when": "copier le fichier avec Ctrl+C dans le gestionnaire de fichiers, puis cliquer sur la toile ImageLab et faire Ctrl+V",
+									"then": "un fichier image copié depuis l'ordinateur est ajouté comme nouveau calque centré"
+								},
+								{
+									"id": "AC-01.03.02.06-02",
+									"given": "avoir un fichier image (ex. photo très grande en PNG ou JPG) dans l'Explorateur de fichiers ou le Finder",
+									"when": "copier le fichier avec Ctrl+C dans le gestionnaire de fichiers, puis cliquer sur la toile ImageLab et faire Ctrl+V",
+									"then": "une image plus grande que la toile est automatiquement redimensionnée proportionnellement pour tenir dans le cadre"
+								}
+							],
+							"tests": [
+								{
+									"id": "TC-01.03.02.06-01",
+									"legacyId": "TC-P1-028",
+									"title": "Collage Ctrl+V d'un fichier image ou dessin copié depuis l'ordinateur",
+									"requirementIds": ["REQ-01.03.02.06"],
+									"type": "nominal",
+									"priority": "P1",
+									"cost": "free",
+									"automationStatus": "semi-auto",
+									"audience": "testeur-qa",
+									"environments": ["web", "desktop-win", "desktop-mac", "desktop-linux"],
+									"preconditions": [
+										"Avoir un fichier image (ex. photo très grande en PNG ou JPG) dans l'Explorateur de fichiers ou le Finder."
+									],
+									"steps": [
+										{
+											"step": 1,
+											"action": "Copier le fichier avec Ctrl+C dans le gestionnaire de fichiers, puis cliquer sur la toile ImageLab et faire Ctrl+V.",
+											"expected": "Un nouveau calque portant le nom du fichier apparaît centré, entièrement visible dans la toile sans être déformé."
+										}
+									],
+									"expectedResult": "Création directe d'un calque centré et ajusté depuis un fichier copié sur l'ordinateur.",
+									"automatedRef": "src/lib/__tests__/layer-clipboard.test.ts",
+									"tags": ["clipboard", "os-file", "paste"]
+								}
+							],
+							"shortcuts": ["Ctrl+V"],
+							"automatedTests": ["src/lib/__tests__/layer-clipboard.test.ts"]
+						}
+					],
+					"hotkey": "Ctrl+V"
+				}
+			]
+		}
+	]
+}

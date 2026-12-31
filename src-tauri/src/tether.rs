@@ -12,14 +12,88 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::net::{IpAddr, UdpSocket};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
+
+/// Resolves the `gphoto2` CLI executable across PATH and standard macOS Homebrew / Linux prefixes
+/// (macOS Finder-launched `.app` bundles do not inherit `/opt/homebrew/bin` in `PATH`).
+pub fn resolve_gphoto2_binary() -> PathBuf {
+    #[cfg(not(windows))]
+    {
+        for candidate in [
+            "/opt/homebrew/bin/gphoto2",
+            "/usr/local/bin/gphoto2",
+            "/usr/bin/gphoto2",
+            "/bin/gphoto2",
+        ] {
+            let p = Path::new(candidate);
+            if p.is_file() {
+                return p.to_path_buf();
+            }
+        }
+    }
+    PathBuf::from("gphoto2")
+}
+
+/// Formats `gphoto2` stderr with actionable OS-specific remediation when macOS `PTPCamera`
+/// or Linux `gvfs-gphoto2` holds an exclusive USB lock on the camera.
+pub fn format_gphoto2_error(stderr: &str) -> String {
+    let trimmed = stderr.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let is_usb_busy = lower.contains("could not claim the usb device")
+        || lower.contains("error (-53")
+        || lower.contains("error (-60")
+        || lower.contains("device is busy");
+    if is_usb_busy {
+        #[cfg(target_os = "macos")]
+        return format!(
+            "{trimmed} — macOS PTPCamera is holding the USB camera. Close Photos/Image Capture or run `killall PTPCamera` in Terminal, then retry."
+        );
+        #[cfg(target_os = "linux")]
+        return format!(
+            "{trimmed} — Another process (gvfs-gphoto2 / file manager) mounted the camera. Unmount the camera in your file manager (`gio mount -u`) and retry."
+        );
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        return format!(
+            "{trimmed} — Camera USB interface is currently claimed by another application. Close other camera tools and retry."
+        );
+    }
+    if trimmed.is_empty() {
+        "gphoto2 command failed".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn list_gphoto2_camera_files(port: &str) -> Option<Vec<(usize, String)>> {
+    let out = Command::new(resolve_gphoto2_binary())
+        .args(["--port", port, "--list-files"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let txt = String::from_utf8_lossy(&out.stdout);
+    let mut files = Vec::new();
+    for line in txt.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix('#') {
+            let mut parts = rest.split_whitespace();
+            if let (Some(num_str), Some(name)) = (parts.next(), parts.next()) {
+                if let Ok(idx) = num_str.parse::<usize>() {
+                    files.push((idx, name.to_string()));
+                }
+            }
+        }
+    }
+    Some(files)
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -121,6 +195,7 @@ enum ActiveSession {
         port: String,
         device: TetherCameraDevice,
         live_view_active: bool,
+        known_files: Arc<Mutex<HashSet<String>>>,
     },
 }
 
@@ -442,7 +517,10 @@ fn ssdp_discover_ccapi() -> Vec<TetherCameraDevice> {
 
 fn discover_gphoto2_cameras() -> Vec<TetherCameraDevice> {
     let mut found = Vec::new();
-    let Ok(output) = Command::new("gphoto2").arg("--auto-detect").output() else {
+    let Ok(output) = Command::new(resolve_gphoto2_binary())
+        .arg("--auto-detect")
+        .output()
+    else {
         return found;
     };
     if !output.status.success() {
@@ -697,7 +775,7 @@ impl TetherManager {
             }
             TetherTransport::Gphoto2Usb => {
                 let port = endpoint.trim().to_string();
-                let out = Command::new("gphoto2")
+                let out = Command::new(resolve_gphoto2_binary())
                     .args(["--port", &port, "--summary"])
                     .output()
                     .map_err(|e| format!("Failed to invoke gphoto2: {}", e))?;
@@ -705,7 +783,7 @@ impl TetherManager {
                     return Err(format!(
                         "gphoto2 failed to connect on {}: {}",
                         port,
-                        String::from_utf8_lossy(&out.stderr).trim()
+                        format_gphoto2_error(&String::from_utf8_lossy(&out.stderr))
                     ));
                 }
                 let summary = String::from_utf8_lossy(&out.stdout);
@@ -718,6 +796,12 @@ impl TetherManager {
                     .find_map(|l| l.strip_prefix("Manufacturer:").map(|s| s.trim().to_string()))
                     .unwrap_or_else(|| "Camera".into());
 
+                let initial_files: HashSet<String> = list_gphoto2_camera_files(&port)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(idx, name)| format!("{idx}:{name}"))
+                    .collect();
+
                 let device = TetherCameraDevice {
                     id: format!("gphoto2:{}", port),
                     name: model,
@@ -725,7 +809,7 @@ impl TetherManager {
                     transport: TetherTransport::Gphoto2Usb,
                     endpoint: port.clone(),
                     controllable: true,
-                    hint: None,
+                    hint: Some("USB-PTP via system gphoto2 CLI".into()),
                 };
                 {
                     let mut guard = self.session.lock().map_err(|e| e.to_string())?;
@@ -733,12 +817,13 @@ impl TetherManager {
                         port,
                         device,
                         live_view_active: false,
+                        known_files: Arc::new(Mutex::new(initial_files)),
                     });
                 }
                 self.get_state()
             }
             TetherTransport::UsbDetected => Err(
-                "This USB device was detected via Windows PnP without an active control transport. Enable Canon CCAPI (Wi-Fi/USB-IP) or install gphoto2 for direct camera control."
+                "This USB camera was detected without an active control transport. Enable Canon CCAPI (Wi-Fi/USB-IP) or install gphoto2 for direct USB camera control."
                     .into(),
             ),
         }
@@ -863,9 +948,10 @@ impl TetherManager {
                 port,
                 device,
                 live_view_active,
+                ..
             } => {
                 let read_cfg = |key: &str| -> Option<TetherSettingControl> {
-                    let out = Command::new("gphoto2")
+                    let out = Command::new(resolve_gphoto2_binary())
                         .args(["--port", &port, "--get-config", key])
                         .output()
                         .ok()?;
@@ -1014,12 +1100,12 @@ impl TetherManager {
                     _ => return Err(format!("Unsupported camera setting: {}", key)),
                 };
                 let arg = format!("{}={}", gp_key, value);
-                let out = Command::new("gphoto2")
+                let out = Command::new(resolve_gphoto2_binary())
                     .args(["--port", &port, "--set-config-value", &arg])
                     .output()
                     .map_err(|e| format!("gphoto2 error: {}", e))?;
                 if !out.status.success() {
-                    return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+                    return Err(format_gphoto2_error(&String::from_utf8_lossy(&out.stderr)));
                 }
                 self.get_state()
             }
@@ -1186,12 +1272,12 @@ impl TetherManager {
                 if !live_view_active {
                     return Err("Live View is off".into());
                 }
-                let out = Command::new("gphoto2")
+                let out = Command::new(resolve_gphoto2_binary())
                     .args(["--port", &port, "--capture-preview", "--stdout"])
                     .output()
                     .map_err(|e| format!("gphoto2 preview error: {}", e))?;
                 if !out.status.success() || out.stdout.is_empty() {
-                    return Err("No preview frame returned".into());
+                    return Err(format_gphoto2_error(&String::from_utf8_lossy(&out.stderr)));
                 }
                 Ok(out.stdout)
             }
@@ -1291,14 +1377,16 @@ impl TetherManager {
                 download_folder.map(|p| p.to_string_lossy().to_string()),
                 auto_af,
             ),
-            ActiveSession::Gphoto2 { port, .. } => {
+            ActiveSession::Gphoto2 {
+                port, known_files, ..
+            } => {
                 let Some(folder) = download_folder else {
-                    let out = Command::new("gphoto2")
+                    let out = Command::new(resolve_gphoto2_binary())
                         .args(["--port", &port, "--capture-image"])
                         .output()
                         .map_err(|e| format!("gphoto2 capture error: {}", e))?;
                     if !out.status.success() {
-                        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+                        return Err(format_gphoto2_error(&String::from_utf8_lossy(&out.stderr)));
                     }
                     return Ok(TetherCaptureResult {
                         saved_files: Vec::new(),
@@ -1314,7 +1402,7 @@ impl TetherManager {
                     .map(|e| e.file_name().to_string_lossy().to_string())
                     .collect();
 
-                let out = Command::new("gphoto2")
+                let out = Command::new(resolve_gphoto2_binary())
                     .current_dir(folder)
                     .args([
                         "--port",
@@ -1327,7 +1415,16 @@ impl TetherManager {
                     .output()
                     .map_err(|e| format!("gphoto2 capture error: {}", e))?;
                 if !out.status.success() {
-                    return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+                    return Err(format_gphoto2_error(&String::from_utf8_lossy(&out.stderr)));
+                }
+
+                // Refresh known file list so physical-shutter polling skips this shot
+                if let Some(latest) = list_gphoto2_camera_files(&port) {
+                    if let Ok(mut kf) = known_files.lock() {
+                        for (idx, name) in latest {
+                            kf.insert(format!("{idx}:{name}"));
+                        }
+                    }
                 }
 
                 let mut saved = Vec::new();
@@ -1392,6 +1489,70 @@ impl TetherManager {
                     }
                 }
                 Ok(saved)
+            }
+            Some(ActiveSession::Gphoto2 {
+                port,
+                known_files,
+                live_view_active,
+                ..
+            }) => {
+                if live_view_active {
+                    return Ok(Vec::new());
+                }
+                let Some(current) = list_gphoto2_camera_files(&port) else {
+                    return Ok(Vec::new());
+                };
+                let mut new_indices = Vec::new();
+                if let Ok(mut kf) = known_files.lock() {
+                    for (idx, name) in current {
+                        let key = format!("{idx}:{name}");
+                        if kf.insert(key) {
+                            new_indices.push(idx);
+                        }
+                    }
+                }
+                if new_indices.is_empty() {
+                    return Ok(Vec::new());
+                }
+                let before: HashSet<String> = fs::read_dir(download_folder)
+                    .ok()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|e| e.ok())
+                    .map(|e| e.file_name().to_string_lossy().to_string())
+                    .collect();
+                let range_arg = new_indices
+                    .iter()
+                    .map(|i| i.to_string())
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let out = Command::new(resolve_gphoto2_binary())
+                    .current_dir(download_folder)
+                    .args([
+                        "--port",
+                        &port,
+                        "--get-file",
+                        &range_arg,
+                        "--skip-existing",
+                    ])
+                    .output();
+                if let Ok(res) = out {
+                    if res.status.success() {
+                        let mut saved = Vec::new();
+                        if let Ok(entries) = fs::read_dir(download_folder) {
+                            for entry in entries.flatten() {
+                                let name = entry.file_name().to_string_lossy().to_string();
+                                if !before.contains(&name) {
+                                    if let Ok(meta) = saved_file_meta(&entry.path()) {
+                                        saved.push(meta);
+                                    }
+                                }
+                            }
+                        }
+                        return Ok(saved);
+                    }
+                }
+                Ok(Vec::new())
             }
             _ => Ok(Vec::new()),
         }

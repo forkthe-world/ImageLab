@@ -53,8 +53,8 @@ function makeSampleTextStyle(overrides: Partial<TextLayerStyle> = {}): TextLayer
 	}
 }
 
-test('M2 Registry: 30 canonical tools + Shift+T Touch Type, Shift+S Symbol Sprayer, Shift+O Artboard', () => {
-	assert.equal(ALL_TOOL_IDS.length, 30)
+test('M2 Registry: 31 canonical tools + Shift+T Touch Type, Shift+S Symbol Sprayer, Shift+O Artboard', () => {
+	assert.equal(ALL_TOOL_IDS.length, 31)
 	assert.equal(
 		resolveAdaptiveHotkeyTool('t', true, 'photo', 'auto', 'select', 'compose')?.tool,
 		'touch-type'
@@ -68,7 +68,7 @@ test('M2 Registry: 30 canonical tools + Shift+T Touch Type, Shift+S Symbol Spray
 		'artboard'
 	)
 	assert.equal(resolveRailSlotTool('text', 'photo', 'touch-type', 'compose'), 'touch-type')
-	assert.equal(resolveRailSlotTool('crop', 'photo', 'artboard', 'compose'), 'artboard')
+	assert.equal(resolveRailSlotTool('artboard', 'photo', 'artboard', 'compose'), 'artboard')
 })
 
 test('M2 Universal Touch Type, Multi-Column Area Type, Type on a Path & SVG export', () => {
@@ -77,10 +77,19 @@ test('M2 Universal Touch Type, Multi-Column Area Type, Type on a Path & SVG expo
 	assert.equal(baseGlyphs.length, 3)
 
 	// Scaling glyph 0 ('S') to 1.8x pushes glyph 1 ('O') rightward and applies rotation
-	const gt = patchGlyphTransform(undefined, 0, { dx: 6, dy: -10, scaleX: 1.8, scaleY: 1.8, rotationDeg: 22 })
+	const gt = patchGlyphTransform(undefined, 0, {
+		dx: 6,
+		dy: -10,
+		scaleX: 1.8,
+		scaleY: 1.8,
+		rotationDeg: 22
+	})
 	const touchedStyle = makeSampleTextStyle({ glyphTransforms: gt })
 	const touched = layoutTextGlyphs(touchedStyle, 400, 140)
-	assert.ok(touched[1]!.cx > baseGlyphs[1]!.cx + 10, 'Scaling glyph 0 must shift glyph 1 advance right')
+	assert.ok(
+		touched[1]!.cx > baseGlyphs[1]!.cx + 10,
+		'Scaling glyph 0 must shift glyph 1 advance right'
+	)
 	assert.equal(touched[0]!.rotationDeg, 22)
 
 	// Hit-testing move box + rotation lollipop handle
@@ -88,7 +97,14 @@ test('M2 Universal Touch Type, Multi-Column Area Type, Type on a Path & SVG expo
 	const hitMove = hitTestTouchTypeGlyph(touched, touched[0]!.cx, touched[0]!.cy, 0, 10, 20)
 	assert.equal(hitMove?.part, 'move')
 	assert.equal(hitMove?.glyphIndex, 0)
-	const hitRot = hitTestTouchTypeGlyph(touched, handles.rotateHandle.x, handles.rotateHandle.y, 0, 10, 20)
+	const hitRot = hitTestTouchTypeGlyph(
+		touched,
+		handles.rotateHandle.x,
+		handles.rotateHandle.y,
+		0,
+		10,
+		20
+	)
 	assert.equal(hitRot?.part, 'rotate')
 
 	// Multi-column Area Type distributes words across 2 columns
@@ -105,7 +121,12 @@ test('M2 Universal Touch Type, Multi-Column Area Type, Type on a Path & SVG expo
 	// Type on a Circle rotates glyphs around perimeter & Flip reverses tangent
 	const pathOpts = buildDefaultCircleTextPath(320, 320)
 	const pathGlyphs = layoutTextGlyphs(
-		makeSampleTextStyle({ text: 'OPEN LABS', fontSize: 28, textMode: 'path', pathOptions: pathOpts }),
+		makeSampleTextStyle({
+			text: 'OPEN LABS',
+			fontSize: 28,
+			textMode: 'path',
+			pathOptions: pathOpts
+		}),
 		320,
 		320
 	)
@@ -113,7 +134,11 @@ test('M2 Universal Touch Type, Multi-Column Area Type, Type on a Path & SVG expo
 	assert.ok(distinctAngles.size >= 5, 'Type on a Circle must orient letters along curve tangent')
 
 	// Touch Type bleed padding prevents glyph clipping when letters are moved/scaled outside layer box
-	assert.equal(computeTextStyleGlyphBleed(baseStyle, 400, 140), 0, 'Untransformed text needs 0 bleed')
+	assert.equal(
+		computeTextStyleGlyphBleed(baseStyle, 400, 140),
+		0,
+		'Untransformed text needs 0 bleed'
+	)
 	const highGlyph = makeSampleTextStyle({
 		glyphTransforms: patchGlyphTransform(undefined, 1, { dy: -64, scaleX: 2.5, scaleY: 2.5 })
 	})
@@ -167,14 +192,21 @@ test('M2 OpenType.js Create Outlines: lossless exact cubic Bézier curves + coun
 	const glyphO = scene.root.children[1]!
 	assert.equal(glyphO.type, 'path')
 	if (glyphO.type === 'path') {
-		assert.equal(glyphO.path.subPaths.length, 2, 'Letter O must preserve outer + inner counter-hole subpaths')
+		assert.equal(
+			glyphO.path.subPaths.length,
+			2,
+			'Letter O must preserve outer + inner counter-hole subpaths'
+		)
 		const hasHandles = glyphO.path.subPaths[0]!.nodes.some(
 			(n) => Math.hypot(n.inX, n.inY) > 0.1 || Math.hypot(n.outX, n.outY) > 0.1
 		)
 		assert.ok(hasHandles, 'OpenType degree-elevated curves must have smooth cubic Bézier handles')
 	}
 	const svg = serializeVectorSceneToSvg(scene)
-	assert.ok(svg.includes('<path ') && svg.includes('d="M'), 'Outlined text exports true inline SVG paths')
+	assert.ok(
+		svg.includes('<path ') && svg.includes('d="M'),
+		'Outlined text exports true inline SVG paths'
+	)
 })
 
 test('M2 Symbols Library & All 6 Symbol Sprayer Modes + Master Sync + Break Link + .ilb round-trip', async () => {
@@ -224,17 +256,25 @@ test('M2 Symbols Library & All 6 Symbol Sprayer Modes + Master Sync + Break Link
 		{ x: 220, y: 120 },
 		{ x: 280, y: 130 }
 	]
-	const sprayed = applySymbolSprayerStroke({ symbolId: customSym.id, instances: [] }, customSym.id, stroke, {
-		mode: 'spray',
-		radiusPx: 90,
-		density: 2,
-		intensity: 0.7,
-		tintColor: '#3e6b58',
-		scaleJitter: 0.15,
-		rotationJitterDeg: 10,
-		seed: 42
-	})
-	assert.ok(sprayed.changed && sprayed.spec.instances.length >= 4, 'Spray must scatter multiple instances')
+	const sprayed = applySymbolSprayerStroke(
+		{ symbolId: customSym.id, instances: [] },
+		customSym.id,
+		stroke,
+		{
+			mode: 'spray',
+			radiusPx: 90,
+			density: 2,
+			intensity: 0.7,
+			tintColor: '#3e6b58',
+			scaleJitter: 0.15,
+			rotationJitterDeg: 10,
+			seed: 42
+		}
+	)
+	assert.ok(
+		sprayed.changed && sprayed.spec.instances.length >= 4,
+		'Spray must scatter multiple instances'
+	)
 	const firstBefore = { ...sprayed.spec.instances[0]! }
 
 	// 2. Shift pushes instances along drag vector
@@ -255,19 +295,30 @@ test('M2 Symbols Library & All 6 Symbol Sprayer Modes + Master Sync + Break Link
 			rotationJitterDeg: 0
 		}
 	)
-	assert.ok(shifted.spec.instances[0]!.x > firstBefore.x + 5, 'Shift mode moves instance along drag')
+	assert.ok(
+		shifted.spec.instances[0]!.x > firstBefore.x + 5,
+		'Shift mode moves instance along drag'
+	)
 
 	// 3. Size scales up; Alt shrinks
-	const sized = applySymbolSprayerStroke(shifted.spec, customSym.id, [{ x: shifted.spec.instances[0]!.x, y: shifted.spec.instances[0]!.y }], {
-		mode: 'size',
-		radiusPx: 100,
-		density: 1,
-		intensity: 0.9,
-		tintColor: '#3e6b58',
-		scaleJitter: 0,
-		rotationJitterDeg: 0
-	})
-	assert.ok(sized.spec.instances[0]!.scale > shifted.spec.instances[0]!.scale, 'Size enlarges instances')
+	const sized = applySymbolSprayerStroke(
+		shifted.spec,
+		customSym.id,
+		[{ x: shifted.spec.instances[0]!.x, y: shifted.spec.instances[0]!.y }],
+		{
+			mode: 'size',
+			radiusPx: 100,
+			density: 1,
+			intensity: 0.9,
+			tintColor: '#3e6b58',
+			scaleJitter: 0,
+			rotationJitterDeg: 0
+		}
+	)
+	assert.ok(
+		sized.spec.instances[0]!.scale > shifted.spec.instances[0]!.scale,
+		'Size enlarges instances'
+	)
 
 	// 4. Spin rotates
 	const spun = applySymbolSprayerStroke(
@@ -290,31 +341,44 @@ test('M2 Symbols Library & All 6 Symbol Sprayer Modes + Master Sync + Break Link
 	assert.notEqual(spun.spec.instances[0]!.rotationDeg, sized.spec.instances[0]!.rotationDeg)
 
 	// 5. Stain tints toward color
-	const stained = applySymbolSprayerStroke(spun.spec, customSym.id, [{ x: spun.spec.instances[0]!.x, y: spun.spec.instances[0]!.y }], {
-		mode: 'stain',
-		radiusPx: 100,
-		density: 1,
-		intensity: 0.9,
-		tintColor: '#3e6b58',
-		scaleJitter: 0,
-		rotationJitterDeg: 0
-	})
+	const stained = applySymbolSprayerStroke(
+		spun.spec,
+		customSym.id,
+		[{ x: spun.spec.instances[0]!.x, y: spun.spec.instances[0]!.y }],
+		{
+			mode: 'stain',
+			radiusPx: 100,
+			density: 1,
+			intensity: 0.9,
+			tintColor: '#3e6b58',
+			scaleJitter: 0,
+			rotationJitterDeg: 0
+		}
+	)
 	assert.ok(stained.spec.instances[0]!.tintStrength > 0.1, 'Stain increases tintStrength')
 
 	// 6. Screen adjusts opacity
-	const screened = applySymbolSprayerStroke(stained.spec, customSym.id, [{ x: stained.spec.instances[0]!.x, y: stained.spec.instances[0]!.y }], {
-		mode: 'screen',
-		radiusPx: 100,
-		density: 1,
-		intensity: 0.9,
-		tintColor: '#3e6b58',
-		scaleJitter: 0,
-		rotationJitterDeg: 0
-	})
+	const screened = applySymbolSprayerStroke(
+		stained.spec,
+		customSym.id,
+		[{ x: stained.spec.instances[0]!.x, y: stained.spec.instances[0]!.y }],
+		{
+			mode: 'screen',
+			radiusPx: 100,
+			density: 1,
+			intensity: 0.9,
+			tintColor: '#3e6b58',
+			scaleJitter: 0,
+			rotationJitterDeg: 0
+		}
+	)
 	assert.ok(screened.spec.instances[0]!.opacity < 0.95, 'Screen reduces opacity smoothly')
 
 	// Master recolor propagates live across all linked instances; Break Link detaches
-	const updatedMaster = { ...customSym, scene: recolorSymbolMasterScene(customSym.scene, '#3e6b58') }
+	const updatedMaster = {
+		...customSym,
+		scene: recolorSymbolMasterScene(customSym.scene, '#3e6b58')
+	}
 	const baseScene = syncSymbolGroupScene(
 		{
 			version: 1,
@@ -427,4 +491,3 @@ test('M2 Multi-Artboards: add, move/duplicate with artwork, row/grid arrange, cr
 	assert.equal(loaded.artboards?.length, 3)
 	assert.equal(loaded.activeArtboardId, ab2.id)
 })
-

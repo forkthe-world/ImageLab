@@ -5,12 +5,7 @@
 // Clean Up stray paths, and Smart Vector Snapping (Anchor / Midpoint / Intersect / H-V Guides).
 
 import { makeId } from '../id'
-import type {
-	StudioDocument,
-	VectorAnchorNode,
-	VectorPathSpec,
-	VectorSubPath
-} from '../types'
+import type { StudioDocument, VectorAnchorNode, VectorPathSpec, VectorSubPath } from '../types'
 import {
 	breakPathAtNodes,
 	createCornerNode,
@@ -62,10 +57,7 @@ export function fitPencilStrokeToPath(
 	const last = cleaned[cleaned.length - 1]!
 	let totalLen = 0
 	for (let i = 1; i < cleaned.length; i++) {
-		totalLen += Math.hypot(
-			cleaned[i]!.x - cleaned[i - 1]!.x,
-			cleaned[i]!.y - cleaned[i - 1]!.y
-		)
+		totalLen += Math.hypot(cleaned[i]!.x - cleaned[i - 1]!.x, cleaned[i]!.y - cleaned[i - 1]!.y)
 	}
 	if (totalLen < 2) return null
 
@@ -158,7 +150,10 @@ export function smoothPathAlongStroke(
 			const wasTouched = touched[i]
 			const isEndpoint = !sub.closed && (i === 0 || i === relaxed.length - 1)
 			if (wasTouched && !isEndpoint && kept.length + (relaxed.length - i - 1) >= minKeep) {
-				const prev = kept.length > 0 ? kept[kept.length - 1]! : relaxed[(i - 1 + relaxed.length) % relaxed.length]!
+				const prev =
+					kept.length > 0
+						? kept[kept.length - 1]!
+						: relaxed[(i - 1 + relaxed.length) % relaxed.length]!
 				const next = relaxed[(i + 1) % relaxed.length]!
 				const mid = evaluateCubicSegment(prev, next, 0.5)
 				if (Math.hypot(node.x - mid.x, node.y - mid.y) <= 2.2 * (0.5 + s)) {
@@ -206,7 +201,12 @@ export function erasePathAlongStroke(
 			const steps = Math.max(isCurvedSegment(a, b) ? 14 : 4, Math.min(48, Math.ceil(chord / 3)))
 			const startS = i === 0 ? 0 : 1
 			for (let s = startS; s <= steps; s++) {
-				const pt = s === 0 ? { x: a.x, y: a.y } : s === steps ? { x: b.x, y: b.y } : evaluateCubicSegment(a, b, s / steps)
+				const pt =
+					s === 0
+						? { x: a.x, y: a.y }
+						: s === steps
+							? { x: b.x, y: b.y }
+							: evaluateCubicSegment(a, b, s / steps)
 				const erased = minDistToPolyline(pt.x, pt.y, strokePts) <= r
 				if (erased) anyErased = true
 				samples.push({ x: pt.x, y: pt.y, erased })
@@ -232,7 +232,12 @@ export function erasePathAlongStroke(
 		}
 		if (curRun.length > 0) runs.push(curRun)
 
-		if (sub.closed && runs.length >= 2 && !samples[0]!.erased && !samples[samples.length - 1]!.erased) {
+		if (
+			sub.closed &&
+			runs.length >= 2 &&
+			!samples[0]!.erased &&
+			!samples[samples.length - 1]!.erased
+		) {
 			const tail = runs.pop()!
 			runs[0] = [...tail, ...runs[0]!]
 		}
@@ -683,4 +688,3 @@ export function snapVectorArtPoint(
 
 	return null
 }
-

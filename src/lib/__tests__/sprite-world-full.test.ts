@@ -9,11 +9,21 @@
 //   - Cloverpatch ZIP exporter (`pack.json` manifest + exact relative PNG paths) & meta persistence
 
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import { describe, it } from 'node:test'
 import { unzipSync, strFromU8 } from 'fflate'
 import { ASSET_KEYS } from '../cloverpatch/assets'
+import { createBlankDocument, DEFAULT_ADJUSTMENTS } from '../demoProjects'
+import { createDefaultPixelParams } from '../domainProfiles'
 import { DEFAULT_COZY_16_STYLE_BIBLE } from '../oklabPalette'
-import { removeBackgroundRgba, type RgbaBuffer } from '../pixelPipeline'
+import { computeBodySpineAndFoot, removeBackgroundRgba, type RgbaBuffer } from '../pixelPipeline'
+import {
+	applyCloseSpriteEditDoc,
+	applyOpenSpriteEditDoc,
+	createIsolatedSpriteDocument,
+	type SpriteEditSession
+} from '../spriteEditSession'
 import {
 	ACTIVE_CROPS,
 	createInitialAssetSlotState,
@@ -47,6 +57,7 @@ import {
 	makeEmptyRgba,
 	scaleRowUniformToHeightRgba,
 	scaleVfxStripUniformRgba,
+	stripStrayFloorLineRgba,
 	synthesizeIdleBreathingFramesRgba
 } from '../spriteWorldPipeline'
 import {
@@ -365,6 +376,75 @@ describe('Deterministic Sprite World QA & Ranking', () => {
 		assert.ok(qaNeedsRetry(qaFail))
 		assert.equal(isQaBetter(qaOk, qaFail), true)
 	})
+
+	it('clamps ballooning action frames, strips stray floor lines & flags scale jumps in QA', () => {
+		const drawChar = (w: number, h: number, bodyW: number, bodyH: number, footY: number) => {
+			const buf = makeEmptyRgba(w, h)
+			const x0 = Math.floor((w - bodyW) / 2)
+			const y0 = footY - bodyH + 1
+			for (let y = Math.max(0, y0); y <= Math.min(h - 1, footY); y++) {
+				for (let x = Math.max(0, x0); x < Math.min(w, x0 + bodyW); x++) {
+					setPx(buf, x, y, [180, 110, 75, 255])
+				}
+			}
+			return buf
+		}
+
+		// 3 HD cells: two normal 80px-tall bodies and one 120px (1.5x) ballooned axe frame
+		const hdNormal1 = drawChar(196, 180, 48, 80, 150)
+		const hdNormal2 = drawChar(196, 180, 48, 82, 150)
+		const hdGiant = drawChar(196, 180, 72, 120, 155)
+		const scaled = scaleRowUniformToHeightRgba(
+			[hdNormal1, hdNormal2, hdGiant],
+			49,
+			45,
+			20,
+			[24, 33],
+			1.0,
+			true
+		)
+		const h0 = computeBodySpineAndFoot(scaled[0]!).coreHeight
+		const hGiant = computeBodySpineAndFoot(scaled[2]!).coreHeight
+		// Giant 1.5x frame must be soft-clamped within <= 12% of the normal frames
+		assert.ok(
+			hGiant / Math.max(1, h0) <= 1.12,
+			`expected giant frame clamped near normal height, got ${hGiant} vs ${h0}`
+		)
+
+		// Stray full-width floor line under feet in 49x45 cell is stripped while boots remain
+		const withFloor = drawChar(49, 45, 10, 20, 33)
+		for (let x = 2; x <= 46; x++) setPx(withFloor, x, 34, [40, 32, 28, 255])
+		const cleaned = stripStrayFloorLineRgba(withFloor)
+		assert.equal(getPx(cleaned, 4, 34)[3], 0)
+		assert.equal(getPx(cleaned, 44, 34)[3], 0)
+		assert.equal(getPx(cleaned, 24, 33)[3], 255)
+
+		// Temporal QA flags both severe inter-frame scale jump + turnaround inflation + stray floor line
+		const turnAnchor = drawChar(29, 38, 10, 20, 35)
+		const inflatedFrame = drawChar(49, 45, 14, 28, 33)
+		const normalFrame = drawChar(49, 45, 10, 20, 33)
+		const { findings } = evaluateAnimationTemporalQaRgba(
+			[[normalFrame, inflatedFrame, inflatedFrame, inflatedFrame, withFloor]],
+			{ rowAnchors: [turnAnchor], isAction: true, checkChurn: false }
+		)
+		assert.ok(findings.some(([lvl, msg]) => lvl === 'fail' && msg.includes('scale jump')))
+		assert.ok(findings.some(([lvl, msg]) => lvl === 'fail' && msg.includes('inflated')))
+		assert.ok(findings.some(([, msg]) => msg.includes('floor-line')))
+
+		// Axe action prompt enforces strict 1:1 scale & zero ground lines
+		const axePrompt = composeWorldPrompt({
+			item: WORLD_CATALOG_BY_ID['player--axe-down']!,
+			subId: null,
+			bible: DEFAULT_COZY_16_STYLE_BIBLE,
+			worldLore: 'Sunmill Provençal Atelier',
+			chromaHex: '#ff00ff',
+			mode: 'fresh',
+			guideMode: 'silhouette',
+			hasGuideImg: true,
+			hasScaleStage: true
+		})
+		assert.ok(axePrompt.includes('ACTION SCALE & GROUND LOCK'))
+	})
 })
 
 describe('Guide Geometry, Prompt Composer, Persistence & Cloverpatch ZIP Export', () => {
@@ -453,5 +533,157 @@ describe('Guide Geometry, Prompt Composer, Persistence & Cloverpatch ZIP Export'
 		const parsed = JSON.parse(strFromU8(unzipped['pack.json']!))
 		assert.equal(parsed.name, 'Atelier Village')
 		assert.equal(parsed.grassHex, '#6ca244')
+	})
+
+	it('ships all 97 first-party Sunmill template PNGs on disk with zero legacy template-cloverpatch files', () => {
+		const sunmillRoot = path.resolve('public/sprite-forge/template-sunmill')
+		const legacyRoot = path.resolve('public/sprite-forge/template-cloverpatch')
+		assert.equal(
+			fs.existsSync(legacyRoot),
+			false,
+			'Legacy third-party public/sprite-forge/template-cloverpatch must not exist'
+		)
+		assert.equal(fs.existsSync(sunmillRoot), true, 'Missing public/sprite-forge/template-sunmill')
+
+		const pngSig = [137, 80, 78, 71, 13, 10, 26, 10]
+		for (const key of ASSET_KEYS) {
+			const filePath = path.join(sunmillRoot, `${key}.png`)
+			assert.equal(fs.existsSync(filePath), true, `Missing Sunmill template PNG: ${key}.png`)
+			const bytes = fs.readFileSync(filePath)
+			for (let i = 0; i < pngSig.length; i++) {
+				assert.equal(bytes[i], pngSig[i], `Invalid PNG signature for ${key}.png`)
+			}
+			const w = bytes.readUInt32BE(16)
+			const h = bytes.readUInt32BE(20)
+			assert.ok(w > 0 && h > 0, `Invalid PNG dimensions for ${key}.png: ${w}x${h}`)
+		}
+	})
+
+	it('isolates Paint into a dedicated sprite document with transactional Validate / Discard back to Sprite Forge', () => {
+		const userDoc = createBlankDocument('Untitled Artwork', '16:9', '1K', '#f9f6f1')
+		userDoc.width = 1344
+		userDoc.height = 756
+		userDoc.layers = [
+			{
+				id: 'user-moodboard-1',
+				name: 'Moodboard Sheet',
+				kind: 'raster',
+				visible: true,
+				locked: false,
+				opacity: 1,
+				blendMode: 'normal',
+				x: 0,
+				y: 0,
+				width: 1344,
+				height: 756,
+				scaleX: 1,
+				scaleY: 1,
+				rotation: 0,
+				zDepth: 0,
+				srcDataUrl:
+					'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+				maskInverted: false,
+				maskFeather: 0,
+				adjustments: { ...DEFAULT_ADJUSTMENTS },
+				perception: {}
+			}
+		]
+		userDoc.selectedLayerId = 'user-moodboard-1'
+
+		const origCabinUrl =
+			'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+		const { doc: spriteDoc1, layerId: layerId1 } = createIsolatedSpriteDocument({
+			label: 'Homestead Cabin',
+			width: 83,
+			height: 103,
+			dataUrl: origCabinUrl,
+			styleBible: DEFAULT_COZY_16_STYLE_BIBLE,
+			pixelSpec: {
+				rawSrcDataUrl: origCabinUrl,
+				chromaKeyHex: '#ff00ff',
+				spriteForgeCardId: 'structures--cabin',
+				frameW: 83,
+				frameH: 103,
+				anchorX: 41,
+				anchorY: 101,
+				previewMode: 'static',
+				previewFps: 6,
+				params: { ...createDefaultPixelParams('pixel-16-cozy'), targetW: 83, targetH: 103 }
+			}
+		})
+
+		// 1. Opening Paint appends an isolated 83x103 transparent pixel-art doc without touching userDoc
+		const docsOpen1 = applyOpenSpriteEditDoc([userDoc], null, spriteDoc1)
+		assert.equal(docsOpen1.length, 2)
+		const untouchedUser = docsOpen1.find((d) => d.id === userDoc.id)!
+		assert.equal(untouchedUser.width, 1344)
+		assert.equal(untouchedUser.height, 756)
+		assert.equal(untouchedUser.layers.length, 1)
+		assert.equal(untouchedUser.layers[0]!.id, 'user-moodboard-1')
+
+		assert.equal(spriteDoc1.width, 83)
+		assert.equal(spriteDoc1.height, 103)
+		assert.equal(spriteDoc1.pixelArtMode, true)
+		assert.equal(spriteDoc1.backgroundColor, 'transparent')
+		assert.equal(spriteDoc1.layers.length, 1)
+		assert.equal(spriteDoc1.selectedLayerId, layerId1)
+		assert.equal(spriteDoc1.layers[0]!.x, 0)
+		assert.equal(spriteDoc1.layers[0]!.y, 0)
+
+		const session1: SpriteEditSession = {
+			docId: spriteDoc1.id,
+			layerId: layerId1,
+			itemId: 'structures--cabin',
+			subId: null,
+			label: 'Homestead Cabin',
+			width: 83,
+			height: 103,
+			returnDocId: userDoc.id,
+			returnWorkspaceMode: 'generate',
+			returnGenerateStageMode: 'pixel',
+			returnForgeTab: 'heroes',
+			mode: 'paint'
+		}
+
+		// 2. Opening a second sprite while a prior session is open replaces only the ephemeral doc
+		const { doc: spriteDoc2 } = createIsolatedSpriteDocument({
+			label: 'Farm Barn',
+			width: 125,
+			height: 113,
+			dataUrl: origCabinUrl,
+			pixelSpec: spriteDoc1.layers[0]!.pixelSpec!
+		})
+		const docsOpen2 = applyOpenSpriteEditDoc(docsOpen1, session1, spriteDoc2)
+		assert.equal(docsOpen2.length, 2)
+		assert.equal(
+			docsOpen2.some((d) => d.id === spriteDoc1.id),
+			false
+		)
+		assert.equal(
+			docsOpen2.some((d) => d.id === userDoc.id),
+			true
+		)
+
+		// 3. Closing (Validate or Discard) removes only the ephemeral doc and restores userDoc cleanly
+		const closed = applyCloseSpriteEditDoc(docsOpen2, {
+			docId: spriteDoc2.id,
+			returnDocId: userDoc.id
+		})
+		assert.equal(closed.documents.length, 1)
+		assert.equal(closed.restoredDoc.id, userDoc.id)
+		assert.equal(closed.restoredDoc.layers.length, 1)
+
+		// 4. Verify UI & store wiring contracts for transactional Validate / Discard commit bar
+		const storeSrc = fs.readFileSync(path.resolve('src/store/spriteWorldStore.ts'), 'utf8')
+		const viewportSrc = fs.readFileSync(path.resolve('src/components/studio/Viewport.tsx'), 'utf8')
+		const optsSrc = fs.readFileSync(
+			path.resolve('src/components/studio/options/PixelPencilOptions.tsx'),
+			'utf8'
+		)
+		assert.ok(storeSrc.includes('commitSpriteEditSession'))
+		assert.ok(storeSrc.includes('discardSpriteEditSession'))
+		assert.ok(storeSrc.includes('if (session && doc.id === session.docId) return'))
+		assert.ok(viewportSrc.includes('Sprite Forge Edit Session'))
+		assert.ok(optsSrc.includes('isIsolatedSpriteEdit'))
 	})
 })

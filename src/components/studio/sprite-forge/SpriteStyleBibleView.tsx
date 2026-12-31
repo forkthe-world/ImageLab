@@ -8,6 +8,7 @@ import type { PaletteRamp, StyleBible } from '../../../lib/types'
 import { useSpriteWorldStore } from '../../../store/spriteWorldStore'
 import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
 import { filesToImageDataUrls, pickImageDataUrls } from './pickImageFiles'
+import { useTr } from '../../../lib/i18n'
 
 const DIRECTION_STARTERS = [
 	{
@@ -65,6 +66,7 @@ const LIGHT_PRESETS = [
 ] as const
 
 export function SpriteStyleBibleView() {
+	const tr = useTr()
 	const worldLore = useSpriteWorldStore((s) => s.worldLore)
 	const moodboardAfterHeroes = useSpriteWorldStore((s) => s.moodboardAfterHeroes)
 	const setWorldLore = useSpriteWorldStore((s) => s.setWorldLore)
@@ -138,7 +140,7 @@ export function SpriteStyleBibleView() {
 		}
 	}
 
-	// Support pasting clipboard images directly into Moodboard References (Ctrl+V)
+	// Support pasting clipboard images directly into Moodboard References (Ctrl+V, capture phase so StudioRoot never double-pastes)
 	useEffect(() => {
 		const onPaste = (e: ClipboardEvent) => {
 			const files = e.clipboardData?.files
@@ -146,10 +148,11 @@ export function SpriteStyleBibleView() {
 			const hasImg = Array.from(files).some((f) => f.type.startsWith('image/'))
 			if (!hasImg) return
 			e.preventDefault()
+			e.stopImmediatePropagation()
 			void filesToImageDataUrls(files, 8).then(addPickedRefs)
 		}
-		window.addEventListener('paste', onPaste)
-		return () => window.removeEventListener('paste', onPaste)
+		window.addEventListener('paste', onPaste, true)
+		return () => window.removeEventListener('paste', onPaste, true)
 	}, [])
 
 	const handleAddRamp = () => {
@@ -202,9 +205,13 @@ export function SpriteStyleBibleView() {
 					<section className="bg-panel border-border-subtle flex flex-col gap-3.5 rounded-xl border p-4">
 						<div className="flex flex-wrap items-center justify-between gap-2">
 							<h2 className="text-ink text-[13px] font-semibold tracking-tight">
-								World & Art Direction
+								{tr('World & Art Direction')}
 							</h2>
-							<div role="group" aria-label="Moodboard after heroes policy" className="ds-segmented">
+							<div
+								role="group"
+								aria-label={tr('Moodboard after heroes policy')}
+								className="ds-segmented"
+							>
 								{(
 									[
 										{ id: 'non_conflicting', label: 'Non-conflicting' },
@@ -216,7 +223,7 @@ export function SpriteStyleBibleView() {
 										key={opt.id}
 										type="button"
 										aria-pressed={moodboardAfterHeroes === opt.id}
-										title="When moodboard images are attached after Hero Anchors are approved"
+										title={tr('When moodboard images are attached after Hero Anchors are approved')}
 										onClick={() => setMoodboardAfterHeroes(opt.id)}
 										className="ds-segmented-btn h-6 px-2 text-[10.5px]"
 									>
@@ -236,12 +243,14 @@ export function SpriteStyleBibleView() {
 										rows={4}
 										value={bible.summary}
 										onChange={(e) => updateDocumentStyleBible({ summary: e.target.value }, false)}
-										placeholder="Describe your game world's visual voice — materials, era, mood, silhouette readability…"
+										placeholder={tr(
+											"Describe your game world's visual voice — materials, era, mood, silhouette readability…"
+										)}
 										className="text-ink placeholder:text-ink-faint block w-full resize-none bg-transparent px-3.5 pt-3 pb-2 text-[13px] leading-relaxed focus:outline-none"
 									/>
 									<div className="border-border-subtle/70 bg-well/40 flex flex-wrap items-center gap-1.5 border-t px-3 py-2">
 										<span className="text-ink-faint mr-1 text-[10px] font-medium uppercase">
-											Starters
+											{tr('Starters')}
 										</span>
 										{DIRECTION_STARTERS.map((st) => (
 											<button
@@ -262,7 +271,7 @@ export function SpriteStyleBibleView() {
 										htmlFor="sf-world-lore"
 										className="text-ink-muted text-[10.5px] font-medium uppercase"
 									>
-										World Lore / Theme (Cloverpatch Biome)
+										{tr('World Lore / Theme (Sunmill Biome)')}
 									</label>
 									<input
 										id="sf-world-lore"
@@ -270,7 +279,9 @@ export function SpriteStyleBibleView() {
 										type="text"
 										value={worldLore}
 										onChange={(e) => setWorldLore(e.target.value)}
-										placeholder="e.g. Sunlit Provençal hilltop village, copper lanterns, lavender hedges, terracotta roofs…"
+										placeholder={tr(
+											'e.g. Sunlit Provençal hilltop village, copper lanterns, lavender hedges, terracotta roofs…'
+										)}
 										className="bg-surface border-border-subtle text-ink placeholder:text-ink-faint focus:border-border-strong h-8 rounded-lg border px-3 text-[12px] outline-none"
 									/>
 								</div>
@@ -280,7 +291,7 @@ export function SpriteStyleBibleView() {
 									{/* Perspective */}
 									<div className="flex min-w-0 flex-col gap-1.5">
 										<span className="text-ink-faint text-[10px] font-semibold tracking-wide uppercase">
-											Perspective
+											{tr('Perspective')}
 										</span>
 										<div className="flex flex-wrap gap-1">
 											{PERSPECTIVE_PRESETS.map((p) => (
@@ -306,7 +317,7 @@ export function SpriteStyleBibleView() {
 									{/* Lighting */}
 									<div className="flex min-w-0 flex-col gap-1.5">
 										<span className="text-ink-faint text-[10px] font-semibold tracking-wide uppercase">
-											Light Key
+											{tr('Light Key')}
 										</span>
 										<div className="flex flex-wrap gap-1">
 											{LIGHT_PRESETS.map((l) => (
@@ -330,7 +341,7 @@ export function SpriteStyleBibleView() {
 									{/* Outline Policy + Safe Hex Input */}
 									<div className="flex min-w-0 flex-col gap-1.5">
 										<span className="text-ink-faint text-[10px] font-semibold tracking-wide uppercase">
-											Outline Ink
+											{tr('Outline Ink')}
 										</span>
 										<div className="flex min-w-0 items-center gap-1.5">
 											<select
@@ -345,9 +356,9 @@ export function SpriteStyleBibleView() {
 												}
 												className="bg-surface border-border-subtle text-ink h-7 min-w-0 flex-1 rounded-md border px-2 text-[11px]"
 											>
-												<option value="tinted_dark">Tinted Dark</option>
-												<option value="pure_black">Pure Black</option>
-												<option value="none">Lineless</option>
+												<option value="tinted_dark">{tr('Tinted Dark')}</option>
+												<option value="pure_black">{tr('Pure Black')}</option>
+												<option value="none">{tr('Lineless')}</option>
 											</select>
 											<input
 												id="sf-bible-outline-color"
@@ -357,7 +368,7 @@ export function SpriteStyleBibleView() {
 												onChange={(e) =>
 													updateDocumentStyleBible({ outlineColor: e.target.value }, false)
 												}
-												title="Outline ink color"
+												title={tr('Outline ink color')}
 												className="border-border-subtle h-7 w-7 shrink-0 cursor-pointer rounded-md border bg-transparent p-0.5"
 											/>
 											<input
@@ -368,7 +379,7 @@ export function SpriteStyleBibleView() {
 												onChange={(e) =>
 													updateDocumentStyleBible({ outlineColor: e.target.value }, false)
 												}
-												aria-label="Outline hex color"
+												aria-label={tr('Outline hex color')}
 												className="bg-surface border-border-subtle text-ink font-mono-num h-7 w-[74px] shrink-0 rounded-md border px-1.5 text-[11px]"
 											/>
 										</div>
@@ -392,9 +403,9 @@ export function SpriteStyleBibleView() {
 					>
 						<div className="flex items-center justify-between gap-2">
 							<h2 className="text-ink text-[13px] font-semibold tracking-tight">
-								Moodboard References
+								{tr('Moodboard References')}
 								<span className="text-ink-faint font-mono-num ml-1.5 text-[11px] font-normal">
-									({doc.references.filter((r) => r.enabled).length} active)
+									({doc.references.filter((r) => r.enabled).length} {tr('active)')}
 								</span>
 							</h2>
 						</div>
@@ -425,7 +436,7 @@ export function SpriteStyleBibleView() {
 										<button
 											type="button"
 											onClick={() => removeReference(slot.id)}
-											title="Remove reference"
+											title={tr('Remove reference')}
 											className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded bg-black/70 text-white opacity-0 transition-opacity group-hover:opacity-100"
 										>
 											<X className="h-3 w-3" aria-hidden="true" />
@@ -435,7 +446,7 @@ export function SpriteStyleBibleView() {
 								<button
 									type="button"
 									onClick={() => void handleBrowseRefs()}
-									title="Add more moodboard images"
+									title={tr('Add more moodboard images')}
 									className="border-border-strong bg-surface/60 text-ink-muted hover:bg-hover hover:text-ink flex aspect-square items-center justify-center rounded-lg border border-dashed transition-colors"
 								>
 									<Plus className="h-4 w-4" aria-hidden="true" />
@@ -448,7 +459,9 @@ export function SpriteStyleBibleView() {
 								className="border-border-strong bg-surface/55 text-ink-muted hover:bg-surface hover:text-ink flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed py-6 text-[12px] transition-colors"
 							>
 								<Upload className="text-accent h-4 w-4" aria-hidden="true" />
-								<span className="font-medium">Drop, paste, or click to add reference art</span>
+								<span className="font-medium">
+									{tr('Drop, paste, or click to add reference art')}
+								</span>
 							</button>
 						)}
 
@@ -465,18 +478,18 @@ export function SpriteStyleBibleView() {
 										void analyzeDocumentStyleBible(loreNotes)
 									}
 								}}
-								placeholder="Optional world notes to steer palette & rule extraction…"
+								placeholder={tr('Optional world notes to steer palette & rule extraction…')}
 								className="text-ink placeholder:text-ink-faint h-7 min-w-0 flex-1 bg-transparent px-2 text-[12px] focus:outline-none"
 							/>
 							<button
 								type="button"
 								disabled={Boolean(busyJob)}
 								onClick={() => void analyzeDocumentStyleBible(loreNotes)}
-								title="Extract palette ramps and pixel rules from moodboard references"
+								title={tr('Extract palette ramps and pixel rules from moodboard references')}
 								className="ds-btn ds-btn-primary h-7 shrink-0 px-3 text-[11px] disabled:opacity-45"
 							>
 								<Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-								<span>Extract Style</span>
+								<span>{tr('Extract Style')}</span>
 							</button>
 						</div>
 					</section>
@@ -486,29 +499,29 @@ export function SpriteStyleBibleView() {
 				<section className="bg-panel border-border-subtle flex min-w-0 flex-col rounded-xl border p-4 lg:col-span-5">
 					<div className="mb-3 flex flex-wrap items-center justify-between gap-2">
 						<h2 className="text-ink text-[13px] font-semibold tracking-tight">
-							OKLab Palette
+							{tr('OKLab Palette')}
 							<span className="text-ink-faint font-mono-num ml-1.5 text-[11px] font-normal">
-								{bible?.paletteRamps.length ?? 0} ramps
+								{bible?.paletteRamps.length ?? 0} {tr('ramps')}
 							</span>
 						</h2>
 						<div className="flex items-center gap-1.5">
 							<button
 								type="button"
 								onClick={() => expandDocumentStyleBibleRamps()}
-								title="Normalize all ramps to 5 hue-shifted OKLab tones"
+								title={tr('Normalize all ramps to 5 hue-shifted OKLab tones')}
 								className="ds-btn ds-btn-ghost h-6 px-2 text-[11px]"
 							>
-								5-Tone Shift
+								{tr('5-Tone Shift')}
 							</button>
 							<button
 								type="button"
 								disabled={readyCount === 0}
 								onClick={() => void reprocessAllReady()}
-								title="Re-quantize all generated sprites to this palette ($0)"
+								title={tr('Re-quantize all generated sprites to this palette ($0)')}
 								className="ds-btn ds-btn-primary h-6 px-2.5 text-[11px] disabled:opacity-45"
 							>
 								<RefreshCw className="h-3 w-3" aria-hidden="true" />
-								<span>Apply ($0)</span>
+								<span>{tr('Apply ($0)')}</span>
 							</button>
 						</div>
 					</div>
@@ -520,7 +533,10 @@ export function SpriteStyleBibleView() {
 								key={`${ramp.name}-${rIdx}`}
 								className="group hover:bg-hover/40 flex items-center gap-2 rounded-md px-1 py-0.5"
 							>
-								<span className="text-ink-muted w-16 shrink-0 truncate text-[11px] font-medium">
+								<span
+									title={ramp.name}
+									className="text-ink-muted w-24 shrink-0 truncate text-[11px] font-medium"
+								>
 									{ramp.name}
 								</span>
 								<div className="border-border-subtle/80 grid flex-1 grid-cols-5 overflow-hidden rounded-md border">
@@ -545,7 +561,7 @@ export function SpriteStyleBibleView() {
 								<button
 									type="button"
 									onClick={() => handleRemoveRamp(rIdx)}
-									title="Remove ramp"
+									title={tr('Remove ramp')}
 									className="text-ink-faint hover:text-danger rounded p-1 opacity-0 transition-opacity group-hover:opacity-100"
 								>
 									<Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -563,7 +579,7 @@ export function SpriteStyleBibleView() {
 								type="color"
 								value={newRampHex}
 								onChange={(e) => setNewRampHex(e.target.value)}
-								title="Seed midtone color"
+								title={tr('Seed midtone color')}
 								className="border-border-subtle h-7 w-7 shrink-0 cursor-pointer rounded-md border bg-transparent p-0.5"
 							/>
 							<input
@@ -575,7 +591,7 @@ export function SpriteStyleBibleView() {
 								onKeyDown={(e) => {
 									if (e.key === 'Enter') handleAddRamp()
 								}}
-								placeholder="Add ramp (e.g. moss, copper)…"
+								placeholder={tr('Add ramp (e.g. moss, copper)…')}
 								className="bg-surface border-border-subtle text-ink h-7 min-w-0 flex-1 rounded-md border px-2.5 text-[11.5px]"
 							/>
 							<button
@@ -584,7 +600,7 @@ export function SpriteStyleBibleView() {
 								className="ds-btn ds-btn-ghost h-7 shrink-0 px-2.5 text-[11px]"
 							>
 								<Plus className="h-3.5 w-3.5" aria-hidden="true" />
-								<span>Add</span>
+								<span>{tr('Add')}</span>
 							</button>
 						</div>
 
@@ -593,7 +609,7 @@ export function SpriteStyleBibleView() {
 							onClick={() => setActiveTab('heroes')}
 							className="ds-btn ds-btn-primary h-8 w-full justify-center text-[12px]"
 						>
-							<span>Next: Hero Anchors</span>
+							<span>{tr('Next: Hero Anchors')}</span>
 							<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
 						</button>
 					</div>

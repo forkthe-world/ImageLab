@@ -423,8 +423,8 @@ describe('layerFx v2 — Wave 2 Blend If, Atelier Presets & .ilfx Serialization'
 		)
 	})
 
-	it('ships 10 curated zero-purple Atelier presets with cloned unique item IDs', () => {
-		assert.equal(ATELIER_STYLE_PRESETS.length, 10)
+	it('ships 16 curated zero-purple Atelier presets (including Dark & Écru Glass) with cloned unique item IDs', () => {
+		assert.equal(ATELIER_STYLE_PRESETS.length, 16)
 		for (const preset of ATELIER_STYLE_PRESETS) {
 			const hexes = collectHexStrings(preset)
 			for (const hex of hexes) {

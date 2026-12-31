@@ -21,7 +21,8 @@ import { createPortal } from 'react-dom'
 import { strToU8 } from 'fflate'
 import { dataUrlToBytes } from '../../lib/container'
 import { renderGradientToCanvas } from '../../lib/fillEngine'
-import { useT } from '../../lib/i18n'
+import { useT, useTr } from '../../lib/i18n'
+import { isPrimaryClickModifier } from '../../lib/shortcuts'
 import { getLayerTypeInfo } from '../../lib/layerClassification'
 import { filterLayers, type LayerFilterCriteria } from '../../lib/layerFilter'
 import { getLayerFxItems, isLayerFxMasterEnabled } from '../../lib/layerFx/fxSchema'
@@ -62,6 +63,7 @@ const EMPTY_FILTER: LayerFilterCriteria = {
 }
 
 export function LayersPanel() {
+	const tr = useTr()
 	const t = useT()
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const settings = useStudioStore((s) => s.settings)
@@ -91,6 +93,7 @@ export function LayersPanel() {
 	const addRasterLayer = useStudioStore((s) => s.addRasterLayer)
 	const setProceduralDialogOpen = useStudioStore((s) => s.setProceduralDialogOpen)
 	const setPatternDialogOpen = useStudioStore((s) => s.setPatternDialogOpen)
+	const setExportOpen = useStudioStore((s) => s.setExportOpen)
 	const saveCustomPatternSwatch = useStudioStore((s) => s.saveCustomPatternSwatch)
 	const setBlendPreview = useStudioStore((s) => s.setBlendPreview)
 	const updateLayer = useStudioStore((s) => s.updateLayer)
@@ -238,12 +241,15 @@ export function LayersPanel() {
 		const finishScrub = () => {
 			if (!eyeScrubRef.current) return
 			eyeScrubRef.current = null
+			useStudioStore.getState().commitHistory('Visibility', 'layer')
 		}
 		window.addEventListener('pointerup', finishScrub)
 		window.addEventListener('pointercancel', finishScrub)
+		window.addEventListener('blur', finishScrub)
 		return () => {
 			window.removeEventListener('pointerup', finishScrub)
 			window.removeEventListener('pointercancel', finishScrub)
+			window.removeEventListener('blur', finishScrub)
 		}
 	}, [])
 
@@ -788,7 +794,7 @@ export function LayersPanel() {
 					<button
 						type="button"
 						onClick={() => selectLayer(activeDoc.selectedLayerId)}
-						title="Click to select primary layer only"
+						title={tr('Click to select primary layer only')}
 						className="bg-accent-soft text-accent flex h-[18px] shrink-0 items-center rounded px-1.5 text-[10px] font-medium"
 					>
 						{selectedIds.length}
@@ -798,7 +804,7 @@ export function LayersPanel() {
 					type="button"
 					onClick={() => setFilterOpen((o) => !o)}
 					aria-expanded={filterOpen || isFiltered}
-					title="Search & filter layers"
+					title={tr('Search & filter layers')}
 					className={`hover:bg-hover relative flex h-5 w-5 shrink-0 items-center justify-center rounded ${
 						filterOpen || isFiltered ? 'bg-accent-soft text-accent' : 'text-ink-muted'
 					}`}
@@ -827,7 +833,7 @@ export function LayersPanel() {
 						{isFiltered && (
 							<button
 								type="button"
-								title="Clear filters"
+								title={tr('Clear filters')}
 								onClick={() => setFilter(EMPTY_FILTER)}
 								className="hover:bg-hover text-ink-muted rounded p-1"
 							>
@@ -851,8 +857,8 @@ export function LayersPanel() {
 							</button>
 							<button
 								type="button"
-								title="Image layers"
-								aria-label="Image layers"
+								title={tr('Image layers')}
+								aria-label={tr('Image layers')}
 								aria-pressed={filter.kind === 'raster'}
 								onClick={() => setFilter((f) => ({ ...f, kind: 'raster' }))}
 								className={`flex items-center justify-center rounded px-1.5 py-0.5 whitespace-nowrap ${
@@ -865,8 +871,8 @@ export function LayersPanel() {
 							</button>
 							<button
 								type="button"
-								title="Text layers"
-								aria-label="Text layers"
+								title={tr('Text layers')}
+								aria-label={tr('Text layers')}
 								aria-pressed={filter.kind === 'text'}
 								onClick={() => setFilter((f) => ({ ...f, kind: 'text' }))}
 								className={`flex items-center justify-center rounded px-1.5 py-0.5 whitespace-nowrap ${
@@ -923,7 +929,7 @@ export function LayersPanel() {
 						<div className="flex flex-wrap justify-center gap-1">
 							<button
 								type="button"
-								onClick={addBlankPaintLayer}
+								onClick={() => addBlankPaintLayer()}
 								className="ds-btn ds-btn-secondary h-7 px-2 text-[11px]"
 							>
 								{`+ ${t('colorTargetBrush')}`}
@@ -946,13 +952,13 @@ export function LayersPanel() {
 					</div>
 				) : displayLayers.length === 0 && isFiltered ? (
 					<div className="text-ink-muted flex flex-col items-center justify-center gap-2 p-4 text-center">
-						<p className="text-[11px]">No matching layers</p>
+						<p className="text-[11px]">{tr('No matching layers')}</p>
 						<button
 							type="button"
 							onClick={() => setFilter(EMPTY_FILTER)}
 							className="ds-btn ds-btn-secondary h-6 px-2 text-[10px]"
 						>
-							Clear filters
+							{tr('Clear filters')}
 						</button>
 					</div>
 				) : (
@@ -976,9 +982,9 @@ export function LayersPanel() {
 								: 0
 							const isExpandableVector = Boolean(
 								resolvedVecScene &&
-									(isVectorGroupLayer(layer) ||
-										resolvedVecScene.root.children.length > 1 ||
-										vecLeafCount > 1)
+								(isVectorGroupLayer(layer) ||
+									resolvedVecScene.root.children.length > 1 ||
+									vecLeafCount > 1)
 							)
 							const isVecExpanded = Boolean(isExpandableVector && expandedVectorIds[layer.id])
 							const hasSelectedVecChild = selectedVectorTargets.some(
@@ -1005,7 +1011,9 @@ export function LayersPanel() {
 												setSelectedGroupId((prev) => (prev === grp.id ? null : grp.id))
 											}
 											onToggleCollapsed={() => toggleGroupCollapsed(grp.id)}
-											onToggleVisible={() => updateGroup(grp.id, { visible: !grp.visible }, false)}
+											onToggleVisible={() =>
+												updateGroup(grp.id, { visible: !grp.visible }, true, 'Group Visibility')
+											}
 											onToggleLocked={() => updateGroup(grp.id, { locked: !grp.locked }, false)}
 											onOpacityChange={(opacity) => updateGroup(grp.id, { opacity }, false)}
 											onOpacityCommit={() => commitHistory('Group Opacity', 'layer')}
@@ -1083,7 +1091,7 @@ export function LayersPanel() {
 													return
 												}
 												if (e.shiftKey) selectLayerRange(layer.id)
-												else if (e.ctrlKey || e.metaKey) toggleLayerSelection(layer.id)
+												else if (isPrimaryClickModifier(e)) toggleLayerSelection(layer.id)
 												else selectLayer(layer.id)
 											}}
 											onContextMenu={(e) => {
@@ -1172,7 +1180,7 @@ export function LayersPanel() {
 													return
 												}
 												if (selectedIds.length > 1 && isInSelection) {
-													batchPatchSelected({ visible: !layer.visible }, false, 'Visibility')
+													batchPatchSelected({ visible: !layer.visible }, true, 'Visibility')
 													return
 												}
 												const targetVisible = !layer.visible
@@ -1191,6 +1199,13 @@ export function LayersPanel() {
 														'Visibility'
 													)
 												}
+											}}
+											onEyeKeyboardToggle={() => {
+												if (selectedIds.length > 1 && isInSelection) {
+													batchPatchSelected({ visible: !layer.visible }, true, 'Visibility')
+													return
+												}
+												updateLayer(layer.id, { visible: !layer.visible }, true, 'Visibility')
 											}}
 											onToggleLock={() => {
 												if (selectedIds.length > 1 && isInSelection) {
@@ -1558,6 +1573,14 @@ export function LayersPanel() {
 								)
 							})
 					}}
+					onExportLayerInStudio={() => {
+						const target = ctxLayer
+						setCtxMenu(null)
+						if (!selectedIds.includes(target.id)) {
+							selectLayer(target.id)
+						}
+						setExportOpen(true, 'selected-layers')
+					}}
 					onQuickExport={() => {
 						const target = ctxLayer
 						setCtxMenu(null)
@@ -1645,9 +1668,9 @@ export function LayersPanel() {
 						<button
 							type="button"
 							data-layer-drop-action="duplicate"
-							onClick={addBlankPaintLayer}
-							title="New Layer (Drop layer to duplicate)"
-							aria-label="New Layer"
+							onClick={() => addBlankPaintLayer()}
+							title={tr('New Layer (Drop layer to duplicate)')}
+							aria-label={tr('New Layer')}
 							className={`hover:bg-hover flex h-full items-center justify-center px-1.5 transition-colors ${
 								dropAction === 'duplicate' ? 'bg-accent-soft text-accent' : ''
 							}`}
@@ -1660,8 +1683,8 @@ export function LayersPanel() {
 							aria-haspopup="menu"
 							aria-expanded={footerMenu?.kind === 'add'}
 							onClick={(e) => toggleFooterMenu('add', e.currentTarget)}
-							title="More layer types & import…"
-							aria-label="More layer types"
+							title={tr('More layer types & import…')}
+							aria-label={tr('More layer types')}
 							className={`border-border-subtle hover:bg-hover flex h-full items-center justify-center border-l px-0.5 ${
 								footerMenu?.kind === 'add' ? 'bg-accent-soft text-accent' : 'text-ink-muted'
 							}`}
@@ -1674,8 +1697,10 @@ export function LayersPanel() {
 						type="button"
 						data-layer-drop-action="adjustment"
 						onClick={(e) => addAdjustmentLayer({ clippedToBelow: e.altKey })}
-						title="Adjustment Layer (Click: Global · Alt+Click: Clip · Drop layer: Clip above)"
-						aria-label="New Adjustment Layer"
+						title={tr(
+							'Adjustment Layer (Click: Global · Alt+Click: Clip · Drop layer: Clip above)'
+						)}
+						aria-label={tr('New Adjustment Layer')}
 						className={`hover:bg-hover flex h-[22px] w-[22px] items-center justify-center rounded transition-colors ${
 							dropAction === 'adjustment' ? 'bg-accent-soft text-accent' : ''
 						}`}
@@ -1758,8 +1783,8 @@ export function LayersPanel() {
 						aria-haspopup="menu"
 						aria-expanded={footerMenu?.kind === 'ai'}
 						onClick={(e) => toggleFooterMenu('ai', e.currentTarget)}
-						title="AI layer actions… (Drop layer to open)"
-						aria-label="AI layer actions"
+						title={tr('AI layer actions… (Drop layer to open)')}
+						aria-label={tr('AI layer actions')}
 						className={`hover:bg-hover inline-flex h-[22px] items-center gap-0.5 rounded px-1.5 transition-colors ${
 							dropAction === 'ai' || footerMenu?.kind === 'ai'
 								? 'bg-accent-soft text-accent'
@@ -1812,7 +1837,7 @@ export function LayersPanel() {
 									className="hover:bg-hover flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
 								>
 									<Plus className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
-									<span>New Layer</span>
+									<span>{tr('New Layer')}</span>
 								</button>
 								<button
 									type="button"
@@ -1824,7 +1849,7 @@ export function LayersPanel() {
 									className="hover:bg-hover flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
 								>
 									<LayerActionIcon name="extract-adj" className="h-3.5 w-3.5 shrink-0" />
-									<span>Adjustment Layer</span>
+									<span>{tr('Adjustment Layer')}</span>
 								</button>
 								<button
 									type="button"
@@ -1862,7 +1887,7 @@ export function LayersPanel() {
 									className="hover:bg-hover flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
 								>
 									<Layers className="text-accent h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-									<span>Vector Group</span>
+									<span>{tr('Vector Group')}</span>
 								</button>
 								<button
 									type="button"
@@ -1950,7 +1975,7 @@ export function LayersPanel() {
 										className="hover:bg-hover flex w-full items-center gap-2 px-2.5 py-1.5 text-left"
 									>
 										<Sparkles className="text-accent h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-										<span>3D Normals Map</span>
+										<span>{tr('3D Normals Map')}</span>
 									</button>
 								)}
 								{selectedLayer?.kind === 'raster' && selectedLayer.srcDataUrl && (

@@ -39,6 +39,7 @@ import {
 	type IntertwineCrossing,
 	type LivePaintArrangement,
 	type LivePaintInputPath,
+	type Matrix2D,
 	type MeshTangentArm,
 	type PerspectiveActivePlane,
 	type RectBounds,
@@ -77,7 +78,18 @@ export function getPrimaryVectorFillPaint(layer: Layer) {
 	return app.fills[0]?.paint ?? null
 }
 
-function localToScreen(layer: Layer, lx: number, ly: number, cam: AnnotatorCam) {
+function localToScreen(
+	layer: Layer,
+	lx: number,
+	ly: number,
+	cam: AnnotatorCam,
+	localToArt?: Matrix2D
+) {
+	if (localToArt) {
+		const ax = localToArt[0] * lx + localToArt[2] * ly + localToArt[4]
+		const ay = localToArt[1] * lx + localToArt[3] * ly + localToArt[5]
+		return { sx: cam.panX + ax * cam.zoom, sy: cam.panY + ay * cam.zoom }
+	}
 	const art = layerPxToArt(layer, lx, ly)
 	return {
 		sx: cam.panX + art.ax * cam.zoom,
@@ -181,21 +193,22 @@ export function hitTestVectorGradientAnnotator(
 	bounds: RectBounds,
 	sx: number,
 	sy: number,
-	cam: AnnotatorCam
+	cam: AnnotatorCam,
+	localToArt?: Matrix2D
 ): GradientAnnotatorHit | null {
 	const ep = computeGradientLocalEndpoints(paint, bounds)
-	const p1 = localToScreen(layer, ep.x1, ep.y1, cam)
-	const p2 = localToScreen(layer, ep.x2, ep.y2, cam)
+	const p1 = localToScreen(layer, ep.x1, ep.y1, cam, localToArt)
+	const p2 = localToScreen(layer, ep.x2, ep.y2, cam, localToArt)
 
 	// 1. Radial focal point (when offset from center, or center Shift-dragged)
 	if (paint.kind === 'radial-gradient' && ep.fx !== undefined && ep.fy !== undefined) {
-		const pf = localToScreen(layer, ep.fx, ep.fy, cam)
+		const pf = localToScreen(layer, ep.fx, ep.fy, cam, localToArt)
 		const fDistFromCenter = Math.hypot(pf.sx - p1.sx, pf.sy - p1.sy)
 		if (fDistFromCenter > 6 && Math.hypot(sx - pf.sx, sy - pf.sy) <= 9) {
 			return { part: 'focal' }
 		}
 		if (ep.aspectX !== undefined && ep.aspectY !== undefined) {
-			const pa = localToScreen(layer, ep.aspectX, ep.aspectY, cam)
+			const pa = localToScreen(layer, ep.aspectX, ep.aspectY, cam, localToArt)
 			if (Math.hypot(sx - pa.sx, sy - pa.sy) <= 9) {
 				return { part: 'aspect' }
 			}
@@ -209,7 +222,7 @@ export function hitTestVectorGradientAnnotator(
 		if (i === 0 || i === sortedStops.length - 1) continue
 		const lx = ep.x1 + (ep.x2 - ep.x1) * st.offset
 		const ly = ep.y1 + (ep.y2 - ep.y1) * st.offset
-		const ps = localToScreen(layer, lx, ly, cam)
+		const ps = localToScreen(layer, lx, ly, cam, localToArt)
 		if (Math.hypot(sx - ps.sx, sy - ps.sy) <= 9) {
 			return { part: 'stop', index: i }
 		}
@@ -259,11 +272,12 @@ export function drawVectorGradientAnnotator(
 	paint: GradientPaintEditable,
 	bounds: RectBounds,
 	cam: AnnotatorCam,
-	selectedStopIndex: number | null
+	selectedStopIndex: number | null,
+	localToArt?: Matrix2D
 ): void {
 	const ep = computeGradientLocalEndpoints(paint, bounds)
-	const p1 = localToScreen(layer, ep.x1, ep.y1, cam)
-	const p2 = localToScreen(layer, ep.x2, ep.y2, cam)
+	const p1 = localToScreen(layer, ep.x1, ep.y1, cam, localToArt)
+	const p2 = localToScreen(layer, ep.x2, ep.y2, cam, localToArt)
 
 	ctx.save()
 
@@ -277,7 +291,7 @@ export function drawVectorGradientAnnotator(
 			const uy = Math.sin(a) * ep.ry
 			const lx = ep.x1 + ux * Math.cos(ep.angleRad) - uy * Math.sin(ep.angleRad)
 			const ly = ep.y1 + ux * Math.sin(ep.angleRad) + uy * Math.cos(ep.angleRad)
-			const ps = localToScreen(layer, lx, ly, cam)
+			const ps = localToScreen(layer, lx, ly, cam, localToArt)
 			if (i === 0) ctx.moveTo(ps.sx, ps.sy)
 			else ctx.lineTo(ps.sx, ps.sy)
 		}
@@ -293,7 +307,7 @@ export function drawVectorGradientAnnotator(
 
 		// Aspect squash knob
 		if (ep.aspectX !== undefined && ep.aspectY !== undefined) {
-			const pa = localToScreen(layer, ep.aspectX, ep.aspectY, cam)
+			const pa = localToScreen(layer, ep.aspectX, ep.aspectY, cam, localToArt)
 			ctx.beginPath()
 			ctx.arc(pa.sx, pa.sy, 4.5, 0, Math.PI * 2)
 			ctx.fillStyle = '#ffffff'
@@ -305,7 +319,7 @@ export function drawVectorGradientAnnotator(
 
 		// Focal point crosshair dot
 		if (ep.fx !== undefined && ep.fy !== undefined) {
-			const pf = localToScreen(layer, ep.fx, ep.fy, cam)
+			const pf = localToScreen(layer, ep.fx, ep.fy, cam, localToArt)
 			if (Math.hypot(pf.sx - p1.sx, pf.sy - p1.sy) > 3) {
 				ctx.beginPath()
 				ctx.moveTo(p1.sx, p1.sy)
@@ -367,7 +381,7 @@ export function drawVectorGradientAnnotator(
 		const st = paint.stops[i]!
 		const lx = ep.x1 + (ep.x2 - ep.x1) * st.offset
 		const ly = ep.y1 + (ep.y2 - ep.y1) * st.offset
-		const ps = localToScreen(layer, lx, ly, cam)
+		const ps = localToScreen(layer, lx, ly, cam, localToArt)
 		const isEndpoint = i === 0 || i === paint.stops.length - 1
 		const isSelected = selectedStopIndex === i
 		const r = isSelected ? 7 : isEndpoint ? 6.5 : 5.5
@@ -402,7 +416,8 @@ export function hitTestFreeformAnnotator(
 	sx: number,
 	sy: number,
 	cam: AnnotatorCam,
-	selectedStopId: string | null
+	selectedStopId: string | null,
+	localToArt?: Matrix2D
 ): FreeformAnnotatorHit | null {
 	const bw = Math.max(1, bounds.maxX - bounds.minX)
 	const bh = Math.max(1, bounds.maxY - bounds.minY)
@@ -415,7 +430,7 @@ export function hitTestFreeformAnnotator(
 			const lx = bounds.minX + selPt.x * bw
 			const ly = bounds.minY + selPt.y * bh
 			const spR = baseRadPx * (selPt.spread ?? 1)
-			const handle = localToScreen(layer, lx + spR, ly, cam)
+			const handle = localToScreen(layer, lx + spR, ly, cam, localToArt)
 			if (Math.hypot(sx - handle.sx, sy - handle.sy) <= 9) {
 				return { part: 'spread', stopId: selPt.id }
 			}
@@ -423,7 +438,13 @@ export function hitTestFreeformAnnotator(
 	}
 
 	for (const pt of paint.points) {
-		const ps = localToScreen(layer, bounds.minX + pt.x * bw, bounds.minY + pt.y * bh, cam)
+		const ps = localToScreen(
+			layer,
+			bounds.minX + pt.x * bw,
+			bounds.minY + pt.y * bh,
+			cam,
+			localToArt
+		)
 		if (Math.hypot(sx - ps.sx, sy - ps.sy) <= 10) {
 			return { part: 'point', stopId: pt.id }
 		}
@@ -437,7 +458,8 @@ export function drawFreeformAnnotator(
 	paint: VectorFreeformGradientPaint,
 	bounds: RectBounds,
 	cam: AnnotatorCam,
-	selectedStopId: string | null
+	selectedStopId: string | null,
+	localToArt?: Matrix2D
 ): void {
 	const bw = Math.max(1, bounds.maxX - bounds.minX)
 	const bh = Math.max(1, bounds.maxY - bounds.minY)
@@ -450,7 +472,13 @@ export function drawFreeformAnnotator(
 		if (line.points.length < 2) continue
 		ctx.beginPath()
 		line.points.forEach((pt, idx) => {
-			const ps = localToScreen(layer, bounds.minX + pt.x * bw, bounds.minY + pt.y * bh, cam)
+			const ps = localToScreen(
+				layer,
+				bounds.minX + pt.x * bw,
+				bounds.minY + pt.y * bh,
+				cam,
+				localToArt
+			)
 			if (idx === 0) ctx.moveTo(ps.sx, ps.sy)
 			else ctx.lineTo(ps.sx, ps.sy)
 		})
@@ -462,12 +490,12 @@ export function drawFreeformAnnotator(
 	for (const pt of paint.points) {
 		const lx = bounds.minX + pt.x * bw
 		const ly = bounds.minY + pt.y * bh
-		const ps = localToScreen(layer, lx, ly, cam)
+		const ps = localToScreen(layer, lx, ly, cam, localToArt)
 		const isSel = pt.id === selectedStopId
 
 		if (isSel) {
 			const spR = baseRadPx * (pt.spread ?? 1)
-			const edge = localToScreen(layer, lx + spR, ly, cam)
+			const edge = localToScreen(layer, lx + spR, ly, cam, localToArt)
 			const scrR = Math.max(12, Math.hypot(edge.sx - ps.sx, edge.sy - ps.sy))
 			ctx.beginPath()
 			ctx.arc(ps.sx, ps.sy, scrR, 0, Math.PI * 2)
@@ -518,7 +546,8 @@ export function hitTestGradientMeshAnnotator(
 	sx: number,
 	sy: number,
 	cam: AnnotatorCam,
-	selectedVertexId: string | null
+	selectedVertexId: string | null,
+	localToArt?: Matrix2D
 ): GradientMeshHit | null {
 	if (selectedVertexId) {
 		const v = mesh.vertices.find((it) => it.id === selectedVertexId)
@@ -531,7 +560,7 @@ export function hitTestGradientMeshAnnotator(
 			]
 			for (const [arm, tx, ty] of arms) {
 				if (Math.hypot(tx, ty) < 1) continue
-				const pt = localToScreen(layer, v.x + tx, v.y + ty, cam)
+				const pt = localToScreen(layer, v.x + tx, v.y + ty, cam, localToArt)
 				if (Math.hypot(sx - pt.sx, sy - pt.sy) <= 8.5) {
 					return { part: 'tangent', vertexId: v.id, arm }
 				}
@@ -540,7 +569,7 @@ export function hitTestGradientMeshAnnotator(
 	}
 
 	for (const v of mesh.vertices) {
-		const pt = localToScreen(layer, v.x, v.y, cam)
+		const pt = localToScreen(layer, v.x, v.y, cam, localToArt)
 		if (Math.hypot(sx - pt.sx, sy - pt.sy) <= 9) {
 			return { part: 'vertex', vertexId: v.id }
 		}
@@ -553,7 +582,8 @@ export function drawGradientMeshAnnotator(
 	layer: Layer,
 	mesh: VectorGradientMeshSpec,
 	cam: AnnotatorCam,
-	selectedVertexId: string | null
+	selectedVertexId: string | null,
+	localToArt?: Matrix2D
 ): void {
 	ctx.save()
 
@@ -568,10 +598,10 @@ export function drawGradientMeshAnnotator(
 		bx: number,
 		by: number
 	) => {
-		const p0 = localToScreen(layer, ax, ay, cam)
-		const p1 = localToScreen(layer, c1x, c1y, cam)
-		const p2 = localToScreen(layer, c2x, c2y, cam)
-		const p3 = localToScreen(layer, bx, by, cam)
+		const p0 = localToScreen(layer, ax, ay, cam, localToArt)
+		const p1 = localToScreen(layer, c1x, c1y, cam, localToArt)
+		const p2 = localToScreen(layer, c2x, c2y, cam, localToArt)
+		const p3 = localToScreen(layer, bx, by, cam, localToArt)
 		ctx.beginPath()
 		ctx.moveTo(p0.sx, p0.sy)
 		ctx.bezierCurveTo(p1.sx, p1.sy, p2.sx, p2.sy, p3.sx, p3.sy)
@@ -620,7 +650,7 @@ export function drawGradientMeshAnnotator(
 	if (selectedVertexId) {
 		const sv = mesh.vertices.find((v) => v.id === selectedVertexId)
 		if (sv) {
-			const sp = localToScreen(layer, sv.x, sv.y, cam)
+			const sp = localToScreen(layer, sv.x, sv.y, cam, localToArt)
 			for (const [tx, ty] of [
 				[sv.tTopX, sv.tTopY],
 				[sv.tRightX, sv.tRightY],
@@ -628,7 +658,7 @@ export function drawGradientMeshAnnotator(
 				[sv.tLeftX, sv.tLeftY]
 			]) {
 				if (Math.hypot(tx, ty) < 1) continue
-				const tp = localToScreen(layer, sv.x + tx, sv.y + ty, cam)
+				const tp = localToScreen(layer, sv.x + tx, sv.y + ty, cam, localToArt)
 				ctx.beginPath()
 				ctx.moveTo(sp.sx, sp.sy)
 				ctx.lineTo(tp.sx, tp.sy)
@@ -648,7 +678,7 @@ export function drawGradientMeshAnnotator(
 
 	// Mesh vertices
 	for (const v of mesh.vertices) {
-		const pt = localToScreen(layer, v.x, v.y, cam)
+		const pt = localToScreen(layer, v.x, v.y, cam, localToArt)
 		const isSel = v.id === selectedVertexId
 		const sz = isSel ? 5.5 : 4.2
 		ctx.fillStyle = v.color
@@ -1501,8 +1531,7 @@ export function drawArtboardsOverlay(
 		const tw = ctx.measureText(label).width
 		const pillH = 18
 		const pillY = y0 - pillH - 4
-		ctx.fillStyle =
-			activeTool === 'artboard' && isActive ? '#c4681e' : 'rgba(32, 24, 21, 0.82)'
+		ctx.fillStyle = activeTool === 'artboard' && isActive ? '#c4681e' : 'rgba(32, 24, 21, 0.82)'
 		ctx.beginPath()
 		ctx.roundRect(x0, pillY, tw + 12, pillH, 4)
 		ctx.fill()
@@ -1545,12 +1574,7 @@ export function drawArtboardsOverlay(
 // ============================================================================
 
 export type PerspectiveGridHandlePart =
-	| 'vp-left'
-	| 'vp-right'
-	| 'vp-vertical'
-	| 'horizon'
-	| 'ground'
-	| 'spine'
+	'vp-left' | 'vp-right' | 'vp-vertical' | 'horizon' | 'ground' | 'spine'
 
 const PERSP_PLANE_RGB: Record<PerspectiveActivePlane, { stroke: string; rgb: string }> = {
 	left: { stroke: '#c4681e', rgb: '196, 104, 30' },
@@ -1562,7 +1586,12 @@ function getPerspectiveHandlesArt(
 	grid: PerspectiveGridSpec
 ): Array<{ part: PerspectiveGridHandlePart; label: string; x: number; y: number }> {
 	const list: Array<{ part: PerspectiveGridHandlePart; label: string; x: number; y: number }> = [
-		{ part: 'vp-left', label: grid.mode === '1-point' ? 'VP' : 'VP-L', x: grid.vpLeft.x, y: grid.horizonY },
+		{
+			part: 'vp-left',
+			label: grid.mode === '1-point' ? 'VP' : 'VP-L',
+			x: grid.vpLeft.x,
+			y: grid.horizonY
+		},
 		{ part: 'horizon', label: 'H', x: grid.spineX, y: grid.horizonY },
 		{ part: 'ground', label: 'G', x: grid.spineX, y: grid.groundY },
 		{ part: 'spine', label: 'Top', x: grid.spineX, y: grid.groundY - grid.planeHeightPx }

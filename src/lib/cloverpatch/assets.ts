@@ -113,10 +113,10 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 	})
 }
 
-// Charge une banque complète de sprites depuis le dossier statique template-cloverpatch
+// Charge une banque complète de sprites depuis le dossier statique template-sunmill
 // en remplaçant instantanément chaque clé générée par son data URL en mémoire (zéro serveur).
 export async function loadSpriteBank(
-	baseUrl = '/sprite-forge/template-cloverpatch',
+	baseUrl = '/sprite-forge/template-sunmill',
 	query = '',
 	overrides?: Readonly<Record<string, string>>
 ): Promise<SpriteBank> {

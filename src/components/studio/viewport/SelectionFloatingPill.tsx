@@ -3,8 +3,9 @@
 // Description: Static quick-action pill positioned beneath a single selected layer
 // (Explode, Cutout, Normals, Flip, Clip, Auto-Align, Center, Duplicate).
 
+import { X } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
-import { useT } from '../../../lib/i18n'
+import { useT, useTr } from '../../../lib/i18n'
 import type { Layer, StudioDocument } from '../../../lib/types'
 import { useSpriteWorldStore } from '../../../store/spriteWorldStore'
 import { useStudioStore } from '../../../store/studioStore'
@@ -25,6 +26,7 @@ export function SelectionFloatingPill({
 	containerWidth,
 	containerHeight
 }: SelectionFloatingPillProps) {
+	const tr = useTr()
 	const t = useT()
 	const settings = useStudioStore((s) => s.settings)
 	const executeAiAction = useStudioStore((s) => s.executeAiAction)
@@ -35,6 +37,7 @@ export function SelectionFloatingPill({
 	const duplicateLayer = useStudioStore((s) => s.duplicateLayer)
 	const convertLayerShapeToPath = useStudioStore((s) => s.convertLayerShapeToPath)
 	const setActiveTool = useStudioStore((s) => s.setActiveTool)
+	const setFloatingSelectionPillVisible = useStudioStore((s) => s.setFloatingSelectionPillVisible)
 	const sendStudioLayerToForge = useSpriteWorldStore((s) => s.sendStudioLayerToForge)
 
 	const pillRef = useRef<HTMLDivElement>(null)
@@ -71,9 +74,10 @@ export function SelectionFloatingPill({
 		<div
 			ref={pillRef}
 			style={{ left: screenX, top: screenY }}
-			className="floating-panel absolute z-10 flex max-w-[calc(100%-24px)] -translate-x-1/2 items-center gap-1 overflow-x-auto px-1.5 py-1 text-[10px] whitespace-nowrap"
+			className="ds-glass-hud absolute z-10 flex max-w-[calc(100%-24px)] -translate-x-1/2 items-center gap-1 overflow-x-auto px-1.5 py-1 text-[10px] whitespace-nowrap"
 		>
-			{selectedLayer.kind === 'raster' ? (
+			{selectedLayer.kind === 'raster' &&
+			!(selectedLayer.frameSpec?.emptyPlaceholder && !selectedLayer.srcDataUrl) ? (
 				<>
 					<button
 						type="button"
@@ -144,11 +148,11 @@ export function SelectionFloatingPill({
 					{selectedLayer.srcDataUrl && (
 						<button
 							type="button"
-							title="Send this layer to Sprite Forge (auto-syncs as Anchor)"
+							title={tr('Send this layer to Sprite Forge (auto-syncs as Anchor)')}
 							onClick={() => void sendStudioLayerToForge(selectedLayer.id)}
 							className="text-accent-ink hover:bg-accent-soft rounded px-1.5 py-0.5 font-medium"
 						>
-							→ Forge
+							{tr('→ Forge')}
 						</button>
 					)}
 					{selIdx > 0 && (
@@ -161,7 +165,7 @@ export function SelectionFloatingPill({
 									: 'hover:bg-hover'
 							}`}
 						>
-							{selectedLayer.clippedToBelow ? '↳ Clip' : 'Clip'}
+							{selectedLayer.clippedToBelow ? tr('↳ Clip') : tr('Clip')}
 						</button>
 					)}
 					{lowerRaster && (
@@ -170,7 +174,7 @@ export function SelectionFloatingPill({
 							onClick={() => void autoAlignLayerToReference(selectedLayer.id, lowerRaster.id)}
 							className="hover:bg-hover rounded px-1.5 py-0.5"
 						>
-							Auto-Align
+							{tr('Auto-Align')}
 						</button>
 					)}
 				</>
@@ -187,7 +191,7 @@ export function SelectionFloatingPill({
 							}}
 							className="text-accent hover:bg-hover rounded px-1.5 py-0.5 font-medium"
 						>
-							Edit Nodes (A)
+							{tr('Edit Nodes (A)')}
 						</button>
 					)}
 					<button
@@ -200,11 +204,11 @@ export function SelectionFloatingPill({
 					{selectedLayer.srcDataUrl && (
 						<button
 							type="button"
-							title="Send this layer to Sprite Forge (auto-syncs as Anchor)"
+							title={tr('Send this layer to Sprite Forge (auto-syncs as Anchor)')}
 							onClick={() => void sendStudioLayerToForge(selectedLayer.id)}
 							className="text-accent-ink hover:bg-accent-soft rounded px-1.5 py-0.5 font-medium"
 						>
-							→ Forge
+							{tr('→ Forge')}
 						</button>
 					)}
 					<button
@@ -224,7 +228,7 @@ export function SelectionFloatingPill({
 									: 'hover:bg-hover'
 							}`}
 						>
-							{selectedLayer.clippedToBelow ? '↳ Clip' : 'Clip'}
+							{selectedLayer.clippedToBelow ? tr('↳ Clip') : tr('Clip')}
 						</button>
 					)}
 					<button
@@ -236,6 +240,15 @@ export function SelectionFloatingPill({
 					</button>
 				</>
 			)}
+			<button
+				type="button"
+				aria-label={tr('Hide floating quick bar')}
+				title={tr('Hide Floating Quick Bar (re-enable in Window → View)')}
+				onClick={() => setFloatingSelectionPillVisible(false)}
+				className="text-ink-faint hover:bg-hover hover:text-ink ml-0.5 rounded p-0.5"
+			>
+				<X className="h-3 w-3" aria-hidden="true" />
+			</button>
 		</div>
 	)
 }

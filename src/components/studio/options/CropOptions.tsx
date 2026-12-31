@@ -2,16 +2,22 @@
 // ------------------------
 // Description: Aspect ratio presets, W/H pixel inputs, Trim, Reset, Resize dialog, Cancel & Apply.
 
-import { Sparkles } from 'lucide-react'
+import { Sparkles, Wand2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { CROP_ASPECT_PRESETS, type CropAspectPreset } from '../../../lib/canvasCrop'
-import { useT } from '../../../lib/i18n'
-import { isCropExpandingCanvas } from '../../../lib/magicOps'
+import { DEFAULT_ADJUSTMENTS } from '../../../lib/demoProjects'
+import { useT, useTr } from '../../../lib/i18n'
+import { makeId } from '../../../lib/id'
+import { runInpaintAsync } from '../../../lib/inpaint/inpaintClient'
+import { nextNumberedLayerName } from '../../../lib/layerNaming'
+import { buildOutpaintExpandPlan, isCropExpandingCanvas } from '../../../lib/magicOps'
 import { estimateRequestCost, formatUsd } from '../../../lib/pricing'
+import type { Layer } from '../../../lib/types'
 import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
 import { getActiveCompositor } from '../Viewport'
 
 export function CropOptions() {
+	const tr = useTr()
 	const t = useT()
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const settings = useStudioStore((s) => s.settings)
@@ -29,6 +35,83 @@ export function CropOptions() {
 	const [cropDraftW, setCropDraftW] = useState('')
 	const [cropDraftH, setCropDraftH] = useState('')
 	const [expandHint, setExpandHint] = useState('')
+	const [fillingEdges, setFillingEdges] = useState(false)
+	const showToast = useStudioStore((s) => s.showToast)
+
+	const handleLocalFillEdges = async () => {
+		if (!cropRect || fillingEdges) return
+		const compositor = getActiveCompositor()
+		if (!compositor) return
+		setFillingEdges(true)
+		try {
+			const plan = buildOutpaintExpandPlan(activeDoc.width, activeDoc.height, cropRect, {
+				seamOverlapPx: 6
+			})
+			const srcCanvas = await compositor.renderCompositeSliceToCanvas(activeDoc, 'all', null)
+			const expandedCanvas = document.createElement('canvas')
+			expandedCanvas.width = plan.outWidth
+			expandedCanvas.height = plan.outHeight
+			const ectx = expandedCanvas.getContext('2d', { willReadFrequently: true })!
+			ectx.drawImage(srcCanvas, plan.offsetX, plan.offsetY, activeDoc.width, activeDoc.height)
+			const expandedImg = ectx.getImageData(0, 0, plan.outWidth, plan.outHeight)
+			const res = await runInpaintAsync(
+				new Uint8ClampedArray(expandedImg.data),
+				plan.maskAlpha,
+				plan.outWidth,
+				plan.outHeight,
+				{ quality: 'high', diffusion: 4, structureWeight: 0.7 }
+			)
+			const outCanvas = document.createElement('canvas')
+			outCanvas.width = plan.outWidth
+			outCanvas.height = plan.outHeight
+			const view = new Uint8ClampedArray(
+				res.rgba.buffer as ArrayBuffer,
+				res.rgba.byteOffset,
+				res.rgba.byteLength
+			)
+			outCanvas
+				.getContext('2d')!
+				.putImageData(new ImageData(view, plan.outWidth, plan.outHeight), 0, 0)
+			const outUrl = outCanvas.toDataURL('image/png')
+
+			// Apply crop geometry first, then insert non-destructive filled edge backdrop below
+			applyActiveCrop()
+			const nextDoc = getActiveDocument(useStudioStore.getState())
+			const fillLayer: Layer = {
+				id: makeId('layer'),
+				name: nextNumberedLayerName(nextDoc.layers, 'Edge Fill ($0)'),
+				kind: 'raster',
+				visible: true,
+				locked: false,
+				opacity: 1,
+				blendMode: 'normal',
+				x: 0,
+				y: 0,
+				width: nextDoc.width,
+				height: nextDoc.height,
+				scaleX: 1,
+				scaleY: 1,
+				rotation: 0,
+				zDepth: 0.85,
+				srcDataUrl: outUrl,
+				maskInverted: false,
+				maskFeather: 0,
+				adjustments: { ...DEFAULT_ADJUSTMENTS },
+				perception: {}
+			}
+			useStudioStore.getState().replaceDocument({
+				...nextDoc,
+				layers: [fillLayer, ...nextDoc.layers],
+				modifiedAt: Date.now()
+			})
+			compositor.commitLayerSource(fillLayer.id, outUrl, outCanvas)
+			showToast(tr('Expanded edges filled locally ($0)'), 'success')
+		} catch (err) {
+			showToast(err instanceof Error ? err.message : tr('Edge fill failed'), 'error')
+		} finally {
+			setFillingEdges(false)
+		}
+	}
 	const isExpanding = isCropExpandingCanvas(activeDoc.width, activeDoc.height, cropRect)
 	const expandEstCost = estimateRequestCost({
 		resolution: settings.defaultResolution,
@@ -67,10 +150,10 @@ export function CropOptions() {
 	return (
 		<div className="flex items-center gap-1.5">
 			<label className="flex items-center gap-1">
-				<span className="text-ink-muted text-[11px]">Ratio</span>
+				<span className="text-ink-muted text-[11px]">{tr('Ratio')}</span>
 				<select
 					value={cropAspect}
-					aria-label="Crop aspect ratio"
+					aria-label={tr('Crop aspect ratio')}
 					onChange={(e) => setCropAspect(e.target.value as CropAspectPreset)}
 					className="bg-well border-border-subtle h-6 rounded border px-1.5 text-[11px]"
 				>
@@ -87,7 +170,7 @@ export function CropOptions() {
 					type="number"
 					min={64}
 					max={16384}
-					aria-label="Crop width in pixels"
+					aria-label={tr('Crop width in pixels')}
 					value={cropDraftW}
 					onChange={(e) => {
 						setCropDraftW(e.target.value)
@@ -109,7 +192,7 @@ export function CropOptions() {
 					type="number"
 					min={64}
 					max={16384}
-					aria-label="Crop height in pixels"
+					aria-label={tr('Crop height in pixels')}
 					value={cropDraftH}
 					onChange={(e) => {
 						setCropDraftH(e.target.value)
@@ -128,10 +211,10 @@ export function CropOptions() {
 			<button
 				type="button"
 				onClick={trimCropToVisible}
-				title="Fit crop frame tightly to visible layers"
+				title={tr('Fit crop frame tightly to visible layers')}
 				className="border-border-subtle hover:bg-hover h-6 rounded border px-2 text-[11px] whitespace-nowrap"
 			>
-				Trim
+				{tr('Trim')}
 			</button>
 			<button
 				type="button"
@@ -139,10 +222,10 @@ export function CropOptions() {
 					setCropRect({ x: 0, y: 0, width: activeDoc.width, height: activeDoc.height })
 					setCropAspect('free')
 				}}
-				title="Reset crop frame to current canvas"
+				title={tr('Reset crop frame to current canvas')}
 				className="border-border-subtle hover:bg-hover h-6 rounded border px-2 text-[11px] whitespace-nowrap"
 			>
-				Reset
+				{tr('Reset')}
 			</button>
 			<button
 				type="button"
@@ -150,7 +233,7 @@ export function CropOptions() {
 				title={t('cropResizeTitle')}
 				className="border-border-subtle hover:bg-hover h-6 rounded border px-2 text-[11px] whitespace-nowrap"
 			>
-				Resize…
+				{tr('Resize…')}
 			</button>
 			<span
 				role="separator"
@@ -160,18 +243,18 @@ export function CropOptions() {
 			<button
 				type="button"
 				onClick={cancelActiveCrop}
-				title="Cancel crop (Esc)"
+				title={tr('Cancel crop (Esc)')}
 				className="border-border-subtle hover:bg-hover h-6 rounded border px-2 text-[11px] whitespace-nowrap"
 			>
-				Cancel
+				{tr('Cancel')}
 			</button>
 			<button
 				type="button"
 				onClick={applyActiveCrop}
-				title="Apply non-destructive canvas crop (Enter)"
+				title={tr('Apply non-destructive canvas crop (Enter)')}
 				className="ds-btn ds-btn-primary h-6 px-2.5 text-[11px] whitespace-nowrap"
 			>
-				Apply
+				{tr('Apply')}
 			</button>
 			{isExpanding && (
 				<>
@@ -180,12 +263,22 @@ export function CropOptions() {
 						aria-orientation="vertical"
 						className="bg-border-subtle mx-0.5 h-4 w-px shrink-0"
 					/>
+					<button
+						type="button"
+						disabled={Boolean(busyJob) || fillingEdges}
+						onClick={() => void handleLocalFillEdges()}
+						title={tr('Fill expanded border & corner wedges locally via PatchMatch ($0)')}
+						className="border-border-subtle bg-panel hover:bg-hover text-ink flex h-6 items-center gap-1 rounded border px-2 text-[11px] font-medium whitespace-nowrap disabled:opacity-45"
+					>
+						<Wand2 className="h-3 w-3" aria-hidden="true" />
+						<span>{fillingEdges ? tr('Filling…') : tr('Fill Edges ($0)')}</span>
+					</button>
 					<input
 						type="text"
 						value={expandHint}
 						onChange={(e) => setExpandHint(e.target.value)}
-						placeholder="Outpaint hint (optional)…"
-						aria-label="Generative expand prompt hint"
+						placeholder={tr('Outpaint hint (optional)…')}
+						aria-label={tr('Generative expand prompt hint')}
 						className="bg-well border-border-subtle h-6 w-36 rounded border px-2 text-[11px]"
 					/>
 					<button
@@ -193,10 +286,12 @@ export function CropOptions() {
 						disabled={Boolean(busyJob)}
 						onClick={() => void runGenerativeExpand(getActiveCompositor(), expandHint)}
 						title={`Outpaint expanded border with NB3 (~${formatUsd(expandEstCost)} · byte-preserves original interior)`}
-						className="bg-accent-soft border-transparent text-accent hover:bg-accent/20 flex h-6 items-center gap-1 rounded border px-2 text-[11px] font-medium whitespace-nowrap disabled:opacity-45"
+						className="bg-accent-soft text-accent hover:bg-accent/20 flex h-6 items-center gap-1 rounded border border-transparent px-2 text-[11px] font-medium whitespace-nowrap disabled:opacity-45"
 					>
 						<Sparkles className="h-3 w-3" aria-hidden="true" />
-						<span>Gen Expand · {formatUsd(expandEstCost)}</span>
+						<span>
+							{tr('Gen Expand ·')} {formatUsd(expandEstCost)}
+						</span>
 					</button>
 				</>
 			)}

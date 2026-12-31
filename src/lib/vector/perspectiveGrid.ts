@@ -22,7 +22,13 @@ import {
 	type Vec2
 } from './bezierMath'
 import { applyMatrixToPoint, IDENTITY_MATRIX, multiplyMatrix } from './matrix2d'
-import type { Matrix2D, VectorGroupNode, VectorNode, VectorPathNode, VectorScene } from './vectorTypes'
+import type {
+	Matrix2D,
+	VectorGroupNode,
+	VectorNode,
+	VectorPathNode,
+	VectorScene
+} from './vectorTypes'
 
 /** Row-major 3×3 projective homography matrix `[h00, h01, h02, h10, h11, h12, h20, h21, h22]`. */
 export type Homography3x3 = readonly [
@@ -204,12 +210,22 @@ export function getPerspectivePlaneQuad(
 	const leftTop =
 		mode === '3-point'
 			? (intersectLines(spineTop, vpL, leftBottom, vpV) ?? lerpToward(spineTop, vpL, fracL))
-			: { x: leftBottom.x, y: spineTop.y + (vpL.y - spineTop.y) * ((leftBottom.x - spineTop.x) / (vpL.x - spineTop.x || 1)) }
+			: {
+					x: leftBottom.x,
+					y:
+						spineTop.y +
+						(vpL.y - spineTop.y) * ((leftBottom.x - spineTop.x) / (vpL.x - spineTop.x || 1))
+				}
 
 	const rightTop =
 		mode === '3-point'
 			? (intersectLines(spineTop, vpR, rightBottom, vpV) ?? lerpToward(spineTop, vpR, fracR))
-			: { x: rightBottom.x, y: spineTop.y + (vpR.y - spineTop.y) * ((rightBottom.x - spineTop.x) / (vpR.x - spineTop.x || 1)) }
+			: {
+					x: rightBottom.x,
+					y:
+						spineTop.y +
+						(vpR.y - spineTop.y) * ((rightBottom.x - spineTop.x) / (vpR.x - spineTop.x || 1))
+				}
 
 	if (plane === 'left') {
 		// Left plane: left outer edge (u=0) -> central spine (u=1), top (v=0) -> ground (v=1)
@@ -381,12 +397,7 @@ export function snapArtPointToPerspectiveGrid(
  * Guarantees that straight & curved segments projected through a non-affine homography
  * stay mathematically crisp with zero mid-curve sag.
  */
-function fitCubicThroughThirds(
-	q0: Vec2,
-	q1: Vec2,
-	q2: Vec2,
-	q3: Vec2
-): { c1: Vec2; c2: Vec2 } {
+function fitCubicThroughThirds(q0: Vec2, q1: Vec2, q2: Vec2, q3: Vec2): { c1: Vec2; c2: Vec2 } {
 	const c1 = {
 		x: (-5 * q0.x + 18 * q1.x - 9 * q2.x + 2 * q3.x) / 6,
 		y: (-5 * q0.y + 18 * q1.y - 9 * q2.y + 2 * q3.y) / 6
@@ -432,8 +443,7 @@ export function projectPathSpecToPerspective(
 			const p2 = { x: b.x + b.inX, y: b.y + b.inY }
 			const p3 = { x: b.x, y: b.y }
 			const chordLen = Math.hypot(p3.x - p0.x, p3.y - p0.y)
-			const isCurved =
-				Math.hypot(a.outX, a.outY) > 0.1 || Math.hypot(b.inX, b.inY) > 0.1
+			const isCurved = Math.hypot(a.outX, a.outY) > 0.1 || Math.hypot(b.inX, b.inY) > 0.1
 			// Split curved or long segments cleanly into 2 sub-cubics for sub-pixel projective fidelity
 			const pieces = isCurved || chordLen > 120 ? 2 : 1
 
@@ -637,4 +647,3 @@ export function expandPerspectiveInScene(scene: VectorScene): VectorScene | null
 	delete next.root.perspective
 	return next
 }
-

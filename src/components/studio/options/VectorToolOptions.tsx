@@ -19,6 +19,7 @@ import {
 	Unlink,
 	X
 } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { ARTBOARD_PRESETS, getEffectiveArtboards } from '../../../lib/artboards'
 import { normalizeSelectedIds } from '../../../lib/layerSelection'
 import type {
@@ -29,12 +30,14 @@ import type {
 } from '../../../lib/types'
 import {
 	buildWidthProfileFromPreset,
+	collectVectorSceneLeafTargets,
 	computeIntertwineCrossings,
 	createDefaultPerspectiveGrid,
 	createGradientMeshForBounds,
-	ensureShapeSpecAppearance,
+	getEditableTargetLocalBounds,
 	getEffectiveSymbols,
 	isVectorCapableLayer,
+	resolveActiveEditableVectorTarget,
 	setMeshVertexColor,
 	WIDTH_PROFILE_PRESETS,
 	type VectorBlendSpacing
@@ -43,13 +46,15 @@ import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
 import { StudioSlider } from '../StudioSlider'
 import { ToolSubIcon } from '../StudioIcons'
 import { VECTOR_BOOLEAN_OPS } from '../toolVariants'
-import { getShapeLocalBounds } from '../viewport/vectorAnnotators'
+import { useTr } from '../../../lib/i18n'
 
 export function VectorToolOptions() {
+	const tr = useTr()
 	const activeTool = useStudioStore((s) => s.activeTool)
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const rawSelectedIds = useStudioStore((s) => s.selectedLayerIds)
 	const selectedVectorTargets = useStudioStore((s) => s.selectedVectorTargets)
+	const vectorIsolation = useStudioStore((s) => s.vectorIsolation)
 	const selectedMeshVertexId = useStudioStore((s) => s.selectedMeshVertexId)
 	const blendPickFirstLayerId = useStudioStore((s) => s.blendPickFirstLayerId)
 	const livePaintGapPx = useStudioStore((s) => s.livePaintGapPx)
@@ -106,18 +111,30 @@ export function VectorToolOptions() {
 	const makeVectorIntertwine = useStudioStore((s) => s.makeVectorIntertwine)
 	const releaseVectorIntertwine = useStudioStore((s) => s.releaseVectorIntertwine)
 
+	const [abNameDraft, setAbNameDraft] = useState<string | null>(null)
+	useEffect(() => {
+		setAbNameDraft(null)
+	}, [activeDoc.id, activeDoc.activeArtboardId])
+
 	const selectedLayer = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId)
 	const selectedIds = normalizeSelectedIds(
 		activeDoc.layers.map((l) => l.id),
 		rawSelectedIds,
 		activeDoc.selectedLayerId
 	)
+	const vecSelectedLayers = selectedIds
+		.map((id) => activeDoc.layers.find((it) => it.id === id))
+		.filter((l): l is NonNullable<typeof l> =>
+			Boolean(l && !l.locked && isVectorCapableLayer(l, activeDoc.brandKit))
+		)
+	const singleVgrpLeafCount =
+		vecSelectedLayers.length === 1 && vecSelectedLayers[0]!.vectorScene
+			? collectVectorSceneLeafTargets(vecSelectedLayers[0]!).length
+			: 0
 	const vecSelectedCount = Math.max(
 		selectedVectorTargets.length,
-		selectedIds.filter((id) => {
-			const l = activeDoc.layers.find((it) => it.id === id)
-			return Boolean(l && isVectorCapableLayer(l, activeDoc.brandKit))
-		}).length
+		vecSelectedLayers.length,
+		singleVgrpLeafCount
 	)
 
 	if (activeTool === 'shape-builder') {
@@ -127,7 +144,7 @@ export function VectorToolOptions() {
 					{vecSelectedCount >= 2 ? `${vecSelectedCount} shapes` : 'Shift+Click 2+ shapes'}
 				</span>
 				{vecSelectedCount >= 2 && (
-					<div className="ds-segmented" role="group" aria-label="Quick Pathfinder">
+					<div className="ds-segmented" role="group" aria-label={tr('Quick Pathfinder')}>
 						{VECTOR_BOOLEAN_OPS.map((op) => (
 							<button
 								key={op.id}
@@ -146,30 +163,35 @@ export function VectorToolOptions() {
 					onClick={() => setRecolorDialogOpen(true)}
 					className="border-border-subtle hover:bg-hover h-5 rounded border px-2 text-[10.5px]"
 				>
-					Recolor…
+					{tr('Recolor…')}
 				</button>
 				<button
 					type="button"
-					title="Exit Shape Builder (Esc)"
+					title={tr('Exit Shape Builder (Esc)')}
 					onClick={() => setActiveTool('select')}
 					className="text-ink-muted hover:text-ink hover:bg-hover flex h-5 items-center gap-0.5 rounded px-1.5 text-[10.5px]"
 				>
 					<X className="h-3 w-3" aria-hidden="true" />
-					<span>Done</span>
+					<span>{tr('Done')}</span>
 				</button>
 			</div>
 		)
 	}
 
 	if (activeTool === 'width') {
-		const isVec = Boolean(selectedLayer?.shapeSpec && !selectedLayer.locked)
-		const app = isVec ? ensureShapeSpecAppearance(selectedLayer!.shapeSpec!) : null
+		const editTarget = resolveActiveEditableVectorTarget(
+			activeDoc,
+			selectedVectorTargets,
+			vectorIsolation,
+			{ fallbackToFirstLeaf: true }
+		)
+		const app = editTarget && !editTarget.layer.locked ? editTarget.appearance : null
 		const stroke0 = app?.strokes[0]
 		return (
 			<div className="flex items-center gap-2 text-[11px]">
-				{isVec && selectedLayer && app ? (
+				{editTarget && !editTarget.layer.locked && app ? (
 					<>
-						<div className="ds-segmented" role="group" aria-label="Width profiles">
+						<div className="ds-segmented" role="group" aria-label={tr('Width profiles')}>
 							{WIDTH_PROFILE_PRESETS.map((pr) => (
 								<button
 									key={pr.id}
@@ -184,7 +206,7 @@ export function VectorToolOptions() {
 												opacity: 1,
 												blendMode: 'normal',
 												paint: { kind: 'solid', color: '#201815' },
-												width: Math.max(6, selectedLayer.shapeSpec?.strokeWidth || 6),
+												width: Math.max(6, editTarget.layer.shapeSpec?.strokeWidth || 6),
 												align: 'center',
 												cap: 'round',
 												join: 'round',
@@ -195,10 +217,11 @@ export function VectorToolOptions() {
 										if (s0.width < 1) s0.width = 6
 										s0.widthProfile = buildWidthProfileFromPreset(pr.id, s0.width)
 										updateLayerVectorAppearance(
-											selectedLayer.id,
+											editTarget.layer.id,
 											nextApp,
 											true,
-											`Width Profile: ${pr.name}`
+											`Width Profile: ${pr.name}`,
+											editTarget.nodeId
 										)
 									}}
 									className="ds-segmented-btn h-5 px-1.5 text-[10px]"
@@ -210,17 +233,17 @@ export function VectorToolOptions() {
 						{stroke0 && (
 							<button
 								type="button"
-								title="Expand variable-width stroke into editable closed curves"
-								onClick={() => outlineLayerStroke(selectedLayer.id)}
+								title={tr('Expand variable-width stroke into editable closed curves')}
+								onClick={() => outlineLayerStroke(editTarget.layer.id, editTarget.nodeId)}
 								className="border-border-subtle hover:bg-hover h-5 rounded border px-1.5 text-[10.5px]"
 							>
-								Outline Stroke
+								{tr('Outline Stroke')}
 							</button>
 						)}
 					</>
 				) : (
 					<span className="text-ink-muted">
-						Click a vector path to sculpt width (Alt = one side)
+						{tr('Click a vector path to sculpt width (Alt = one side)')}
 					</span>
 				)}
 				<button
@@ -228,7 +251,7 @@ export function VectorToolOptions() {
 					onClick={() => setRecolorDialogOpen(true)}
 					className="border-border-subtle hover:bg-hover h-5 rounded border px-2 text-[10.5px]"
 				>
-					Recolor…
+					{tr('Recolor…')}
 				</button>
 			</div>
 		)
@@ -244,7 +267,7 @@ export function VectorToolOptions() {
 				{activeBlend && selectedLayer ? (
 					<>
 						<select
-							aria-label="Blend spacing mode"
+							aria-label={tr('Blend spacing mode')}
 							value={activeBlend.spacing}
 							onChange={(e) =>
 								updateVectorBlendSpec(
@@ -255,9 +278,9 @@ export function VectorToolOptions() {
 							}
 							className="ds-select h-5 text-[10.5px]"
 						>
-							<option value="steps">Steps</option>
-							<option value="smooth-color">Smooth</option>
-							<option value="distance">Distance</option>
+							<option value="steps">{tr('Steps')}</option>
+							<option value="smooth-color">{tr('Smooth')}</option>
+							<option value="distance">{tr('Distance')}</option>
 						</select>
 						{activeBlend.spacing === 'steps' && (
 							<div className="w-32">
@@ -284,21 +307,21 @@ export function VectorToolOptions() {
 									updateVectorBlendSpec(selectedLayer.id, { orientToPath: e.target.checked }, true)
 								}
 							/>
-							<span>Orient</span>
+							<span>{tr('Orient')}</span>
 						</label>
 						<button
 							type="button"
 							onClick={() => reverseVectorBlendSpine(selectedLayer.id)}
 							className="border-border-subtle hover:bg-hover h-5 rounded border px-1.5 text-[10px]"
 						>
-							Rev Spine
+							{tr('Rev Spine')}
 						</button>
 						<button
 							type="button"
 							onClick={() => reverseVectorBlendOrder(selectedLayer.id)}
 							className="border-border-subtle hover:bg-hover h-5 rounded border px-1.5 text-[10px]"
 						>
-							Rev Order
+							{tr('Rev Order')}
 						</button>
 						<button
 							type="button"
@@ -306,32 +329,33 @@ export function VectorToolOptions() {
 							className="bg-accent-soft text-accent-ink flex h-5 items-center gap-1 rounded px-2 text-[10.5px] font-medium"
 						>
 							<Sparkles className="h-3 w-3" aria-hidden="true" />
-							<span>Expand</span>
+							<span>{tr('Expand')}</span>
 						</button>
 					</>
 				) : pickFirst ? (
 					<>
 						<span className="text-accent-ink font-medium">
-							1: {pickFirst.name} → Click 2nd shape
+							1: {pickFirst.name} {tr('→ Click 2nd shape')}
 						</span>
 						<button
 							type="button"
 							onClick={() => setBlendPickFirstLayerId(null)}
 							className="border-border-subtle hover:bg-hover h-5 rounded border px-1.5 text-[10px]"
 						>
-							Cancel
+							{tr('Cancel')}
 						</button>
 					</>
 				) : (
 					<>
-						<span className="text-ink-muted">Click 1st shape, then 2nd shape</span>
+						<span className="text-ink-muted">{tr('Click 1st shape, then 2nd shape')}</span>
 						{vecSelectedCount >= 2 && (
 							<button
 								type="button"
 								onClick={() => makeVectorBlend()}
 								className="bg-accent-soft text-accent-ink h-5 rounded px-2 text-[10.5px] font-medium"
 							>
-								Blend Selected ({vecSelectedCount})
+								{tr('Blend Selected (')}
+								{vecSelectedCount})
 							</button>
 						)}
 					</>
@@ -341,37 +365,44 @@ export function VectorToolOptions() {
 	}
 
 	if (activeTool === 'mesh') {
-		const isVec = Boolean(selectedLayer?.shapeSpec && !selectedLayer.locked)
-		const activeMesh = isVec ? selectedLayer?.shapeSpec?.mesh : undefined
+		const meshTarget = resolveActiveEditableVectorTarget(
+			activeDoc,
+			selectedVectorTargets,
+			vectorIsolation
+		)
+		const activeMesh = meshTarget && !meshTarget.layer.locked ? meshTarget.mesh : undefined
 		const activeVertex =
 			activeMesh && selectedMeshVertexId
 				? activeMesh.vertices.find((v) => v.id === selectedMeshVertexId)
 				: activeMesh?.vertices[Math.floor((activeMesh.vertices.length ?? 1) / 2)]
 		return (
 			<div className="flex items-center gap-2 text-[11px]">
-				{isVec && selectedLayer && activeMesh ? (
+				{meshTarget && !meshTarget.layer.locked && activeMesh ? (
 					<>
 						<label className="flex items-center gap-1">
-							<span className="text-ink-muted">Vertex</span>
+							<span className="text-ink-muted">{tr('Vertex')}</span>
 							<input
 								type="color"
-								aria-label="Mesh vertex color"
+								aria-label={tr('Mesh vertex color')}
 								value={activeVertex?.color ?? '#f4e39a'}
 								onChange={(e) => {
 									if (!activeVertex) return
 									updateLayerGradientMesh(
-										selectedLayer.id,
+										meshTarget.layer.id,
 										setMeshVertexColor(activeMesh, activeVertex.id, e.target.value),
-										false
+										false,
+										'Gradient Mesh',
+										meshTarget.nodeId
 									)
 								}}
 								onBlur={(e) => {
 									if (!activeVertex) return
 									updateLayerGradientMesh(
-										selectedLayer.id,
+										meshTarget.layer.id,
 										setMeshVertexColor(activeMesh, activeVertex.id, e.target.value),
 										true,
-										'Gradient Mesh'
+										'Gradient Mesh',
+										meshTarget.nodeId
 									)
 								}}
 								className="h-5 w-6 cursor-pointer rounded border-0 bg-transparent"
@@ -384,21 +415,28 @@ export function VectorToolOptions() {
 							<button
 								key={sz}
 								type="button"
-								onClick={() =>
-									updateLayerGradientMesh(
-										selectedLayer.id,
-										createGradientMeshForBounds(
-											getShapeLocalBounds(selectedLayer),
-											sz,
-											sz,
-											selectedLayer.shapeSpec?.fillColor !== 'none'
-												? selectedLayer.shapeSpec!.fillColor
+								onClick={() => {
+									const baseFill = meshTarget.appearance.fills[0]?.paint
+									const initColor =
+										baseFill?.kind === 'solid'
+											? baseFill.color
+											: meshTarget.layer.shapeSpec?.fillColor &&
+												  meshTarget.layer.shapeSpec.fillColor !== 'none'
+												? meshTarget.layer.shapeSpec.fillColor
 												: '#c4681e'
+									updateLayerGradientMesh(
+										meshTarget.layer.id,
+										createGradientMeshForBounds(
+											getEditableTargetLocalBounds(meshTarget),
+											sz,
+											sz,
+											initColor
 										),
 										true,
-										'Gradient Mesh'
+										'Gradient Mesh',
+										meshTarget.nodeId
 									)
-								}
+								}}
 								className="border-border-subtle hover:bg-hover h-5 rounded border px-1.5 font-mono text-[10px]"
 							>
 								{sz}×{sz}
@@ -407,15 +445,21 @@ export function VectorToolOptions() {
 						<button
 							type="button"
 							onClick={() =>
-								updateLayerGradientMesh(selectedLayer.id, undefined, true, 'Release Mesh')
+								updateLayerGradientMesh(
+									meshTarget.layer.id,
+									undefined,
+									true,
+									'Release Mesh',
+									meshTarget.nodeId
+								)
 							}
 							className="border-border-subtle hover:bg-hover text-ink-muted hover:text-danger h-5 rounded border px-1.5 text-[10px]"
 						>
-							Release
+							{tr('Release')}
 						</button>
 					</>
 				) : (
-					<span className="text-ink-muted">Click inside a vector shape to create Mesh</span>
+					<span className="text-ink-muted">{tr('Click inside a vector shape to create Mesh')}</span>
 				)}
 			</div>
 		)
@@ -425,16 +469,16 @@ export function VectorToolOptions() {
 		return (
 			<div className="flex items-center gap-2 text-[11px]">
 				<label className="flex items-center gap-1">
-					<span className="text-ink-muted">Fill</span>
+					<span className="text-ink-muted">{tr('Fill')}</span>
 					<input
 						type="color"
-						aria-label="Live Paint fill color"
+						aria-label={tr('Live Paint fill color')}
 						value={brushColor}
 						onChange={(e) => setBrush({ color: e.target.value })}
 						className="h-5 w-6 cursor-pointer rounded border-0 bg-transparent"
 					/>
 				</label>
-				<div className="ds-segmented" role="group" aria-label="Live Paint gap detection">
+				<div className="ds-segmented" role="group" aria-label={tr('Live Paint gap detection')}>
 					{([0, 4, 8, 16] as const).map((gap) => (
 						<button
 							key={gap}
@@ -444,7 +488,7 @@ export function VectorToolOptions() {
 							onClick={() => setLivePaintGapPx(gap)}
 							className="ds-segmented-btn h-5 px-1.5 font-mono text-[10px]"
 						>
-							{gap === 0 ? 'No Gap' : `${gap}px`}
+							{gap === 0 ? tr('No Gap') : `${gap}px`}
 						</button>
 					))}
 				</div>
@@ -453,7 +497,7 @@ export function VectorToolOptions() {
 					onClick={() => setRecolorDialogOpen(true)}
 					className="border-border-subtle hover:bg-hover h-5 rounded border px-2 text-[10.5px]"
 				>
-					Recolor…
+					{tr('Recolor…')}
 				</button>
 			</div>
 		)
@@ -473,15 +517,16 @@ export function VectorToolOptions() {
 				{isWeaveGroup && selectedLayer ? (
 					<>
 						<span className="font-mono-num text-ink-muted">
-							{crossings.length} crossing{crossings.length === 1 ? '' : 's'}
+							{crossings.length} {tr('crossing')}
+							{crossings.length === 1 ? '' : 's'}
 						</span>
 						<button
 							type="button"
-							title="Automatically alternate over/under at every crossing"
+							title={tr('Automatically alternate over/under at every crossing')}
 							onClick={() => makeVectorIntertwine([selectedLayer.id])}
 							className="bg-accent-soft text-accent-ink h-5 rounded px-2 text-[10.5px] font-medium"
 						>
-							Auto-Weave
+							{tr('Auto-Weave')}
 						</button>
 						{hasActiveWeave && (
 							<button
@@ -489,7 +534,7 @@ export function VectorToolOptions() {
 								onClick={() => releaseVectorIntertwine(selectedLayer.id)}
 								className="border-border-subtle hover:bg-hover text-ink-muted hover:text-danger h-5 rounded border px-1.5 text-[10.5px]"
 							>
-								Release
+								{tr('Release')}
 							</button>
 						)}
 					</>
@@ -498,7 +543,7 @@ export function VectorToolOptions() {
 						<span className="text-ink-muted">
 							{vecSelectedCount >= 2
 								? `${vecSelectedCount} shapes ready`
-								: 'Select 2+ overlapping shapes'}
+								: tr('Select 2+ overlapping shapes')}
 						</span>
 						{vecSelectedCount >= 2 && (
 							<button
@@ -506,7 +551,8 @@ export function VectorToolOptions() {
 								onClick={() => makeVectorIntertwine()}
 								className="bg-accent-soft text-accent-ink h-5 rounded px-2 text-[10.5px] font-medium"
 							>
-								Intertwine ({vecSelectedCount})
+								{tr('Intertwine (')}
+								{vecSelectedCount})
 							</button>
 						)}
 					</>
@@ -516,7 +562,7 @@ export function VectorToolOptions() {
 					onClick={() => setRecolorDialogOpen(true)}
 					className="border-border-subtle hover:bg-hover h-5 rounded border px-2 text-[10.5px]"
 				>
-					Recolor…
+					{tr('Recolor…')}
 				</button>
 			</div>
 		)
@@ -536,7 +582,7 @@ export function VectorToolOptions() {
 		const instCount = selectedLayer?.vectorScene?.root.symbolSet?.instances.length ?? 0
 		return (
 			<div className="flex items-center gap-2 text-[11px]">
-				<div className="ds-segmented" role="group" aria-label="Symbol sprayer brush mode">
+				<div className="ds-segmented" role="group" aria-label={tr('Symbol sprayer brush mode')}>
 					{modes.map((m) => (
 						<button
 							key={m.id}
@@ -550,8 +596,10 @@ export function VectorToolOptions() {
 					))}
 				</div>
 				<select
-					aria-label="Active symbol"
-					value={symbols.some((s) => s.id === activeSymbolId) ? activeSymbolId : (symbols[0]?.id ?? '')}
+					aria-label={tr('Active symbol')}
+					value={
+						symbols.some((s) => s.id === activeSymbolId) ? activeSymbolId : (symbols[0]?.id ?? '')
+					}
 					onChange={(e) => setActiveSymbolId(e.target.value)}
 					className="bg-well border-border-subtle h-5 max-w-[120px] rounded border px-1.5 text-[10.5px]"
 				>
@@ -578,10 +626,10 @@ export function VectorToolOptions() {
 				</div>
 				{symbolSprayerMode === 'stain' && (
 					<label className="flex items-center gap-1">
-						<span className="text-ink-muted">Tint</span>
+						<span className="text-ink-muted">{tr('Tint')}</span>
 						<input
 							type="color"
-							aria-label="Symbol stain tint color"
+							aria-label={tr('Symbol stain tint color')}
 							value={brushColor}
 							onChange={(e) => setBrush({ color: e.target.value })}
 							className="h-5 w-6 cursor-pointer rounded border-0 bg-transparent"
@@ -593,12 +641,12 @@ export function VectorToolOptions() {
 						<span className="font-mono-num text-ink-faint text-[10px]">{instCount}×</span>
 						<button
 							type="button"
-							title="Break Symbol link into ordinary editable vectors"
+							title={tr('Break Symbol link into ordinary editable vectors')}
 							onClick={() => breakSymbolLayerLink()}
 							className="border-border-subtle hover:bg-hover flex h-5 items-center gap-1 rounded border px-1.5 text-[10px]"
 						>
 							<Unlink className="h-3 w-3" aria-hidden="true" />
-							<span>Break Link</span>
+							<span>{tr('Break Link')}</span>
 						</button>
 					</>
 				)}
@@ -612,7 +660,7 @@ export function VectorToolOptions() {
 							: 'border-border-subtle hover:bg-hover'
 					}`}
 				>
-					Symbols…
+					{tr('Symbols…')}
 				</button>
 			</div>
 		)
@@ -620,15 +668,39 @@ export function VectorToolOptions() {
 
 	if (activeTool === 'artboard') {
 		const artboards = getEffectiveArtboards(activeDoc)
-		const activeAb =
-			artboards.find((a) => a.id === activeDoc.activeArtboardId) ?? artboards[0]!
+		const activeAb = artboards.find((a) => a.id === activeDoc.activeArtboardId) ?? artboards[0]!
+		const commitAbRename = () => {
+			if (abNameDraft === null) return
+			const trimmed = abNameDraft.trim()
+			setAbNameDraft(null)
+			if (trimmed && trimmed !== activeAb.name) {
+				updateArtboard(activeAb.id, { name: trimmed }, true)
+			}
+		}
 		return (
 			<div className="flex items-center gap-2 text-[11px]">
-				<span className="text-ink font-medium whitespace-nowrap">
-					{activeAb.name} ({artboards.length})
-				</span>
+				<input
+					type="text"
+					aria-label={tr('Artboard name')}
+					title={tr('Rename active artboard')}
+					value={abNameDraft ?? activeAb.name}
+					onFocus={() => setAbNameDraft(activeAb.name)}
+					onChange={(e) => setAbNameDraft(e.target.value)}
+					onBlur={commitAbRename}
+					onKeyDown={(e) => {
+						if (e.key === 'Enter') {
+							commitAbRename()
+							e.currentTarget.blur()
+						} else if (e.key === 'Escape') {
+							setAbNameDraft(null)
+							e.currentTarget.blur()
+						}
+					}}
+					className="bg-well border-border-subtle text-ink focus:border-accent h-5 w-32 rounded border px-1.5 text-[10.5px] font-medium outline-none"
+				/>
+				<span className="font-mono-num text-ink-faint text-[10px]">({artboards.length})</span>
 				<select
-					aria-label="Artboard size preset"
+					aria-label={tr('Artboard size preset')}
 					value=""
 					onChange={(e) => {
 						const pr = ARTBOARD_PRESETS.find((p) => p.id === e.target.value)
@@ -653,21 +725,21 @@ export function VectorToolOptions() {
 				</select>
 				<button
 					type="button"
-					title="Add new artboard beside desk"
+					title={tr('Add new artboard beside desk')}
 					onClick={() => addArtboard({ width: activeAb.width, height: activeAb.height })}
 					className="bg-accent-soft text-accent-ink flex h-5 items-center gap-1 rounded px-2 text-[10.5px] font-medium whitespace-nowrap"
 				>
 					<Plus className="h-3 w-3" aria-hidden="true" />
-					<span>New</span>
+					<span>{tr('New')}</span>
 				</button>
 				<button
 					type="button"
-					title="Duplicate active artboard"
+					title={tr('Duplicate active artboard')}
 					onClick={() => duplicateArtboard(activeAb.id)}
 					className="border-border-subtle hover:bg-hover flex h-5 items-center gap-1 rounded border px-1.5 text-[10px]"
 				>
 					<Copy className="h-3 w-3" aria-hidden="true" />
-					<span>Dup</span>
+					<span>{tr('Dup')}</span>
 				</button>
 				<label className="flex cursor-pointer items-center gap-1 text-[10.5px] whitespace-nowrap">
 					<input
@@ -675,30 +747,30 @@ export function VectorToolOptions() {
 						checked={moveArtworkWithArtboard}
 						onChange={(e) => setMoveArtworkWithArtboard(e.target.checked)}
 					/>
-					<span>Move Artwork</span>
+					<span>{tr('Move Artwork')}</span>
 				</label>
 				{artboards.length > 1 && (
 					<>
 						<button
 							type="button"
-							title="Arrange artboards in a horizontal row"
+							title={tr('Arrange artboards in a horizontal row')}
 							onClick={() => arrangeArtboards('row')}
 							className="border-border-subtle hover:bg-hover h-5 rounded border px-1.5 text-[10px]"
 						>
-							Row
+							{tr('Row')}
 						</button>
 						<button
 							type="button"
-							title="Arrange artboards in a 2-column grid"
+							title={tr('Arrange artboards in a 2-column grid')}
 							onClick={() => arrangeArtboards('grid')}
 							className="border-border-subtle hover:bg-hover flex h-5 items-center gap-1 rounded border px-1.5 text-[10px]"
 						>
 							<LayoutGrid className="h-3 w-3" aria-hidden="true" />
-							<span>Grid</span>
+							<span>{tr('Grid')}</span>
 						</button>
 						<button
 							type="button"
-							title="Delete active artboard"
+							title={tr('Delete active artboard')}
 							onClick={() => deleteArtboard(activeAb.id)}
 							className="border-border-subtle hover:bg-hover text-ink-muted hover:text-danger flex h-5 items-center rounded border px-1.5"
 						>
@@ -708,12 +780,12 @@ export function VectorToolOptions() {
 				)}
 				<button
 					type="button"
-					title="Export all artboards (Export for Screens)"
+					title={tr('Export all artboards (Export for Screens)')}
 					onClick={() => setExportOpen(true)}
 					className="border-border-subtle hover:bg-hover flex h-5 items-center gap-1 rounded border px-2 text-[10.5px] whitespace-nowrap"
 				>
 					<Download className="h-3 w-3" aria-hidden="true" />
-					<span>Screens…</span>
+					<span>{tr('Screens…')}</span>
 				</button>
 			</div>
 		)
@@ -725,14 +797,16 @@ export function VectorToolOptions() {
 			createDefaultPerspectiveGrid(activeDoc.width, activeDoc.height, '2-point')
 		const hasPerspLayer = Boolean(selectedLayer?.vectorScene?.root.perspective)
 		const canProjectSelected = Boolean(
-			selectedLayer && !selectedLayer.locked && isVectorCapableLayer(selectedLayer, activeDoc.brandKit)
+			selectedLayer &&
+			!selectedLayer.locked &&
+			isVectorCapableLayer(selectedLayer, activeDoc.brandKit)
 		)
 		return (
 			<div className="flex items-center gap-2 text-[11px]">
 				<button
 					type="button"
 					aria-pressed={grid.visible}
-					title={grid.visible ? 'Hide Perspective Grid' : 'Show Perspective Grid'}
+					title={grid.visible ? tr('Hide Perspective Grid') : tr('Show Perspective Grid')}
 					onClick={() => togglePerspectiveGrid()}
 					className={`flex h-5 items-center gap-1 rounded border px-1.5 text-[10px] font-medium whitespace-nowrap ${
 						grid.visible
@@ -745,9 +819,13 @@ export function VectorToolOptions() {
 					) : (
 						<EyeOff className="h-3 w-3" aria-hidden="true" />
 					)}
-					<span>{grid.visible ? 'Grid' : 'Hidden'}</span>
+					<span>{grid.visible ? tr('Grid') : tr('Hidden')}</span>
 				</button>
-				<div className="ds-segmented" role="group" aria-label="Perspective vanishing point mode">
+				<div
+					className="ds-segmented"
+					role="group"
+					aria-label={tr('Perspective vanishing point mode')}
+				>
 					{(
 						[
 							{ id: '1-point', label: '1-Pt' },
@@ -766,7 +844,7 @@ export function VectorToolOptions() {
 						</button>
 					))}
 				</div>
-				<div className="ds-segmented" role="group" aria-label="Active perspective plane">
+				<div className="ds-segmented" role="group" aria-label={tr('Active perspective plane')}>
 					{(
 						[
 							{ id: 'left', label: 'Left' },
@@ -792,10 +870,10 @@ export function VectorToolOptions() {
 						checked={grid.snapEnabled}
 						onChange={(e) => updatePerspectiveGrid({ snapEnabled: e.target.checked }, false)}
 					/>
-					<span>Snap</span>
+					<span>{tr('Snap')}</span>
 				</label>
 				<select
-					aria-label="Perspective grid cell density"
+					aria-label={tr('Perspective grid cell density')}
 					value={grid.gridCells}
 					onChange={(e) => updatePerspectiveGrid({ gridCells: Number(e.target.value) }, true)}
 					className="bg-well border-border-subtle h-5 rounded border px-1 font-mono text-[10px]"
@@ -809,41 +887,41 @@ export function VectorToolOptions() {
 				<button
 					type="button"
 					disabled={!canProjectSelected}
-					title="Project selected vector layer onto the active perspective plane"
+					title={tr('Project selected vector layer onto the active perspective plane')}
 					onClick={() => projectSelectedToPerspectivePlane()}
 					className="bg-accent-soft text-accent-ink h-5 rounded px-2 text-[10.5px] font-medium whitespace-nowrap disabled:opacity-45"
 				>
-					{hasPerspLayer ? 'Switch Plane' : 'Project'}
+					{hasPerspLayer ? tr('Switch Plane') : tr('Project')}
 				</button>
 				{hasPerspLayer && (
 					<>
 						<button
 							type="button"
-							title="Restore original flat unprojected vector"
+							title={tr('Restore original flat unprojected vector')}
 							onClick={() => releaseSelectedPerspective()}
 							className="border-border-subtle hover:bg-hover h-5 rounded border px-1.5 text-[10px] whitespace-nowrap"
 						>
-							Release
+							{tr('Release')}
 						</button>
 						<button
 							type="button"
-							title="Bake perspective projection into ordinary editable paths"
+							title={tr('Bake perspective projection into ordinary editable paths')}
 							onClick={() => expandSelectedPerspective()}
 							className="border-border-subtle hover:bg-hover flex h-5 items-center gap-1 rounded border px-1.5 text-[10px] whitespace-nowrap"
 						>
 							<Sparkles className="h-3 w-3" aria-hidden="true" />
-							<span>Expand</span>
+							<span>{tr('Expand')}</span>
 						</button>
 					</>
 				)}
 				<button
 					type="button"
-					title="Reset perspective vanishing points to default"
+					title={tr('Reset perspective vanishing points to default')}
 					onClick={() => resetPerspectiveGrid()}
 					className="border-border-subtle hover:bg-hover text-ink-muted hover:text-ink flex h-5 items-center gap-1 rounded border px-1.5 text-[10px]"
 				>
 					<RotateCcw className="h-3 w-3" aria-hidden="true" />
-					<span>Reset</span>
+					<span>{tr('Reset')}</span>
 				</button>
 			</div>
 		)
@@ -862,7 +940,7 @@ export function VectorToolOptions() {
 		]
 		return (
 			<div className="flex items-center gap-2 text-[11px]">
-				<div className="ds-segmented" role="group" aria-label="Vector graph chart type">
+				<div className="ds-segmented" role="group" aria-label={tr('Vector graph chart type')}>
 					{kinds.map((k) => (
 						<button
 							key={k.id}
@@ -882,7 +960,7 @@ export function VectorToolOptions() {
 				</div>
 				<button
 					type="button"
-					title="Insert a centered live vector graph (or drag frame directly on canvas)"
+					title={tr('Insert a centered live vector graph (or drag frame directly on canvas)')}
 					onClick={() => {
 						const gw = Math.min(540, Math.max(280, Math.round(activeDoc.width * 0.56)))
 						const gh = Math.min(360, Math.max(200, Math.round(activeDoc.height * 0.4)))
@@ -897,7 +975,7 @@ export function VectorToolOptions() {
 					className="bg-accent-soft text-accent-ink flex h-5 items-center gap-1 rounded px-2 text-[10.5px] font-medium whitespace-nowrap"
 				>
 					<Plus className="h-3 w-3" aria-hidden="true" />
-					<span>Insert</span>
+					<span>{tr('Insert')}</span>
 				</button>
 				<button
 					type="button"
@@ -910,27 +988,27 @@ export function VectorToolOptions() {
 					}`}
 				>
 					<Table2 className="h-3 w-3" aria-hidden="true" />
-					<span>Edit Data…</span>
+					<span>{tr('Edit Data…')}</span>
 				</button>
 				{selectedLayer && graphSpec && (
 					<>
 						<button
 							type="button"
-							title="Sync chart palette with Document Brand Kit swatches"
+							title={tr('Sync chart palette with Document Brand Kit swatches')}
 							onClick={() => syncVectorGraphToBrandKit(selectedLayer.id)}
 							className="border-border-subtle hover:bg-hover flex h-5 items-center gap-1 rounded border px-1.5 text-[10px] whitespace-nowrap"
 						>
-							<Palette className="h-3 w-3 text-accent" aria-hidden="true" />
-							<span>Brand Colors</span>
+							<Palette className="text-accent h-3 w-3" aria-hidden="true" />
+							<span>{tr('Brand Colors')}</span>
 						</button>
 						<button
 							type="button"
-							title="Expand live graph into ordinary editable vector paths & labels"
+							title={tr('Expand live graph into ordinary editable vector paths & labels')}
 							onClick={() => expandVectorGraph(selectedLayer.id)}
 							className="border-border-subtle hover:bg-hover flex h-5 items-center gap-1 rounded border px-1.5 text-[10px] whitespace-nowrap"
 						>
 							<Sparkles className="h-3 w-3" aria-hidden="true" />
-							<span>Expand</span>
+							<span>{tr('Expand')}</span>
 						</button>
 					</>
 				)}

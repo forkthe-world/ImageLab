@@ -14,6 +14,7 @@ import {
 	getBlendModeShortLabel,
 	type BlendModeMeta
 } from '../../lib/blendModes'
+import { useTr } from '../../lib/i18n'
 import type { BlendMode } from '../../lib/types'
 
 export function BlendModePicker({
@@ -33,6 +34,7 @@ export function BlendModePicker({
 	filterOnly?: boolean
 	className?: string
 }) {
+	const tr = useTr()
 	const [open, setOpen] = useState(false)
 	const [menuPos, setMenuPos] = useState<{ top: number; left: number; maxH: number } | null>(null)
 	const [highlighted, setHighlighted] = useState<BlendMode>(value)
@@ -148,12 +150,12 @@ export function BlendModePicker({
 				aria-label={ariaLabel}
 				aria-haspopup="listbox"
 				aria-expanded={open}
-				title={`${getBlendModeLabel(value)} — click for 35 blend modes or scroll wheel to cycle`}
+				title={`${tr(getBlendModeLabel(value))} — ${tr('click for 35 blend modes or scroll wheel to cycle')}`}
 				onClick={() => (open ? closeMenu() : openMenu())}
 				onWheel={handleWheel}
 				className={`bg-surface border-border-subtle hover:border-border-strong text-ink flex items-center justify-between gap-1 rounded border px-1.5 text-left text-[10.5px] transition-colors ${className}`}
 			>
-				<span className="min-w-0 truncate">{getBlendModeShortLabel(value)}</span>
+				<span className="min-w-0 truncate">{tr(getBlendModeShortLabel(value))}</span>
 				<ChevronDown className="text-ink-muted h-3 w-3 shrink-0" aria-hidden="true" />
 			</button>
 
@@ -182,7 +184,7 @@ export function BlendModePicker({
 								className={gIdx > 0 ? 'border-border-subtle/70 mt-1 border-t pt-1' : ''}
 							>
 								<div className="text-ink-faint px-2 py-0.5 text-[9.5px] font-semibold tracking-wider uppercase">
-									{group.label}
+									{tr(group.label)}
 								</div>
 								{group.items.map((item) => {
 									const active = item.id === value
@@ -214,11 +216,11 @@ export function BlendModePicker({
 												<span className="flex h-3 w-3 shrink-0 items-center justify-center">
 													{active && <Check className="text-accent h-3 w-3" aria-hidden="true" />}
 												</span>
-												<span className="truncate">{item.label}</span>
+												<span className="truncate">{tr(item.label)}</span>
 											</span>
 											{item.badge && (
 												<span className="bg-well text-ink-muted shrink-0 rounded px-1 py-px text-[9px] font-medium">
-													{item.badge}
+													{tr(item.badge)}
 												</span>
 											)}
 										</button>
@@ -249,12 +251,13 @@ export function GroupedBlendSelect({
 	filterOnly?: boolean
 	className?: string
 }) {
+	const tr = useTr()
 	const visibleModes = filterOnly
 		? BLEND_MODE_CATALOG.filter((m) => m.filterCompatible)
 		: BLEND_MODE_CATALOG
 	return (
 		<select
-			aria-label={ariaLabel}
+			aria-label={tr(ariaLabel)}
 			value={value}
 			onChange={(e) => onChange(e.target.value as BlendMode)}
 			className={className}
@@ -263,10 +266,10 @@ export function GroupedBlendSelect({
 				const items = visibleModes.filter((m) => m.category === cat.id)
 				if (items.length === 0) return null
 				return (
-					<optgroup key={cat.id} label={cat.label}>
+					<optgroup key={cat.id} label={tr(cat.label)}>
 						{items.map((item) => (
 							<option key={item.id} value={item.id}>
-								{item.label}
+								{tr(item.label)}
 							</option>
 						))}
 					</optgroup>
@@ -275,4 +278,3 @@ export function GroupedBlendSelect({
 		</select>
 	)
 }
-

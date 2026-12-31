@@ -12,6 +12,7 @@ import {
 	resolveLayerVectorScene
 } from '../../../lib/vector'
 import type { VectorIsolationState } from '../../../lib/vector/vectorTypes'
+import { useTr } from '../../../lib/i18n'
 
 interface VectorIsolationBarProps {
 	doc: StudioDocument
@@ -28,6 +29,7 @@ export function VectorIsolationBar({
 	onDone,
 	onRecolorSelected
 }: VectorIsolationBarProps) {
+	const tr = useTr()
 	const layer: Layer | undefined = doc.layers.find((l) => l.id === isolation.layerId)
 	const scene = useMemo(
 		() => (layer ? (layer.vectorScene ?? resolveLayerVectorScene(layer, doc.brandKit)) : null),
@@ -48,21 +50,23 @@ export function VectorIsolationBar({
 
 	const activeFillHex = (() => {
 		if (!selectedNode || selectedNode.type === 'group') return '#c4681e'
-		const firstFill = selectedNode.appearance.fills.find((f) => f.visible && f.paint.kind === 'solid')
+		const firstFill = selectedNode.appearance.fills.find(
+			(f) => f.visible && f.paint.kind === 'solid'
+		)
 		return firstFill && firstFill.paint.kind === 'solid' ? firstFill.paint.color : '#c4681e'
 	})()
 
 	return (
 		<nav
-			aria-label="Vector isolation"
-			className="floating-panel border-border-strong bg-panel/95 absolute top-7 left-1/2 z-30 flex max-w-[calc(100%-3rem)] -translate-x-1/2 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] shadow-lg backdrop-blur-sm select-none"
+			aria-label={tr('Vector isolation')}
+			className="ds-glass-hud absolute top-7 left-1/2 z-30 flex max-w-[calc(100%-3rem)] -translate-x-1/2 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] select-none"
 		>
 			<Layers className="text-accent h-3.5 w-3.5 shrink-0" aria-hidden="true" />
 
 			<button
 				type="button"
 				onClick={() => onExitToDepth(0)}
-				title="Exit isolation"
+				title={tr('Exit isolation')}
 				className="text-ink-muted hover:text-ink max-w-[120px] truncate rounded px-1 py-0.5 transition-colors"
 			>
 				{doc.name}
@@ -74,9 +78,7 @@ export function VectorIsolationBar({
 				type="button"
 				onClick={() => onExitToDepth(0)}
 				className={`max-w-[140px] truncate rounded px-1 py-0.5 transition-colors ${
-					scope.labels.length === 0
-						? 'text-ink font-semibold'
-						: 'text-ink-muted hover:text-ink'
+					scope.labels.length === 0 ? 'text-ink font-semibold' : 'text-ink-muted hover:text-ink'
 				}`}
 			>
 				{layer.name}
@@ -88,9 +90,7 @@ export function VectorIsolationBar({
 					<span key={lbl.id} className="flex min-w-0 items-center gap-0.5">
 						<ChevronRight className="text-ink-faint h-3 w-3 shrink-0" aria-hidden="true" />
 						{isCurrent ? (
-							<span className="text-ink max-w-[120px] truncate px-1 font-semibold">
-								{lbl.name}
-							</span>
+							<span className="text-ink max-w-[120px] truncate px-1 font-semibold">{lbl.name}</span>
 						) : (
 							<button
 								type="button"
@@ -123,7 +123,7 @@ export function VectorIsolationBar({
 							/>
 						))}
 						<label
-							title="Custom fill color"
+							title={tr('Custom fill color')}
 							className="border-border-strong inline-flex h-4.5 w-4.5 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border"
 							style={{ background: activeFillHex }}
 						>
@@ -132,7 +132,7 @@ export function VectorIsolationBar({
 								value={/^#[0-9a-f]{6}$/i.test(activeFillHex) ? activeFillHex : '#c4681e'}
 								onInput={(e) => onRecolorSelected((e.target as HTMLInputElement).value)}
 								onChange={(e) => onRecolorSelected(e.target.value)}
-								aria-label="Isolated element fill color"
+								aria-label={tr('Isolated element fill color')}
 								className="h-6 w-6 cursor-pointer opacity-0"
 							/>
 						</label>
@@ -145,13 +145,12 @@ export function VectorIsolationBar({
 			<button
 				type="button"
 				onClick={onDone}
-				title="Exit isolation (Esc)"
+				title={tr('Exit isolation (Esc)')}
 				className="bg-accent text-accent-ink inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-medium transition hover:brightness-110"
 			>
 				<Check className="h-3 w-3" aria-hidden="true" />
-				<span>Done</span>
+				<span>{tr('Done')}</span>
 			</button>
 		</nav>
 	)
 }
-

@@ -3,9 +3,10 @@
 // Description: Floating layer/canvas action menu triggered by right-clicking the viewport.
 
 import type { RefObject } from 'react'
-import { useT } from '../../../lib/i18n'
+import { useT, useTr } from '../../../lib/i18n'
 import type { Layer, StudioDocument } from '../../../lib/types'
 import type { ImageLabCompositor } from '../../../lib/webgl/compositor'
+import { useSpriteWorldStore } from '../../../store/spriteWorldStore'
 import { useStudioStore } from '../../../store/studioStore'
 
 export interface ViewportContextMenuProps {
@@ -31,6 +32,7 @@ export function ViewportContextMenu({
 	compositorRef,
 	onClose
 }: ViewportContextMenuProps) {
+	const tr = useTr()
 	const t = useT()
 	const duplicateLayer = useStudioStore((s) => s.duplicateLayer)
 	const duplicateLayers = useStudioStore((s) => s.duplicateLayers)
@@ -45,6 +47,8 @@ export function ViewportContextMenu({
 	const deleteLayers = useStudioStore((s) => s.deleteLayers)
 	const flattenVisibleLayers = useStudioStore((s) => s.flattenVisibleLayers)
 	const executeAiAction = useStudioStore((s) => s.executeAiAction)
+	const settings = useStudioStore((s) => s.settings)
+	const sendStudioLayerToForge = useSpriteWorldStore((s) => s.sendStudioLayerToForge)
 	const clearGuides = useStudioStore((s) => s.clearGuides)
 	const showToast = useStudioStore((s) => s.showToast)
 
@@ -68,7 +72,8 @@ export function ViewportContextMenu({
 						}}
 						className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
 					>
-						{multiSelected ? `${t('duplicate')} (${selectedIds.length})` : t('duplicate')} (Ctrl+D)
+						{multiSelected ? `${t('duplicate')} (${selectedIds.length})` : t('duplicate')}{' '}
+						{tr('(Ctrl+D)')}
 					</button>
 					<button
 						type="button"
@@ -153,7 +158,7 @@ export function ViewportContextMenu({
 						}}
 						className="hover:bg-hover text-danger block w-full rounded px-2 py-1 text-left"
 					>
-						{multiSelected ? `${t('delete')} (${selectedIds.length})` : t('delete')} (Del)
+						{multiSelected ? `${t('delete')} (${selectedIds.length})` : t('delete')} {tr('(Del)')}
 					</button>
 					<div className="border-border-subtle my-1 border-t" />
 				</>
@@ -172,26 +177,80 @@ export function ViewportContextMenu({
 				{t('flattenVisible')}
 			</button>
 			{selectedLayer?.srcDataUrl && (
-				<button
-					type="button"
-					onClick={() => {
-						onClose()
-						void executeAiAction({
-							action: 'normals',
-							prompt: '',
-							resolution: '1K',
-							aspectRatio: activeDoc.aspectRatio,
-							transparent: true,
-							effort: 'minimal',
-							webSearch: false,
-							continueConversation: false,
-							bytePreserveMask: false
-						})
-					}}
-					className="hover:bg-hover text-emerald block w-full rounded px-2 py-1 text-left"
-				>
-					AI: 3D Normals
-				</button>
+				<>
+					<button
+						type="button"
+						onClick={() => {
+							onClose()
+							void executeAiAction({
+								action: 'explode',
+								prompt:
+									'Decompose this image into cleanly separated background and foreground layers.',
+								resolution: settings.defaultResolution,
+								aspectRatio: activeDoc.aspectRatio,
+								transparent: true,
+								effort: settings.defaultEffort,
+								webSearch: false,
+								continueConversation: false,
+								bytePreserveMask: true,
+								layerCount: 3
+							})
+						}}
+						className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+					>
+						{tr('AI:')} {t('explodeShort')}
+					</button>
+					<button
+						type="button"
+						onClick={() => {
+							onClose()
+							void executeAiAction({
+								action: 'cutout',
+								prompt: 'the main foreground subject',
+								resolution: settings.defaultResolution,
+								aspectRatio: activeDoc.aspectRatio,
+								transparent: true,
+								effort: settings.defaultEffort,
+								webSearch: false,
+								continueConversation: false,
+								bytePreserveMask: true
+							})
+						}}
+						className="hover:bg-hover block w-full rounded px-2 py-1 text-left"
+					>
+						{tr('AI:')} {t('cutoutShort')}
+					</button>
+					<button
+						type="button"
+						onClick={() => {
+							onClose()
+							void executeAiAction({
+								action: 'normals',
+								prompt: '',
+								resolution: '1K',
+								aspectRatio: activeDoc.aspectRatio,
+								transparent: true,
+								effort: 'minimal',
+								webSearch: false,
+								continueConversation: false,
+								bytePreserveMask: false
+							})
+						}}
+						className="hover:bg-hover text-emerald block w-full rounded px-2 py-1 text-left"
+					>
+						{tr('AI: 3D Normals')}
+					</button>
+					<button
+						type="button"
+						onClick={() => {
+							onClose()
+							void sendStudioLayerToForge(selectedLayer.id)
+						}}
+						className="hover:bg-hover text-accent-ink block w-full rounded px-2 py-1 text-left font-medium"
+					>
+						{tr('→ Sprite Forge')}
+					</button>
+				</>
 			)}
 			{(activeDoc.guides?.length ?? 0) > 0 && (
 				<button

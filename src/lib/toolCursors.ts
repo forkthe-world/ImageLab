@@ -182,6 +182,13 @@ export const TOOL_CURSOR_SPEC: Record<ToolId, ToolCursorSpec> = {
 		mode: 'css'
 	},
 	heal: { icon: 'heal', hxRatio: 0.5, hyRatio: 0.5, fallback: 'none', mode: 'canvas-brush' },
+	clone: {
+		icon: 'clone-stamp',
+		hxRatio: 0.5,
+		hyRatio: 0.5,
+		fallback: 'none',
+		mode: 'canvas-brush'
+	},
 	'tone-brush': {
 		icon: 'tone-brush',
 		hxRatio: 0.5,

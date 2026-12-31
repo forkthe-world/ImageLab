@@ -17,9 +17,16 @@
 		color-scheme: light dark;
 	}
 
-	--ds-font-heading: 'Raleway', 'Segoe UI', system-ui, -apple-system, sans-serif;
-	--ds-font-editorial: 'Libre Baskerville', Georgia, serif;
-	--ds-font-body: 'Raleway', 'Segoe UI', system-ui, -apple-system, sans-serif;
+	--ds-font-heading:
+		'Raleway', 'PingFang SC', 'Hiragino Sans', 'Microsoft YaHei UI', 'Yu Gothic UI',
+		'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans CJK SC', 'Noto Sans CJK JP',
+		'Noto Sans CJK KR', 'Segoe UI', system-ui, -apple-system, sans-serif;
+	--ds-font-editorial:
+		'Libre Baskerville', 'Songti SC', 'Hiragino Mincho ProN', 'Yu Mincho', 'Batang', Georgia, serif;
+	--ds-font-body:
+		'Raleway', 'PingFang SC', 'Hiragino Sans', 'Microsoft YaHei UI', 'Yu Gothic UI',
+		'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans CJK SC', 'Noto Sans CJK JP',
+		'Noto Sans CJK KR', 'Segoe UI', system-ui, -apple-system, sans-serif;
 	--ds-font-mono: 'Source Code Pro', ui-monospace, 'Cascadia Mono', monospace;
 
 	--ds-app-bar: light-dark(#e9e2d7, #17120f);
@@ -49,6 +56,8 @@
 	--ds-ai-amber-soft: var(--ds-accent-soft);
 
 	--ds-emerald: var(--ds-accent);
+	--ds-success: light-dark(#156b43, #52d194);
+	--ds-warning: light-dark(#9a5308, #f2b65e);
 	--ds-danger: light-dark(#b42318, #e05a47);
 
 	--ds-radius-xs: 2px;
@@ -80,16 +89,44 @@
 	);
 	--ds-glass-accent-sheen: linear-gradient(
 		to bottom var(--in-oklab),
-		color-mix(in oklab, var(--ds-accent) 90%, #fffaf5),
-		color-mix(in oklab, var(--ds-accent) 90%, #130f0c)
+		color-mix(in oklab, var(--ds-accent) 94%, #fffaf5),
+		color-mix(in oklab, var(--ds-accent) 84%, #130f0c)
 	);
-	--ds-glass-border: light-dark(rgba(68, 52, 36, 0.15), rgba(255, 234, 212, 0.11));
-	--ds-glass-border-strong: light-dark(rgba(68, 52, 36, 0.24), rgba(255, 234, 212, 0.18));
+	--ds-glass-border: light-dark(rgba(68, 52, 36, 0.16), rgba(255, 234, 212, 0.13));
+	--ds-glass-border-strong: light-dark(rgba(68, 52, 36, 0.24), rgba(255, 234, 212, 0.2));
 	--ds-glass-specular: inset 0 1px 0
-		light-dark(rgba(255, 255, 255, 0.88), rgba(255, 238, 220, 0.13));
+		light-dark(rgba(255, 255, 255, 0.88), rgba(255, 238, 220, 0.16));
+	--ds-glass-specular-left: inset 1px 0 0
+		light-dark(rgba(255, 254, 252, 0.52), rgba(255, 238, 220, 0.08));
+	--ds-glass-inner-edge: inset 0 -1px 0 light-dark(rgba(61, 46, 38, 0.08), rgba(10, 6, 4, 0.32));
+	--ds-glass-slab-shadow:
+		var(--ds-glass-specular), var(--ds-glass-specular-left), var(--ds-glass-inner-edge);
 	--ds-glass-specular-strong: inset 0 1px 0
-		light-dark(rgba(255, 255, 255, 0.96), rgba(255, 242, 228, 0.2));
+		light-dark(rgba(255, 255, 255, 0.96), rgba(255, 242, 228, 0.22));
 	--ds-glass-specular-accent: inset 0 1px 0 rgba(255, 246, 235, 0.34);
+	/* Restrained 3-Tier Atelier Glass Surfaces (HUD Acrylic -> Floating Panels -> Calm Dock Chrome) */
+	--ds-glass-hud-bg: linear-gradient(
+		135deg var(--in-oklab),
+		light-dark(rgba(252, 249, 244, 0.78), rgba(40, 30, 24, 0.74)),
+		light-dark(rgba(242, 235, 225, 0.72), rgba(24, 18, 15, 0.66))
+	);
+	--ds-glass-panel-bg: linear-gradient(
+		135deg var(--in-oklab),
+		light-dark(rgba(250, 246, 240, 0.89), rgba(38, 29, 24, 0.87)),
+		light-dark(rgba(241, 234, 224, 0.85), rgba(27, 21, 17, 0.83))
+	);
+	--ds-glass-dialog-bg: linear-gradient(
+		135deg var(--in-oklab),
+		light-dark(rgba(250, 246, 240, 0.94), rgba(40, 30, 24, 0.93)),
+		light-dark(rgba(243, 237, 228, 0.91), rgba(28, 22, 18, 0.9))
+	);
+	--ds-glass-header-bg: linear-gradient(
+		to bottom var(--in-oklab),
+		light-dark(rgba(253, 250, 245, 0.62), rgba(50, 38, 31, 0.56)),
+		light-dark(rgba(242, 236, 227, 0.42), rgba(28, 21, 17, 0.38))
+	);
+	--ds-glass-input-bg: light-dark(rgba(255, 253, 249, 0.54), rgba(18, 14, 11, 0.44));
+	--ds-glass-input-border: light-dark(rgba(110, 94, 78, 0.24), rgba(242, 228, 212, 0.16));
 	--ds-glass-wash: linear-gradient(
 		to bottom var(--in-oklab),
 		light-dark(rgba(196, 104, 30, 0.13), rgba(196, 104, 30, 0.26)),
@@ -102,6 +139,103 @@
 		var(--ds-glass-specular-strong),
 		0 -1px 6px -2px light-dark(rgba(34, 27, 22, 0.06), rgba(0, 0, 0, 0.34)),
 		0 1px 3px light-dark(rgba(34, 27, 22, 0.06), rgba(0, 0, 0, 0.32));
+}
+
+/* Fallback for older WKWebView (< macOS 14.5) & WebKitGTK (< 2.44) lacking CSS light-dark() */
+@supports not (color: light-dark(white, black)) {
+	:root {
+		--ds-app-bar: #e9e2d7;
+		--ds-toolbar: #eee8de;
+		--ds-canvas-well: #e0d9ce;
+		--ds-surface: #f8f4ed;
+		--ds-panel: #f2ece3;
+		--ds-elevated: #e7e0d4;
+		--ds-hover: #ded6c8;
+		--ds-border-subtle: #d4cabd;
+		--ds-border-strong: #b2a493;
+		--ds-text-primary: #251e18;
+		--ds-text-secondary: #594d43;
+		--ds-text-muted: #75685c;
+		--ds-accent-ink: #9a4c11;
+		--ds-accent-soft: rgba(196, 104, 30, 0.12);
+		--ds-success: #156b43;
+		--ds-warning: #9a5308;
+		--ds-danger: #b42318;
+		--ds-glass-top: #fdfbf7;
+		--ds-glass-bottom: #f3ede4;
+		--ds-glass-border: rgba(68, 52, 36, 0.16);
+		--ds-glass-border-strong: rgba(68, 52, 36, 0.24);
+		--ds-glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.88);
+		--ds-glass-specular-left: inset 1px 0 0 rgba(255, 254, 252, 0.52);
+		--ds-glass-inner-edge: inset 0 -1px 0 rgba(61, 46, 38, 0.08);
+		--ds-glass-specular-strong: inset 0 1px 0 rgba(255, 255, 255, 0.96);
+		--ds-glass-hud-bg: linear-gradient(135deg, rgba(252, 249, 244, 0.86), rgba(242, 235, 225, 0.8));
+		--ds-glass-panel-bg: linear-gradient(
+			135deg,
+			rgba(250, 246, 240, 0.92),
+			rgba(241, 234, 224, 0.88)
+		);
+		--ds-glass-dialog-bg: linear-gradient(
+			135deg,
+			rgba(250, 246, 240, 0.96),
+			rgba(243, 237, 228, 0.93)
+		);
+		--ds-glass-header-bg: linear-gradient(
+			to bottom,
+			rgba(253, 250, 245, 0.62),
+			rgba(242, 236, 227, 0.42)
+		);
+		--ds-glass-input-bg: rgba(255, 253, 249, 0.64);
+		--ds-glass-input-border: rgba(110, 94, 78, 0.24);
+		--ds-glass-wash: linear-gradient(to bottom, rgba(196, 104, 30, 0.13), rgba(196, 104, 30, 0.07));
+		--ds-shadow-xs: 0 1px 2px rgba(34, 27, 22, 0.06);
+		--ds-shadow-sm: 0 2px 8px -1px rgba(34, 27, 22, 0.08);
+		--ds-shadow-md: 0 8px 20px -4px rgba(34, 27, 22, 0.11);
+		--ds-panel-shadow: 0 4px 16px -2px rgba(34, 27, 22, 0.09), 0 1px 3px rgba(34, 27, 22, 0.05);
+	}
+
+	:root:has(> head > meta[name='color-scheme'][content='dark']) {
+		--ds-app-bar: #17120f;
+		--ds-toolbar: #1b1511;
+		--ds-canvas-well: #130f0c;
+		--ds-surface: #261d18;
+		--ds-panel: #201815;
+		--ds-elevated: #2f241d;
+		--ds-hover: #382b22;
+		--ds-border-subtle: #342820;
+		--ds-border-strong: #524034;
+		--ds-text-primary: #f0e7de;
+		--ds-text-secondary: #a8988a;
+		--ds-text-muted: #7c6d61;
+		--ds-accent-ink: #e58e45;
+		--ds-accent-soft: rgba(196, 104, 30, 0.2);
+		--ds-success: #52d194;
+		--ds-warning: #f2b65e;
+		--ds-danger: #e05a47;
+		--ds-glass-top: #322620;
+		--ds-glass-bottom: #241b16;
+		--ds-glass-border: rgba(255, 234, 212, 0.13);
+		--ds-glass-border-strong: rgba(255, 234, 212, 0.2);
+		--ds-glass-specular: inset 0 1px 0 rgba(255, 238, 220, 0.16);
+		--ds-glass-specular-left: inset 1px 0 0 rgba(255, 238, 220, 0.08);
+		--ds-glass-inner-edge: inset 0 -1px 0 rgba(10, 6, 4, 0.32);
+		--ds-glass-specular-strong: inset 0 1px 0 rgba(255, 242, 228, 0.22);
+		--ds-glass-hud-bg: linear-gradient(135deg, rgba(40, 30, 24, 0.82), rgba(24, 18, 15, 0.74));
+		--ds-glass-panel-bg: linear-gradient(135deg, rgba(38, 29, 24, 0.91), rgba(27, 21, 17, 0.87));
+		--ds-glass-dialog-bg: linear-gradient(135deg, rgba(40, 30, 24, 0.95), rgba(28, 22, 18, 0.92));
+		--ds-glass-header-bg: linear-gradient(
+			to bottom,
+			rgba(50, 38, 31, 0.56),
+			rgba(28, 21, 17, 0.38)
+		);
+		--ds-glass-input-bg: rgba(18, 14, 11, 0.5);
+		--ds-glass-input-border: rgba(242, 228, 212, 0.16);
+		--ds-glass-wash: linear-gradient(to bottom, rgba(196, 104, 30, 0.26), rgba(196, 104, 30, 0.14));
+		--ds-shadow-xs: 0 1px 2px rgba(10, 6, 4, 0.36);
+		--ds-shadow-sm: 0 2px 8px -1px rgba(10, 6, 4, 0.44);
+		--ds-shadow-md: 0 8px 20px -4px rgba(10, 6, 4, 0.54);
+		--ds-panel-shadow: 0 4px 16px -2px rgba(10, 6, 4, 0.48), 0 1px 3px rgba(10, 6, 4, 0.32);
+	}
 }
 
 @supports (background: linear-gradient(in oklab, white, black)) {
@@ -130,6 +264,8 @@
 	--color-amber: var(--ds-ai-amber);
 	--color-amber-soft: var(--ds-ai-amber-soft);
 	--color-emerald: var(--ds-emerald);
+	--color-success: var(--ds-success);
+	--color-warning: var(--ds-warning);
 	--color-danger: var(--ds-danger);
 
 	--font-heading: var(--ds-font-heading);
@@ -158,15 +294,15 @@ body {
 	font-variant-numeric: tabular-nums;
 }
 
-button,
-input,
-select,
-textarea {
-	font: inherit;
-	color: inherit;
-}
-
 @layer base {
+	button,
+	input,
+	select,
+	textarea {
+		font: inherit;
+		color: inherit;
+	}
+
 	button {
 		border-color: transparent;
 	}
@@ -174,6 +310,22 @@ textarea {
 	:focus-visible {
 		outline: 1px solid color-mix(in srgb, var(--ds-text-secondary) 52%, transparent);
 		outline-offset: 1px;
+	}
+
+	::selection {
+		background-color: light-dark(rgba(196, 104, 30, 0.22), rgba(196, 104, 30, 0.34));
+		color: inherit;
+	}
+}
+
+/* Subtle darkroom lift on forged frosted-acrylic tool icons */
+:root:has(> head > meta[name='color-scheme'][content='dark']) img[src*='/icons/atelier/'] {
+	filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.45));
+}
+
+@media (prefers-color-scheme: dark) {
+	:root:has(> head > meta[name='color-scheme'][content='light dark']) img[src*='/icons/atelier/'] {
+		filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.45));
 	}
 }
 
@@ -183,9 +335,11 @@ dialog[open] {
 	padding: 0;
 	border: 1px solid var(--ds-glass-border-strong);
 	border-radius: 8px;
-	background: var(--ds-surface);
+	background: var(--ds-glass-dialog-bg);
+	backdrop-filter: blur(14px) saturate(1.2);
+	-webkit-backdrop-filter: blur(14px) saturate(1.2);
 	color: var(--ds-text-primary);
-	box-shadow: var(--ds-glass-specular), var(--ds-panel-shadow);
+	box-shadow: var(--ds-glass-slab-shadow), var(--ds-panel-shadow);
 	max-width: min(94vw, 640px);
 	max-height: 88dvh;
 	overflow: auto;
@@ -214,6 +368,7 @@ dialog::backdrop {
 	overscroll-behavior: contain;
 	background: rgba(14, 10, 7, 0.62);
 	backdrop-filter: blur(3px);
+	-webkit-backdrop-filter: blur(3px);
 }
 
 /* Native [popover] menu styling + fallback positioning */
@@ -222,9 +377,11 @@ dialog::backdrop {
 	padding: 4px;
 	border: 1px solid var(--ds-glass-border-strong);
 	border-radius: 6px;
-	background: var(--ds-surface);
+	background: var(--ds-glass-panel-bg);
+	backdrop-filter: blur(14px) saturate(1.24);
+	-webkit-backdrop-filter: blur(14px) saturate(1.24);
 	color: var(--ds-text-primary);
-	box-shadow: var(--ds-glass-specular), var(--ds-panel-shadow);
+	box-shadow: var(--ds-glass-slab-shadow), var(--ds-panel-shadow);
 	inset: auto;
 	position-area: block-end span-inline-end;
 	position-try-fallbacks: flip-block, flip-inline;
@@ -343,10 +500,43 @@ dialog::backdrop {
 	}
 }
 
+/* Tier 1 — Floating Viewport HUD Acrylic (Zoom pill, contextual pills, breadcrumbs over artwork) */
+.ds-glass-hud {
+	background: var(--ds-glass-hud-bg);
+	backdrop-filter: blur(14px) saturate(1.26);
+	-webkit-backdrop-filter: blur(14px) saturate(1.26);
+	border: 1px solid var(--ds-glass-border);
+	border-radius: 6px;
+	box-shadow: var(--ds-glass-slab-shadow), var(--ds-shadow-md);
+}
+
+/* Tier 2 — Floating Tool Palettes, Menus & Popovers (Readability-First Acrylic) */
 .floating-panel {
-	background: color-mix(in oklab, var(--ds-panel) 90%, transparent);
-	backdrop-filter: blur(12px);
-	-webkit-backdrop-filter: blur(12px);
+	background: var(--ds-glass-panel-bg);
+	backdrop-filter: blur(14px) saturate(1.22);
+	-webkit-backdrop-filter: blur(14px) saturate(1.22);
+	border: 1px solid var(--ds-glass-border);
+	border-radius: 6px;
+	box-shadow: var(--ds-glass-slab-shadow), var(--ds-panel-shadow);
+}
+
+.ds-glass-header {
+	background: var(--ds-glass-header-bg);
+	box-shadow: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.72), rgba(255, 238, 220, 0.14));
+}
+
+.floating-panel
+	input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not(
+		.ds-num-input
+	),
+.floating-panel textarea {
+	background-color: var(--ds-glass-input-bg);
+	border-color: var(--ds-glass-input-border);
+}
+
+/* Tier 3 — Docked Side Columns (Solid & Color-Safe next to artwork & color wheels) */
+.ds-dock-panel {
+	background: color-mix(in oklab, var(--ds-panel) 97%, var(--ds-surface));
 	border: 1px solid var(--ds-glass-border);
 	border-radius: 6px;
 	box-shadow: var(--ds-glass-specular), var(--ds-panel-shadow);
@@ -364,6 +554,11 @@ dialog::backdrop {
 		0 5px,
 		5px -5px,
 		-5px 0;
+}
+
+* {
+	scrollbar-width: thin;
+	scrollbar-color: var(--ds-border-strong) transparent;
 }
 
 ::-webkit-scrollbar {
@@ -542,7 +737,7 @@ select optgroup,
 	padding: 0 6px;
 	border-radius: 4px;
 	border: 1px solid var(--ds-border-subtle);
-	background-color: color-mix(in srgb, var(--ds-well) 75%, transparent);
+	background-color: color-mix(in srgb, var(--ds-canvas-well) 75%, transparent);
 	transition:
 		border-color var(--ds-duration-fast) var(--ds-ease-standard),
 		box-shadow var(--ds-duration-fast) var(--ds-ease-standard);
@@ -848,6 +1043,60 @@ select optgroup,
 	}
 }
 
+/* Progressive scroll-driven edge fade for horizontal tab strips (Modern Web Guidance) */
+@property --ds-tab-fade-start {
+	syntax: '<length>';
+	inherits: false;
+	initial-value: 0px;
+}
+
+@property --ds-tab-fade-end {
+	syntax: '<length>';
+	inherits: false;
+	initial-value: 0px;
+}
+
+@supports (animation-timeline: scroll()) {
+	.ds-tab-scroll-fade {
+		--ds-tab-fade-size: 16px;
+		--ds-tab-fade-dir: right;
+		--ds-tab-fade-start-pos: 0;
+		--ds-tab-fade-end-pos: 100%;
+		scroll-padding-inline: var(--ds-tab-fade-size);
+		mask:
+			linear-gradient(black, black) no-clip subtract,
+			linear-gradient(to var(--ds-tab-fade-dir), black, transparent) var(--ds-tab-fade-start-pos)
+				0 / var(--ds-tab-fade-start) 100% no-repeat no-clip,
+			linear-gradient(to var(--ds-tab-fade-dir), transparent, black) var(--ds-tab-fade-end-pos) 0 /
+				var(--ds-tab-fade-end) 100% no-repeat no-clip;
+		animation:
+			ds-tab-reveal-start linear both,
+			ds-tab-hide-end linear both;
+		animation-timeline: scroll(self inline);
+		animation-range:
+			0 var(--ds-tab-fade-size),
+			calc(100% - var(--ds-tab-fade-size)) 100%;
+
+		&:dir(rtl) {
+			--ds-tab-fade-dir: left;
+			--ds-tab-fade-start-pos: 100%;
+			--ds-tab-fade-end-pos: 0;
+		}
+	}
+
+	@keyframes ds-tab-reveal-start {
+		to {
+			--ds-tab-fade-start: var(--ds-tab-fade-size);
+		}
+	}
+
+	@keyframes ds-tab-hide-end {
+		from {
+			--ds-tab-fade-end: var(--ds-tab-fade-size);
+		}
+	}
+}
+
 /* Subtle Chrome Toggle (panel visibility, view toggles) */
 .ds-chrome-toggle {
 	display: inline-flex;
@@ -860,7 +1109,7 @@ select optgroup,
 	border: 1px solid transparent;
 	border-radius: var(--ds-radius-sm);
 	background: transparent;
-	color: var(--ds-text-muted);
+	color: var(--ds-text-secondary);
 	cursor: pointer;
 	transition:
 		background-color var(--ds-duration-fast) var(--ds-ease-standard),
@@ -929,15 +1178,16 @@ select optgroup,
 	.ds-btn-primary {
 		background: var(--ds-glass-accent-sheen);
 		color: var(--ds-on-accent);
-		border-color: color-mix(in oklab, var(--ds-accent) 72%, #130f0c);
+		border-color: color-mix(in oklab, var(--ds-accent) 82%, #130f0c);
+		text-shadow: 0 1px 1px rgba(24, 12, 4, 0.2);
 		box-shadow:
 			var(--ds-glass-specular-accent),
-			0 1px 2px light-dark(rgba(34, 27, 22, 0.18), rgba(8, 5, 3, 0.52));
+			0 1px 2px light-dark(rgba(34, 27, 22, 0.16), rgba(8, 5, 3, 0.48));
 	}
 
 	.ds-btn-primary:hover:not(:disabled) {
-		background: color-mix(in oklab, var(--ds-accent) 84%, var(--ds-text-primary));
-		border-color: color-mix(in oklab, var(--ds-accent) 60%, #130f0c);
+		background: color-mix(in oklab, var(--ds-accent) 88%, #130f0c);
+		border-color: color-mix(in oklab, var(--ds-accent) 72%, #130f0c);
 	}
 
 	.ds-btn-secondary {
@@ -996,11 +1246,13 @@ select optgroup,
 }
 
 .ds-tooltip {
-	background-color: var(--ds-surface);
+	background: var(--ds-glass-hud-bg);
+	backdrop-filter: blur(12px) saturate(1.24);
+	-webkit-backdrop-filter: blur(12px) saturate(1.24);
 	color: var(--ds-text-primary);
-	border: 1px solid var(--ds-border-strong);
+	border: 1px solid var(--ds-glass-border-strong);
 	border-radius: var(--ds-radius-sm);
-	box-shadow: var(--ds-shadow-md);
+	box-shadow: var(--ds-glass-slab-shadow), var(--ds-shadow-md);
 	padding: 5px 8px;
 	font-size: 11px;
 	pointer-events: none;
@@ -1129,5 +1381,22 @@ select optgroup,
 .ds-rollback-pin:hover::before,
 .ds-rollback-pin.is-dragging::before {
 	transform: scaleX(1.35);
-	background: var(--ds-accent-hover);
+	background: color-mix(in oklab, var(--ds-accent) 88%, var(--ds-text-primary));
+}
+
+/* CJK Typography Polish (zh-CN, ja, ko): zero letter-spacing distortion & balanced line-height */
+:is(:lang(zh-CN), :lang(zh), :lang(ja), :lang(ko)) {
+	font-feature-settings: normal;
+}
+
+:is(:lang(zh-CN), :lang(zh), :lang(ja), :lang(ko)) .tracking-wider,
+:is(:lang(zh-CN), :lang(zh), :lang(ja), :lang(ko)) .tracking-widest,
+:is(:lang(zh-CN), :lang(zh), :lang(ja), :lang(ko)) .ds-micro-label {
+	letter-spacing: 0.01em;
+}
+
+:is(:lang(zh-CN), :lang(zh), :lang(ja), :lang(ko)) button,
+:is(:lang(zh-CN), :lang(zh), :lang(ja), :lang(ko)) label,
+:is(:lang(zh-CN), :lang(zh), :lang(ja), :lang(ko)) p {
+	line-break: strict;
 }

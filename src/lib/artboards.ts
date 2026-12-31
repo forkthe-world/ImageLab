@@ -280,4 +280,3 @@ export function sanitizeArtboardFileSlug(name: string): string {
 		.replace(/^-+|-+$/g, '')
 	return cleaned || 'artboard'
 }
-

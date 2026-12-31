@@ -1,7 +1,7 @@
-// Complete Cloverpatch Guide Builder, Reference Selector, Prompt Composer & Prop Atlas Engine
-// -------------------------------------------------------------------------------------------
+// Complete Sunmill Guide Builder, Reference Selector, Prompt Composer & Prop Atlas Engine
+// ---------------------------------------------------------------------------------------
 // Faithful client-side TypeScript port of sprite_creator/backend/app/generator.py.
-// Runs 100% locally in Browser + Tauri (using /sprite-forge/template-cloverpatch/ static assets).
+// Runs 100% locally in Browser + Tauri (using /sprite-forge/template-sunmill/ static assets).
 
 import { flattenStyleBiblePalette, hexToRgb, pickChromaKey } from './oklabPalette'
 import {
@@ -39,7 +39,7 @@ import {
 } from './spriteWorldPipeline'
 import type { AspectRatio, ReferenceSlot, StyleBible } from './types'
 
-export const TEMPLATE_BASE_URL = '/sprite-forge/template-cloverpatch'
+export const TEMPLATE_BASE_URL = '/sprite-forge/template-sunmill'
 export const WORLD_GRID_PAD_PX = 4
 
 export interface WorldGridGeometry {
@@ -871,9 +871,14 @@ export async function computeAnimRowTargetHeights(
 			if (sp.coreHeight > 1) hs.push(sp.coreHeight)
 		}
 		hs.sort((a, b) => a - b)
-		const pctIdx = hs.length > 0 ? Math.floor(((hs.length - 1) * (cw > 35 ? 40 : 75)) / 100) : 0
+		const isWideAction = item.family === 'player_strip' && cw > 35
+		const pct = isWideAction ? 50 : 75
+		const pctIdx = hs.length > 0 ? Math.floor(((hs.length - 1) * pct) / 100) : 0
 		const srcAnimH = hs.length > 0 ? hs[pctIdx]! : srcTurnH
-		const ratio = Math.max(0.78, Math.min(1.24, srcAnimH / Math.max(1, srcTurnH)))
+		const rawRatio = srcAnimH / Math.max(1, srcTurnH)
+		const ratio = isWideAction
+			? Math.max(0.94, Math.min(1.06, rawRatio))
+			: Math.max(0.88, Math.min(1.12, rawRatio))
 		targets.push(Number(Math.max(8, Math.min(ch - 2, turnH * ratio)).toFixed(2)))
 	}
 	return targets
@@ -1932,6 +1937,12 @@ export function composeWorldPrompt(opts: {
 	}
 	if (item.id === 'structures--shop') {
 		orthoLock += ` OPEN COUNTER WINDOW: The cyan dashed rectangle in the center between awning and counter MUST remain 100% pure flat ${chromaUp} background (completely see-through, NO dark interior wall behind the counter).`
+	}
+	if (
+		item.family === 'player_strip' &&
+		(item.id.includes('-axe-') || item.id.includes('-hoe-') || item.id.includes('-pickaxe-'))
+	) {
+		orthoLock = `ACTION SCALE & GROUND LOCK: Keep the character's head width, torso height, and body pixel scale 100% IDENTICAL 1:1 to Reference Image 1 in EVERY SINGLE FRAME (NEVER zoom in, balloon the head, or enlarge the body mid-swing). Paint ONLY clean wood + matte steel/copper tool pixels with ZERO glowing aura or magic halo, and draw ZERO horizontal floor lines, baseline strokes, or dirt strips beneath the feet (100% pure flat ${chromaUp} under the boots).`
 	}
 
 	const outlineDesc =

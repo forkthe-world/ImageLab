@@ -31,6 +31,7 @@ import { getActiveDocument } from '../../../store/studioHelpers'
 import { useStudioStore } from '../../../store/studioStore'
 import { StudioSlider } from '../StudioSlider'
 import { pickImageDataUrls } from './pickImageFiles'
+import { useTr } from '../../../lib/i18n'
 
 type InspectViewMode = 'final' | 'compare' | 'tile' | 'anim' | 'autotile'
 type InspectMat = 'dark' | 'mid' | 'light'
@@ -42,6 +43,7 @@ const MAT_COLORS: Record<InspectMat, { bg: string; checkA: string; checkB: strin
 }
 
 export function SpriteInspectorView() {
+	const tr = useTr()
 	const cards = useSpriteForgeStore((s) => s.cards)
 	const profileId = useSpriteForgeStore((s) => s.profileId)
 	const selectedCardId = useSpriteForgeStore((s) => s.selectedCardId)
@@ -329,7 +331,7 @@ export function SpriteInspectorView() {
 	if (!card) {
 		return (
 			<div className="text-ink-muted flex flex-1 items-center justify-center text-[12px]">
-				No sprite selected.
+				{tr('No sprite selected.')}
 			</div>
 		)
 	}
@@ -368,7 +370,7 @@ export function SpriteInspectorView() {
 							type="button"
 							disabled={cards.length <= 1}
 							onClick={() => stepCard(-1)}
-							title="Previous sprite"
+							title={tr('Previous sprite')}
 							className="ds-btn ds-btn-ghost h-6 w-6 justify-center p-0 disabled:opacity-35"
 						>
 							<ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -383,7 +385,7 @@ export function SpriteInspectorView() {
 							type="button"
 							disabled={cards.length <= 1}
 							onClick={() => stepCard(1)}
-							title="Next sprite"
+							title={tr('Next sprite')}
 							className="ds-btn ds-btn-ghost h-6 w-6 justify-center p-0 disabled:opacity-35"
 						>
 							<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -391,7 +393,7 @@ export function SpriteInspectorView() {
 					</div>
 
 					{/* View Mode Segmented Switcher */}
-					<div role="group" aria-label="Sprite preview mode" className="ds-segmented">
+					<div role="group" aria-label={tr('Sprite preview mode')} className="ds-segmented">
 						{(
 							[
 								{ id: 'final', label: 'Final' },
@@ -417,7 +419,7 @@ export function SpriteInspectorView() {
 
 					{/* Mat + Grid + Anchor + Zoom */}
 					<div className="flex items-center gap-1.5">
-						<div role="group" aria-label="Backdrop mat" className="ds-segmented">
+						<div role="group" aria-label={tr('Backdrop mat')} className="ds-segmented">
 							{(['dark', 'mid', 'light'] as const).map((m) => (
 								<button
 									key={m}
@@ -436,7 +438,7 @@ export function SpriteInspectorView() {
 							type="button"
 							aria-pressed={showGrid}
 							onClick={() => setShowGrid((v) => !v)}
-							title="Toggle pixel grid"
+							title={tr('Toggle pixel grid')}
 							className={`flex h-6 w-6 items-center justify-center rounded transition-colors ${
 								showGrid ? 'bg-elevated text-ink' : 'text-ink-muted hover:bg-hover hover:text-ink'
 							}`}
@@ -447,7 +449,7 @@ export function SpriteInspectorView() {
 							type="button"
 							aria-pressed={showAnchor}
 							onClick={() => setShowAnchor((v) => !v)}
-							title="Toggle anchor crosshair"
+							title={tr('Toggle anchor crosshair')}
 							className={`flex h-6 w-6 items-center justify-center rounded transition-colors ${
 								showAnchor ? 'bg-elevated text-ink' : 'text-ink-muted hover:bg-hover hover:text-ink'
 							}`}
@@ -460,10 +462,10 @@ export function SpriteInspectorView() {
 							name="sf-inspect-zoom"
 							value={zoomMult}
 							onChange={(e) => setZoomMult(Number(e.target.value))}
-							title="Integer pixel zoom"
+							title={tr('Integer pixel zoom')}
 							className="bg-surface border-border-subtle text-ink font-mono-num h-6 rounded border px-1.5 text-[10px]"
 						>
-							<option value={0}>Auto</option>
+							<option value={0}>{tr('Auto')}</option>
 							<option value={2}>2×</option>
 							<option value={4}>4×</option>
 							<option value={6}>6×</option>
@@ -485,7 +487,9 @@ export function SpriteInspectorView() {
 							{isBusy ? (
 								<>
 									<Loader2 className="text-accent h-6 w-6 animate-spin" aria-hidden="true" />
-									<span className="text-ink text-[12px] font-medium">Forging {card.name}...</span>
+									<span className="text-ink text-[12px] font-medium">
+										{tr('Forging')} {card.name}...
+									</span>
 								</>
 							) : (
 								<>
@@ -500,7 +504,7 @@ export function SpriteInspectorView() {
 											className="ds-btn ds-btn-primary h-7 px-3 text-[11px]"
 										>
 											<Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-											<span>Generate Sprite</span>
+											<span>{tr('Generate Sprite')}</span>
 										</button>
 										<button
 											type="button"
@@ -508,7 +512,7 @@ export function SpriteInspectorView() {
 											className="ds-btn ds-btn-ghost h-7 px-3 text-[11px]"
 										>
 											<Upload className="h-3.5 w-3.5" aria-hidden="true" />
-											<span>Upload PNG</span>
+											<span>{tr('Upload PNG')}</span>
 										</button>
 									</div>
 								</>
@@ -518,7 +522,7 @@ export function SpriteInspectorView() {
 						<div className="grid max-h-full w-full max-w-[780px] grid-cols-3 gap-3">
 							<div className="bg-panel/90 border-border-subtle flex flex-col items-center gap-2 rounded-lg border p-3">
 								<span className="text-ink-muted font-mono-num text-[10px] font-semibold uppercase">
-									Outer 48×48 (3×3)
+									{tr('Outer 48×48 (3×3)')}
 								</span>
 								<img
 									src={card.processedDataUrl}
@@ -529,7 +533,7 @@ export function SpriteInspectorView() {
 							</div>
 							<div className="bg-panel/90 border-border-subtle flex flex-col items-center gap-2 rounded-lg border p-3">
 								<span className="text-ink-muted font-mono-num text-[10px] font-semibold uppercase">
-									Inner 32×32 ($0)
+									{tr('Inner 32×32 ($0)')}
 								</span>
 								{card.autotileInnerDataUrl ? (
 									<img
@@ -539,12 +543,12 @@ export function SpriteInspectorView() {
 										style={{ imageRendering: 'pixelated' }}
 									/>
 								) : (
-									<span className="text-ink-faint py-16 text-[11px]">Not synthesized</span>
+									<span className="text-ink-faint py-16 text-[11px]">{tr('Not synthesized')}</span>
 								)}
 							</div>
 							<div className="bg-panel/90 border-border-subtle flex flex-col items-center gap-2 rounded-lg border p-3">
 								<span className="text-ink-muted font-mono-num text-[10px] font-semibold uppercase">
-									Strip 16×48 ($0)
+									{tr('Strip 16×48 ($0)')}
 								</span>
 								{card.autotileStripDataUrl ? (
 									<img
@@ -554,7 +558,7 @@ export function SpriteInspectorView() {
 										style={{ imageRendering: 'pixelated' }}
 									/>
 								) : (
-									<span className="text-ink-faint py-16 text-[11px]">Not synthesized</span>
+									<span className="text-ink-faint py-16 text-[11px]">{tr('Not synthesized')}</span>
 								)}
 							</div>
 						</div>
@@ -562,7 +566,7 @@ export function SpriteInspectorView() {
 						<div className="grid max-h-full w-full max-w-[820px] grid-cols-2 gap-4">
 							<div className="bg-panel/90 border-border-subtle flex flex-col items-center gap-2 rounded-lg border p-3">
 								<span className="text-ink-muted text-[10px] font-semibold tracking-wider uppercase">
-									Raw AI Source
+									{tr('Raw AI Source')}
 								</span>
 								{card.rawSrcDataUrl ? (
 									<img
@@ -571,12 +575,13 @@ export function SpriteInspectorView() {
 										className="max-h-[380px] max-w-full rounded object-contain"
 									/>
 								) : (
-									<span className="text-ink-faint py-16 text-[11px]">No raw source</span>
+									<span className="text-ink-faint py-16 text-[11px]">{tr('No raw source')}</span>
 								)}
 							</div>
 							<div className="bg-panel/90 border-border-subtle flex flex-col items-center gap-2 rounded-lg border p-3">
 								<span className="text-ink-muted text-[10px] font-semibold tracking-wider uppercase">
-									Pixel Final ({card.params.targetW}×{card.params.targetH})
+									{tr('Pixel Final (')}
+									{card.params.targetW}×{card.params.targetH})
 								</span>
 								<img
 									src={card.processedDataUrl}
@@ -650,7 +655,7 @@ export function SpriteInspectorView() {
 							onChange={(e) =>
 								updateCard(card.id, { category: e.target.value as SpriteCardCategory })
 							}
-							aria-label="Sprite category"
+							aria-label={tr('Sprite category')}
 							className="bg-surface border-border-subtle text-ink-muted h-7 rounded-md border px-1.5 text-[11px]"
 						>
 							{SPRITE_CATEGORY_OPTIONS.map((c) => (
@@ -662,10 +667,10 @@ export function SpriteInspectorView() {
 						<button
 							type="button"
 							onClick={() => togglePinAnchor(card.id)}
-							title="Pin as Anchor reference for other sprites"
+							title={tr('Pin as Anchor reference for other sprites')}
 							className={`flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors ${
 								card.pinnedAnchor
-									? 'border-transparent bg-accent text-on-accent'
+									? 'bg-accent text-on-accent border-transparent'
 									: 'border-border-subtle bg-surface text-ink-muted hover:text-ink'
 							}`}
 						>
@@ -687,7 +692,9 @@ export function SpriteInspectorView() {
 									void generateCard(card.id, { mode: 'fresh' })
 								}
 							}}
-							placeholder="Describe silhouette, materials, pose, and mood… (Ctrl+Enter to forge)"
+							placeholder={tr(
+								'Describe silhouette, materials, pose, and mood… (Ctrl+Enter to forge)'
+							)}
 							className="text-ink placeholder:text-ink-faint block w-full resize-none bg-transparent px-3 pt-2.5 pb-2 text-[12px] leading-relaxed focus:outline-none"
 						/>
 						<div className="border-border-subtle/70 bg-well/40 flex items-center justify-between gap-1 border-t px-2 py-1">
@@ -695,28 +702,28 @@ export function SpriteInspectorView() {
 								<button
 									type="button"
 									onClick={() => void handleUpload()}
-									title="Import a local PNG into this sprite ($0)"
+									title={tr('Import a local PNG into this sprite ($0)')}
 									className="text-ink-muted hover:bg-hover hover:text-ink flex h-5 items-center gap-1 rounded px-1.5 text-[10.5px]"
 								>
 									<Upload className="h-3 w-3" aria-hidden="true" />
-									<span>Upload</span>
+									<span>{tr('Upload')}</span>
 								</button>
 								<button
 									type="button"
 									disabled={!card.prevRawSrcDataUrl}
 									onClick={() => void revertCardRaw(card.id)}
-									title="Revert to previous raw AI image ($0)"
+									title={tr('Revert to previous raw AI image ($0)')}
 									className="text-ink-muted hover:bg-hover hover:text-ink flex h-5 items-center gap-1 rounded px-1.5 text-[10.5px] disabled:opacity-35"
 								>
 									<RotateCcw className="h-3 w-3" aria-hidden="true" />
-									<span>Revert</span>
+									<span>{tr('Revert')}</span>
 								</button>
 							</div>
 							<button
 								type="button"
 								disabled={!card.rawSrcDataUrl || isBusy || batchRunning}
 								onClick={() => setEditModeOpen((v) => !v)}
-								title="Make a targeted AI edit to the current sprite"
+								title={tr('Make a targeted AI edit to the current sprite')}
 								className={`flex h-5 items-center gap-1 rounded px-1.5 text-[10.5px] transition-colors disabled:opacity-35 ${
 									editModeOpen
 										? 'bg-accent-soft text-accent-ink font-medium'
@@ -724,7 +731,7 @@ export function SpriteInspectorView() {
 								}`}
 							>
 								<Wand2 className="h-3 w-3" aria-hidden="true" />
-								<span>AI Edit</span>
+								<span>{tr('AI Edit')}</span>
 							</button>
 						</div>
 					</div>
@@ -745,7 +752,7 @@ export function SpriteInspectorView() {
 										})
 									}
 								}}
-								placeholder="e.g. warmer copper cloak, add lantern…"
+								placeholder={tr('e.g. warmer copper cloak, add lantern…')}
 								className="text-ink placeholder:text-ink-faint h-6 min-w-0 flex-1 bg-transparent px-1.5 text-[11.5px] focus:outline-none"
 							/>
 							<button
@@ -756,7 +763,7 @@ export function SpriteInspectorView() {
 								}
 								className="ds-btn ds-btn-primary h-6 shrink-0 px-2.5 text-[11px] disabled:opacity-45"
 							>
-								Apply
+								{tr('Apply')}
 							</button>
 						</div>
 					)}
@@ -773,7 +780,7 @@ export function SpriteInspectorView() {
 						) : (
 							<Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
 						)}
-						<span>{card.processedDataUrl ? 'Regenerate Sprite' : 'Forge Sprite'}</span>
+						<span>{card.processedDataUrl ? tr('Regenerate Sprite') : tr('Forge Sprite')}</span>
 					</button>
 
 					{/* Per-Card Co-Scaled Blueprint Anchor Lock */}
@@ -783,18 +790,20 @@ export function SpriteInspectorView() {
 							htmlFor="sf-inspect-scale-anchor"
 							className="text-ink-faint shrink-0 text-[10.5px]"
 						>
-							Scale Lock
+							{tr('Scale Lock')}
 						</label>
 						<select
 							id="sf-inspect-scale-anchor"
 							name="sf-inspect-scale-anchor"
 							value={card.scaleAnchorCardId ?? 'auto'}
 							onChange={(e) => setCardScaleAnchor(card.id, e.target.value)}
-							title="Anchor sprite placed 1:1 on the co-scaled blueprint stage for exact pixel scale & style lock"
+							title={tr(
+								'Anchor sprite placed 1:1 on the co-scaled blueprint stage for exact pixel scale & style lock'
+							)}
 							className="bg-surface border-border-subtle text-ink h-6 min-w-0 flex-1 rounded border px-1.5 text-[10.5px]"
 						>
-							<option value="auto">Auto (Pack Anchor)</option>
-							<option value="none">Off (Standalone)</option>
+							<option value="auto">{tr('Auto (Pack Anchor)')}</option>
+							<option value="none">{tr('Off (Standalone)')}</option>
 							{readyAnchorCandidates.map((cand) => (
 								<option key={cand.id} value={cand.id}>
 									{cand.name} ({cand.params.targetW}×{cand.params.targetH})
@@ -807,7 +816,7 @@ export function SpriteInspectorView() {
 				{/* Contextual Anchor Expansion, $0 Recolor & Studio Handoffs */}
 				<div className="border-border-subtle mb-3 border-y py-2.5">
 					<div className="text-ink-faint mb-1.5 text-[10px] font-semibold tracking-wider uppercase">
-						Expand & Studio Handoff
+						{tr('Expand & Studio Handoff')}
 					</div>
 
 					{/* Contextual Expansion Row */}
@@ -817,31 +826,33 @@ export function SpriteInspectorView() {
 								type="button"
 								disabled={!card.processedDataUrl || isBusy || batchRunning}
 								onClick={() => void expandCharacterTurnaround(card.id, true)}
-								title="Lock Front anchor in Slot 1 and forge matching Side & Back views (3×1 Turnaround)"
+								title={tr(
+									'Lock Front anchor in Slot 1 and forge matching Side & Back views (3×1 Turnaround)'
+								)}
 								className="ds-btn ds-btn-ghost h-auto flex-col justify-center gap-1 py-1.5 text-[10px] disabled:opacity-35"
 							>
 								<RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-								<span>3×1 Turn</span>
+								<span>{tr('3×1 Turn')}</span>
 							</button>
 							<button
 								type="button"
 								disabled={!card.processedDataUrl || isBusy || batchRunning}
 								onClick={() => void expandCharacterWalkStrip(card.id, 'Walk', true)}
-								title="Forge a co-scaled 4-frame looping walk cycle anchored to this sprite"
+								title={tr('Forge a co-scaled 4-frame looping walk cycle anchored to this sprite')}
 								className="ds-btn ds-btn-ghost h-auto flex-col justify-center gap-1 py-1.5 text-[10px] disabled:opacity-35"
 							>
 								<Footprints className="h-3.5 w-3.5" aria-hidden="true" />
-								<span>4×1 Walk</span>
+								<span>{tr('4×1 Walk')}</span>
 							</button>
 							<button
 								type="button"
 								disabled={!card.processedDataUrl}
 								onClick={() => void synthesizeIdleCard(card.id)}
-								title="Synthesize 4-frame breathing idle strip ($0)"
+								title={tr('Synthesize 4-frame breathing idle strip ($0)')}
 								className="ds-btn ds-btn-ghost h-auto flex-col justify-center gap-1 py-1.5 text-[10px] disabled:opacity-35"
 							>
 								<Layers className="h-3.5 w-3.5" aria-hidden="true" />
-								<span>$0 4f Idle</span>
+								<span>{tr('$0 4f Idle')}</span>
 							</button>
 						</div>
 					)}
@@ -851,11 +862,13 @@ export function SpriteInspectorView() {
 							type="button"
 							disabled={!card.processedDataUrl}
 							onClick={() => expandTerrainTilesetFromAnchor(card.id)}
-							title="Spawn linked 64×64 Grass Patch + Cobble Path, Tilled Soil, Pond Water Autotiles & 4×4 Ground Decos anchored to this tile"
+							title={tr(
+								'Spawn linked 64×64 Grass Patch + Cobble Path, Tilled Soil, Pond Water Autotiles & 4×4 Ground Decos anchored to this tile'
+							)}
 							className="ds-btn ds-btn-ghost mb-1.5 h-7 w-full justify-center text-[11px] disabled:opacity-35"
 						>
 							<MapIcon className="text-accent h-3.5 w-3.5" aria-hidden="true" />
-							<span>Expand Terrain Tileset Kit</span>
+							<span>{tr('Expand Terrain Tileset Kit')}</span>
 						</button>
 					)}
 
@@ -866,33 +879,33 @@ export function SpriteInspectorView() {
 							aria-pressed={recolorOpen}
 							disabled={!card.processedDataUrl}
 							onClick={() => setRecolorOpen((v) => !v)}
-							title="Instant $0 outline-preserving OKLab hue & palette ramp recolor"
+							title={tr('Instant $0 outline-preserving OKLab hue & palette ramp recolor')}
 							className={`ds-btn h-auto flex-col justify-center gap-1 py-1.5 text-[10px] disabled:opacity-35 ${
 								recolorOpen ? 'bg-accent-soft text-accent-ink border-transparent' : 'ds-btn-ghost'
 							}`}
 						>
 							<Palette className="h-3.5 w-3.5" aria-hidden="true" />
-							<span>$0 Recolor</span>
+							<span>{tr('$0 Recolor')}</span>
 						</button>
 						<button
 							type="button"
 							disabled={!card.processedDataUrl}
 							onClick={() => openCardOnCanvas(card.id, { switchToCompose: false })}
-							title="Send crisp sprite to Pixel Canvas with Pixel Pencil active"
+							title={tr('Send crisp sprite to Pixel Canvas with Pixel Pencil active')}
 							className="ds-btn ds-btn-ghost h-auto flex-col justify-center gap-1 py-1.5 text-[10px] disabled:opacity-35"
 						>
 							<Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-							<span>Pixel Paint</span>
+							<span>{tr('Pixel Paint')}</span>
 						</button>
 						<button
 							type="button"
 							disabled={!card.processedDataUrl}
 							onClick={() => openCardOnCanvas(card.id, { switchToCompose: true })}
-							title="Open sprite in Compose for 3D Normal Map & Dynamic Relighting"
+							title={tr('Open sprite in Compose for 3D Normal Map & Dynamic Relighting')}
 							className="ds-btn ds-btn-ghost h-auto flex-col justify-center gap-1 py-1.5 text-[10px] disabled:opacity-35"
 						>
 							<SunMedium className="h-3.5 w-3.5" aria-hidden="true" />
-							<span>3D Relight</span>
+							<span>{tr('3D Relight')}</span>
 						</button>
 					</div>
 
@@ -927,13 +940,13 @@ export function SpriteInspectorView() {
 										name="sf-recolor-ramp"
 										value={recolorRamp}
 										onChange={(e) => setRecolorRamp(e.target.value)}
-										aria-label="Target Style Bible ramp"
+										aria-label={tr('Target Style Bible ramp')}
 										className="bg-panel border-border-subtle text-ink h-6 rounded border px-1.5 text-[10.5px]"
 									>
-										<option value="">Hue Rotation Only</option>
+										<option value="">{tr('Hue Rotation Only')}</option>
 										{(activeBible?.paletteRamps ?? []).map((r) => (
 											<option key={r.name} value={r.name}>
-												Bias: {r.name}
+												{tr('Bias:')} {r.name}
 											</option>
 										))}
 									</select>
@@ -950,7 +963,7 @@ export function SpriteInspectorView() {
 								}}
 								className="ds-btn ds-btn-primary h-6 w-full justify-center text-[11px]"
 							>
-								Save Variant ($0)
+								{tr('Save Variant ($0)')}
 							</button>
 						</div>
 					)}
@@ -959,7 +972,7 @@ export function SpriteInspectorView() {
 				{/* Live $0 Pixel Post-Pipeline */}
 				<div className="flex flex-col gap-2.5">
 					<div className="text-ink-faint text-[10px] font-semibold tracking-wider uppercase">
-						Pixel Post-Pipeline ($0 Live)
+						{tr('Pixel Post-Pipeline ($0 Live)')}
 					</div>
 
 					<select
@@ -1018,7 +1031,7 @@ export function SpriteInspectorView() {
 								onChange={(e) => patchParam({ removeBg: e.target.checked })}
 								className="accent-accent"
 							/>
-							<span>Chroma Cutout</span>
+							<span>{tr('Chroma Cutout')}</span>
 						</label>
 						<label className="flex cursor-pointer items-center gap-1.5">
 							<input
@@ -1029,7 +1042,7 @@ export function SpriteInspectorView() {
 								onChange={(e) => patchParam({ autoGridAlign: e.target.checked })}
 								className="accent-accent"
 							/>
-							<span>Auto-Phase Lock</span>
+							<span>{tr('Auto-Phase Lock')}</span>
 						</label>
 						<label className="flex cursor-pointer items-center gap-1.5">
 							<input
@@ -1045,7 +1058,7 @@ export function SpriteInspectorView() {
 								}
 								className="accent-accent"
 							/>
-							<span>Eye-Safe Clean</span>
+							<span>{tr('Eye-Safe Clean')}</span>
 						</label>
 						<label className="flex cursor-pointer items-center gap-1.5">
 							<input
@@ -1056,7 +1069,7 @@ export function SpriteInspectorView() {
 								onChange={(e) => patchParam({ quantize: e.target.checked })}
 								className="accent-accent"
 							/>
-							<span>OKLab Palette</span>
+							<span>{tr('OKLab Palette')}</span>
 						</label>
 						<label className="flex cursor-pointer items-center gap-1.5">
 							<input
@@ -1067,7 +1080,7 @@ export function SpriteInspectorView() {
 								onChange={(e) => patchParam({ seamlessTile: e.target.checked })}
 								className="accent-accent"
 							/>
-							<span>Seamless Tile</span>
+							<span>{tr('Seamless Tile')}</span>
 						</label>
 						<label className="flex cursor-pointer items-center gap-1.5">
 							<input
@@ -1078,7 +1091,7 @@ export function SpriteInspectorView() {
 								onChange={(e) => patchParam({ groundShadow: e.target.checked })}
 								className="accent-accent"
 							/>
-							<span>Ground Shadow</span>
+							<span>{tr('Ground Shadow')}</span>
 						</label>
 					</div>
 
@@ -1102,7 +1115,7 @@ export function SpriteInspectorView() {
 					{/* Kernel + Dither + Outline */}
 					<div className="grid grid-cols-3 gap-1.5">
 						<label className="text-ink-faint flex flex-col gap-0.5 text-[10px]">
-							<span>Kernel</span>
+							<span>{tr('Kernel')}</span>
 							<select
 								id="sf-pipe-kernel"
 								name="sf-pipe-kernel"
@@ -1114,14 +1127,14 @@ export function SpriteInspectorView() {
 								}
 								className="bg-surface border-border-subtle text-ink h-6 rounded border px-1 text-[10px]"
 							>
-								<option value="mode">Mode</option>
-								<option value="center">Center</option>
-								<option value="median">Median</option>
-								<option value="area">Area</option>
+								<option value="mode">{tr('Mode')}</option>
+								<option value="center">{tr('Center')}</option>
+								<option value="median">{tr('Median')}</option>
+								<option value="area">{tr('Area')}</option>
 							</select>
 						</label>
 						<label className="text-ink-faint flex flex-col gap-0.5 text-[10px]">
-							<span>Dither</span>
+							<span>{tr('Dither')}</span>
 							<select
 								id="sf-pipe-dither"
 								name="sf-pipe-dither"
@@ -1133,13 +1146,13 @@ export function SpriteInspectorView() {
 								}
 								className="bg-surface border-border-subtle text-ink h-6 rounded border px-1 text-[10px]"
 							>
-								<option value="none">None</option>
-								<option value="bayer2">Bayer 2×2</option>
-								<option value="bayer4">Bayer 4×4</option>
+								<option value="none">{tr('None')}</option>
+								<option value="bayer2">{tr('Bayer 2×2')}</option>
+								<option value="bayer4">{tr('Bayer 4×4')}</option>
 							</select>
 						</label>
 						<label className="text-ink-faint flex flex-col gap-0.5 text-[10px]">
-							<span>Outline</span>
+							<span>{tr('Outline')}</span>
 							<select
 								id="sf-pipe-outline"
 								name="sf-pipe-outline"
@@ -1151,9 +1164,9 @@ export function SpriteInspectorView() {
 								}
 								className="bg-surface border-border-subtle text-ink h-6 rounded border px-1 text-[10px]"
 							>
-								<option value="tinted_dark">1px Tinted</option>
-								<option value="pure_black">1px Black</option>
-								<option value="none">None</option>
+								<option value="tinted_dark">{tr('1px Tinted')}</option>
+								<option value="pure_black">{tr('1px Black')}</option>
+								<option value="none">{tr('None')}</option>
 							</select>
 						</label>
 					</div>

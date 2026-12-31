@@ -263,10 +263,15 @@ export function createCustomDocument(params: {
 	name?: string
 	width: number
 	height: number
+	dpi?: number
 	backgroundColor?: string | 'transparent'
 }): StudioDocument {
 	const width = clampCanvasPixels(params.width)
 	const height = clampCanvasPixels(params.height)
+	const dpi =
+		typeof params.dpi === 'number' && Number.isFinite(params.dpi)
+			? Math.max(36, Math.min(2400, Math.round(params.dpi)))
+			: 72
 	const name = params.name?.trim() || 'Untitled Artwork'
 	const backgroundColor = params.backgroundColor ?? '#f6f3ec'
 	const aspectRatio = pickClosestAspectRatio(width, height).aspectRatio
@@ -279,6 +284,7 @@ export function createCustomDocument(params: {
 		formatVersion: 1,
 		width,
 		height,
+		dpi,
 		aspectRatio,
 		backgroundColor,
 		layers: [],

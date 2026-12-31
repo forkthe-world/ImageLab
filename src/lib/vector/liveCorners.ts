@@ -159,7 +159,7 @@ export function computeCornerWidgets(
 			const style: VectorCornerStyle = entry?.style ?? 'round'
 			const baseDist = Math.min(
 				Math.max(minHandleOffsetPx, radius * geom.centerDistFactor),
-				Math.min(geom.lenPrev, geom.lenNext) * 0.48 / Math.max(0.25, Math.cos(geom.halfAngle))
+				(Math.min(geom.lenPrev, geom.lenNext) * 0.48) / Math.max(0.25, Math.cos(geom.halfAngle))
 			)
 			widgets.push({
 				subPathId: sub.id,
@@ -391,4 +391,3 @@ export function applyCornerRadiiToPath(
 		subPaths: nextSubs
 	}
 }
-

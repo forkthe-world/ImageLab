@@ -9,7 +9,7 @@ import {
 	resolveAnchorOffset,
 	type CanvasAnchor
 } from '../../lib/canvasCrop'
-import { useT } from '../../lib/i18n'
+import { useT, useTr } from '../../lib/i18n'
 import { getActiveDocument, useStudioStore } from '../../store/studioStore'
 import { useNativeDialog } from './useNativeDialog'
 
@@ -39,15 +39,17 @@ function parseIntOr(raw: string, fallback: number): number {
 
 function AnchorGrid({
 	value,
-	onChange
+	onChange,
+	ariaLabel
 }: {
 	value: CanvasAnchor
 	onChange: (a: CanvasAnchor) => void
+	ariaLabel: string
 }) {
 	return (
 		<div
 			role="radiogroup"
-			aria-label="Anchor point"
+			aria-label={ariaLabel}
 			className="bg-well border-border-subtle grid h-[60px] w-[60px] shrink-0 grid-cols-3 gap-0.5 rounded border p-1"
 		>
 			{ANCHOR_CELLS.map((cell) => {
@@ -75,6 +77,7 @@ function AnchorGrid({
 }
 
 export function CropResizeDialog() {
+	const tr = useTr()
 	const t = useT()
 	const open = useStudioStore((s) => s.cropDialogOpen)
 	const setCropDialogOpen = useStudioStore((s) => s.setCropDialogOpen)
@@ -270,7 +273,11 @@ export function CropResizeDialog() {
 									))}
 								</div>
 								<div className="flex items-center gap-2">
-									<AnchorGrid value={anchor} onChange={applyCropAnchor} />
+									<AnchorGrid
+										value={anchor}
+										onChange={applyCropAnchor}
+										ariaLabel={t('anchorPointLabel')}
+									/>
 									<button
 										type="button"
 										onClick={handleTrimToVisible}
@@ -284,7 +291,7 @@ export function CropResizeDialog() {
 
 						<div className="grid grid-cols-4 gap-2">
 							<label className="space-y-1">
-								<span className="text-ink-muted block text-[10px]">X (px)</span>
+								<span className="text-ink-muted block text-[10px]">{tr('X (px)')}</span>
 								<input
 									type="number"
 									value={cropXStr}
@@ -294,7 +301,7 @@ export function CropResizeDialog() {
 								/>
 							</label>
 							<label className="space-y-1">
-								<span className="text-ink-muted block text-[10px]">Y (px)</span>
+								<span className="text-ink-muted block text-[10px]">{tr('Y (px)')}</span>
 								<input
 									type="number"
 									value={cropYStr}
@@ -304,7 +311,7 @@ export function CropResizeDialog() {
 								/>
 							</label>
 							<label className="space-y-1">
-								<span className="text-ink-muted block text-[10px]">W (px)</span>
+								<span className="text-ink-muted block text-[10px]">{tr('W (px)')}</span>
 								<input
 									type="number"
 									min={64}
@@ -316,7 +323,7 @@ export function CropResizeDialog() {
 								/>
 							</label>
 							<label className="space-y-1">
-								<span className="text-ink-muted block text-[10px]">H (px)</span>
+								<span className="text-ink-muted block text-[10px]">{tr('H (px)')}</span>
 								<input
 									type="number"
 									min={64}
@@ -334,7 +341,7 @@ export function CropResizeDialog() {
 						<div className="flex items-center gap-3">
 							<div className="grid flex-1 grid-cols-2 gap-3">
 								<label className="space-y-1">
-									<span className="text-ink-muted block font-medium">Width (px)</span>
+									<span className="text-ink-muted block font-medium">{t('cropWidthPx')}</span>
 									<input
 										type="number"
 										min={64}
@@ -346,7 +353,7 @@ export function CropResizeDialog() {
 									/>
 								</label>
 								<label className="space-y-1">
-									<span className="text-ink-muted block font-medium">Height (px)</span>
+									<span className="text-ink-muted block font-medium">{t('cropHeightPx')}</span>
 									<input
 										type="number"
 										min={64}
@@ -358,7 +365,9 @@ export function CropResizeDialog() {
 									/>
 								</label>
 							</div>
-							{resizeMode === 'canvas' && <AnchorGrid value={anchor} onChange={setAnchor} />}
+							{resizeMode === 'canvas' && (
+								<AnchorGrid value={anchor} onChange={setAnchor} ariaLabel={t('anchorPointLabel')} />
+							)}
 						</div>
 
 						<div className="flex items-center justify-between gap-2">
@@ -369,7 +378,7 @@ export function CropResizeDialog() {
 									onClick={() => setResizeMode('scale')}
 									className="ds-segmented-btn h-6 px-2 text-[10.5px]"
 								>
-									Scale
+									{t('resizeModeScale')}
 								</button>
 								<button
 									type="button"
@@ -377,7 +386,7 @@ export function CropResizeDialog() {
 									onClick={() => setResizeMode('canvas')}
 									className="ds-segmented-btn h-6 px-2 text-[10.5px]"
 								>
-									Canvas
+									{t('resizeModeCanvas')}
 								</button>
 							</div>
 							<label className="flex items-center gap-1.5">

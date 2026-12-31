@@ -18,8 +18,9 @@ import {
 } from '../../../lib/spriteCatalog'
 import { worldImageKey, worldOutputKey } from '../../../lib/spriteWorldPersistence'
 import { useSpriteWorldStore } from '../../../store/spriteWorldStore'
+import { useTr } from '../../../lib/i18n'
 
-const TEMPLATE_BASE = '/sprite-forge/template-cloverpatch'
+const TEMPLATE_BASE = '/sprite-forge/template-sunmill'
 
 type LightingPreset = 'morning' | 'golden' | 'twilight'
 
@@ -47,6 +48,7 @@ const FACINGS: ReadonlyArray<{ id: Facing; label: string }> = [
 ]
 
 export function CloverpatchWorldStage() {
+	const tr = useTr()
 	const images = useSpriteWorldStore((s) => s.images)
 	const assetStates = useSpriteWorldStore((s) => s.assetStates)
 	const selectedAssetId = useSpriteWorldStore((s) => s.selectedAssetId)
@@ -106,6 +108,19 @@ export function CloverpatchWorldStage() {
 		}
 	}, [])
 
+	// Non-passive wheel zoom listener so Chrome never logs a passive-listener intervention
+	useEffect(() => {
+		const canvas = canvasRef.current
+		if (!canvas) return
+		const handleWheel = (e: WheelEvent) => {
+			e.preventDefault()
+			const dir = e.deltaY < 0 ? 1 : -1
+			setZoom((z) => Math.max(2, Math.min(4, z + dir)))
+		}
+		canvas.addEventListener('wheel', handleWheel, { passive: false })
+		return () => canvas.removeEventListener('wheel', handleWheel)
+	}, [])
+
 	// Sync reactive options into controller
 	useEffect(() => {
 		ctrlRef.current?.updateOptions({
@@ -141,12 +156,12 @@ export function CloverpatchWorldStage() {
 							hasGrassPatch64: useGrassPatch && Boolean(overridesMap['tiles/meadow'])
 						}
 					: {
-							grassHex: '#75a743',
-							grassDarkHex: '#5a8a35',
-							grassLightHex: '#8ec455',
-							borderHex: '#3d6328',
+							grassHex: '#748c4d',
+							grassDarkHex: '#647b3d',
+							grassLightHex: '#849d5d',
+							borderHex: '#465926',
 							shadowHex: '#161c22',
-							hasGrassPatch64: false
+							hasGrassPatch64: useGrassPatch
 						},
 				useGenerated ? overridesMap : undefined
 			)
@@ -156,7 +171,7 @@ export function CloverpatchWorldStage() {
 			.catch((err: unknown) => {
 				if (!cancelled) {
 					setLoading(false)
-					setError(err instanceof Error ? err.message : 'Failed to load Cloverpatch textures')
+					setError(err instanceof Error ? err.message : 'Failed to load Sunmill textures')
 				}
 			})
 		return () => {
@@ -190,11 +205,12 @@ export function CloverpatchWorldStage() {
 				<aside className="bg-panel border-border-subtle z-20 flex w-[212px] shrink-0 flex-col border-r">
 					<div className="border-border-subtle flex h-9 shrink-0 items-center justify-between border-b px-2.5">
 						<span className="text-ink-muted text-[10px] font-semibold tracking-wide uppercase">
-							World Assets ({filteredWorldItems.length})
+							{tr('World Assets (')}
+							{filteredWorldItems.length})
 						</span>
 						<button
 							type="button"
-							aria-label="Close world asset list"
+							aria-label={tr('Close world asset list')}
 							onClick={() => setDrawerOpen(false)}
 							className="hover:bg-hover text-ink-muted hover:text-ink rounded p-0.5"
 						>
@@ -239,16 +255,16 @@ export function CloverpatchWorldStage() {
 									<span className="truncate">{it.label}</span>
 									<span className="font-mono-num flex shrink-0 items-center gap-1 text-[9px] opacity-75">
 										{qaBadge === 'ok' && (
-											<span className="h-1.5 w-1.5 rounded-full bg-[#48a86c]" title="QA OK" />
+											<span className="h-1.5 w-1.5 rounded-full bg-[#48a86c]" title={tr('QA OK')} />
 										)}
 										{qaBadge === 'warn' && (
-											<span className="bg-amber h-1.5 w-1.5 rounded-full" title="QA Warn" />
+											<span className="bg-amber h-1.5 w-1.5 rounded-full" title={tr('QA Warn')} />
 										)}
 										{qaBadge === 'fail' && (
-											<span className="bg-danger h-1.5 w-1.5 rounded-full" title="QA Fail" />
+											<span className="bg-danger h-1.5 w-1.5 rounded-full" title={tr('QA Fail')} />
 										)}
 										{!qaBadge && ready && (
-											<span className="bg-accent h-1.5 w-1.5 rounded-full" title="Forged" />
+											<span className="bg-accent h-1.5 w-1.5 rounded-full" title={tr('Forged')} />
 										)}
 										<span>
 											{it.width}×{it.height}
@@ -262,221 +278,216 @@ export function CloverpatchWorldStage() {
 			)}
 
 			<div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-			{/* Top Floating Toolbar */}
-			<div className="pointer-events-none absolute top-2.5 right-3 left-3 z-20 flex flex-wrap items-center justify-between gap-2">
-				<div className="bg-panel/92 border-border-subtle pointer-events-auto flex flex-wrap items-center gap-2 rounded-lg border px-2 py-1.5 shadow-md backdrop-blur">
-					<button
-						type="button"
-						aria-pressed={drawerOpen}
-						onClick={() => setDrawerOpen((v) => !v)}
-						title="Toggle World Assets browser"
-						className={`flex h-6 items-center gap-1 rounded border px-2 text-[10.5px] transition-colors ${
-							drawerOpen
-								? 'border-transparent bg-accent-soft text-accent-ink font-medium'
-								: 'bg-elevated border-border-subtle text-ink-muted hover:text-ink'
-						}`}
-					>
-						<List className="h-3 w-3" aria-hidden="true" />
-						<span>Assets</span>
-					</button>
-
-					{/* Zone */}
-					<div className="ds-segmented">
-						{(
-							[
-								{ id: 'homestead', label: 'Farm' },
-								{ id: 'village', label: 'Village' }
-							] as const
-						).map((z) => (
-							<button
-								key={z.id}
-								type="button"
-								aria-pressed={zone === z.id}
-								onClick={() => setZone(z.id)}
-								className="ds-segmented-btn h-6 px-2.5 text-[11px]"
-							>
-								{z.label}
-							</button>
-						))}
-					</div>
-
-					{/* Lighting */}
-					<div className="ds-segmented" title="Time of day lighting">
-						<span className="text-ink-muted flex items-center pl-1.5">
-							<Sun className="h-3 w-3" aria-hidden="true" />
-						</span>
-						{(
-							[
-								{ id: 'morning', label: 'Morning' },
-								{ id: 'golden', label: 'Golden' },
-								{ id: 'twilight', label: 'Twilight' }
-							] as const
-						).map((l) => (
-							<button
-								key={l.id}
-								type="button"
-								aria-pressed={lighting === l.id}
-								onClick={() => setLighting(l.id)}
-								className="ds-segmented-btn h-6 px-2 text-[10.5px]"
-							>
-								{l.label}
-							</button>
-						))}
-					</div>
-
-					{/* Zoom */}
-					<div className="ds-segmented">
-						{([2, 3, 4] as const).map((z) => (
-							<button
-								key={z}
-								type="button"
-								aria-pressed={zoom === z}
-								onClick={() => setZoom(z)}
-								className="ds-segmented-btn font-mono-num h-6 px-2 text-[10.5px]"
-							>
-								{z}×
-							</button>
-						))}
-					</div>
-
-					{/* Barn Demo & 4×4 Grass */}
-					<button
-						type="button"
-						aria-pressed={allUpgrades}
-						onClick={() => setAllUpgrades((v) => !v)}
-						className={`h-6 rounded border px-2 text-[10.5px] transition-colors ${
-							allUpgrades
-								? 'border-transparent bg-accent-soft text-accent-ink font-medium'
-								: 'bg-elevated border-border-subtle text-ink-muted hover:text-ink'
-						}`}
-					>
-						Barn & Herd
-					</button>
-					<button
-						type="button"
-						aria-pressed={useGrassPatch}
-						onClick={() => setUseGrassPatch((v) => !v)}
-						className={`h-6 rounded border px-2 text-[10.5px] transition-colors ${
-							useGrassPatch
-								? 'border-transparent bg-accent-soft text-accent-ink font-medium'
-								: 'bg-elevated border-border-subtle text-ink-muted hover:text-ink'
-						}`}
-					>
-						4×4 Grass
-					</button>
-				</div>
-
-				<div className="bg-panel/92 border-border-subtle pointer-events-auto flex items-center gap-2 rounded-lg border px-2 py-1.5 shadow-md backdrop-blur">
-					{/* Live Swatch + Replaced Count */}
-					<div className="flex items-center gap-1.5 px-1">
-						<span
-							className="border-border-strong h-3 w-3 rounded-sm border"
-							style={{
-								background: abMode === 'generated' && grassTheme ? grassTheme.grassHex : '#75a743'
-							}}
-						/>
-						<span className="text-ink-muted font-mono-num text-[10.5px]">
-							{replacedCount}/{TOTAL_WORLD_PNG_COUNT} PNGs
-						</span>
-					</div>
-
-					{/* A/B Mode */}
-					<div className="ds-segmented">
+				{/* Top Floating Toolbar */}
+				<div className="pointer-events-none absolute top-2.5 right-3 left-3 z-20 flex flex-wrap items-center justify-between gap-2">
+					<div className="bg-panel/92 border-border-subtle pointer-events-auto flex flex-wrap items-center gap-2 rounded-lg border px-2 py-1.5 shadow-md backdrop-blur">
 						<button
 							type="button"
-							aria-pressed={abMode === 'generated'}
-							onClick={() => setAbMode('generated')}
-							className="ds-segmented-btn h-6 gap-1 px-2 text-[10.5px]"
+							aria-pressed={drawerOpen}
+							onClick={() => setDrawerOpen((v) => !v)}
+							title={tr('Toggle World Assets browser')}
+							className={`flex h-6 items-center gap-1 rounded border px-2 text-[10.5px] transition-colors ${
+								drawerOpen
+									? 'bg-accent-soft text-accent-ink border-transparent font-medium'
+									: 'bg-elevated border-border-subtle text-ink-muted hover:text-ink'
+							}`}
 						>
-							<Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
-							<span>Forged</span>
+							<List className="h-3 w-3" aria-hidden="true" />
+							<span>{tr('Assets')}</span>
+						</button>
+
+						{/* Zone */}
+						<div className="ds-segmented">
+							{(
+								[
+									{ id: 'homestead', label: 'Farm' },
+									{ id: 'village', label: 'Village' }
+								] as const
+							).map((z) => (
+								<button
+									key={z.id}
+									type="button"
+									aria-pressed={zone === z.id}
+									onClick={() => setZone(z.id)}
+									className="ds-segmented-btn h-6 px-2.5 text-[11px]"
+								>
+									{z.label}
+								</button>
+							))}
+						</div>
+
+						{/* Lighting */}
+						<div className="ds-segmented" title={tr('Time of day lighting')}>
+							<span className="text-ink-muted flex items-center pl-1.5">
+								<Sun className="h-3 w-3" aria-hidden="true" />
+							</span>
+							{(
+								[
+									{ id: 'morning', label: 'Morning' },
+									{ id: 'golden', label: 'Golden' },
+									{ id: 'twilight', label: 'Twilight' }
+								] as const
+							).map((l) => (
+								<button
+									key={l.id}
+									type="button"
+									aria-pressed={lighting === l.id}
+									onClick={() => setLighting(l.id)}
+									className="ds-segmented-btn h-6 px-2 text-[10.5px]"
+								>
+									{l.label}
+								</button>
+							))}
+						</div>
+
+						{/* Zoom */}
+						<div className="ds-segmented">
+							{([2, 3, 4] as const).map((z) => (
+								<button
+									key={z}
+									type="button"
+									aria-pressed={zoom === z}
+									onClick={() => setZoom(z)}
+									className="ds-segmented-btn font-mono-num h-6 px-2 text-[10.5px]"
+								>
+									{z}×
+								</button>
+							))}
+						</div>
+
+						{/* Barn Demo & 4×4 Grass */}
+						<button
+							type="button"
+							aria-pressed={allUpgrades}
+							onClick={() => setAllUpgrades((v) => !v)}
+							className={`h-6 rounded border px-2 text-[10.5px] transition-colors ${
+								allUpgrades
+									? 'bg-accent-soft text-accent-ink border-transparent font-medium'
+									: 'bg-elevated border-border-subtle text-ink-muted hover:text-ink'
+							}`}
+						>
+							{tr('Barn & Herd')}
 						</button>
 						<button
 							type="button"
-							aria-pressed={abMode === 'template'}
-							onClick={() => setAbMode('template')}
-							className="ds-segmented-btn h-6 px-2 text-[10.5px]"
+							aria-pressed={useGrassPatch}
+							onClick={() => setUseGrassPatch((v) => !v)}
+							className={`h-6 rounded border px-2 text-[10.5px] transition-colors ${
+								useGrassPatch
+									? 'bg-accent-soft text-accent-ink border-transparent font-medium'
+									: 'bg-elevated border-border-subtle text-ink-muted hover:text-ink'
+							}`}
 						>
-							Template
+							{tr('4×4 Grass')}
 						</button>
 					</div>
 
-					<button
-						type="button"
-						onClick={() => ctrlRef.current?.centerOnPlayer()}
-						title="Center camera on player"
-						className="bg-elevated border-border-subtle text-ink-muted hover:text-ink flex h-6 w-6 items-center justify-center rounded border"
-					>
-						<Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
-					</button>
-					<button
-						type="button"
-						onClick={forceReload}
-						title="Reload textures"
-						className="bg-elevated border-border-subtle text-ink-muted hover:text-ink flex h-6 w-6 items-center justify-center rounded border"
-					>
-						<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-					</button>
-				</div>
-			</div>
+					<div className="bg-panel/92 border-border-subtle pointer-events-auto flex items-center gap-2 rounded-lg border px-2 py-1.5 shadow-md backdrop-blur">
+						{/* Live Swatch + Replaced Count */}
+						<div className="flex items-center gap-1.5 px-1">
+							<span
+								className="border-border-strong h-3 w-3 rounded-sm border"
+								style={{
+									background: abMode === 'generated' && grassTheme ? grassTheme.grassHex : '#75a743'
+								}}
+							/>
+							<span className="text-ink-muted font-mono-num text-[10.5px]">
+								{replacedCount}/{TOTAL_WORLD_PNG_COUNT} {tr('PNGs')}
+							</span>
+						</div>
 
-			{/* Main Interactive Canvas */}
-			<canvas
-				ref={canvasRef}
-				onWheel={(e) => {
-					e.preventDefault()
-					const dir = e.deltaY < 0 ? 1 : -1
-					setZoom((z) => Math.max(2, Math.min(4, z + dir)))
-				}}
-				className="block h-full w-full cursor-grab active:cursor-grabbing"
-				style={{ imageRendering: 'pixelated' }}
-			/>
-
-			{/* Loading / Error overlay */}
-			{(loading || error) && (
-				<div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-					<div className="bg-panel/90 border-border-subtle text-ink rounded-lg border px-4 py-2 text-[12px] shadow-md">
-						{error ? `Error: ${error}` : 'Loading Cloverpatch world…'}
-					</div>
-				</div>
-			)}
-
-			{/* Bottom Floating Action Tester Bar */}
-			<div className="pointer-events-none absolute right-3 bottom-3 left-3 z-20 flex flex-wrap items-center justify-between gap-2">
-				<div className="bg-panel/92 border-border-subtle pointer-events-auto flex flex-wrap items-center gap-2 rounded-lg border px-2 py-1.5 shadow-md backdrop-blur">
-					<div className="ds-segmented">
-						{ACTIONS.map((act) => (
+						{/* A/B Mode */}
+						<div className="ds-segmented">
 							<button
-								key={act.label}
 								type="button"
-								aria-pressed={forcedAction === act.id}
-								onClick={() => setForcedAction(act.id)}
+								aria-pressed={abMode === 'generated'}
+								onClick={() => setAbMode('generated')}
+								className="ds-segmented-btn h-6 gap-1 px-2 text-[10.5px]"
+							>
+								<Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
+								<span>{tr('Forged')}</span>
+							</button>
+							<button
+								type="button"
+								aria-pressed={abMode === 'template'}
+								onClick={() => setAbMode('template')}
 								className="ds-segmented-btn h-6 px-2 text-[10.5px]"
 							>
-								{act.label}
+								{tr('Template')}
 							</button>
-						))}
-					</div>
+						</div>
 
-					<div className="ds-segmented">
-						{FACINGS.map((f) => (
-							<button
-								key={f.id}
-								type="button"
-								aria-pressed={forcedFacing === f.id}
-								onClick={() => setForcedFacing(f.id)}
-								className="ds-segmented-btn h-6 px-2 text-[11px]"
-							>
-								{f.label}
-							</button>
-						))}
+						<button
+							type="button"
+							onClick={() => ctrlRef.current?.centerOnPlayer()}
+							title={tr('Center camera on player')}
+							className="bg-elevated border-border-subtle text-ink-muted hover:text-ink flex h-6 w-6 items-center justify-center rounded border"
+						>
+							<Crosshair className="h-3.5 w-3.5" aria-hidden="true" />
+						</button>
+						<button
+							type="button"
+							onClick={forceReload}
+							title={tr('Reload textures')}
+							className="bg-elevated border-border-subtle text-ink-muted hover:text-ink flex h-6 w-6 items-center justify-center rounded border"
+						>
+							<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+						</button>
 					</div>
 				</div>
 
-				<div className="bg-panel/85 border-border-subtle text-ink-muted rounded-md border px-2.5 py-1 text-[10.5px] backdrop-blur">
-					WASD move · Drag pan · Wheel zoom
+				{/* Main Interactive Canvas */}
+				<canvas
+					ref={canvasRef}
+					className="block h-full w-full cursor-grab active:cursor-grabbing"
+					style={{ imageRendering: 'pixelated' }}
+				/>
+
+				{/* Loading / Error overlay */}
+				{(loading || error) && (
+					<div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+						<div className="bg-panel/90 border-border-subtle text-ink rounded-lg border px-4 py-2 text-[12px] shadow-md">
+							{error ? `Error: ${error}` : tr('Loading Sunmill world…')}
+						</div>
+					</div>
+				)}
+
+				{/* Bottom Floating Action Tester Bar */}
+				<div className="pointer-events-none absolute right-3 bottom-3 left-3 z-20 flex flex-wrap items-center justify-between gap-2">
+					<div className="bg-panel/92 border-border-subtle pointer-events-auto flex flex-wrap items-center gap-2 rounded-lg border px-2 py-1.5 shadow-md backdrop-blur">
+						<div className="ds-segmented">
+							{ACTIONS.map((act) => (
+								<button
+									key={act.label}
+									type="button"
+									aria-pressed={forcedAction === act.id}
+									onClick={() => setForcedAction(act.id)}
+									className="ds-segmented-btn h-6 px-2 text-[10.5px]"
+								>
+									{act.label}
+								</button>
+							))}
+						</div>
+
+						<div className="ds-segmented">
+							{FACINGS.map((f) => (
+								<button
+									key={f.id}
+									type="button"
+									aria-pressed={forcedFacing === f.id}
+									onClick={() => setForcedFacing(f.id)}
+									className="ds-segmented-btn h-6 px-2 text-[11px]"
+								>
+									{f.label}
+								</button>
+							))}
+						</div>
+					</div>
+
+					<div className="bg-panel/85 border-border-subtle text-ink-muted rounded-md border px-2.5 py-1 text-[10.5px] backdrop-blur">
+						{tr('WASD move · Drag pan · Wheel zoom')}
+					</div>
 				</div>
-			</div>
 			</div>
 		</div>
 	)

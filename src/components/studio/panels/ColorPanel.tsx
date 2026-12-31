@@ -16,7 +16,12 @@ import {
 	type ColorHarmonyMode,
 	type HsbColor
 } from '../../../lib/colorMath'
-import { useT } from '../../../lib/i18n'
+import { useT, useTr } from '../../../lib/i18n'
+import {
+	findVectorNodeById,
+	getPrimaryVectorNodeColor,
+	resolveLayerVectorScene
+} from '../../../lib/vector'
 import { getActiveDocument, useStudioStore } from '../../../store/studioStore'
 
 type ColorTargetKind = 'brush' | 'mask' | 'shape' | 'text' | 'light'
@@ -31,6 +36,7 @@ const HARMONY_MODES: ReadonlyArray<{ id: ColorHarmonyMode; label: string; title:
 ]
 
 export function ColorPanel() {
+	const tr = useTr()
 	const t = useT()
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
 	const activeTool = useStudioStore((s) => s.activeTool)
@@ -43,6 +49,7 @@ export function ColorPanel() {
 	const shapeFill = useStudioStore((s) => s.shapeFill)
 	const shapeStroke = useStudioStore((s) => s.shapeStroke)
 	const selectedLightId = useStudioStore((s) => s.selectedLightId)
+	const selectedVectorTargets = useStudioStore((s) => s.selectedVectorTargets)
 	const recentColors = useStudioStore((s) => s.recentColors)
 
 	const setBrush = useStudioStore((s) => s.setBrush)
@@ -50,6 +57,7 @@ export function ColorPanel() {
 	const resetBrushColors = useStudioStore((s) => s.resetBrushColors)
 	const resetMaskBrushColors = useStudioStore((s) => s.resetMaskBrushColors)
 	const setShapeOptions = useStudioStore((s) => s.setShapeOptions)
+	const recolorSelectedVectorTargets = useStudioStore((s) => s.recolorSelectedVectorTargets)
 	const updateTextStyle = useStudioStore((s) => s.updateTextStyle)
 	const updateLight = useStudioStore((s) => s.updateLight)
 	const addSwatch = useStudioStore((s) => s.addSwatch)
@@ -66,6 +74,27 @@ export function ColorPanel() {
 		activeDoc.relight.lights.find((l) => l.id === selectedLightId) ??
 		activeDoc.relight.lights[0] ??
 		null
+	const docLayerIdSet = new Set(activeDoc.layers.map((l) => l.id))
+	const validVectorTargets = selectedVectorTargets.filter((ref) => docLayerIdSet.has(ref.layerId))
+	const hasSelectedVector = Boolean(
+		validVectorTargets.length > 0 ||
+		(selectedLayer &&
+			!selectedLayer.locked &&
+			(selectedLayer.shapeSpec || selectedLayer.vectorScene))
+	)
+	const isVectorAwareTool =
+		activeTool === 'shape' ||
+		activeTool === 'pen' ||
+		activeTool === 'direct-select' ||
+		(hasSelectedVector &&
+			(activeTool === 'select' ||
+				activeTool === 'eyedropper' ||
+				activeTool === 'shape-builder' ||
+				activeTool === 'width' ||
+				activeTool === 'blend' ||
+				activeTool === 'live-paint' ||
+				activeTool === 'intertwine' ||
+				activeTool === 'symbol-sprayer'))
 
 	// Resolve which studio color channel the picker controls right now
 	const isMaskContext =
@@ -74,7 +103,7 @@ export function ColorPanel() {
 
 	const targetKind: ColorTargetKind = isMaskContext
 		? 'mask'
-		: activeTool === 'shape' || activeTool === 'pen' || activeTool === 'direct-select'
+		: isVectorAwareTool
 			? 'shape'
 			: activeTool === 'text' && selectedLayer?.kind === 'text' && Boolean(selectedLayer.textStyle)
 				? 'text'
@@ -86,11 +115,37 @@ export function ColorPanel() {
 	const [readoutMode, setReadoutMode] = useState<'hsb' | 'rgb'>('hsb')
 	const [harmonyMode, setHarmonyMode] = useState<ColorHarmonyMode>('complementary')
 
+	const selectedVectorFillHex = (() => {
+		const firstNode = validVectorTargets.find((ref) => ref.kind === 'node')
+		if (firstNode && firstNode.kind === 'node') {
+			const l = activeDoc.layers.find((it) => it.id === firstNode.layerId)
+			const sc = l ? resolveLayerVectorScene(l, activeDoc.brandKit) : null
+			const found = sc ? findVectorNodeById(sc.root, firstNode.nodeId) : null
+			const raw = found ? getPrimaryVectorNodeColor(found.node) : null
+			if (raw && parseFlexibleHex(raw)) return raw
+		}
+		if (
+			selectedLayer?.shapeSpec?.fillColor &&
+			parseFlexibleHex(selectedLayer.shapeSpec.fillColor)
+		) {
+			return selectedLayer.shapeSpec.fillColor
+		}
+		if (selectedLayer?.vectorScene) {
+			const raw = getPrimaryVectorNodeColor(selectedLayer.vectorScene.root)
+			if (raw && parseFlexibleHex(raw)) return raw
+		}
+		return null
+	})()
+	const selectedVectorStrokeHex =
+		selectedLayer?.shapeSpec?.strokeColor && parseFlexibleHex(selectedLayer.shapeSpec.strokeColor)
+			? selectedLayer.shapeSpec.strokeColor
+			: null
+
 	const fgHex =
 		targetKind === 'mask'
 			? maskBrushColor
 			: targetKind === 'shape'
-				? shapeFill
+				? (selectedVectorFillHex ?? shapeFill)
 				: targetKind === 'text'
 					? (selectedLayer?.textStyle?.color ?? brushColor)
 					: targetKind === 'light'
@@ -101,7 +156,7 @@ export function ColorPanel() {
 		targetKind === 'mask'
 			? maskBrushSecondaryColor
 			: targetKind === 'shape'
-				? shapeStroke
+				? (selectedVectorStrokeHex ?? shapeStroke)
 				: brushSecondaryColor
 
 	const activeHex =
@@ -147,12 +202,14 @@ export function ColorPanel() {
 		if (activeSlot === 'bg') {
 			if (targetKind === 'shape') {
 				setShapeOptions({ stroke: norm })
+				if (hasSelectedVector) recolorSelectedVectorTargets(norm, 'stroke', commit)
 			} else {
 				setBrush({ secondaryColor: norm })
 			}
 		} else {
 			if (targetKind === 'shape') {
 				setShapeOptions({ fill: norm })
+				if (hasSelectedVector) recolorSelectedVectorTargets(norm, 'fill', commit)
 			} else if (targetKind === 'text' && selectedLayer) {
 				updateTextStyle(selectedLayer.id, { color: norm }, commit)
 			} else if (targetKind === 'light' && activeLight) {
@@ -233,7 +290,13 @@ export function ColorPanel() {
 
 	const handleSwap = () => {
 		if (targetKind === 'shape') {
-			setShapeOptions({ fill: shapeStroke, stroke: shapeFill })
+			const nextFill = bgHex
+			const nextStroke = fgHex
+			setShapeOptions({ fill: nextFill, stroke: nextStroke })
+			if (hasSelectedVector) {
+				recolorSelectedVectorTargets(nextFill, 'fill', false)
+				recolorSelectedVectorTargets(nextStroke, 'stroke', true)
+			}
 			return
 		}
 		swapBrushColors()
@@ -246,6 +309,10 @@ export function ColorPanel() {
 		}
 		if (targetKind === 'shape') {
 			setShapeOptions({ fill: '#c4681e', stroke: '#201815' })
+			if (hasSelectedVector) {
+				recolorSelectedVectorTargets('#c4681e', 'fill', false)
+				recolorSelectedVectorTargets('#201815', 'stroke', true)
+			}
 			return
 		}
 		resetBrushColors()
@@ -288,12 +355,12 @@ export function ColorPanel() {
 						type="button"
 						title={
 							targetKind === 'mask'
-								? 'Secondary Mask Ink'
+								? tr('Secondary Mask Ink')
 								: targetKind === 'shape'
-									? 'Shape Stroke'
-									: 'Background Color'
+									? tr('Shape Stroke')
+									: tr('Background Color')
 						}
-						aria-label="Background color swatch"
+						aria-label={tr('Background color swatch')}
 						aria-pressed={activeSlot === 'bg'}
 						onClick={() => setActiveSlot('bg')}
 						style={{ backgroundColor: bgHex }}
@@ -308,12 +375,12 @@ export function ColorPanel() {
 						type="button"
 						title={
 							targetKind === 'mask'
-								? 'Active Mask Ink'
+								? tr('Active Mask Ink')
 								: targetKind === 'shape'
-									? 'Shape Fill'
-									: 'Foreground Color'
+									? tr('Shape Fill')
+									: tr('Foreground Color')
 						}
-						aria-label="Foreground color swatch"
+						aria-label={tr('Foreground color swatch')}
 						aria-pressed={activeSlot === 'fg'}
 						onClick={() => setActiveSlot('fg')}
 						style={{ backgroundColor: fgHex }}
@@ -329,8 +396,8 @@ export function ColorPanel() {
 					<button
 						type="button"
 						onClick={handleSwap}
-						title="Swap foreground / background (X)"
-						aria-label="Swap colors"
+						title={tr('Swap foreground / background (X)')}
+						aria-label={tr('Swap colors')}
 						className="hover:bg-hover text-ink-muted hover:text-ink rounded p-0.5"
 					>
 						<ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
@@ -338,8 +405,8 @@ export function ColorPanel() {
 					<button
 						type="button"
 						onClick={handleReset}
-						title={targetKind === 'mask' ? 'Reset mask ink (D)' : 'Reset default colors'}
-						aria-label="Reset colors"
+						title={targetKind === 'mask' ? tr('Reset mask ink (D)') : tr('Reset default colors')}
+						aria-label={tr('Reset colors')}
 						className="hover:bg-hover text-ink-muted hover:text-ink rounded p-0.5"
 					>
 						<RotateCcw className="h-3 w-3" aria-hidden="true" />
@@ -350,7 +417,7 @@ export function ColorPanel() {
 					id="color-panel-hex"
 					name="colorPanelHex"
 					type="text"
-					aria-label="Hex color"
+					aria-label={tr('Hex color')}
 					title={`${targetLabel[targetKind]} HEX`}
 					value={hexDraft}
 					onChange={(e) => setHexDraft(e.target.value)}
@@ -392,7 +459,7 @@ export function ColorPanel() {
 					<div
 						ref={svRef}
 						role="slider"
-						aria-label="Mask ink brightness"
+						aria-label={tr('Mask ink brightness')}
 						aria-valuemin={0}
 						aria-valuemax={100}
 						aria-valuenow={Math.round(hsb.b)}
@@ -428,7 +495,13 @@ export function ColorPanel() {
 							<button
 								key={hex}
 								type="button"
-								title={hex === '#000000' ? 'Hide (0%)' : hex === '#ffffff' ? 'Reveal (100%)' : hex}
+								title={
+									hex === '#000000'
+										? tr('Hide (0%)')
+										: hex === '#ffffff'
+											? tr('Reveal (100%)')
+											: hex
+								}
 								onClick={() => applyHex(hex, true)}
 								style={{ backgroundColor: hex }}
 								className={`h-5 rounded border ${
@@ -446,7 +519,7 @@ export function ColorPanel() {
 					<div
 						ref={svRef}
 						role="application"
-						aria-label="Saturation and brightness picker"
+						aria-label={tr('Saturation and brightness picker')}
 						tabIndex={0}
 						onPointerDown={onSvPointerDown}
 						onPointerMove={onSvPointerMove}
@@ -491,7 +564,7 @@ export function ColorPanel() {
 					<div
 						ref={hueRef}
 						role="slider"
-						aria-label="Hue"
+						aria-label={tr('Hue')}
 						aria-orientation="vertical"
 						aria-valuemin={0}
 						aria-valuemax={360}
@@ -601,7 +674,7 @@ export function ColorPanel() {
 											<input
 												type="color"
 												aria-label={`Edit global swatch ${sw.name}`}
-												title="Edit Global Swatch (live-updates all linked shapes)"
+												title={tr('Edit Global Swatch (live-updates all linked shapes)')}
 												value={/^#[0-9a-f]{6}$/i.test(sw.hex) ? sw.hex : '#c4681e'}
 												onChange={(e) => updateSwatch(sw.id, { hex: e.target.value }, false)}
 												onBlur={(e) => updateSwatch(sw.id, { hex: e.target.value }, true)}
@@ -611,7 +684,7 @@ export function ColorPanel() {
 										<button
 											type="button"
 											aria-label={`Remove swatch ${sw.name}`}
-											title="Remove swatch"
+											title={tr('Remove swatch')}
 											onClick={() => removeSwatch(sw.id)}
 											className="bg-panel text-ink-faint hover:text-danger absolute -top-1 -right-1 hidden h-3 w-3 items-center justify-center rounded-full shadow group-hover:flex"
 										>
@@ -623,8 +696,8 @@ export function ColorPanel() {
 							<button
 								type="button"
 								onClick={() => addSwatch(activeHex.toUpperCase(), activeHex, false)}
-								title="Pin active color to Swatches"
-								aria-label="Save color swatch"
+								title={tr('Pin active color to Swatches')}
+								aria-label={tr('Save color swatch')}
 								className="border-border-strong text-ink-muted hover:bg-hover hover:text-ink flex h-[16px] w-[16px] items-center justify-center rounded-[3px] border border-dashed"
 							>
 								<Plus className="h-2.5 w-2.5" aria-hidden="true" />
@@ -632,8 +705,8 @@ export function ColorPanel() {
 							<button
 								type="button"
 								onClick={() => addSwatch(`Global ${activeHex.toUpperCase()}`, activeHex, true)}
-								title="Add Global Swatch (editing it updates all linked vector shapes)"
-								aria-label="Add global color swatch"
+								title={tr('Add Global Swatch (editing it updates all linked vector shapes)')}
+								aria-label={tr('Add global color swatch')}
 								className="border-border-strong text-ink-muted hover:bg-hover hover:text-accent flex h-[16px] items-center gap-0.5 rounded-[3px] border border-dashed px-1 text-[8.5px] font-semibold"
 							>
 								<Globe className="h-2.5 w-2.5" aria-hidden="true" />
@@ -645,11 +718,11 @@ export function ColorPanel() {
 					<div className="space-y-1 pt-0.5">
 						<div className="flex items-center gap-1.5">
 							<span className="text-ink-faint w-[56px] shrink-0 text-[9px] font-semibold tracking-wide uppercase">
-								Harmonies
+								{tr('Harmonies')}
 							</span>
 							<div
 								role="group"
-								aria-label="Color harmony mode"
+								aria-label={tr('Color harmony mode')}
 								className="ds-segmented min-w-0 flex-1"
 							>
 								{HARMONY_MODES.map((hm) => (
@@ -657,22 +730,22 @@ export function ColorPanel() {
 										key={hm.id}
 										type="button"
 										aria-pressed={harmonyMode === hm.id}
-										title={hm.title}
+										title={tr(hm.title)}
 										onClick={() => setHarmonyMode(hm.id)}
 										className="ds-segmented-btn h-[18px] flex-1 px-1 text-[9px]"
 									>
-										{hm.label}
+										{tr(hm.label)}
 									</button>
 								))}
 							</div>
 							<button
 								type="button"
-								title="Recolor Artwork (rotate vector palette harmoniously)"
+								title={tr('Recolor Artwork (rotate vector palette harmoniously)')}
 								onClick={() => setRecolorDialogOpen(true)}
 								className="border-border-subtle bg-panel hover:bg-hover text-ink-muted hover:text-ink flex h-[20px] shrink-0 items-center gap-0.5 rounded border px-1.5 text-[9px] font-medium"
 							>
 								<Palette className="text-accent h-2.5 w-2.5" aria-hidden="true" />
-								<span>Recolor</span>
+								<span>{tr('Recolor')}</span>
 							</button>
 						</div>
 						<div className="flex items-center gap-1.5">

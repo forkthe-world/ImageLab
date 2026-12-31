@@ -3,6 +3,7 @@
 
 export * from './bezierMath'
 export * from './blendEngine'
+export * from './editableTarget'
 export * from './fontOutlines'
 export * from './gradientMesh'
 export * from './graphEngine'

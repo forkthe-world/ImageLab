@@ -103,8 +103,13 @@ test('FT-9.2.1.5 Schneider cubic refit: 2 united circles produce < 16 smooth cur
 	assert.ok(unitedCircles)
 	assert.equal(unitedCircles.path.subPaths.length, 1)
 	const nodes = unitedCircles.path.subPaths[0]!.nodes
-	assert.ok(nodes.length >= 4 && nodes.length < 16, `Expected <16 fitted nodes, got ${nodes.length}`)
-	const curvedSegs = nodes.filter((a, i) => isCurvedSegment(a, nodes[(i + 1) % nodes.length]!)).length
+	assert.ok(
+		nodes.length >= 4 && nodes.length < 16,
+		`Expected <16 fitted nodes, got ${nodes.length}`
+	)
+	const curvedSegs = nodes.filter((a, i) =>
+		isCurvedSegment(a, nodes[(i + 1) % nodes.length]!)
+	).length
 	assert.ok(curvedSegs >= 2, `Expected true cubic Bézier segments, got ${curvedSegs}`)
 
 	const r1 = makeShapeLayer('r1', 'Rect 1', 'rect', 100, 100, 140, 140, '#c4681e')
@@ -147,7 +152,11 @@ test('FT-9.2.1.3 & FT-9.2.1.4 Planar Arrangement + 6 Advanced Pathfinder ops (Di
 		{ kind: 'layer', layerId: 'c3' }
 	])
 	const merged = computeAdvancedPathfinder(threeInputs, 'merge')
-	assert.equal(merged.length, 2, `Expected Merge to unite adjacent same-fill circles into 2 pieces, got ${merged.length}`)
+	assert.equal(
+		merged.length,
+		2,
+		`Expected Merge to unite adjacent same-fill circles into 2 pieces, got ${merged.length}`
+	)
 
 	// Crop -> only the overlapping interior inside top shape
 	const cropped = computeAdvancedPathfinder(twoInputs, 'crop')
@@ -202,7 +211,12 @@ test('FT-9.2.1.1 Shape Builder: cell hit-test, drag merge & Alt erase', () => {
 test('FT-9.2.1.2 Non-destructive Compound Shapes (Alt+Click) + Expand', () => {
 	const r1 = makeShapeLayer('r1', 'Base Rect', 'rect', 100, 100, 200, 200, '#c4681e')
 	const c1 = makeShapeLayer('c1', 'Cut Circle', 'ellipse', 160, 160, 100, 100, '#201815')
-	const compound = createCompoundShapeGroupLayer([r1, c1], undefined, 'subtract', 'Subtract (Compound)')
+	const compound = createCompoundShapeGroupLayer(
+		[r1, c1],
+		undefined,
+		'subtract',
+		'Subtract (Compound)'
+	)
 	assert.ok(compound && compound.vectorScene)
 	assert.equal(compound.vectorScene.root.compoundOp, 'subtract')
 	assert.equal(compound.vectorScene.root.children.length, 2)
@@ -236,7 +250,10 @@ test('FT-9.2.2.1 Live Corners: Round, Inverted-Round, Chamfer, edge clamping & n
 
 	// All corners huge radius -> strictly clamped, zero crossover, works in chamfer & inverted-round
 	const allIds = widgets.map((w) => w.nodeId)
-	const chamfered = applyCornerRadiiToPath(rectSpec, updateCornerRadiusList([], allIds, 999, 'chamfer'))
+	const chamfered = applyCornerRadiiToPath(
+		rectSpec,
+		updateCornerRadiusList([], allIds, 999, 'chamfer')
+	)
 	assert.equal(chamfered.subPaths[0]!.nodes.length, 8)
 	const inverted = applyCornerRadiiToPath(
 		rectSpec,
@@ -244,7 +261,10 @@ test('FT-9.2.2.1 Live Corners: Round, Inverted-Round, Chamfer, edge clamping & n
 	)
 	assert.equal(inverted.subPaths[0]!.nodes.length, 8)
 	// Reversible to R = 0
-	const restored = applyCornerRadiiToPath(rectSpec, updateCornerRadiusList(oneRound, allIds, 0, 'round'))
+	const restored = applyCornerRadiiToPath(
+		rectSpec,
+		updateCornerRadiusList(oneRound, allIds, 0, 'round')
+	)
 	assert.equal(restored.subPaths[0]!.nodes.length, 4)
 })
 
@@ -283,7 +303,15 @@ test('FT-9.2.2.2 & FT-9.2.2.3 Pencil, Smooth, Path Eraser, Scissors & Knife', ()
 			}
 		]
 	}
-	const smoothed = smoothPathAlongStroke(jagged, [{ x: 60, y: 100 }, { x: 80, y: 100 }], 28, 0.7)
+	const smoothed = smoothPathAlongStroke(
+		jagged,
+		[
+			{ x: 60, y: 100 },
+			{ x: 80, y: 100 }
+		],
+		28,
+		0.7
+	)
 	assert.equal(smoothed.changed, true)
 	const untouchedEnd = smoothed.spec.subPaths[0]!.nodes.find((n) => n.id === 'n5')
 	assert.equal(untouchedEnd?.x, 300)
@@ -291,9 +319,18 @@ test('FT-9.2.2.2 & FT-9.2.2.3 Pencil, Smooth, Path Eraser, Scissors & Knife', ()
 
 	// Path Eraser splits middle section cleanly into 2 open subpaths
 	const lineSpec: VectorPathSpec = {
-		subPaths: [{ id: 'l', closed: false, nodes: [createCornerNode(0, 50), createCornerNode(200, 50)] }]
+		subPaths: [
+			{ id: 'l', closed: false, nodes: [createCornerNode(0, 50), createCornerNode(200, 50)] }
+		]
 	}
-	const erased = erasePathAlongStroke(lineSpec, [{ x: 100, y: 40 }, { x: 100, y: 60 }], 16)
+	const erased = erasePathAlongStroke(
+		lineSpec,
+		[
+			{ x: 100, y: 40 },
+			{ x: 100, y: 60 }
+		],
+		16
+	)
 	assert.equal(erased.changed, true)
 	assert.equal(erased.spec.subPaths.length, 2)
 
@@ -370,13 +407,10 @@ test('FT-9.2.2.4 & FT-9.2.2.5 Average, Add Anchors, Split Grid, Clean Up & Smart
 	assert.equal(avg.spec.subPaths[0]!.nodes[0]!.y, 50)
 	assert.equal(avg.spec.subPaths[0]!.nodes[1]!.x, 30)
 
-	const gridNodes = splitBoundsIntoGridNodes(
-		{ minX: 0, minY: 0, maxX: 320, maxY: 210 },
-		2,
-		3,
-		10,
-		{ fills: [], strokes: [] }
-	)
+	const gridNodes = splitBoundsIntoGridNodes({ minX: 0, minY: 0, maxX: 320, maxY: 210 }, 2, 3, 10, {
+		fills: [],
+		strokes: []
+	})
 	assert.equal(gridNodes.length, 6)
 
 	// Smart Vector Snapping: exact anchor & midpoint snapping
@@ -481,4 +515,3 @@ test('FT-9.2.3.1..FT-9.2.3.3 Compound Path (Ctrl+8), Clipping Mask (Ctrl+7), Vec
 		`Expected < 16 smooth anchor nodes for large circle union, got ${bigNodeCount}`
 	)
 })
-

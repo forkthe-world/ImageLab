@@ -3,4 +3,9 @@ dist/
 .test-dist/
 src-tauri/target/
 src-tauri/gen/
+.agent/skills/recette-qa/recette-studio.html
+.agent/skills/recette-qa/recette-index.md
+.agent/skills/recette-qa/data/imagelab-recette.compiled.json
+.agent/skills/recette-qa/campaigns/
+public/wasm/
 

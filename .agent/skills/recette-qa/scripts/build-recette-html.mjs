@@ -1,345 +1,297 @@
-// ImageLab Recette QA — Standalone HTML Studio Builder
-// ----------------------------------------------------
-// Bundles data/*.json + schema + template + live coverage + studio CSS/JS + brand logo
-// into a zero-server, offline-capable single HTML file (.agent/skills/recette-qa/recette-studio.html).
+// ImageLab Recette QA — Standalone Atelier Frosted Glass Workbench Compiler
+// -------------------------------------------------------------------------
+// Validates modular data/meta.json + data/pages/*.json + campaigns/*.json, then compiles:
+// 1. `.agent/skills/recette-qa/recette-studio.html` (standalone offline HTML5 workbench)
+// 2. `.agent/skills/recette-qa/data/imagelab-recette.compiled.json` (canonical JSON bundle)
+// 3. `.agent/skills/recette-qa/recette-index.md` (clean Git-readable Markdown overview & RTM)
+//
+// Usage:
+//   node .agent/skills/recette-qa/scripts/build-recette-html.mjs
+//   node .agent/skills/recette-qa/scripts/build-recette-html.mjs --check
 
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	renameSync,
+	writeFileSync
+} from 'node:fs'
+import { join, relative, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import {
+	DATA_DIR,
+	REPO_ROOT,
+	SKILL_ROOT,
+	loadModularCatalog,
+	validateCatalog
+} from './validate-recette.mjs'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const SKILL_ROOT = resolve(__dirname, '..')
-const REPO_ROOT = resolve(SKILL_ROOT, '..', '..', '..')
-const DATA_DIR = join(SKILL_ROOT, 'data')
-const CAMPAIGNS_DIR = join(SKILL_ROOT, 'campaigns')
-const STUDIO_DIR = join(SKILL_ROOT, 'studio')
+export const TEMPLATE_HTML_PATH = join(SKILL_ROOT, 'workbench', 'recette-workbench.template.html')
+export const COMPILED_JSON_PATH = join(DATA_DIR, 'imagelab-recette.compiled.json')
+export const CAMPAIGNS_DIR = join(SKILL_ROOT, 'campaigns')
+export const ACTIVE_CAMPAIGN_FILE = join(CAMPAIGNS_DIR, 'active.json')
+export const OUT_HTML_PATH = join(SKILL_ROOT, 'recette-studio.html')
+export const OUT_MD_PATH = join(SKILL_ROOT, 'recette-index.md')
 
-function readText(absPath) {
-	return readFileSync(absPath, 'utf8')
+const EMBED_DATA_PLACEHOLDER = '/*__IMAGELAB_RECETTE_DATA_JSON__*/ null'
+const EMBED_CAMPAIGNS_PLACEHOLDER = '/*__IMAGELAB_RECETTE_CAMPAIGNS_JSON__*/ null'
+const EMBED_COVERAGE_PLACEHOLDER = '/*__IMAGELAB_RECETTE_COVERAGE_JSON__*/ null'
+const EMBED_LOGO_PLACEHOLDER = '<!--__IMAGELAB_LOGO_TAG__-->'
+const EMBED_FAVICON_PLACEHOLDER = '<!--__IMAGELAB_FAVICON_TAG__-->'
+
+export function atomicWriteText(targetPath, content) {
+	mkdirSync(resolve(targetPath, '..'), { recursive: true })
+	const tmp = `${targetPath}.tmp`
+	writeFileSync(tmp, content, 'utf8')
+	renameSync(tmp, targetPath)
 }
 
-function collectLiveRegistries() {
-	const toolsSrc = readText(join(REPO_ROOT, 'src/lib/toolRegistry.ts'))
-	const toolsMatch = toolsSrc.match(/ALL_TOOL_IDS[^=]*=\s*\[([\s\S]*?)\]/)?.[1] ?? ''
-	const tools = [...toolsMatch.matchAll(/'([^']+)'/g)].map((m) => m[1])
+function parseTs(raw) {
+	if (!raw || typeof raw !== 'string') return 0
+	const ms = Date.parse(raw.replace(' ', 'T'))
+	return Number.isFinite(ms) ? ms : 0
+}
 
-	const blendSrc = readText(join(REPO_ROOT, 'src/lib/blendModes.ts'))
-	const blends = [...blendSrc.matchAll(/^\s+id:\s*'([^']+)'/gm)].map((m) => m[1])
+export function loadEmbeddedCampaigns(campaignsDir = CAMPAIGNS_DIR) {
+	if (!existsSync(campaignsDir)) return { activeCampaignId: null, campaigns: [] }
+	const bestById = new Map()
 
-	const fltSrc = readText(join(REPO_ROOT, 'src/lib/filterCatalog.ts'))
-	const fltLines = fltSrc.split(/\r?\n/)
-	const filters = []
-	for (let i = 0; i < fltLines.length; i++) {
-		const m = fltLines[i].match(/^\t\t?id:\s*'([^']+)'/)
-		if (!m) continue
-		const chunk = fltLines.slice(i, i + 10).join('\n')
-		if (/category:\s*'[^']+'/.test(chunk)) filters.push(m[1])
-	}
-
-	const brushSrc = readText(join(REPO_ROOT, 'src/lib/brush/defaultBrushes.ts'))
-	const brushes = [
-		...brushSrc.matchAll(/id:\s*'([^']+)',\s*\n\s*name:\s*'[^']+',\s*\n\s*folder:\s*'[^']+'/g)
-	].map((m) => m[1])
-
-	const rawSrc = readText(join(REPO_ROOT, 'src/lib/raw/rawFormats.ts'))
-	const rawMatch = rawSrc.match(/RAW_EXTENSIONS\s*=\s*\[([\s\S]*?)\]/)?.[1] ?? ''
-	const rawFormats = [...rawMatch.matchAll(/'([^']+)'/g)].map((m) => m[1])
-
-	const studioDir = join(REPO_ROOT, 'src/components/studio')
-	const dialogs = []
-	function walk(dir) {
-		for (const ent of readdirSync(dir, { withFileTypes: true })) {
-			const full = join(dir, ent.name)
-			if (ent.isDirectory()) walk(full)
-			else if (ent.name.endsWith('Dialog.tsx')) dialogs.push(ent.name)
+	for (const file of readdirSync(campaignsDir).sort()) {
+		if (!file.endsWith('.json') || file === 'active.json') continue
+		// Skip unmigrated legacy v1 campaign files once migrated v2 exists
+		if (file === 'pass-1-chrome-qa-2026-12-24.json') continue
+		let data
+		try {
+			data = JSON.parse(readFileSync(join(campaignsDir, file), 'utf8'))
+		} catch {
+			continue
 		}
-	}
-	walk(studioDir)
-	dialogs.sort()
-	return { tools, blends, filters, brushes, rawFormats, dialogs }
-}
+		const exportedTs = parseTs(String(data.updatedAt || data.exportedAt || ''))
+		const rawCamps = []
+		if (data.campaign && typeof data.campaign === 'object') rawCamps.push(data.campaign)
+		else if (Array.isArray(data.campaigns)) rawCamps.push(...data.campaigns)
+		else if (data.id && data.results) rawCamps.push(data)
 
-const manifest = JSON.parse(readText(join(DATA_DIR, 'manifest.json')))
-const schema = JSON.parse(readText(join(SKILL_ROOT, 'schema/recette.schema.json')))
-const template = JSON.parse(readText(join(DATA_DIR, 'template.example.json')))
-
-const pages = manifest.files.map((file) => {
-	const doc = JSON.parse(readText(join(DATA_DIR, file)))
-	return { file, ...doc.page }
-})
-
-const covered = {
-	tools: new Set(),
-	blends: new Set(),
-	filters: new Set(),
-	brushes: new Set(),
-	rawFormats: new Set(),
-	dialogs: new Set()
-}
-for (const page of pages) {
-	for (const sm of page.subModules) {
-		for (const tl of sm.tools) {
-			for (const ft of tl.features) {
-				if (!ft.coverageRefs) continue
-				for (const key of Object.keys(covered)) {
-					for (const item of ft.coverageRefs[key] ?? []) covered[key].add(item)
-				}
+		for (const camp of rawCamps) {
+			if (!camp || !camp.id) continue
+			const cid = String(camp.id)
+			const ts = Math.max(exportedTs, parseTs(String(camp.updatedAt || '')))
+			const rCount = Object.keys(camp.results || {}).length
+			const prev = bestById.get(cid)
+			if (!prev || ts > prev.ts || (ts === prev.ts && rCount > prev.rCount)) {
+				bestById.set(cid, { ts, rCount, camp })
 			}
 		}
 	}
-}
 
-const live = collectLiveRegistries()
-const coverage = {}
-for (const [key, list] of Object.entries(live)) {
-	const missing = list.filter((x) => !covered[key].has(x))
-	coverage[key] = { total: list.length, covered: list.length - missing.length, missing }
-}
+	const ordered = [...bestById.values()].sort((a, b) => b.ts - a.ts || b.rCount - a.rCount)
+	const campaigns = ordered.map((x) => x.camp)
 
-const logoPath = join(REPO_ROOT, 'public/icons/logo-app@64.png')
-const logoDataUri = existsSync(logoPath)
-	? `data:image/png;base64,${readFileSync(logoPath).toString('base64')}`
-	: ''
-
-const css = readText(join(STUDIO_DIR, 'styles.css'))
-const js = readText(join(STUDIO_DIR, 'app.js'))
-
-const campaigns = []
-if (existsSync(CAMPAIGNS_DIR)) {
-	for (const file of readdirSync(CAMPAIGNS_DIR).sort().reverse()) {
-		if (!file.endsWith('.json')) continue
+	let preferredActive = null
+	const activePath = join(campaignsDir, 'active.json')
+	if (existsSync(activePath)) {
 		try {
-			const parsed = JSON.parse(readText(join(CAMPAIGNS_DIR, file)))
-			const cmp = parsed.campaign ?? parsed
-			if (cmp?.id && cmp?.results && typeof cmp.results === 'object') {
-				campaigns.push(cmp)
+			const ad = JSON.parse(readFileSync(activePath, 'utf8'))
+			if (
+				typeof ad.activeCampaignId === 'string' &&
+				campaigns.some((c) => c.id === ad.activeCampaignId)
+			) {
+				preferredActive = ad.activeCampaignId
 			}
 		} catch {
-			// Skip unreadable campaign JSON files
+			// Ignore malformed active.json
 		}
+	}
+	const activeCampaignId = preferredActive || (campaigns[0]?.id ?? null)
+	return { activeCampaignId, campaigns }
+}
+
+function safeJsonForScriptTag(obj) {
+	return JSON.stringify(obj)
+		.replace(/<\//g, '<\\/')
+		.replace(/\u2028/g, '\\u2028')
+		.replace(/\u2029/g, '\\u2029')
+}
+
+function renderMarkdownIndex(catalog, report, embeddedCampaigns) {
+	const meta = catalog.meta
+	const s = report.stats
+	const lines = [
+		`# ${meta.project} — Cahier de Recette & Matrice RTM`,
+		'',
+		`> **Campagne :** ${meta.campaign} | **Version :** \`${meta.version}\` | **Mise à jour :** \`${meta.updatedAt}\``,
+		'> **Workbench Interactif (100 % Offline) :** Ouvrir [recette-studio.html](./recette-studio.html) directement dans votre navigateur (ou lancer `npm run recette:sync` pour sauvegarder chaque clic dans les JSON Git).',
+		'> **Source JSON Canonique :** [imagelab-recette.compiled.json](./data/imagelab-recette.compiled.json)',
+		'> **Campagnes versionnées Git :** `.agent/skills/recette-qa/campaigns/*.json`',
+		'',
+		'## Synthèse Quantitative de Couverture',
+		'',
+		'| Métrique | Total |',
+		'| :--- | ---: |',
+		`| Grandes Pages (\`PG-*\`) | **${s.pages}** |`,
+		`| Sous-Modules (\`SM-*\`) | **${s.submodules}** |`,
+		`| Outils / Composants (\`TL-*\`) | **${s.tools}** |`,
+		`| Features Atomiques (\`FT-*\`) | **${s.features}** |`,
+		`| Besoins Utilisateurs (\`REQ-*\`) | **${s.requirements}** |`,
+		`| Critères Gherkin (\`AC-*\`) | **${s.acceptanceCriteria}** |`,
+		`| Cas de Test Fonctionnels (\`TC-*\`) | **${s.tests}** |`,
+		`| Étapes de Vérification Pas-à-Pas | **${s.steps}** |`,
+		''
+	]
+
+	const active =
+		(embeddedCampaigns.campaigns || []).find((c) => c.id === embeddedCampaigns.activeCampaignId) ||
+		embeddedCampaigns.campaigns?.[0]
+	if (active) {
+		const counts = { pass: 0, fail: 0, blocked: 0, skipped: 0 }
+		for (const item of Object.values(active.results || {})) {
+			if (item && counts[item.status] !== undefined) counts[item.status]++
+		}
+		const executed = counts.pass + counts.fail + counts.blocked + counts.skipped
+		const bugs = active.bugs || []
+		const openBugs = bugs.filter((b) => !['corrige', 'ferme'].includes(b.status)).length
+		lines.push(
+			'## Avancement de la Campagne Active',
+			'',
+			`- **Campagne :** \`${active.id}\` — **${active.name}** (Build : \`${active.build || meta.version}\`)`,
+			`- **Exécution :** **${executed} / ${s.tests}** tests exécutés (\`pass\`: **${counts.pass}** · \`fail\`: **${counts.fail}** · \`blocked\`: **${counts.blocked}** · \`skipped\`: **${counts.skipped}**)`,
+			`- **Anomalies suivies :** **${bugs.length}** au total (**${openBugs}** ouvertes)`,
+			''
+		)
+	}
+
+	const cov = report.coverageSummary || {}
+	if (Object.keys(cov).length > 0) {
+		lines.push(
+			'## Couverture Automatique du Codebase (6 Registres Live)',
+			'',
+			'| Registre | Couvert | Total | Statut |',
+			'| :--- | ---: | ---: | :--- |',
+			...Object.entries(cov).map(
+				([k, v]) =>
+					`| \`${k}\` | ${v.covered} | ${v.total} | ${v.covered === v.total ? '100 % OK' : 'INCOMPLET'} |`
+			),
+			''
+		)
+	}
+
+	lines.push(
+		'## Cartographie des Grandes Pages',
+		'',
+		'| ID | Grande Page | Plan | Sous-Modules | Outils | Features | Besoins (`REQ`) | Tests (`TC`) |',
+		'| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: |',
+		...report.pages.map(
+			(p) =>
+				`| \`${p.id}\` | **${p.title}** | \`${p.plane}\` | ${p.submodules} | ${p.tools} | ${p.features} | ${p.requirements} | ${p.tests} |`
+		),
+		'',
+		'## Critères Go / No-Go',
+		'',
+		`- **Tests P0 (Bloquants) :** \`${meta.releaseGates.minP0PassRate}%\` de réussite obligatoire`,
+		`- **Tests P1 (Critiques) :** \`>= ${meta.releaseGates.minP1PassRate}%\` de réussite`,
+		`- **Anomalies Bloquantes / Critiques ouvertes :** \`${meta.releaseGates.maxOpenBlockerBugs}\` / \`${meta.releaseGates.maxOpenCriticalBugs}\` maximum`,
+		'- **Couverture codebase 6 registres :** `100 %` obligatoire',
+		'',
+		'---',
+		'*Généré automatiquement par `.agent/skills/recette-qa/scripts/build-recette-html.mjs`. Ne pas éditer manuellement.*',
+		''
+	)
+	return lines.join('\n')
+}
+
+export function compileAll({ check = false } = {}) {
+	const catalog = loadModularCatalog(DATA_DIR)
+	const report = validateCatalog(catalog, { checkCodebase: true, checkReadability: true })
+	if (!report.valid) {
+		return { ok: false, errors: report.errors, report }
+	}
+	if (!existsSync(TEMPLATE_HTML_PATH)) {
+		return { ok: false, errors: [`Missing template: ${TEMPLATE_HTML_PATH}`], report }
+	}
+
+	let templateHtml = readFileSync(TEMPLATE_HTML_PATH, 'utf8')
+	if (!templateHtml.includes(EMBED_DATA_PLACEHOLDER)) {
+		return {
+			ok: false,
+			errors: [`Template missing placeholder: ${EMBED_DATA_PLACEHOLDER}`],
+			report
+		}
+	}
+
+	const logoPath = join(REPO_ROOT, 'public', 'icons', 'logo-app@64.png')
+	const logoDataUri = existsSync(logoPath)
+		? `data:image/png;base64,${readFileSync(logoPath).toString('base64')}`
+		: ''
+	const logoTag = logoDataUri
+		? `<img class="brand-logo-img" src="${logoDataUri}" alt="" width="20" height="20" />`
+		: `<span class="brand-mark" aria-hidden="true">IL</span>`
+	const faviconTag = logoDataUri ? `<link rel="icon" type="image/png" href="${logoDataUri}" />` : ''
+
+	const embeddedCampaigns = loadEmbeddedCampaigns(CAMPAIGNS_DIR)
+	const compiledJsonStr = JSON.stringify(catalog, null, '\t') + '\n'
+
+	let compiledHtml = templateHtml
+		.replace(EMBED_FAVICON_PLACEHOLDER, faviconTag)
+		.replace(EMBED_LOGO_PLACEHOLDER, logoTag)
+		.replace(EMBED_DATA_PLACEHOLDER, safeJsonForScriptTag(catalog))
+		.replace(EMBED_CAMPAIGNS_PLACEHOLDER, safeJsonForScriptTag(embeddedCampaigns))
+		.replace(EMBED_COVERAGE_PLACEHOLDER, safeJsonForScriptTag(report.coverageSummary))
+
+	const compiledMd = renderMarkdownIndex(catalog, report, embeddedCampaigns)
+	const targets = [
+		[COMPILED_JSON_PATH, compiledJsonStr],
+		[OUT_HTML_PATH, compiledHtml],
+		[OUT_MD_PATH, compiledMd]
+	]
+
+	const htmlSizeKb = Number((Buffer.byteLength(compiledHtml, 'utf8') / 1024).toFixed(1))
+
+	if (check) {
+		const stale = []
+		for (const [p, expected] of targets) {
+			if (!existsSync(p) || readFileSync(p, 'utf8') !== expected) {
+				stale.push(relative(REPO_ROOT, p).replace(/\\/g, '/'))
+			}
+		}
+		return {
+			ok: stale.length === 0,
+			stale,
+			report,
+			htmlSizeKb,
+			campaignsCount: embeddedCampaigns.campaigns.length
+		}
+	}
+
+	for (const [p, content] of targets) atomicWriteText(p, content)
+	return {
+		ok: true,
+		report,
+		htmlSizeKb,
+		campaignsCount: embeddedCampaigns.campaigns.length,
+		activeCampaignId: embeddedCampaigns.activeCampaignId
 	}
 }
 
-const bundle = {
-	builtAt: new Date().toISOString(),
-	manifest,
-	pages,
-	coverage,
-	schema,
-	template,
-	campaigns
+const isMain = process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url
+if (isMain) {
+	const check = process.argv.includes('--check')
+	const info = compileAll({ check })
+	if (!info.ok) {
+		if (info.stale?.length) {
+			console.error('Recette compiled artifacts out of sync:', info.stale.join(', '))
+		} else {
+			console.error(`Build FAILED (${info.errors?.length || 0} error(s)):`)
+			for (const e of (info.errors || []).slice(0, 30)) console.error(`  ✖ ${e}`)
+		}
+		process.exit(1)
+	}
+	if (check) {
+		console.log('✔ ImageLab Recette compiled JSON, HTML workbench & Markdown index are in sync.')
+		process.exit(0)
+	}
+	const s = info.report.stats
+	console.log(
+		`✔ Built standalone ${OUT_HTML_PATH} (${info.htmlSizeKb} KB): ${s.pages} pages, ${s.submodules} submodules, ${s.tools} tools, ${s.features} features, ${s.requirements} REQs, ${s.acceptanceCriteria} ACs, ${s.tests} TCs (${s.steps} steps), ${info.campaignsCount} embedded campaign(s).`
+	)
 }
-
-const safeJson = JSON.stringify(bundle).replace(/</g, '\\u003c').replace(/-->/g, '--\\u003e')
-
-const html = `<!doctype html>
-<html lang="fr">
-	<head>
-		<meta charset="utf-8" />
-		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<meta name="color-scheme" content="light dark" />
-		<script>
-			try {
-				document.querySelector('meta[name="color-scheme"]').content =
-					localStorage.getItem('imagelab-recette-scheme') ?? 'light'
-			} catch {
-				document.querySelector('meta[name="color-scheme"]').content = 'light'
-			}
-		</script>
-		<title>ImageLab — Recette QA Studio (${manifest.targetRelease})</title>
-		<style>
-${css}
-		</style>
-	</head>
-	<body>
-		<div class="studio-app" id="studio-app">
-			<header class="app-bar">
-				<div class="brand-lockup">
-					${logoDataUri ? `<img class="brand-logo" src="${logoDataUri}" alt="ImageLab" width="24" height="24" />` : ''}
-					<span class="brand-title">ImageLab</span>
-					<span class="brand-sub">Recette QA · ${manifest.targetRelease}</span>
-				</div>
-
-				<nav class="segmented" role="tablist" aria-label="Vues de la recette">
-					<button type="button" class="seg-btn" role="tab" data-view="exec" aria-selected="true" id="tab-exec">
-						Tests
-					</button>
-					<button type="button" class="seg-btn" role="tab" data-view="rtm" aria-selected="false" id="tab-rtm">
-						Bilan &amp; Suivi
-					</button>
-					<button type="button" class="seg-btn" role="tab" data-view="editor" aria-selected="false" id="tab-editor" hidden>
-						Éditeur &amp; JSON
-					</button>
-					<button type="button" class="seg-btn" role="tab" data-view="campaigns" aria-selected="false" id="tab-campaigns">
-						Campagnes &amp; Rapports
-					</button>
-				</nav>
-
-				<div class="app-bar-spacer"></div>
-
-				<div class="app-bar-actions">
-					<button type="button" id="go-nogo-pill" class="go-pill is-pending" title="Voir l'avancement global et les critères de validation">
-						Calcul...
-					</button>
-					<select id="campaign-quick-select" class="filter-select" aria-label="Campagne active" title="Campagne active"></select>
-					<div class="segmented" role="group" aria-label="Mode d'affichage">
-						<button type="button" class="seg-btn" data-ui-mode="tester" aria-pressed="true" title="Vue claire pour testeurs (sans jargon ni fichiers de code)">Testeur</button>
-						<button type="button" class="seg-btn" data-ui-mode="tech" aria-pressed="false" title="Vue complète développeur (sources, tests auto, éditeur JSON)">Tech</button>
-					</div>
-					<div class="segmented" role="group" aria-label="Thème visuel">
-						<button type="button" class="seg-btn" data-scheme="light" aria-pressed="false" title="Atelier Papier Écru">Clair</button>
-						<button type="button" class="seg-btn" data-scheme="dark" aria-pressed="false" title="Atelier Darkroom Espresso">Sombre</button>
-						<button type="button" class="seg-btn" data-scheme="light dark" aria-pressed="false" title="Suivre le système">Auto</button>
-					</div>
-					<button type="button" id="btn-help" class="icon-btn" title="Raccourcis clavier & Aide">?</button>
-				</div>
-			</header>
-
-			<div class="studio-body" id="studio-body">
-				<aside class="sidebar" id="sidebar" aria-label="Sommaire des tests">
-					<div class="sidebar-head">
-						<div class="sidebar-top-row">
-							<span class="sidebar-label" id="sidebar-label">Sommaire des tests</span>
-							<button type="button" id="btn-toggle-tree" class="btn-ghost btn" style="padding:2px 6px;font-size:11px" aria-expanded="false">
-								Tout déplier
-							</button>
-						</div>
-					</div>
-					<div class="sidebar-tree" id="sidebar-tree"></div>
-				</aside>
-
-				<main class="main-stage" id="main-stage">
-					<div class="filter-bar" id="filter-bar">
-						<div class="search-wrap">
-							<input type="search" id="search-input" class="search-input" placeholder="Rechercher un outil, un effet, une étape..." aria-label="Rechercher dans la recette" />
-							<span class="search-kbd">/</span>
-						</div>
-						<select id="f-status" class="filter-select" aria-label="Filtrer par statut">
-							<option value="all">Statut : Tous</option>
-							<option value="todo">À tester</option>
-							<option value="pass">Réussi (Pass)</option>
-							<option value="fail">Échec (Fail)</option>
-							<option value="blocked">Bloqué</option>
-							<option value="na">Non applicable (N/A)</option>
-						</select>
-						<select id="f-priority" class="filter-select" aria-label="Filtrer par priorité">
-							<option value="all">Priorité : Toutes</option>
-							<option value="P0">P0 · Indispensable</option>
-							<option value="P1">P1 · Important</option>
-							<option value="P2">P2 · Secondaire</option>
-							<option value="P3">P3 · Mineur</option>
-						</select>
-						<select id="f-cost" class="filter-select" aria-label="Filtrer par accès">
-							<option value="all">Accès : Tous</option>
-							<option value="free">Gratuit (local)</option>
-							<option value="byok">Clé API requise</option>
-						</select>
-						<select id="f-runtime" class="filter-select" aria-label="Filtrer par version">
-							<option value="all">Version : Toutes</option>
-							<option value="both">Web &amp; App Bureau</option>
-							<option value="tauri">App Bureau seul</option>
-							<option value="web">Navigateur seul</option>
-						</select>
-						<select id="f-type" class="filter-select" aria-label="Filtrer par catégorie">
-							<option value="all">Catégorie : Toutes</option>
-							<option value="nominal">Fonctionnement normal</option>
-							<option value="visuel">Rendu visuel</option>
-							<option value="e2e">Parcours complet</option>
-							<option value="securite">Sécurité</option>
-							<option value="persistance">Sauvegarde</option>
-							<option value="interop">Import / Export</option>
-							<option value="perf-gpu">Fluidité</option>
-							<option value="undo-redo">Annuler / Rétablir</option>
-							<option value="a11y-clavier">Clavier &amp; Confort</option>
-							<option value="limite">Cas limite</option>
-							<option value="erreur">Gestion d'erreur</option>
-						</select>
-						<button type="button" id="btn-reset-filters" class="btn-ghost btn" hidden>Effacer</button>
-					</div>
-
-					<div class="stage-scroll" id="stage-scroll">
-						<div class="stage-inner" id="stage-inner"></div>
-					</div>
-				</main>
-			</div>
-		</div>
-
-		<!-- Native Modal: Add/Edit Test Case or Entity -->
-		<dialog id="author-dialog" class="atelier-dialog" closedby="any" aria-labelledby="author-dialog-title">
-			<div class="dialog-head">
-				<h1 id="author-dialog-title">Ajouter un élément</h1>
-				<button type="button" class="icon-btn" data-close-dialog="author-dialog" aria-label="Fermer">✕</button>
-			</div>
-			<form method="dialog" id="author-form">
-				<div class="dialog-body" id="author-dialog-body"></div>
-				<div class="dialog-foot">
-					<button type="button" class="btn" data-close-dialog="author-dialog">Annuler</button>
-					<button type="submit" class="btn btn-primary" value="save">Enregistrer</button>
-				</div>
-			</form>
-		</dialog>
-
-		<!-- Native Modal: Keyboard Shortcuts & Help -->
-		<dialog id="help-dialog" class="atelier-dialog" closedby="any" aria-labelledby="help-dialog-title">
-			<div class="dialog-head">
-				<h1 id="help-dialog-title">Guide Rapide &amp; Raccourcis Clavier</h1>
-				<button type="button" class="icon-btn" data-close-dialog="help-dialog" aria-label="Fermer" autofocus>✕</button>
-			</div>
-			<div class="dialog-body">
-				<div class="two-col">
-					<div class="panel-card" style="padding:12px">
-						<h3>Tester rapidement au clavier</h3>
-						<ul class="ac-list" style="padding-left:16px">
-							<li><strong class="mono">/</strong> : Lancer une recherche instantanée</li>
-							<li><strong class="mono">J / K</strong> : Passer au test suivant / précédent</li>
-							<li><strong class="mono">P</strong> : Marquer <strong>Pass</strong> (conforme)</li>
-							<li><strong class="mono">F</strong> : Marquer <strong>Fail</strong> (anomalie constatée)</li>
-							<li><strong class="mono">B</strong> : Marquer <strong>Bloqué</strong> (impossible de finir le test)</li>
-							<li><strong class="mono">N</strong> : Marquer <strong>N/A</strong> (non applicable, ex. matériel absent)</li>
-							<li><strong class="mono">R</strong> : Remettre à <strong>À tester</strong></li>
-							<li><strong class="mono">Ctrl+V</strong> dans une zone de note : coller directement une capture d'écran</li>
-						</ul>
-					</div>
-					<div class="panel-card" style="padding:12px">
-						<h3>Comment remonter vos résultats</h3>
-						<ul class="ac-list" style="padding-left:16px">
-							<li><strong>1.</strong> Parcourez les catégories dans le sommaire à gauche et cochez les étapes effectuées.</li>
-							<li><strong>2.</strong> Si un test échoue, cliquez <strong>Fail</strong>, décrivez brièvement ce qui s'est passé et collez une capture d'écran avec <strong>Ctrl+V</strong>.</li>
-							<li><strong>3.</strong> À la fin, ouvrez <strong>Campagnes &amp; Rapports</strong> et cliquez <strong>Rapport d'anomalies (.md)</strong> pour transmettre le bilan complet (les détails techniques sont ajoutés automatiquement).</li>
-							<li><strong>4.</strong> Le bouton <strong>Tech</strong> en haut à droite affiche les fichiers de code et l'éditeur JSON pour l'équipe de développement.</li>
-						</ul>
-					</div>
-				</div>
-			</div>
-			<div class="dialog-foot">
-				<button type="button" class="btn btn-primary" data-close-dialog="help-dialog">Fermer</button>
-			</div>
-		</dialog>
-
-		<!-- Native Modal: Screenshot Lightbox -->
-		<dialog id="lightbox-dialog" class="atelier-dialog" closedby="any" aria-labelledby="lightbox-title" style="width:min(960px,96vw)">
-			<div class="dialog-head">
-				<h1 id="lightbox-title">Preuve visuelle</h1>
-				<button type="button" class="icon-btn" data-close-dialog="lightbox-dialog" aria-label="Fermer" autofocus>✕</button>
-			</div>
-			<div class="dialog-body">
-				<img id="lightbox-img" class="lightbox-img" alt="Capture de preuve QA" />
-			</div>
-		</dialog>
-
-		<div id="toast" class="toast" role="status" aria-live="polite"></div>
-
-		<script type="application/json" id="recette-bundle">${safeJson}</script>
-		<script>
-${js}
-		</script>
-	</body>
-</html>
-`
-
-const outPath = join(SKILL_ROOT, 'recette-studio.html')
-writeFileSync(outPath, html, 'utf8')
-const kb = (Buffer.byteLength(html, 'utf8') / 1024).toFixed(1)
-console.log(
-	`✔ Built standalone ${outPath} (${kb} KB, ${pages.length} pages, ${campaigns.length} bundled campaign(s))`
-)

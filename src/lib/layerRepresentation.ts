@@ -57,12 +57,7 @@ export function getLayerRepresentation(layer: Layer): LayerRepresentationKind {
 }
 
 export type LayerConversionTarget =
-	| 'raster'
-	| 'vector-path'
-	| 'work-path'
-	| 'pixel-art'
-	| 'pattern'
-	| 'mask-below'
+	'raster' | 'vector-path' | 'work-path' | 'pixel-art' | 'pattern' | 'mask-below'
 
 /** Returns recommended conversion targets for a given source representation. */
 export function getAvailableConversionTargets(
@@ -104,8 +99,7 @@ export function parseSvgPathDToVectorSpec(d: string): VectorPathSpec | null {
 	let prevCtrlY = 0
 	let i = 0
 
-	const isNum = (tok: string | undefined): boolean =>
-		tok !== undefined && !/^[a-zA-Z]$/.test(tok)
+	const isNum = (tok: string | undefined): boolean => tok !== undefined && !/^[a-zA-Z]$/.test(tok)
 	const readNum = (): number => {
 		const v = Number(tokens[i++])
 		return Number.isFinite(v) ? v : 0
@@ -159,7 +153,14 @@ export function parseSvgPathDToVectorSpec(d: string): VectorPathSpec | null {
 		})
 	}
 
-	const pushCubicTo = (c1x: number, c1y: number, c2x: number, c2y: number, nx: number, ny: number) => {
+	const pushCubicTo = (
+		c1x: number,
+		c1y: number,
+		c2x: number,
+		c2y: number,
+		nx: number,
+		ny: number
+	) => {
 		ensureStartNode()
 		const prev = curNodes[curNodes.length - 1]!
 		prev.outX = c1x - prev.x
@@ -369,7 +370,9 @@ export function extractVectorPathFromSvgMarkup(
 	const dMatches = Array.from(svgMarkup.matchAll(/<path\b[^>]*\bd=["']([^"']+)["']/gi))
 	if (dMatches.length === 0) return null
 
-	const vbMatch = svgMarkup.match(/viewBox=["']\s*([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s*["']/i)
+	const vbMatch = svgMarkup.match(
+		/viewBox=["']\s*([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s*["']/i
+	)
 	const vbX = vbMatch ? Number(vbMatch[1]) || 0 : 0
 	const vbY = vbMatch ? Number(vbMatch[2]) || 0 : 0
 	const vbW = vbMatch && Number(vbMatch[3]) > 0 ? Number(vbMatch[3]) : targetW
@@ -400,4 +403,3 @@ export function extractVectorPathFromSvgMarkup(
 	if (allSubPaths.length === 0) return null
 	return { subPaths: allSubPaths, fillRule: 'evenodd' }
 }
-

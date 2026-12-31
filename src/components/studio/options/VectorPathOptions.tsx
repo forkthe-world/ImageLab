@@ -13,7 +13,7 @@ import {
 	Trash2
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useT } from '../../../lib/i18n'
+import { useT, useTr } from '../../../lib/i18n'
 import { normalizeSelectedIds } from '../../../lib/layerSelection'
 import { clampSelectionToCanvas, normalizeLassoSelection } from '../../../lib/selectionOps'
 import type {
@@ -23,8 +23,11 @@ import type {
 	VectorPathSpec
 } from '../../../lib/types'
 import {
+	artToTargetLocal,
 	averageSelectedNodes,
 	computeCornerWidgets,
+	resolveActiveEditableVectorTarget,
+	targetLocalToArt,
 	updateCornerRadiusList,
 	type VectorCornerStyle
 } from '../../../lib/vector'
@@ -77,6 +80,7 @@ const ANCHOR_KINDS: ReadonlyArray<{ id: VectorAnchorKind; short: string; title: 
 ]
 
 export function VectorPathOptions() {
+	const tr = useTr()
 	const t = useT()
 	const activeTool = useStudioStore((s) => s.activeTool)
 	const activeDoc = useStudioStore((s) => getActiveDocument(s))
@@ -114,6 +118,8 @@ export function VectorPathOptions() {
 	const setLayerVectorMaskFeather = useStudioStore((s) => s.setLayerVectorMaskFeather)
 	const removeLayerVectorMask = useStudioStore((s) => s.removeLayerVectorMask)
 	const convertLayerShapeToPath = useStudioStore((s) => s.convertLayerShapeToPath)
+	const ungroupSelectedTarget = useStudioStore((s) => s.ungroupSelectedTarget)
+	const setRecolorDialogOpen = useStudioStore((s) => s.setRecolorDialogOpen)
 	const applyVectorBoolean = useStudioStore((s) => s.applyVectorBoolean)
 	const commitCanvasSelection = useStudioStore((s) => s.commitCanvasSelection)
 	const addLayerMask = useStudioStore((s) => s.addLayerMask)
@@ -130,16 +136,30 @@ export function VectorPathOptions() {
 		rawSelectedIds,
 		activeDoc.selectedLayerId
 	)
+	const selectedVectorTargets = useStudioStore((s) => s.selectedVectorTargets)
+	const vectorIsolation = useStudioStore((s) => s.vectorIsolation)
 	const selectedLayer = activeDoc.layers.find((l) => l.id === activeDoc.selectedLayerId)
-	const spec = selectedLayer?.shapeSpec
+	const activeEditTarget = resolveActiveEditableVectorTarget(
+		activeDoc,
+		selectedVectorTargets,
+		vectorIsolation
+	)
+	const targetLayer = activeEditTarget?.layer ?? selectedLayer
+	const spec = targetLayer?.shapeSpec
 	const pathSpec = spec?.path
-	const editablePath: VectorPathSpec | null = spec
-		? (pathSpec ?? convertShapeSpecToPath(spec))
-		: null
-	const vectorSelectedCount = selectedIds.filter((id) => {
-		const l = activeDoc.layers.find((item) => item.id === id)
-		return Boolean(l?.kind === 'svg' && l.shapeSpec)
-	}).length
+	const editablePath: VectorPathSpec | null = activeEditTarget
+		? activeEditTarget.path
+		: spec
+			? (pathSpec ?? convertShapeSpecToPath(spec))
+			: null
+	const activeSceneNodeId = activeEditTarget?.nodeId
+	const vectorSelectedCount = Math.max(
+		selectedVectorTargets.length,
+		selectedIds.filter((id) => {
+			const l = activeDoc.layers.find((item) => item.id === id)
+			return Boolean(l && (l.shapeSpec || l.vectorScene))
+		}).length
+	)
 
 	const colorRafRef = useRef<number | null>(null)
 	const pendingColorFnRef = useRef<(() => void) | null>(null)
@@ -260,13 +280,14 @@ export function VectorPathOptions() {
 		label: string,
 		options?: { reframe?: boolean; clearSelection?: boolean; commit?: boolean }
 	) => {
-		if (!selectedLayer || !editablePath) return
+		if (!targetLayer || !editablePath) return
 		const next = transform(structuredClone(editablePath))
 		if (options?.clearSelection) setSelectedNodeIds([])
-		updateVectorPathSpec(selectedLayer.id, next, {
+		updateVectorPathSpec(targetLayer.id, next, {
 			reframe: options?.reframe ?? true,
 			commit: options?.commit ?? true,
-			label
+			label,
+			sceneNodeId: activeSceneNodeId
 		})
 	}
 
@@ -366,17 +387,18 @@ export function VectorPathOptions() {
 	}
 
 	const applyJoin = () => {
-		if (!selectedLayer || !editablePath) return
+		if (!targetLayer || !editablePath) return
 		const res = joinSelectedEndpoints(structuredClone(editablePath), selectedNodeIds)
 		if (!res.joined) {
 			showToast('No open endpoints to join', 'info')
 			return
 		}
 		setSelectedNodeIds([])
-		updateVectorPathSpec(selectedLayer.id, res.spec, {
+		updateVectorPathSpec(targetLayer.id, res.spec, {
 			reframe: true,
 			commit: true,
-			label: 'Join Path'
+			label: 'Join Path',
+			sceneNodeId: activeSceneNodeId
 		})
 	}
 
@@ -393,13 +415,14 @@ export function VectorPathOptions() {
 	}
 
 	const applyAverage = (axis: 'x' | 'y' | 'both' = 'both') => {
-		if (!selectedLayer || !editablePath || selectedNodes.length < 2) return
+		if (!targetLayer || !editablePath || selectedNodes.length < 2) return
 		const res = averageSelectedNodes(structuredClone(editablePath), selectedNodeIds, axis)
 		if (res.count < 2) return
-		updateVectorPathSpec(selectedLayer.id, res.spec, {
+		updateVectorPathSpec(targetLayer.id, res.spec, {
 			reframe: true,
 			commit: true,
-			label: 'Average Anchors'
+			label: 'Average Anchors',
+			sceneNodeId: activeSceneNodeId
 		})
 	}
 
@@ -412,16 +435,23 @@ export function VectorPathOptions() {
 				0
 			)
 		: 0
-	const cornerBasePath = spec ? (spec.cornerBasePath ?? convertShapeSpecToPath(spec)) : null
+	const cornerBasePath = activeEditTarget
+		? (activeEditTarget.cornerBasePath ?? activeEditTarget.path)
+		: spec
+			? (spec.cornerBasePath ?? convertShapeSpecToPath(spec))
+			: null
+	const activeCornerRadii = activeEditTarget?.cornerRadii ?? spec?.cornerRadii
 	const activeCornerWidgets = cornerBasePath
-		? computeCornerWidgets(cornerBasePath, spec?.cornerRadii, selectedNodeIds)
+		? computeCornerWidgets(cornerBasePath, activeCornerRadii, selectedNodeIds)
 		: []
 	const primaryCorner = activeCornerWidgets[0] ?? null
 
 	const convertPathToSelection = () => {
-		if (!selectedLayer || !editablePath) return
+		if (!targetLayer || !editablePath) return
 		const pts = sampleVectorPathToArtboardPoints(editablePath, (lx, ly) =>
-			layerPxToArt(selectedLayer, lx, ly)
+			activeEditTarget
+				? targetLocalToArt(activeEditTarget, lx, ly)
+				: layerPxToArt(targetLayer, lx, ly)
 		)
 		if (pts.length < 3) {
 			showToast('Path needs at least 3 points for a selection', 'info')
@@ -442,7 +472,7 @@ export function VectorPathOptions() {
 	}
 
 	const deleteSelectedAnchors = () => {
-		if (!selectedLayer || !editablePath || selectedNodes.length === 0) return
+		if (!targetLayer || !editablePath || selectedNodes.length === 0) return
 		const selSet = new Set(selectedNodeIds)
 		const nextSubPaths = editablePath.subPaths
 			.map((sp) => {
@@ -457,20 +487,28 @@ export function VectorPathOptions() {
 		if (nextSubPaths.length === 0) return
 		setSelectedNodeIds([])
 		updateVectorPathSpec(
-			selectedLayer.id,
+			targetLayer.id,
 			{ ...editablePath, subPaths: nextSubPaths },
-			{ reframe: true, commit: true, label: 'Delete Anchor' }
+			{ reframe: true, commit: true, label: 'Delete Anchor', sceneNodeId: activeSceneNodeId }
 		)
 	}
 
 	const updateSingleNodeArtPos = (axis: 'x' | 'y', artVal: number) => {
-		if (!selectedLayer || !editablePath || !singleNode || !Number.isFinite(artVal)) return
-		const curArt = layerPxToArt(selectedLayer, singleNode.x, singleNode.y)
-		const target = artToLayerPx(
-			selectedLayer,
-			axis === 'x' ? artVal : curArt.ax,
-			axis === 'y' ? artVal : curArt.ay
-		)
+		if (!targetLayer || !editablePath || !singleNode || !Number.isFinite(artVal)) return
+		const curArt = activeEditTarget
+			? targetLocalToArt(activeEditTarget, singleNode.x, singleNode.y)
+			: layerPxToArt(targetLayer, singleNode.x, singleNode.y)
+		const target = activeEditTarget
+			? artToTargetLocal(
+					activeEditTarget,
+					axis === 'x' ? artVal : curArt.ax,
+					axis === 'y' ? artVal : curArt.ay
+				)
+			: artToLayerPx(
+					targetLayer,
+					axis === 'x' ? artVal : curArt.ax,
+					axis === 'y' ? artVal : curArt.ay
+				)
 		applyPathTransform(
 			(base) => ({
 				...base,
@@ -489,7 +527,7 @@ export function VectorPathOptions() {
 		which: 'in' | 'out',
 		patch: { len?: number; deg?: number }
 	) => {
-		if (!selectedLayer || !editablePath || !singleNode) return
+		if (!targetLayer || !editablePath || !singleNode) return
 		const hx = which === 'in' ? singleNode.inX : singleNode.outX
 		const hy = which === 'in' ? singleNode.inY : singleNode.outY
 		const curLen = Math.hypot(hx, hy)
@@ -514,7 +552,11 @@ export function VectorPathOptions() {
 	}
 
 	const singleArtPos =
-		selectedLayer && singleNode ? layerPxToArt(selectedLayer, singleNode.x, singleNode.y) : null
+		targetLayer && singleNode
+			? activeEditTarget
+				? targetLocalToArt(activeEditTarget, singleNode.x, singleNode.y)
+				: layerPxToArt(targetLayer, singleNode.x, singleNode.y)
+			: null
 	const singleInLen = singleNode ? Math.round(Math.hypot(singleNode.inX, singleNode.inY)) : 0
 	const singleInDeg =
 		singleNode && singleInLen > 0
@@ -542,7 +584,7 @@ export function VectorPathOptions() {
 			{isEditingVectorMask && selectedLayer && (
 				<div className="flex items-center gap-1.5">
 					<span className="bg-accent-soft text-accent rounded px-1.5 py-0.5 text-[10px] font-semibold">
-						Vector Mask
+						{tr('Vector Mask')}
 					</span>
 					<button
 						type="button"
@@ -554,7 +596,7 @@ export function VectorPathOptions() {
 								: 'border-border-subtle hover:bg-hover'
 						}`}
 					>
-						Invert
+						{tr('Invert')}
 					</button>
 					<div className="w-[156px] shrink-0">
 						<StudioSlider
@@ -578,21 +620,21 @@ export function VectorPathOptions() {
 						onClick={() => toggleLayerVectorMaskDisabled(selectedLayer.id)}
 						className="border-border-subtle hover:bg-hover h-[22px] rounded border px-1.5 text-[10.5px]"
 					>
-						{selectedLayer.vectorMaskDisabled ? 'Enable' : 'Disable'}
+						{selectedLayer.vectorMaskDisabled ? tr('Enable') : tr('Disable')}
 					</button>
 					<button
 						type="button"
 						onClick={() => removeLayerVectorMask(selectedLayer.id)}
 						className="border-border-subtle hover:bg-hover text-danger h-[22px] rounded border px-1.5 text-[10.5px]"
 					>
-						Remove
+						{tr('Remove')}
 					</button>
 					<button
 						type="button"
 						onClick={() => setLayerEditTarget('content', selectedLayer.id)}
 						className="bg-accent-soft text-accent h-[22px] rounded px-2 text-[10.5px] font-medium"
 					>
-						Done
+						{tr('Done')}
 					</button>
 				</div>
 			)}
@@ -600,7 +642,7 @@ export function VectorPathOptions() {
 			{/* Primary Draw Modes: Pen / Curvature / Pencil / Smooth / Scissors / Knife */}
 			{!isEditingVectorMask && activeTool === 'pen' && (
 				<>
-					<div className="ds-segmented" role="group" aria-label="Pen draw mode">
+					<div className="ds-segmented" role="group" aria-label={tr('Pen draw mode')}>
 						{PEN_MODES.filter((m) => PRIMARY_PEN_MODES.includes(m.id)).map((m) => (
 							<button
 								key={m.id}
@@ -656,34 +698,38 @@ export function VectorPathOptions() {
 
 			{/* Output Mode: Shape (Fill + Stroke) vs Path Only (Tracé — cancels drawing options) */}
 			{!isEditingVectorMask && (
-				<div className="ds-segmented" role="group" aria-label="Pen output mode">
+				<div className="ds-segmented" role="group" aria-label={tr('Pen output mode')}>
 					<button
 						type="button"
 						aria-pressed={effectiveOutputMode === 'shape'}
-						title="Shape — draw with Fill & Stroke"
+						title={tr('Shape — draw with Fill & Stroke')}
 						onClick={() => switchOutputMode('shape')}
 						className="ds-segmented-btn px-1.5 text-[10.5px]"
 					>
-						Shape
+						{tr('Shape')}
 					</button>
 					<button
 						type="button"
 						aria-pressed={effectiveOutputMode === 'path'}
-						title="Path Only (Tracé) — cancel Fill & Stroke for pure path editing, selections & masks"
+						title={tr(
+							'Path Only (Tracé) — cancel Fill & Stroke for pure path editing, selections & masks'
+						)}
 						onClick={() => switchOutputMode('path')}
 						className="ds-segmented-btn px-1.5 text-[10.5px]"
 					>
-						Path
+						{tr('Path')}
 					</button>
 				</div>
 			)}
 
 			{/* Variable-Width Stroke Tool Toggle (Shift+W) */}
-			{!isEditingVectorMask && selectedLayer?.shapeSpec && (
+			{!isEditingVectorMask && (selectedLayer?.shapeSpec || selectedLayer?.vectorScene) && (
 				<button
 					type="button"
 					aria-pressed={widthToolActive}
-					title="Variable-Width Stroke Tool (Shift+W) — drag across stroke to sculpt width (Alt = one side)"
+					title={tr(
+						'Variable-Width Stroke Tool (Shift+W) — drag across stroke to sculpt width (Alt = one side)'
+					)}
 					onClick={toggleWidthTool}
 					className={`h-[22px] rounded border px-1.5 text-[10.5px] font-medium ${
 						widthToolActive
@@ -691,7 +737,7 @@ export function VectorPathOptions() {
 							: 'border-border-subtle hover:bg-hover text-ink-muted'
 					}`}
 				>
-					Width
+					{tr('Width')}
 				</button>
 			)}
 
@@ -701,7 +747,7 @@ export function VectorPathOptions() {
 					<span className="bg-accent-soft text-accent font-mono-num rounded px-1.5 py-0.5 text-[10px] font-semibold">
 						{selectedNodes.length} {selectedNodes.length === 1 ? 'pt' : 'pts'}
 					</span>
-					<div className="ds-segmented" role="group" aria-label="Anchor point type">
+					<div className="ds-segmented" role="group" aria-label={tr('Anchor point type')}>
 						{ANCHOR_KINDS.map((ak) => (
 							<button
 								key={ak.id}
@@ -727,7 +773,7 @@ export function VectorPathOptions() {
 						<button
 							type="button"
 							aria-pressed={hasNoFill}
-							title={hasNoFill ? 'Enable solid fill' : 'No fill (transparent interior)'}
+							title={hasNoFill ? tr('Enable solid fill') : tr('No fill (transparent interior)')}
 							onClick={toggleNoFill}
 							className={`rounded border px-1.5 text-[10px] ${
 								hasNoFill
@@ -735,7 +781,7 @@ export function VectorPathOptions() {
 									: 'border-border-subtle hover:bg-hover text-ink-muted'
 							}`}
 						>
-							None
+							{tr('None')}
 						</button>
 						{!hasNoFill && (
 							<input
@@ -792,7 +838,7 @@ export function VectorPathOptions() {
 							id="options-path-stroke-width"
 							name="pathStrokeWidth"
 							type="number"
-							aria-label="Stroke width"
+							aria-label={tr('Stroke width')}
 							min={0}
 							max={32}
 							value={curStrokeW}
@@ -815,7 +861,7 @@ export function VectorPathOptions() {
 			{/* Progressive Disclosure: Anchor, Handle, Coordinates, Align & Path Operations */}
 			<OptionsMorePopover
 				label={t('optMore')}
-				title="Point & handle editing, coordinates, alignment, path operations & stroke style"
+				title={tr('Point & handle editing, coordinates, alignment, path operations & stroke style')}
 				activeCount={modifyBadgeCount}
 				widthClassName="w-[276px]"
 			>
@@ -823,20 +869,20 @@ export function VectorPathOptions() {
 					<div className="space-y-1.5">
 						<div className="flex items-center justify-between">
 							<span className="text-ink-faint text-[9.5px] font-semibold tracking-wide uppercase">
-								Anchor Mode
+								{tr('Anchor Mode')}
 							</span>
 							{editablePath && (
 								<button
 									type="button"
 									onClick={() => setActiveTool('direct-select')}
-									title="Switch to Direct Select (A) for box-selecting nodes & bending curves"
+									title={tr('Switch to Direct Select (A) for box-selecting nodes & bending curves')}
 									className="text-accent text-[10px] font-medium hover:underline"
 								>
-									Direct Select (A)
+									{tr('Direct Select (A)')}
 								</button>
 							)}
 						</div>
-						<div className="ds-segmented w-full" role="group" aria-label="Anchor edit modes">
+						<div className="ds-segmented w-full" role="group" aria-label={tr('Anchor edit modes')}>
 							{PEN_MODES.filter((m) => MODIFY_PEN_MODES.includes(m.id)).map((m) => (
 								<button
 									key={m.id}
@@ -854,27 +900,65 @@ export function VectorPathOptions() {
 					</div>
 				)}
 
+				{/* Vector Group Fallback Actions (prevents empty More popover on VGRP layers) */}
+				{!editablePath && activeTool !== 'pen' && (
+					<div className="space-y-1.5 text-[10.5px]">
+						<span className="text-ink-faint block text-[9.5px] font-semibold tracking-wide uppercase">
+							{selectedLayer?.vectorScene ? tr('Vector Group') : tr('Vector Paths')}
+						</span>
+						{selectedLayer?.vectorScene && (
+							<div className="grid grid-cols-2 gap-1">
+								<button
+									type="button"
+									onClick={() => ungroupSelectedTarget()}
+									title={tr('Ungroup into standalone editable paths (Ctrl+Shift+G)')}
+									className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
+								>
+									{tr('Ungroup')}
+								</button>
+								<button
+									type="button"
+									onClick={() => setRecolorDialogOpen(true)}
+									title={tr('Open Recolor Artwork color wheel')}
+									className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
+								>
+									{tr('Recolor…')}
+								</button>
+							</div>
+						)}
+						<button
+							type="button"
+							onClick={() => cleanupDocumentVectorPaths()}
+							title={tr('Remove stray single-node / empty paths')}
+							className="border-border-subtle bg-panel hover:bg-hover h-6 w-full rounded border px-1.5 text-[10px]"
+						>
+							{tr('Clean Up Paths')}
+						</button>
+					</div>
+				)}
+
 				{/* Handle Controls (when 1+ nodes selected) */}
 				{editablePath && selectedNodes.length > 0 && (
 					<div className="border-border-subtle space-y-1.5 border-t pt-2 text-[10.5px]">
 						<div className="flex items-center justify-between">
 							<span className="text-ink-faint text-[9.5px] font-semibold tracking-wide uppercase">
-								Handles ({selectedNodes.length})
+								{tr('Handles (')}
+								{selectedNodes.length})
 							</span>
 							<div className="flex items-center gap-1">
 								<button
 									type="button"
 									onClick={selectAllPathNodes}
-									title="Select all anchors in path (Ctrl+A)"
+									title={tr('Select all anchors in path (Ctrl+A)')}
 									className="border-border-subtle bg-panel hover:bg-hover h-5 rounded border px-1.5 text-[10px]"
 								>
-									All
+									{tr('All')}
 								</button>
 								<button
 									type="button"
 									onClick={deleteSelectedAnchors}
-									title="Delete selected anchor(s) (Del)"
-									aria-label="Delete selected anchor"
+									title={tr('Delete selected anchor(s) (Del)')}
+									aria-label={tr('Delete selected anchor')}
 									className="border-border-subtle bg-panel hover:bg-hover text-danger flex h-5 items-center rounded border px-1"
 								>
 									<Trash2 className="h-3 w-3" aria-hidden="true" />
@@ -886,60 +970,60 @@ export function VectorPathOptions() {
 							<button
 								type="button"
 								onClick={() => applyRetract('in')}
-								title="Zero incoming tangent handle"
+								title={tr('Zero incoming tangent handle')}
 								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
 							>
-								Retract In
+								{tr('Retract In')}
 							</button>
 							<button
 								type="button"
 								onClick={() => applyRetract('out')}
-								title="Zero outgoing tangent handle"
+								title={tr('Zero outgoing tangent handle')}
 								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
 							>
-								Retract Out
+								{tr('Retract Out')}
 							</button>
 							<button
 								type="button"
 								onClick={() => applyRetract('both')}
-								title="Retract both handles to sharp cusp"
+								title={tr('Retract both handles to sharp cusp')}
 								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
 							>
-								Sharp (0)
+								{tr('Sharp (0)')}
 							</button>
 							<button
 								type="button"
 								onClick={() => applyEqualize('in')}
-								title="Mirror incoming handle onto outgoing handle"
+								title={tr('Mirror incoming handle onto outgoing handle')}
 								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
 							>
-								In → Out
+								{tr('In → Out')}
 							</button>
 							<button
 								type="button"
 								onClick={() => applyEqualize('out')}
-								title="Mirror outgoing handle onto incoming handle"
+								title={tr('Mirror outgoing handle onto incoming handle')}
 								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
 							>
-								Out → In
+								{tr('Out → In')}
 							</button>
 							<button
 								type="button"
 								onClick={() => applyEqualize('avg')}
-								title="Equalize both handles to symmetric length"
+								title={tr('Equalize both handles to symmetric length')}
 								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
 							>
-								Equalize
+								{tr('Equalize')}
 							</button>
 						</div>
 
 						<button
 							type="button"
 							onClick={applyAutoSmooth}
-							title="Recompute Catmull-Rom smooth tangents"
+							title={tr('Recompute Catmull-Rom smooth tangents')}
 							className="border-border-subtle bg-panel hover:bg-hover h-6 w-full rounded border px-2 text-[10.5px]"
 						>
-							Auto-Smooth Handles
+							{tr('Auto-Smooth Handles')}
 						</button>
 					</div>
 				)}
@@ -948,7 +1032,7 @@ export function VectorPathOptions() {
 				{singleNode && singleArtPos && (
 					<div className="border-border-subtle space-y-1.5 border-t pt-2 text-[10.5px]">
 						<span className="text-ink-faint block text-[9.5px] font-semibold tracking-wide uppercase">
-							Anchor &amp; Tangents
+							{tr('Anchor & Tangents')}
 						</span>
 						<div className="grid grid-cols-2 gap-1.5">
 							<label htmlFor="vector-node-x" className="flex items-center gap-1">
@@ -982,8 +1066,8 @@ export function VectorPathOptions() {
 									name="vectorHandleInLen"
 									type="number"
 									min={0}
-									aria-label="In handle length"
-									title="In handle length (px)"
+									aria-label={tr('In handle length')}
+									title={tr('In handle length (px)')}
 									value={singleInLen}
 									onChange={(e) =>
 										updateSingleNodeHandlePolar('in', { len: Number(e.target.value) || 0 })
@@ -994,8 +1078,8 @@ export function VectorPathOptions() {
 									id="vector-handle-in-deg"
 									name="vectorHandleInDeg"
 									type="number"
-									aria-label="In handle angle"
-									title="In handle angle (deg)"
+									aria-label={tr('In handle angle')}
+									title={tr('In handle angle (deg)')}
 									value={singleInDeg}
 									onChange={(e) =>
 										updateSingleNodeHandlePolar('in', { deg: Number(e.target.value) || 0 })
@@ -1004,14 +1088,14 @@ export function VectorPathOptions() {
 								/>
 							</div>
 							<div className="flex items-center gap-1">
-								<span className="text-ink-muted w-6 text-[10px]">Out</span>
+								<span className="text-ink-muted w-6 text-[10px]">{tr('Out')}</span>
 								<input
 									id="vector-handle-out-len"
 									name="vectorHandleOutLen"
 									type="number"
 									min={0}
-									aria-label="Out handle length"
-									title="Out handle length (px)"
+									aria-label={tr('Out handle length')}
+									title={tr('Out handle length (px)')}
 									value={singleOutLen}
 									onChange={(e) =>
 										updateSingleNodeHandlePolar('out', { len: Number(e.target.value) || 0 })
@@ -1022,8 +1106,8 @@ export function VectorPathOptions() {
 									id="vector-handle-out-deg"
 									name="vectorHandleOutDeg"
 									type="number"
-									aria-label="Out handle angle"
-									title="Out handle angle (deg)"
+									aria-label={tr('Out handle angle')}
+									title={tr('Out handle angle (deg)')}
 									value={singleOutDeg}
 									onChange={(e) =>
 										updateSingleNodeHandlePolar('out', { deg: Number(e.target.value) || 0 })
@@ -1039,7 +1123,7 @@ export function VectorPathOptions() {
 				{selectedNodes.length >= 2 && (
 					<div className="border-border-subtle space-y-1.5 border-t pt-2">
 						<span className="text-ink-faint block text-[9.5px] font-semibold tracking-wide uppercase">
-							Align Nodes
+							{tr('Align Nodes')}
 						</span>
 						<div className="grid grid-cols-6 gap-1">
 							{(
@@ -1071,7 +1155,7 @@ export function VectorPathOptions() {
 				{editablePath && (
 					<div className="border-border-subtle space-y-1.5 border-t pt-2 text-[10.5px]">
 						<span className="text-ink-faint block text-[9.5px] font-semibold tracking-wide uppercase">
-							Path
+							{tr('Path')}
 						</span>
 						<div className="grid grid-cols-3 gap-1">
 							<button
@@ -1080,40 +1164,40 @@ export function VectorPathOptions() {
 								onClick={toggleClosedSubPath}
 								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
 							>
-								{editablePath.subPaths.every((sp) => sp.closed) ? 'Open' : 'Close'}
+								{editablePath.subPaths.every((sp) => sp.closed) ? tr('Open') : tr('Close')}
 							</button>
 							<button
 								type="button"
 								onClick={applySubdivide}
-								title="Insert exact midpoint anchor(s) on selected or all segments"
+								title={tr('Insert exact midpoint anchor(s) on selected or all segments')}
 								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
 							>
-								Subdivide
+								{tr('Subdivide')}
 							</button>
 							<button
 								type="button"
 								disabled={selectedNodes.length === 0}
 								onClick={applyBreak}
-								title="Split/open path at selected anchor"
+								title={tr('Split/open path at selected anchor')}
 								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px] disabled:opacity-40"
 							>
-								Break
+								{tr('Break')}
 							</button>
 							<button
 								type="button"
 								onClick={applyJoin}
-								title="Join selected open endpoints or close open path"
+								title={tr('Join selected open endpoints or close open path')}
 								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
 							>
-								Join
+								{tr('Join')}
 							</button>
 							<button
 								type="button"
 								onClick={applyReverse}
-								title="Reverse path direction"
+								title={tr('Reverse path direction')}
 								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
 							>
-								Reverse
+								{tr('Reverse')}
 							</button>
 							<button
 								type="button"
@@ -1121,50 +1205,52 @@ export function VectorPathOptions() {
 								title={`Reduce redundant anchor points (${totalPathNodes} → ${previewSimplifiedNodes} pts)`}
 								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
 							>
-								Simplify
+								{tr('Simplify')}
 							</button>
 							<button
 								type="button"
 								disabled={selectedNodes.length < 2}
 								onClick={() => applyAverage('both')}
-								title="Average selected anchor coordinates (Alt+Ctrl+J)"
+								title={tr('Average selected anchor coordinates (Alt+Ctrl+J)')}
 								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px] disabled:opacity-40"
 							>
-								Average
+								{tr('Average')}
 							</button>
 							<button
 								type="button"
 								onClick={() => cleanupDocumentVectorPaths()}
-								title="Remove stray single-node / empty paths"
+								title={tr('Remove stray single-node / empty paths')}
 								className="border-border-subtle bg-panel hover:bg-hover col-span-2 h-6 rounded border px-1.5 text-[10px]"
 							>
-								Clean Up Paths
+								{tr('Clean Up Paths')}
 							</button>
-							{selectedLayer?.shapeSpec && (
+							{(selectedLayer?.shapeSpec || selectedLayer?.vectorScene) && (
 								<>
 									<button
 										type="button"
 										onClick={() => setOffsetPathDialogOpen(true)}
-										title="Create outward (+) or inward (-) parallel offset path"
+										title={tr('Create outward (+) or inward (-) parallel offset path')}
 										className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
 									>
-										Offset…
+										{tr('Offset…')}
 									</button>
 									<button
 										type="button"
 										onClick={() => outlineLayerStroke(selectedLayer.id)}
-										title="Convert active stroke into editable filled vector path"
+										title={tr('Convert active stroke into editable filled vector path')}
 										className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
 									>
-										Outline
+										{tr('Outline')}
 									</button>
 									<button
 										type="button"
 										onClick={() => expandLayerAppearance(selectedLayer.id)}
-										title="Bake Appearance fills, strokes & effects into editable vector paths"
+										title={tr(
+											'Bake Appearance fills, strokes & effects into editable vector paths'
+										)}
 										className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-1.5 text-[10px]"
 									>
-										Expand
+										{tr('Expand')}
 									</button>
 								</>
 							)}
@@ -1173,7 +1259,7 @@ export function VectorPathOptions() {
 						{/* Live Simplify Tolerance + Node Count Preview */}
 						<div className="border-border-subtle space-y-1 border-t pt-1.5">
 							<div className="flex items-center justify-between text-[10px]">
-								<span className="text-ink-muted">Simplify Tolerance</span>
+								<span className="text-ink-muted">{tr('Simplify Tolerance')}</span>
 								<span className="font-mono-num text-accent">
 									{totalPathNodes} → {previewSimplifiedNodes} pts
 								</span>
@@ -1195,7 +1281,9 @@ export function VectorPathOptions() {
 						{selectedLayer && primaryCorner && (
 							<div className="border-border-subtle space-y-1.5 border-t pt-1.5">
 								<div className="flex items-center justify-between text-[10px]">
-									<span className="text-ink-faint font-semibold uppercase">Live Corners</span>
+									<span className="text-ink-faint font-semibold uppercase">
+										{tr('Live Corners')}
+									</span>
 									<div className="ds-segmented">
 										{(
 											[
@@ -1209,17 +1297,19 @@ export function VectorPathOptions() {
 												type="button"
 												aria-pressed={primaryCorner.style === style}
 												onClick={() => {
+													if (!targetLayer) return
 													const ids = activeCornerWidgets.map((w) => w.nodeId)
 													const r = Math.max(primaryCorner.radius, 12)
 													updateLayerLiveCorners(
-														selectedLayer.id,
+														targetLayer.id,
 														updateCornerRadiusList(
-															spec?.cornerRadii,
+															activeCornerRadii,
 															ids,
 															r,
 															style as VectorCornerStyle
 														),
-														true
+														true,
+														activeSceneNodeId
 													)
 												}}
 												className="ds-segmented-btn px-1.5 text-[9.5px]"
@@ -1241,19 +1331,23 @@ export function VectorPathOptions() {
 									labelClassName="text-ink-muted w-12 shrink-0"
 									readoutClassName="font-mono-num w-9 shrink-0 text-right"
 									onChange={(v) => {
+										if (!targetLayer) return
 										const ids = activeCornerWidgets.map((w) => w.nodeId)
 										updateLayerLiveCorners(
-											selectedLayer.id,
-											updateCornerRadiusList(spec?.cornerRadii, ids, v, primaryCorner.style),
-											false
+											targetLayer.id,
+											updateCornerRadiusList(activeCornerRadii, ids, v, primaryCorner.style),
+											false,
+											activeSceneNodeId
 										)
 									}}
 									onCommit={(v) => {
+										if (!targetLayer) return
 										const ids = activeCornerWidgets.map((w) => w.nodeId)
 										updateLayerLiveCorners(
-											selectedLayer.id,
-											updateCornerRadiusList(spec?.cornerRadii, ids, v, primaryCorner.style),
-											true
+											targetLayer.id,
+											updateCornerRadiusList(activeCornerRadii, ids, v, primaryCorner.style),
+											true,
+											activeSceneNodeId
 										)
 									}}
 								/>
@@ -1264,14 +1358,14 @@ export function VectorPathOptions() {
 						{selectedLayer && (
 							<div className="border-border-subtle space-y-1 border-t pt-1.5">
 								<span className="text-ink-faint block text-[9.5px] font-semibold uppercase">
-									Split Into Grid
+									{tr('Split Into Grid')}
 								</span>
 								<div className="flex items-center gap-1">
 									<input
 										type="number"
 										min={1}
 										max={12}
-										aria-label="Grid rows"
+										aria-label={tr('Grid rows')}
 										value={gridRows}
 										onChange={(e) => setGridRows(Math.max(1, Number(e.target.value) || 1))}
 										className="bg-well border-border-subtle font-mono-num h-6 w-10 rounded border px-1 text-[10px]"
@@ -1281,7 +1375,7 @@ export function VectorPathOptions() {
 										type="number"
 										min={1}
 										max={12}
-										aria-label="Grid columns"
+										aria-label={tr('Grid columns')}
 										value={gridCols}
 										onChange={(e) => setGridCols(Math.max(1, Number(e.target.value) || 1))}
 										className="bg-well border-border-subtle font-mono-num h-6 w-10 rounded border px-1 text-[10px]"
@@ -1290,8 +1384,8 @@ export function VectorPathOptions() {
 										type="number"
 										min={0}
 										max={64}
-										aria-label="Grid gutter px"
-										title="Gutter (px)"
+										aria-label={tr('Grid gutter px')}
+										title={tr('Gutter (px)')}
 										value={gridGutter}
 										onChange={(e) => setGridGutter(Math.max(0, Number(e.target.value) || 0))}
 										className="bg-well border-border-subtle font-mono-num h-6 w-11 rounded border px-1 text-[10px]"
@@ -1303,7 +1397,7 @@ export function VectorPathOptions() {
 										}
 										className="border-border-subtle bg-panel hover:bg-hover h-6 flex-1 rounded border px-1.5 text-[10px] font-medium"
 									>
-										Split
+										{tr('Split')}
 									</button>
 								</div>
 							</div>
@@ -1313,28 +1407,28 @@ export function VectorPathOptions() {
 							<button
 								type="button"
 								onClick={convertPathToSelection}
-								title="Convert vector path into an active marching-ants selection"
+								title={tr('Convert vector path into an active marching-ants selection')}
 								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-2 text-[10.5px] font-medium"
 							>
-								Make Selection
+								{tr('Make Selection')}
 							</button>
 							<button
 								type="button"
 								onClick={() => void maskLayerBelowFromPath()}
-								title="Create non-destructive layer mask on the layer below from this path"
+								title={tr('Create non-destructive layer mask on the layer below from this path')}
 								className="border-border-subtle bg-panel hover:bg-hover h-6 rounded border px-2 text-[10.5px] font-medium"
 							>
-								Mask Below
+								{tr('Mask Below')}
 							</button>
 						</div>
 						{selectedNodes.length === 0 && (
 							<button
 								type="button"
 								onClick={selectAllPathNodes}
-								title="Select all anchor points (Ctrl+A)"
+								title={tr('Select all anchor points (Ctrl+A)')}
 								className="border-border-subtle bg-panel hover:bg-hover h-6 w-full rounded border px-2 text-[10px]"
 							>
-								Select All Anchors
+								{tr('Select All Anchors')}
 							</button>
 						)}
 
@@ -1344,7 +1438,7 @@ export function VectorPathOptions() {
 								onClick={() => convertLayerShapeToPath(selectedLayer.id)}
 								className="border-border-subtle bg-panel hover:bg-hover h-6 w-full rounded border px-2 text-[10.5px]"
 							>
-								Convert Shape to Path
+								{tr('Convert Shape to Path')}
 							</button>
 						)}
 					</div>
@@ -1354,7 +1448,7 @@ export function VectorPathOptions() {
 				{editablePath && (
 					<div className="border-border-subtle space-y-1.5 border-t pt-2 text-[11px]">
 						<div className="flex items-center justify-between gap-2">
-							<span className="text-ink-muted">Cap</span>
+							<span className="text-ink-muted">{tr('Cap')}</span>
 							<div className="ds-segmented">
 								{(['butt', 'round', 'square'] as const).map((cap) => (
 									<button
@@ -1371,7 +1465,7 @@ export function VectorPathOptions() {
 						</div>
 
 						<div className="flex items-center justify-between gap-2">
-							<span className="text-ink-muted">Join</span>
+							<span className="text-ink-muted">{tr('Join')}</span>
 							<div className="ds-segmented">
 								{(['miter', 'round', 'bevel'] as const).map((join) => (
 									<button
@@ -1388,7 +1482,7 @@ export function VectorPathOptions() {
 						</div>
 
 						<div className="flex items-center justify-between gap-2">
-							<span className="text-ink-muted">Dash</span>
+							<span className="text-ink-muted">{tr('Dash')}</span>
 							<div className="ds-segmented">
 								{(
 									[
@@ -1415,7 +1509,7 @@ export function VectorPathOptions() {
 
 			{/* Pathfinder Boolean Operations when 2+ vector layers are selected */}
 			{!isEditingVectorMask && vectorSelectedCount >= 2 && (
-				<div className="ds-segmented" role="group" aria-label="Pathfinder boolean operations">
+				<div className="ds-segmented" role="group" aria-label={tr('Pathfinder boolean operations')}>
 					{VECTOR_BOOLEAN_OPS.map((op) => (
 						<button
 							key={op.id}

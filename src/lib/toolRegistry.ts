@@ -17,6 +17,7 @@ export interface ToolDefinition {
 		| 'cropTab'
 		| 'toolPixelPencil'
 		| 'toolHeal'
+		| 'toolClone'
 		| 'toolToneBrush'
 		| 'toolPaint'
 		| 'toolEraser'
@@ -56,6 +57,7 @@ export const PAIRED_TOOL_SLOTS: Readonly<Partial<Record<ToolId, PairedToolSlot>>
 	marquee: { photo: 'marquee', vector: 'shape-builder', hotkey: 'M' },
 	'smart-select': { photo: 'smart-select', vector: 'blend', hotkey: 'W' },
 	heal: { photo: 'heal', vector: 'graph', hotkey: 'J' },
+	clone: { photo: 'clone', vector: 'symbol-sprayer', hotkey: 'S' },
 	'tone-brush': { photo: 'tone-brush', vector: 'width', hotkey: 'O' },
 	light: { photo: 'light', vector: 'live-paint', hotkey: 'K' }
 }
@@ -65,7 +67,7 @@ export const STACKED_VECTOR_TOOLS: Readonly<Partial<Record<ToolId, ToolId>>> = {
 	mesh: 'fill',
 	intertwine: 'shape',
 	'touch-type': 'text',
-	artboard: 'crop'
+	'perspective-grid': 'crop'
 }
 
 export interface WorkflowPersonaConfig {
@@ -84,6 +86,7 @@ export const ALL_TOOL_IDS: readonly ToolId[] = [
 	'crop',
 	'pixel-pencil',
 	'heal',
+	'clone',
 	'tone-brush',
 	'paint',
 	'eraser',
@@ -125,7 +128,6 @@ export const TOOL_DEFINITIONS: Record<ToolId, ToolDefinition> = {
 		id: 'marquee',
 		labelKey: 'toolMarquee',
 		hotkey: 'M',
-		supportsShiftCycle: true,
 		hasSubMenu: true
 	},
 	lasso: {
@@ -139,7 +141,6 @@ export const TOOL_DEFINITIONS: Record<ToolId, ToolDefinition> = {
 		id: 'smart-select',
 		labelKey: 'toolSmartSelect',
 		hotkey: 'W',
-		supportsShiftCycle: true,
 		hasSubMenu: true
 	},
 	crop: {
@@ -162,11 +163,16 @@ export const TOOL_DEFINITIONS: Record<ToolId, ToolDefinition> = {
 		supportsShiftCycle: true,
 		hasSubMenu: true
 	},
+	clone: {
+		id: 'clone',
+		labelKey: 'toolClone',
+		hotkey: 'S',
+		hasSubMenu: true
+	},
 	'tone-brush': {
 		id: 'tone-brush',
 		labelKey: 'toolToneBrush',
 		hotkey: 'O',
-		supportsShiftCycle: true,
 		hasSubMenu: true
 	},
 	paint: {
@@ -193,14 +199,12 @@ export const TOOL_DEFINITIONS: Record<ToolId, ToolDefinition> = {
 		id: 'pen',
 		labelKey: 'toolPen',
 		hotkey: 'P',
-		supportsShiftCycle: true,
 		hasSubMenu: true
 	},
 	shape: {
 		id: 'shape',
 		labelKey: 'toolShape',
 		hotkey: 'U',
-		supportsShiftCycle: true,
 		hasSubMenu: true
 	},
 	'shape-builder': {
@@ -260,7 +264,7 @@ export const TOOL_DEFINITIONS: Record<ToolId, ToolDefinition> = {
 	artboard: {
 		id: 'artboard',
 		labelKey: 'toolArtboard',
-		hotkey: 'O',
+		hotkey: 'Shift+O',
 		hasSubMenu: true
 	},
 	'perspective-grid': {
@@ -308,8 +312,8 @@ export const WORKFLOW_CONFIGS: Record<WorkspaceMode, WorkflowPersonaConfig> = {
 		defaultDockPreset: 'essentials',
 		toolGroups: [
 			['select', 'direct-select', 'marquee', 'lasso', 'smart-select', 'crop'],
-			['heal', 'tone-brush', 'paint', 'eraser', 'fill', 'eyedropper'],
-			['pen', 'shape', 'text', 'symbol-sprayer', 'perspective-grid', 'light'],
+			['heal', 'clone', 'tone-brush', 'paint', 'eraser', 'fill'],
+			['pen', 'shape', 'text', 'artboard', 'light', 'eyedropper'],
 			['hand', 'zoom']
 		]
 	},
@@ -330,8 +334,8 @@ export const WORKFLOW_CONFIGS: Record<WorkspaceMode, WorkflowPersonaConfig> = {
 		defaultDockPreset: 'shoot-darkroom',
 		toolGroups: [
 			['select', 'crop'],
-			['heal', 'tone-brush', 'paint', 'eraser', 'fill', 'smart-select'],
-			['eyedropper', 'hand', 'zoom']
+			['heal', 'clone', 'tone-brush', 'paint', 'eraser', 'fill'],
+			['smart-select', 'eyedropper', 'hand', 'zoom']
 		]
 	},
 	layout: {
@@ -421,7 +425,9 @@ export function resolveRailSlotTool(
 	if (baseSlotId === 'fill' && activeTool === 'mesh') return 'mesh'
 	if (baseSlotId === 'shape' && activeTool === 'intertwine') return 'intertwine'
 	if (baseSlotId === 'text' && activeTool === 'touch-type') return 'touch-type'
-	if (baseSlotId === 'crop' && activeTool === 'artboard') return 'artboard'
+	if (baseSlotId === 'crop' && activeTool === 'perspective-grid') {
+		return activeTool
+	}
 	return baseSlotId
 }
 
@@ -467,6 +473,7 @@ export function resolveAdaptiveHotkeyTool(
 		if (k === 'm') return { tool: keyCraft === 'vector' ? 'shape-builder' : 'marquee' }
 		if (k === 'w') return { tool: keyCraft === 'vector' ? 'blend' : 'smart-select' }
 		if (k === 'j') return { tool: keyCraft === 'vector' ? 'graph' : 'heal' }
+		if (k === 's') return { tool: keyCraft === 'vector' ? 'symbol-sprayer' : 'clone' }
 		if (k === 'o') return { tool: keyCraft === 'vector' ? 'width' : 'tone-brush' }
 		if (k === 'k') return { tool: keyCraft === 'vector' ? 'live-paint' : 'light' }
 	}
@@ -491,6 +498,7 @@ export function resolveAdaptiveHotkeyTool(
 		a: 'direct-select',
 		c: 'crop',
 		b: 'paint',
+		s: 'clone',
 		t: 'text',
 		k: 'light',
 		i: 'eyedropper',
@@ -524,7 +532,7 @@ export function resolveToolByHotkey(
 		'live-paint',
 		'intertwine',
 		'touch-type',
-		'artboard',
+		'symbol-sprayer',
 		'perspective-grid',
 		'graph'
 	])
