@@ -273,22 +273,81 @@ jobs:
             echo '{"build":{"beforeBuildCommand":""},"bundle":{"createUpdaterArtifacts":false}}' > src-tauri/ci-tauri-override.json
           fi
 
+      - name: Configure signing & notarization environment (only when secrets are set)
+        shell: bash
+        env:
+          RUNNER_PLATFORM: ${{ matrix.platform }}
+          RAW_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE }}
+          RAW_APPLE_CERT_PW: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          RAW_APPLE_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          RAW_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          RAW_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          RAW_APPLE_API_KEY_CONTENT: ${{ secrets.APPLE_API_KEY_CONTENT }}
+          RAW_APPLE_ID: ${{ secrets.APPLE_ID }}
+          RAW_APPLE_PW: ${{ secrets.APPLE_PASSWORD }}
+          RAW_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          RAW_TAURI_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          RAW_TAURI_KEY_PW: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -n "${RAW_TAURI_KEY:-}" ]; then
+            {
+              echo "TAURI_SIGNING_PRIVATE_KEY<<EOF_TAURI_KEY"
+              printf '%s\n' "$RAW_TAURI_KEY"
+              echo "EOF_TAURI_KEY"
+            } >> "$GITHUB_ENV"
+            if [ -n "${RAW_TAURI_KEY_PW:-}" ]; then
+              echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$RAW_TAURI_KEY_PW" >> "$GITHUB_ENV"
+            fi
+          fi
+
+          if [ "$RUNNER_PLATFORM" = "macos-latest" ] && [ -n "${RAW_APPLE_CERT:-}" ]; then
+            CLEAN_CERT=$(printf '%s' "$RAW_APPLE_CERT" | tr -d '\r\n ')
+            echo "::add-mask::$CLEAN_CERT"
+            # Verify the secret is valid base64 before Tauri hands it to security import
+            if ! printf '%s' "$CLEAN_CERT" | base64 --decode > /dev/null 2>&1; then
+              echo "ERROR: APPLE_CERTIFICATE is not valid base64. Encode your .p12 with base64 (single line) before saving it to GitHub Secrets."
+              exit 1
+            fi
+            echo "APPLE_CERTIFICATE=$CLEAN_CERT" >> "$GITHUB_ENV"
+            if [ -n "${RAW_APPLE_CERT_PW:-}" ]; then
+              echo "APPLE_CERTIFICATE_PASSWORD=$RAW_APPLE_CERT_PW" >> "$GITHUB_ENV"
+            fi
+            if [ -n "${RAW_APPLE_IDENTITY:-}" ]; then
+              echo "APPLE_SIGNING_IDENTITY=$RAW_APPLE_IDENTITY" >> "$GITHUB_ENV"
+            fi
+
+            # Notarization Option 1 (Recommended): App Store Connect API Key (.p8)
+            if [ -n "${RAW_APPLE_API_KEY:-}" ] && [ -n "${RAW_APPLE_API_ISSUER:-}" ] && [ -n "${RAW_APPLE_API_KEY_CONTENT:-}" ]; then
+              KEY_PATH="$RUNNER_TEMP/AuthKey_${RAW_APPLE_API_KEY}.p8"
+              if printf '%s' "$RAW_APPLE_API_KEY_CONTENT" | grep -q "BEGIN PRIVATE KEY"; then
+                printf '%s\n' "$RAW_APPLE_API_KEY_CONTENT" > "$KEY_PATH"
+              else
+                printf '%s' "$RAW_APPLE_API_KEY_CONTENT" | tr -d '\r\n ' | base64 --decode > "$KEY_PATH"
+              fi
+              chmod 600 "$KEY_PATH"
+              echo "APPLE_API_KEY=$RAW_APPLE_API_KEY" >> "$GITHUB_ENV"
+              echo "APPLE_API_ISSUER=$RAW_APPLE_API_ISSUER" >> "$GITHUB_ENV"
+              echo "APPLE_API_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+              echo "macOS signing + App Store Connect API notarization enabled."
+            # Notarization Option 2: Apple ID + App-Specific Password + Team ID
+            elif [ -n "${RAW_APPLE_ID:-}" ] && [ -n "${RAW_APPLE_PW:-}" ] && [ -n "${RAW_APPLE_TEAM_ID:-}" ]; then
+              echo "APPLE_ID=$RAW_APPLE_ID" >> "$GITHUB_ENV"
+              echo "APPLE_PASSWORD=$RAW_APPLE_PW" >> "$GITHUB_ENV"
+              echo "APPLE_TEAM_ID=$RAW_APPLE_TEAM_ID" >> "$GITHUB_ENV"
+              echo "macOS signing + Apple ID notarization enabled."
+            else
+              echo "macOS Developer ID signing enabled (notarization secrets not configured)."
+            fi
+          elif [ "$RUNNER_PLATFORM" = "macos-latest" ]; then
+            echo "APPLE_CERTIFICATE not set — building unsigned macOS Universal bundle."
+          fi
+
       - name: Build & upload Tauri desktop installers
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Prevent linuxdeploy strip failures with modern distro shared libraries in AppImage builds
           NO_STRIP: ${{ matrix.platform == 'ubuntu-22.04' && 'true' || '' }}
-          # Optional macOS code-signing & notarization (gracefully builds unsigned open-source release when unset)
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          # Free Minisign Tauri updater signing key (optional on forks)
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.validate-and-prepare.outputs.release_id }}
           tagName: ${{ needs.validate-and-prepare.outputs.tag }}

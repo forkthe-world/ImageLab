@@ -1170,6 +1170,7 @@ impl TetherManager {
         }
     }
 
+    #[allow(unused_variables)]
     pub fn set_liveview_zoom(&self, zoom: u8, nx: Option<f32>, ny: Option<f32>) -> Result<u8, String> {
         let clamped = match zoom {
             0..=2 => 1,
