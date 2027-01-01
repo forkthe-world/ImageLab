@@ -175,12 +175,7 @@ jobs:
             exit 0
           fi
 
-          PRE_FLAG=""
-          if [ "$PRE" = "true" ]; then
-            PRE_FLAG="--prerelease"
-          fi
-
-          cat <<'EOF' > /tmp/release-footer.md
+          BODY=$(cat <<'EOF'
           ### Desktop Installers & Integrity Verification
 
           - **Windows:** `.msi` or `-setup.exe`
@@ -190,20 +185,22 @@ jobs:
 
           *ImageLab is MIT-0, local-first, zero accounts, zero paywalls — [forkthe.world](https://forkthe.world).*
           EOF
+          )
 
-          gh release create "$TAG" \
-            -R "$REPO" \
-            --draft \
-            $PRE_FLAG \
-            --title "ImageLab $TAG" \
-            --generate-notes \
-            --notes-file /tmp/release-footer.md
+          REL_ID=$(gh api -X POST "repos/$REPO/releases" \
+            -f tag_name="$TAG" \
+            -f name="ImageLab $TAG" \
+            -f body="$BODY" \
+            -F draft=true \
+            -F prerelease="$PRE" \
+            -F generate_release_notes=true \
+            --jq '.id')
 
-          REL_ID=$(gh api "repos/$REPO/releases" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n 1)
-          if [ -z "$REL_ID" ]; then
-            echo "ERROR: Could not resolve created release ID for $TAG"
+          if [ -z "$REL_ID" ] || [ "$REL_ID" = "null" ]; then
+            echo "ERROR: Could not create draft release for $TAG"
             exit 1
           fi
+          echo "Created draft release id=$REL_ID for $TAG"
           echo "release_id=$REL_ID" >> "$GITHUB_OUTPUT"
 
   build-desktop:
@@ -294,6 +291,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.validate-and-prepare.outputs.release_id }}
+          tagName: ${{ needs.validate-and-prepare.outputs.tag }}
           uploadUpdaterJson: ${{ needs.validate-and-prepare.outputs.has_updater_key == 'true' }}
           uploadUpdaterSignatures: ${{ needs.validate-and-prepare.outputs.has_updater_key == 'true' }}
           updaterJsonPreferNsis: true
@@ -309,6 +307,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          RELEASE_ID: ${{ needs.validate-and-prepare.outputs.release_id }}
           TAG: ${{ needs.validate-and-prepare.outputs.tag }}
           DRAFT: ${{ needs.validate-and-prepare.outputs.draft }}
           PRE: ${{ needs.validate-and-prepare.outputs.prerelease }}
@@ -333,14 +332,12 @@ jobs:
           gh release upload "$TAG" -R "$REPO" SHA256SUMS.txt --clobber
 
           if [ "$DRAFT" != "true" ]; then
-            if [ "$PRE" = "true" ]; then
-              gh release edit "$TAG" -R "$REPO" --draft=false --prerelease
-            else
-              gh release edit "$TAG" -R "$REPO" --draft=false --prerelease=false
-            fi
-            echo "Published GitHub Release $TAG (prerelease=$PRE)"
+            gh api -X PATCH "repos/$REPO/releases/$RELEASE_ID" \
+              -F draft=false \
+              -F prerelease="$PRE" >/dev/null
+            echo "Published GitHub Release $TAG (id=$RELEASE_ID, prerelease=$PRE)"
           else
-            echo "Left GitHub Release $TAG in Draft mode as requested."
+            echo "Left GitHub Release $TAG (id=$RELEASE_ID) in Draft mode as requested."
           fi
 
           PUB_STATE="draft"
