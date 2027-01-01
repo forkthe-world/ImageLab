@@ -53,6 +53,7 @@
 		},
 		"macOS": {
 			"minimumSystemVersion": "14.0",
+			"hardenedRuntime": true,
 			"infoPlist": "./macos/Info.plist"
 		},
 		"linux": {
