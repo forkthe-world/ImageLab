@@ -22,12 +22,12 @@ on:
         default: ''
         type: string
       draft:
-        description: 'Keep GitHub Release as Draft instead of auto-publishing'
+        description: 'Create release PR with [draft] marker (keeps GitHub Release in Draft after merge)'
         required: false
         default: false
         type: boolean
       dry_run:
-        description: 'Preview version & changelog only (no git commit, tag, or desktop build)'
+        description: 'Preview version & changelog only (no branch, PR, tag, or desktop build)'
         required: false
         default: false
         type: boolean
@@ -38,15 +38,12 @@ concurrency:
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
-  prepare-version:
-    name: Bump Versions, Changelog & Tag
+  prepare-release-pr:
+    name: Bump Versions, Changelog & Open Release PR
     runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.bump.outputs.tag }}
-      version: ${{ steps.bump.outputs.version }}
-      prerelease: ${{ steps.bump.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -61,11 +58,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Compute and apply version bump
-        id: bump
+      - name: Compute bump, commit on release branch & open Pull Request
         env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           BUMP_MODE: ${{ inputs.bump }}
           CUSTOM_VERSION: ${{ inputs.custom_version }}
+          DRAFT: ${{ inputs.draft }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           if [ "$BUMP_MODE" = "custom" ]; then
@@ -105,34 +104,55 @@ jobs:
           npm run version:check
           npm run format:check
 
+          BRANCH="release/$TAG"
+          git checkout -B "$BRANCH"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml CHANGELOG.md
           if [ -f src-tauri/Cargo.lock ]; then
             git add src-tauri/Cargo.lock
           fi
-          git commit -m "chore(release): $TAG"
-          git tag -a "$TAG" -m "ImageLab $TAG"
-          git push origin HEAD:main --follow-tags
 
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "prerelease=$PRE" >> "$GITHUB_OUTPUT"
+          TITLE="chore(release): $TAG"
+          if [ "$DRAFT" = "true" ]; then
+            TITLE="chore(release): $TAG [draft]"
+          fi
 
-          {
-            echo "### Release Tag Created: \`$TAG\`"
-            echo "- **Version:** \`$VERSION\`"
-            echo "- **Pre-release:** \`$PRE\`"
-            echo "- **Draft:** \`${{ inputs.draft }}\`"
-          } >> "$GITHUB_STEP_SUMMARY"
+          git commit -m "$TITLE"
+          git push --force-with-lease origin "$BRANCH"
 
-  release:
-    name: Build & Publish Desktop Release
-    needs: prepare-version
-    if: ${{ !inputs.dry_run && needs.prepare-version.outputs.tag != '' }}
-    uses: ./.github/workflows/release-desktop.yml
-    with:
-      tag: ${{ needs.prepare-version.outputs.tag }}
-      draft: ${{ inputs.draft }}
-      prerelease: ${{ needs.prepare-version.outputs.prerelease == 'true' }}
-    secrets: inherit
+          cat <<EOF > /tmp/release-pr-body.md
+          Automated release preparation for **ImageLab \`$TAG\`**.
+
+          - **Version:** \`$VERSION\`
+          - **Pre-release:** \`$PRE\`
+          - **Publish mode:** \`$([ "$DRAFT" = "true" ] && echo "draft" || echo "auto-publish")\`
+
+          Merging this Pull Request into \`main\` will automatically create tag \`$TAG\`, build all 3 desktop platforms (Windows, macOS Universal, Linux), sign \`latest.json\`, generate \`SHA256SUMS.txt\`, and publish the GitHub Release.
+          EOF
+
+          PR_URL=""
+          EXISTING_PR=$(gh pr list -R "$REPO" --head "$BRANCH" --state open --json url --jq '.[0].url' || true)
+          if [ -n "$EXISTING_PR" ]; then
+            PR_URL="$EXISTING_PR"
+            gh pr edit "$PR_URL" --title "$TITLE" --body-file /tmp/release-pr-body.md || true
+          else
+            PR_URL=$(gh pr create -R "$REPO" --base main --head "$BRANCH" --title "$TITLE" --body-file /tmp/release-pr-body.md 2>&1) || true
+          fi
+
+          if [[ "$PR_URL" == http* ]]; then
+            {
+              echo "### Release Pull Request Ready: \`$TAG\`"
+              echo "- **Pull Request:** $PR_URL"
+              echo "- **Next step:** Approve & merge the PR — \`Release Desktop\` will automatically tag \`$TAG\`, build Win/macOS/Linux, generate \`SHA256SUMS.txt\` + \`latest.json\`, and publish."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            COMPARE_URL="https://github.com/$REPO/compare/main...$BRANCH?expand=1&title=$(node -e "console.log(encodeURIComponent(process.argv[1]))" "$TITLE")"
+            {
+              echo "### Release Branch Pushed: \`$BRANCH\`"
+              echo "> GitHub Actions PR creation is disabled in repo settings (*Settings → Actions → General → Allow GitHub Actions to create and approve pull requests*)."
+              echo "- **1-click PR link:** [Open Release PR for \`$TAG\`]($COMPARE_URL)"
+              echo "- **Keep PR title starting with:** \`$TITLE\`"
+              echo "- Once merged into \`main\`, \`Release Desktop\` will automatically tag \`$TAG\` and publish the 3-OS release."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
