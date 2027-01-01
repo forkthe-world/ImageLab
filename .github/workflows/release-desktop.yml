@@ -2,6 +2,8 @@ name: Release Desktop
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_call:
@@ -43,6 +45,10 @@ permissions:
 jobs:
   validate-and-prepare:
     name: Verify Gates, Build Web Bundle & Prepare Draft Release
+    if: >-
+      github.event_name != 'push' ||
+      startsWith(github.ref, 'refs/tags/v') ||
+      startsWith(github.event.head_commit.message, 'chore(release): v')
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
@@ -62,16 +68,40 @@ jobs:
           node-version: 24
           cache: npm
 
-      - name: Resolve release metadata
+      - name: Resolve release metadata & auto-tag merged release PR
         id: meta
         env:
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_DRAFT: ${{ inputs.draft }}
           INPUT_PRE: ${{ inputs.prerelease }}
           EVENT_NAME: ${{ github.event_name }}
+          HEAD_MSG: ${{ github.event.head_commit.message }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
-          TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+          DRAFT="${INPUT_DRAFT:-false}"
+          if [ "$EVENT_NAME" = "push" ] && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+            FIRST_LINE=$(printf '%s\n' "$HEAD_MSG" | head -n 1)
+            TAG=$(printf '%s' "$FIRST_LINE" | sed -nE 's/^chore\(release\):[[:space:]]+(v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?).*/\1/p')
+            if [ -z "$TAG" ]; then
+              echo "ERROR: Could not parse release tag from commit subject: $FIRST_LINE"
+              exit 1
+            fi
+            if printf '%s' "$FIRST_LINE" | grep -qi '\[draft\]'; then
+              DRAFT="true"
+            fi
+            if ! git rev-parse "$TAG" >/dev/null 2>&1; then
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git tag -a "$TAG" -m "ImageLab $TAG"
+              git push origin "$TAG"
+              echo "Auto-created and pushed tag $TAG from merged release PR."
+            else
+              echo "Tag $TAG already exists; continuing release build for $TAG."
+            fi
+          else
+            TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+          fi
+
           if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]]; then
             echo "ERROR: Release tag '$TAG' must match vX.Y.Z or vX.Y.Z-(alpha|beta|rc).N"
             exit 1
@@ -84,7 +114,6 @@ jobs:
           else
             PRE="false"
           fi
-          DRAFT="${INPUT_DRAFT:-false}"
           if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
             HAS_KEY="true"
           else
