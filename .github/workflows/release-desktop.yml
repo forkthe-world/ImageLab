@@ -206,6 +206,7 @@ jobs:
   build-desktop:
     name: Build Desktop (${{ matrix.label }})
     needs: validate-and-prepare
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -354,7 +355,7 @@ jobs:
           uploadUpdaterJson: ${{ needs.validate-and-prepare.outputs.has_updater_key == 'true' }}
           uploadUpdaterSignatures: ${{ needs.validate-and-prepare.outputs.has_updater_key == 'true' }}
           updaterJsonPreferNsis: true
-          retryAttempts: 1
+          retryAttempts: 3
           args: --config src-tauri/ci-tauri-override.json ${{ matrix.args }}
 
   finalize-release:
